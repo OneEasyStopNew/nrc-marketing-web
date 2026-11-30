@@ -60,6 +60,25 @@ test('a passed brief can be generated; the job survives a reload and the image c
   await expect(seen(page, 'Validation is an automated check, not an approval.')).toBeVisible();
 });
 
+test('a running generation can be stopped, and the page waits for the backend to confirm it', async ({ page }) => {
+  await signInAt(page, SEEDED, 'creator');
+  await expect(seen(page, 'Allowed', { exact: true })).toBeVisible();
+  await noText(page);
+  await generate(page).click();
+
+  // Asks first: stopping may not give back credits already used.
+  await page.getByRole('button', { name: 'Stop generating' }).click();
+  await expect(seen(page, /Credits it has already used may not be returned/)).toBeVisible();
+  await page.getByRole('button', { name: 'Stop generating' }).last().click();
+
+  // Requested first, then confirmed by the backend; no image is saved and Generate is back.
+  await expect(seen(page, 'Stop requested', { exact: true })).toBeVisible();
+  await expect(seen(page, 'Stopped', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(seen(page, /no image was saved/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop generating' })).toHaveCount(0);
+  await expect(generate(page)).toBeEnabled();
+});
+
 test('an edit turns generation off until the new version is validated', async ({ page }) => {
   await signInAt(page, SEEDED, 'creator');
   await noText(page);

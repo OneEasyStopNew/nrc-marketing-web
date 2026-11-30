@@ -143,11 +143,7 @@ export function policyFileProblem(file: { type: string; size: number }): string 
   return null;
 }
 
-/** SHA-256 of the file in lower-case hex: the API checks the upload against it. */
-export async function fileChecksum(file: Blob): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
+export { fileChecksum } from '@/lib/fileChecksum';
 
 /** The largest page the policy lists return (limit ≤ 50 on /policy-bundles, /policy-sources and /audit). */
 export const POLICY_PAGE_MAX = 50;

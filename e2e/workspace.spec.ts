@@ -179,11 +179,10 @@ test('features that are not planned yet show the in-development screen, not dumm
     await page.getByText('Videos', { exact: true }).click();
     await expect(inDevelopment('Video')).toBeVisible();
   }
-  if (IN_DEVELOPMENT.mediaUpload) {
-    await page.getByRole('button', { name: 'Upload' }).click();
-    await expect(page.getByRole('dialog').getByRole('heading', { name: 'In development: Upload media' })).toBeVisible();
-    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+  if (IN_DEVELOPMENT.mediaRemove) {
+    await page.getByRole('button', { name: /Open details$/ }).first().locator('xpath=..').click();
+    await page.getByRole('button', { name: 'Remove from library' }).click();
+    await expect(page.getByRole('dialog').getByRole('heading', { name: 'In development: Remove from library' })).toBeVisible();
   }
 
 });

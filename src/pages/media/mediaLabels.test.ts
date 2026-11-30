@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { MediaItem } from '@/api/assets';
-import { mediaDraftHref, mediaName, mediaSource } from './mediaLabels';
+import { AUTHORIZATION, authorizationBlocks, mediaDraftHref, mediaName, mediaSource, UPLOAD_STATE } from './mediaLabels';
+
+describe('upload and release words', () => {
+  it('blocks approval only for a missing or expired release', () => {
+    expect(authorizationBlocks('MISSING')).toBe(true);
+    expect(authorizationBlocks('EXPIRED')).toBe(true);
+    expect(authorizationBlocks('RECORDED')).toBe(false);
+    expect(authorizationBlocks('NO_PERSON_DECLARED')).toBe(false);
+  });
+
+  it('gives every status a word, never colour alone', () => {
+    for (const v of [...Object.values(UPLOAD_STATE), ...Object.values(AUTHORIZATION)]) expect(v.word.trim()).not.toBe('');
+    expect(UPLOAD_STATE.REJECTED.tone).toBe('blocked');
+    expect(AUTHORIZATION.RECORDED.word).toBe('Release recorded');
+  });
+});
 
 /** A media item as GET /media sends it; uploads may belong to no draft. */
 const item = (patch: Partial<MediaItem> = {}): MediaItem => ({

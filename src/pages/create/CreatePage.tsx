@@ -66,8 +66,8 @@ function NewBrief() {
 
   // Always a chooser, so it is clear the study is a choice. The first recruiting
   // study is selected to start with and can be changed until the draft is created.
-  const picker = (
-    <Select label="Study" required value={studyId} onChange={(e) => setStudyId(e.target.value)}
+  const picker = (error: string | undefined) => (
+    <Select label="Study" required value={studyId} error={error} onChange={(e) => setStudyId(e.target.value)}
       help={closedCount ? 'Closed studies are not listed; they cannot be used for new posts.' : 'The post is checked against this study\'s approved facts.'}>
       <option value="" disabled>Choose a study</option>
       {recruiting.map((s) => <option key={s.study_id} value={s.study_id}>{s.study_title}</option>)}

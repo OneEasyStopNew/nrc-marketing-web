@@ -51,8 +51,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   initial: Versioned | null;
   readOnly?: boolean;
   readOnlyReason?: string;
-  /** New briefs only: the study chooser for step 1. */
-  studyPicker?: ReactNode;
+  /** New briefs only: the study chooser for step 1, given the message to show on it when no study is chosen. */
+  studyPicker?: (error: string | undefined) => ReactNode;
   /** New briefs only: the chosen study ('' = not chosen yet). */
   studyId?: string;
 }): ReactElement {
@@ -78,6 +78,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
 
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [conflictOpen, setConflictOpen] = useState(true);
+  /** "Create draft" was pressed with no study chosen. */
+  const [studyMissing, setStudyMissing] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const captionRef = useRef<HTMLTextAreaElement>(null);
   const disabled = ed.state.kind === 'readonly';
@@ -113,7 +115,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   };
 
   const createDraft = async () => {
-    if (!studyId) { toast('Choose a study first', 'waiting'); return; }
+    if (!studyId) { setStudyMissing(true); return; }
     const e = localErrors();
     if (Object.keys(e).length) { ed.setErrors(e); return; }
     const created = await ed.create(studyId, setup);
@@ -144,27 +146,11 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
     // preview stays in view while the form scrolls.
     <TwoColumn mainLabel="Post" sideLabel="Preview and checks">
       <Card>
-        {(!!readOnly || ed.state.kind === 'failed' || (ed.state.kind === 'conflict' && !conflictOpen)) && (
-          <VStack gap={3}>
-            {readOnly && <Alert tone="waiting">{readOnlyReason}</Alert>}
-            {ed.state.kind === 'failed' && (
-              <Alert tone="blocked" title={ed.state.message}
-                action={creative && ed.state.retryable ? <Button variant="secondary" size="sm" icon="refresh" onClick={() => void ed.save()}>Try again</Button> : undefined}>
-                Your text is still here.{ed.state.requestId && <> Reference <Text type="code">{ed.state.requestId}</Text>.</>}
-              </Alert>
-            )}
-            {ed.state.kind === 'conflict' && !conflictOpen && (
-              <Alert tone="blocked" title="Someone saved a newer version"
-                action={<Button variant="secondary" size="sm" onClick={() => setConflictOpen(true)}>Resolve</Button>}>
-                Autosave is paused until you choose which text to keep.
-              </Alert>
-            )}
-          </VStack>
-        )}
+        {readOnly && <Alert tone="waiting">{readOnlyReason}</Alert>}
 
         <Step n={1} title="Study">
           <VStack gap={3}>
-            {studyPicker}
+            {studyPicker?.(studyMissing && !studyId ? 'Choose a study.' : undefined)}
             {study ? <StudyFacts study={study} /> : <Text type="body" color="secondary">Choose a study to see its approved facts.</Text>}
           </VStack>
         </Step>
@@ -216,7 +202,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
                 eligibility={eligibility} job={gen.job} active={gen.active} unsettled={gen.unsettled}
                 pollingStopped={gen.pollingStopped} checking={gen.checking} onCheckAgain={gen.checkAgain}
                 starting={gen.starting} onGenerate={(choice) => void gen.start(choice)} image={asset.data}
-                requestProblem={gen.requestProblem} onChoiceChange={gen.clearRequestProblem} />
+                requestProblem={gen.requestProblem} onChoiceChange={gen.clearRequestProblem}
+                canStop={gen.canStop} stopping={gen.stopping} onStop={gen.stop} />
             : <Text type="body" color="secondary">The image is generated from the brief after the draft is created and the brief passes validation.</Text>}
         </Step>
 
@@ -241,7 +228,21 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
           <StackItem size="fill">{null}</StackItem>
           <SaveStatus state={ed.state} version={creative?.version} />
         </HStack>
+        {/* A save problem is shown here, under the save status, so the fields being typed in do not move. */}
+        {ed.state.kind === 'failed' && (
+          <Alert tone="blocked" title={ed.state.message}
+            action={creative && ed.state.retryable ? <Button variant="secondary" size="sm" icon="refresh" onClick={() => void ed.save()}>Try again</Button> : undefined}>
+            Your text is still here.{ed.state.requestId && <> Reference <Text type="code">{ed.state.requestId}</Text>.</>}
+          </Alert>
+        )}
+        {ed.state.kind === 'conflict' && !conflictOpen && (
+          <Alert tone="blocked" title="Someone saved a newer version"
+            action={<Button variant="secondary" size="sm" onClick={() => setConflictOpen(true)}>Resolve</Button>}>
+            Autosave is paused until you choose which text to keep.
+          </Alert>
+        )}
         <PostPreview tenantName={context.tenant.name} caption={ed.text.caption} format={format}
+          generating={gen.active || gen.starting}
           image={gen.assetId ? { assetId: gen.assetId, alt: imageAltForBrief(creative?.current_prompt) } : undefined} />
         {creative && (
           <Button variant="secondary" block href={`/marketing/create/${encodeURIComponent(creative.id)}/preview`}

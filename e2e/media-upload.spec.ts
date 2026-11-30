@@ -1,0 +1,86 @@
+import { expect, test, type Page } from '@playwright/test';
+import { lightTheme, seen, signInAt } from './helpers';
+
+/**
+ * NRC-18 picture upload on Firoz's NRC-3 contract, in simulation: start, send
+ * to the one-time address, complete, then follow the server's check until
+ * READY or REJECTED. The fake API refuses any file named "sim-reject…".
+ */
+
+let pageErrors: string[] = [];
+test.beforeEach(async ({ page }) => {
+  pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await lightTheme(page);
+});
+test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
+
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'Upload media' });
+
+async function openUpload(page: Page, fileName: string) {
+  await signInAt(page, '/marketing/media', 'creator');
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  // The file field follows the server's limits once they are read.
+  await expect(dialog(page).getByText(/PNG or JPEG, up to 20 MB/)).toBeVisible();
+  await dialog(page).locator('input[type=file]').setInputFiles({ name: fileName, mimeType: 'image/png', buffer: Buffer.from('placeholder png bytes') });
+  await dialog(page).getByRole('combobox', { name: /Study/ }).click();
+  await page.getByRole('option', { name: /Study A/ }).click();
+}
+
+/** The tile is the clickable card; its "Open details" button only names it for screen readers. */
+const openFile = (page: Page, name: string) => page.getByRole('button', { name: `${name}. Open details` }).locator('xpath=..').click();
+
+const send = (page: Page) => dialog(page).getByRole('button', { name: 'Upload', exact: true }).click();
+
+test('an upload is sent, checked by the server and then appears in the library', async ({ page }) => {
+  await openUpload(page, 'sim-clinic-photo.png');
+  await dialog(page).getByRole('radio', { name: 'No', exact: true }).check();
+  await send(page);
+
+  await expect(seen(page, 'Uploaded and checked')).toBeVisible({ timeout: 20_000 });
+  await expect(dialog(page)).toHaveCount(0);
+  await openFile(page, 'sim-clinic-photo.png');
+  await expect(seen(page, 'No person declared')).toBeVisible();
+  await expect(seen(page, /not a check of the release itself/)).toBeVisible();
+});
+
+test('a person in the picture needs a release reference, and the reference is shown on the file', async ({ page }) => {
+  await openUpload(page, 'sim-team-photo.png');
+  await dialog(page).getByRole('radio', { name: 'Yes', exact: true }).check();
+  await send(page);
+  await expect(seen(page, 'Give the reference of the signed release.')).toBeVisible();
+
+  await dialog(page).getByRole('textbox', { name: /Release reference/ }).fill('SIM-RELEASE-0001');
+  await dialog(page).getByRole('checkbox', { name: 'The release covers Facebook' }).check();
+  await send(page);
+  await expect(seen(page, 'Uploaded and checked')).toBeVisible({ timeout: 20_000 });
+
+  await openFile(page, 'sim-team-photo.png');
+  await expect(seen(page, 'Release recorded')).toBeVisible();
+  await expect(seen(page, 'SIM-RELEASE-0001')).toBeVisible();
+  await expect(seen(page, 'Facebook', { exact: true })).toBeVisible();
+});
+
+test('"Not sure" without a release is allowed but marked as blocking approval', async ({ page }) => {
+  await openUpload(page, 'sim-crowd-photo.png');
+  await dialog(page).getByRole('radio', { name: 'Not sure', exact: true }).check();
+  await expect(seen(page, /cannot be approved or published/).first()).toBeVisible();
+  await send(page);
+  await expect(seen(page, 'Uploaded and checked')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'sim-crowd-photo.png. Open details' }).locator('xpath=..').getByText('Release missing')).toBeVisible();
+});
+
+test('a file the server refuses says why and stays listed under uploads in progress', async ({ page }) => {
+  await openUpload(page, 'sim-reject-photo.png');
+  await dialog(page).getByRole('radio', { name: 'No', exact: true }).check();
+  await send(page);
+
+  await expect(dialog(page).getByText('The server refused the file')).toBeVisible({ timeout: 20_000 });
+  await expect(dialog(page).getByText(/The malware scan flagged this file/)).toBeVisible();
+  await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+
+  const inProgress = page.getByRole('region', { name: 'Uploads in progress' }).or(page.getByLabel('Uploads in progress'));
+  await expect(inProgress.getByText('sim-reject-photo.png')).toBeVisible();
+  await expect(inProgress.getByText('Rejected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'sim-reject-photo.png. Open details' })).toHaveCount(0);
+});

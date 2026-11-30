@@ -103,6 +103,26 @@ test('a failed save keeps the text and retries safely', async ({ page }) => {
   await expect(status(page)).toHaveText('Saved · version 4', { timeout: 10_000 });
 });
 
+test('a failed save shows its message under the save status and does not move the form', async ({ page }) => {
+  await signInAt(page, SEEDED, 'creator');
+  await page.getByRole('button', { name: 'Make the next save fail' }).click();
+  await brief(page).press('Control+End');
+  const briefTop = async () => (await brief(page).boundingBox())?.y;
+  const before = await briefTop();
+  await brief(page).pressSequentially(' Edited.');
+  await expect(status(page)).toHaveText('Save failed', { timeout: 10_000 });
+  const message = seen(page, 'Your text is still here.');
+  await expect(message).toBeVisible();
+  // The field being typed in stays where it was while the message is on screen.
+  expect(await briefTop()).toBe(before);
+  // The message belongs with the save status: it comes after it on the page, not above the form.
+  const followsStatus = await message.evaluate((el) => {
+    const badge = [...document.querySelectorAll('[role="status"]')].find((s) => s.textContent?.trim() === 'Save failed');
+    return !!badge && (badge.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  });
+  expect(followsStatus).toBe(true);
+});
+
 test('a concurrent edit shows a conflict; "save mine" keeps my text as the next version', async ({ page }) => {
   // AC: concurrent changes show a recoverable conflict instead of last-write-wins.
   await signInAt(page, SEEDED, 'creator');

@@ -86,7 +86,10 @@ function UploadCard(): ReactElement {
   const [language, setLanguage] = useState<'en' | 'es'>('en');
   const [synthetic, setSynthetic] = useState(false);
   const [step, setStep] = useState<Step>('idle');
-  const [problem, setProblem] = useState<string | null>(null);
+  /** A mistake in the form, shown on the field it belongs to. */
+  const [errors, setErrors] = useState<{ file?: string; title?: string }>({});
+  /** The File field refused the last file itself and is showing why; a message from here would replace its reason. */
+  const [refused, setRefused] = useState(false);
   /** Same key when the same file is retried, so the server returns the same upload. */
   const key = useRef<{ file: File; key: string } | null>(null);
 
@@ -112,11 +115,11 @@ function UploadCard(): ReactElement {
   });
 
   const submit = () => {
-    if (!file) { setProblem('Choose a file.'); return; }
-    const p = policyFileProblem(file);
-    if (p) { setProblem(p); return; }
-    if (!title.trim()) { setProblem('Give the file a title.'); return; }
-    setProblem(null);
+    if (!file) { if (!refused) setErrors({ file: 'Choose a file.' }); return; }
+    const fileProblem = policyFileProblem(file);
+    if (fileProblem) { setErrors({ file: fileProblem }); return; }
+    if (!title.trim()) { setErrors({ title: 'Give the file a title.' }); return; }
+    setErrors({});
     register.mutate([file], {
       onSuccess: (s) => {
         toast('Policy file added', 'done', 'The server is reading its clauses. No rulebook changed.');
@@ -131,14 +134,21 @@ function UploadCard(): ReactElement {
     <Card aria-label="Upload a policy file">
       <CardHead title="Upload a policy file" icon="up" />
       <FileInput label="File" mode="dropzone" accept="application/pdf,text/plain,text/markdown" isRequired value={file}
-        onChange={(f) => { setFile(Array.isArray(f) ? f[0] ?? null : f); setProblem(null); }}
-        description={`PDF, plain text or Markdown, up to 50 MB.${sim ? ' In simulation the file is not sent anywhere.' : ''}`} />
-      <Input label="Title" required value={title} help="How the file is named in the policy library." onChange={(e) => setTitle(e.target.value)} />
+        onChange={(f) => {
+          const next = Array.isArray(f) ? f[0] ?? null : f;
+          // The field reports a file it refused as "no file". With nothing attached before, that can only be a refusal.
+          setRefused(!next && !file);
+          setFile(next);
+          setErrors({});
+        }}
+        description={`PDF, plain text or Markdown, up to 50 MB.${sim ? ' In simulation the file is not sent anywhere.' : ''}`}
+        status={errors.file ? { type: 'error', message: errors.file } : undefined} statusVariant="detached" />
+      <Input label="Title" required value={title} help="How the file is named in the policy library." error={errors.title}
+        onChange={(e) => { setTitle(e.target.value); setErrors((x) => ({ ...x, title: undefined })); }} />
       <Select label="Language" value={language} onChange={(e) => setLanguage(e.target.value as 'en' | 'es')}>
         <option value="en">English</option><option value="es">Spanish</option>
       </Select>
       <Switch label="Synthetic test document" value={synthetic} onChange={setSynthetic} description="Turn on for placeholder documents used for testing, never for the real policy." />
-      {problem && <Alert tone="blocked">{problem}</Alert>}
       {register.error && <Alert tone="blocked" title="The file was not added">{isApiError(register.error) ? register.error.message : register.error.message}</Alert>}
       {step !== 'idle' && <Text type="body" color="secondary" role="status">{STEP_WORD[step]}</Text>}
       <VStack hAlign="start">

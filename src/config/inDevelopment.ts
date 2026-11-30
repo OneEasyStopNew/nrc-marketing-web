@@ -20,12 +20,12 @@ export const IN_DEVELOPMENT = {
   /** Connected accounts (NRC-24): outside the demo. */
   accounts: true,
   /**
-   * Uploading and removing media (NRC-18): "user upload remains later". Owner: Firoz.
-   * Set to false when the backend upload (NRC-3) and media archive endpoints are live. Then the
-   * Upload and Remove dialogs in MediaPage.tsx run again: update the IN_DEVELOPMENT.mediaUpload
-   * branch in e2e/workspace.spec.ts, and the "media-upload" layout audit then covers the real dialog.
+   * Removing a file from the media library (NRC-18). Uploading is live (Firoz's NRC-3,
+   * POST /assets/uploads), but the backend has no remove or archive endpoint yet. Set to false
+   * when it has one: the Remove dialog in MediaPage.tsx then runs again, and the
+   * IN_DEVELOPMENT.mediaRemove branch in e2e/workspace.spec.ts needs updating.
    */
-  mediaUpload: true,
+  mediaRemove: true,
   /** Video in the media library (NRC-18): "video remains later". */
   mediaVideo: true,
   /**

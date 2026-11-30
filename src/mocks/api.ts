@@ -2,7 +2,7 @@ import { API_PREFIX } from '@/config/env';
 import { TENANT_HEADER } from '@/api/http';
 import type { Capability, ContextWire, MeWire } from '@/api/session';
 import { CAPTION_MAX, PROMPT_MAX, type Creative } from '@/api/creatives';
-import type { DummyUser, MockAiFix, MockAsset, MockClientCheck, MockClientMedia, MockClientPost, MockCreative, MockData, MockJob, MockPolicyBundle, MockPolicySource, MockValidationRun, MockWorkspace } from './types';
+import type { DummyUser, MockAiFix, MockAsset, MockClientCheck, MockClientMedia, MockClientPost, MockCreative, MockData, MockJob, MockMediaUpload, MockPolicyBundle, MockPolicySource, MockValidationRun, MockWorkspace } from './types';
 import type { AiFix, ClientCheck } from '@/api/clientPosts';
 import { fromMicros, sumMoney, toMicros } from '@/api/usage';
 import type { Schemas } from '@/api/schemas.gen';
@@ -10,7 +10,7 @@ import type { ValidationContext, ValidationRun as ValidationRunRead } from '@/ap
 import { evaluate } from './validator';
 import { loadMockData, MOCK_DATA_PATH } from './load';
 import { mockServer, saveWorkspaces, workspaceFor } from './server';
-import type { MediaUpload, Member, Publication, PublicationRequest, SocialChannel } from '@/api/workspace';
+import type { Member, Publication, PublicationRequest, SocialChannel } from '@/api/workspace';
 
 /**
  * Fake Marketing API for simulation mode, following the backend's published
@@ -407,6 +407,23 @@ const ROUTES: Record<string, Handler> = {
     return json(200, read);
   },
 
+  'POST /jobs/:id/cancel': (req) => {
+    const denied = needCap(req, 'generation:run');
+    if (denied) return denied;
+    const job = mockServer.jobs().get(req.params.id);
+    if (job?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'This job does not exist or is not available to you.');
+    // As the API: a finished job cannot be stopped; asking twice is harmless.
+    const now = readJob(job);
+    if (now.state === 'SUCCEEDED' || now.state === 'FAILED') {
+      return problem(409, 'JOB_NOT_CANCELLABLE', 'This job has already finished.', false, { state: now.state });
+    }
+    if (job.cancel_requested_ms === undefined) {
+      job.cancel_requested_ms = Date.now();
+      mockServer.saveJobs();
+    }
+    return json(202, readJob(job));
+  },
+
   'GET /creatives/:id/export': (req) => {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
@@ -440,9 +457,9 @@ const ROUTES: Record<string, Handler> = {
     const creatives = [...store(req).values()].filter((c) => c.tenant_id === req.tenantId);
     const finished = [
       ...req.data.ASSETS.filter((a) => a.tenant_id === req.tenantId).map((a) => ({ a, version: creatives.find((c) => c.asset_id === a.asset_id)?.version })),
-      ...[...mockServer.jobs().values()].filter((j) => j.tenant_id === req.tenantId && Date.now() - j.started_ms >= JOB_DONE_MS).map((j) => ({ a: j.asset, version: j.creative_version })),
+      ...[...mockServer.jobs().values()].filter((j) => j.tenant_id === req.tenantId && jobMadeImage(j)).map((j) => ({ a: j.asset, version: j.creative_version })),
     ];
-    const items = finished.flatMap(({ a, version }) => {
+    const generated = finished.flatMap(({ a, version }) => {
       const c = creatives.find((x) => x.id === a.creative_id);
       if (!c || version == null) return [];
       const { download_url, download_url_expires_at } = assetRead(a);
@@ -451,7 +468,17 @@ const ROUTES: Record<string, Handler> = {
         width_px: a.width_px, height_px: a.height_px, size_bytes: a.size_bytes, created_at: a.created_at,
         created_by: c.created_by, created_by_name: displayName(req, c.created_by), download_url, download_url_expires_at,
       }];
-    }).sort((x, y) => y.created_at.localeCompare(x.created_at));
+    });
+    const uploaded = readyUploads(req).map((u) => {
+      const a = uploadAsset(req, u);
+      return {
+        asset_id: a.asset_id, creative_id: null, creative_version: null, origin: a.origin, study_id: a.study_id, name: a.name, authorization: a.authorization,
+        mime_type: a.mime_type, width_px: a.width_px, height_px: a.height_px, size_bytes: a.size_bytes, created_at: a.created_at,
+        created_by: u.created_by, created_by_name: displayName(req, u.created_by),
+        download_url: placeholderImage(a.width_px, a.height_px, u.name, 'Simulation upload'), download_url_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+      };
+    });
+    const items = [...generated, ...uploaded].sort((x, y) => y.created_at.localeCompare(x.created_at));
     const cursor = req.query.get('cursor');
     const limit = Math.max(1, Math.min(50, Number(req.query.get('limit') ?? 20)));
     const older = cursor ? items.filter((m) => m.created_at < cursor) : items;
@@ -459,29 +486,88 @@ const ROUTES: Record<string, Handler> = {
     return json(200, { items: page, next_cursor: older.length > limit ? page[page.length - 1].created_at : null });
   },
 
-  'POST /media': (req) => {
+  /* ---------- Picture uploads (NRC-18 on Firoz's NRC-3, api/uploads.ts) ---------- */
+
+  'GET /assets/upload-limits': (req) => {
+    const denied = needCap(req, 'creative:read');
+    return denied ?? json(200, SIM_UPLOAD_LIMITS);
+  },
+
+  'POST /assets/uploads': (req) => {
     const denied = needCap(req, 'creative:write');
     if (denied) return denied;
-    const b = req.body as Partial<MediaUpload>;
+    const key = req.idempotencyKey;
+    if (!key || !/^[A-Za-z0-9_-]{8,128}$/.test(key)) {
+      return fieldsProblem([{ loc: ['header', 'Idempotency-Key'], msg: 'Send an Idempotency-Key of 8 to 128 letters, digits, _ or -.', type: 'missing' }]);
+    }
+    const body = (req.body ?? {}) as Partial<Schemas['UploadCreate']>;
+    const payload = JSON.stringify(body);
+    const uploads = mediaUploads(req);
+    const earlier = mockServer.idempotency.get(`${req.tenantId}:upload:${key}`);
+    if (earlier) {
+      if (earlier.payload !== payload) return problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request.');
+      const same = uploads.find((u) => u.asset_id === earlier.id);
+      if (same) return json(201, uploadRead(same, same.status === 'PENDING_UPLOAD' || same.status === 'EXPIRED'));
+    }
+    if (!(req.data.STUDIES[req.tenantId ?? ''] ?? []).some((s) => s.study_id === body.study_id)) return problem(404, 'NOT_FOUND', 'Study not found.');
+    if (!SIM_UPLOAD_LIMITS.image_types.includes(body.mime_type ?? '')) {
+      return problem(422, 'UPLOAD_NOT_ACCEPTED', 'This file type is not accepted.', false, { field: 'mime_type', accepted: SIM_UPLOAD_LIMITS.image_types });
+    }
+    if ((body.size_bytes ?? 0) > SIM_UPLOAD_LIMITS.image_max_bytes) {
+      return problem(422, 'UPLOAD_NOT_ACCEPTED', 'This file is larger than the upload limit.', false, { field: 'size_bytes', max_bytes: SIM_UPLOAD_LIMITS.image_max_bytes });
+    }
     const errs: FieldError[] = [];
-    if (!b.name?.trim()) errs.push({ loc: ['body', 'name'], msg: 'Choose a file to upload.', type: 'missing' });
-    if (!b.source?.trim()) errs.push({ loc: ['body', 'source'], msg: 'Say where the file comes from.', type: 'missing' });
-    if (!b.licence?.trim()) errs.push({ loc: ['body', 'licence'], msg: 'Say what licence covers it.', type: 'missing' });
-    if ((b.size_bytes ?? 0) > 50_000_000) errs.push({ loc: ['body', 'size_bytes'], msg: 'Files must be 50 MB or smaller.', type: 'value_error' });
-    if (errs.length) return fieldsProblem(errs);
-    const blocked = !!b.people_shown && !b.consent_on_file;
-    const asset = {
-      asset_id: `sim-media-${crypto.randomUUID().slice(0, 6)}`, name: b.name!, kind: b.kind ?? 'image', origin: 'uploaded' as const,
-      mime_type: b.mime_type ?? 'image/jpeg', width_px: 1080, height_px: 1080, size_bytes: b.size_bytes ?? 0, duration_s: null,
-      created_at: new Date().toISOString(), created_by: req.user.user_id,
-      status: blocked ? 'BLOCKED' as const : 'PENDING_CHECK' as const,
-      status_reason: blocked ? 'A person is shown and no signed release is on file.' : 'Waiting for the media check to finish.',
-      rights: { source: b.source!, licence: b.licence!, expires_at: b.expires_at ?? null, people_shown: !!b.people_shown, consent_on_file: !!b.consent_on_file },
-      tags: b.tags ?? [], used_in: 0,
+    if (!body.name?.trim()) errs.push({ loc: ['body', 'name'], msg: 'must not be blank', type: 'value_error' });
+    if (!/^[0-9a-f]{64}$/.test(body.checksum_sha256 ?? '')) errs.push({ loc: ['body', 'checksum_sha256'], msg: 'String should match pattern', type: 'string_pattern_mismatch' });
+    if (!body.authorization) errs.push({ loc: ['body', 'authorization'], msg: 'Field required', type: 'missing' });
+    if (errs.length || !body.authorization || !body.name || !body.study_id || !body.mime_type || !body.checksum_sha256) return fieldsProblem(errs);
+    const auth = body.authorization;
+    const upload: MockMediaUpload = {
+      asset_id: crypto.randomUUID(), study_id: body.study_id, creative_id: body.creative_id ?? null, purpose: 'creative_media', status: 'PENDING_UPLOAD', reason: null,
+      name: body.name.trim(), mime_type: body.mime_type, size_bytes: body.size_bytes ?? 0, checksum_sha256: body.checksum_sha256,
+      width_px: null, height_px: null, scan: null,
+      authorization: {
+        identifiable_person: auth.identifiable_person, usage_authorization_ref: auth.usage_authorization_ref ?? null,
+        permitted_channels: auth.permitted_channels ?? [], expires_at: auth.expires_at ?? null, status: 'MISSING',
+      },
+      created_by: req.user.user_id, created_at: new Date().toISOString(), completed_at: null,
     };
-    ws(req).media.unshift(asset);
-    logActivity(req, 'uploaded', asset.name, '/marketing/media');
-    return json(201, { ...asset, preview_url: placeholderImage(1080, 1080, asset.name) });
+    uploads.unshift(upload);
+    mockServer.idempotency.set(`${req.tenantId}:upload:${key}`, { payload, id: upload.asset_id });
+    saveWorkspaces();
+    return json(201, uploadRead(upload, true));
+  },
+
+  'POST /assets/:id/upload-url': (req) => withMediaUpload(req, 'creative:write', (u) => {
+    if (u.status !== 'PENDING_UPLOAD' && u.status !== 'EXPIRED') return problem(409, 'UPLOAD_NOT_PENDING', 'This upload is no longer waiting for its file.', false, { status: u.status });
+    u.status = 'PENDING_UPLOAD';
+    saveWorkspaces();
+    return json(200, uploadRead(u, true));
+  }),
+
+  'POST /assets/:id/complete': (req) => withMediaUpload(req, 'creative:write', (u) => {
+    if (u.status === 'PENDING_UPLOAD' || u.status === 'EXPIRED') {
+      if (!simStored.has(u.asset_id)) return problem(409, 'UPLOAD_NOT_RECEIVED', 'The file has not been received yet. Upload it, then complete again.', true);
+      Object.assign(u, { status: 'QUARANTINED', completed_at: new Date().toISOString() });
+      saveWorkspaces();
+    }
+    return json(202, uploadRead(u));
+  }),
+
+  // Simulation: inspection moves one step on each look (held, then scanning, then ready).
+  'GET /assets/uploads/:id': (req) => withMediaUpload(req, 'creative:read', (u) => {
+    inspectStep(u);
+    return json(200, uploadRead(u));
+  }),
+
+  'GET /assets/uploads': (req) => {
+    const denied = needCap(req, 'creative:read');
+    if (denied) return denied;
+    const limit = Number(req.query.get('limit') ?? 20);
+    if (limit > 50) return tooBig();
+    const list = mediaUploads(req);
+    list.forEach(inspectStep);
+    return json(200, { items: list.slice(0, Math.max(1, limit)).map((u) => uploadRead(u)), next_cursor: null });
   },
 
   'DELETE /media/:id': (req) => {
@@ -1474,6 +1560,62 @@ function withPolicyUpload(req: MockRequest, fn: (u: NonNullable<MockWorkspace['p
   return u ? fn(u) : problem(404, 'NOT_FOUND', 'This upload does not exist.');
 }
 
+/* ---------- Picture uploads (NRC-18 on NRC-3) ---------- */
+
+/** As GET /assets/upload-limits answers on staging: PNG and JPEG, 20 MB. */
+const SIM_UPLOAD_LIMITS: Schemas['UploadLimits'] = { image_types: ['image/png', 'image/jpeg'], image_max_bytes: 20_971_520, upload_url_ttl_seconds: 600 };
+
+const mediaUploads = (req: MockRequest): MockMediaUpload[] => (ws(req).media_uploads ??= []);
+
+function withMediaUpload(req: MockRequest, cap: Capability, fn: (u: MockMediaUpload) => Response): Response {
+  const denied = needCap(req, cap);
+  if (denied) return denied;
+  const u = mediaUploads(req).find((x) => x.asset_id === req.params.id);
+  if (!u) return problem(404, 'NOT_FOUND', 'Upload not found.');
+  if (cap === 'creative:write' && u.created_by !== req.user.user_id) return problem(403, 'FORBIDDEN', 'Only the person who started this upload can do this.');
+  return fn(u);
+}
+
+/** As the API derives it on every read: expiry first, then the declaration, then the reference. */
+function authorizationStatus(a: MockMediaUpload['authorization']): Schemas['AuthorizationStatus'] {
+  if (a.expires_at && a.expires_at <= new Date().toISOString()) return 'EXPIRED';
+  if (a.identifiable_person === 'no') return 'NO_PERSON_DECLARED';
+  return a.usage_authorization_ref ? 'RECORDED' : 'MISSING';
+}
+
+/** The upload as the API sends it; the one-time address only while the file is awaited. */
+function uploadRead(u: MockMediaUpload, withTarget = false): Schemas['UploadRead'] {
+  return { ...u, authorization: { ...u.authorization, status: authorizationStatus(u.authorization) }, upload: withTarget ? simStorageTarget(u.asset_id) : null };
+}
+
+/**
+ * One step of the fake inspection. A file whose name contains "sim-reject" is
+ * refused as the malware scan would, so a refusal can be tried on purpose.
+ */
+function inspectStep(u: MockMediaUpload): void {
+  if (u.status === 'QUARANTINED') {
+    u.status = 'SCANNING';
+  } else if (u.status === 'SCANNING') {
+    const scan = { engine: 'simulator', simulated: true, scanned_at: new Date().toISOString() };
+    if (u.name.includes('sim-reject')) Object.assign(u, { status: 'REJECTED', scan, reason: { code: 'MALWARE_DETECTED', message: 'The malware scan flagged this file.', retryable: false } });
+    else Object.assign(u, { status: 'READY', scan, width_px: 1080, height_px: 1080 });
+  } else {
+    return;
+  }
+  saveWorkspaces();
+}
+
+/** READY uploads, which the library (GET /media) and GET /assets/{id} show. */
+const readyUploads = (req: MockRequest): MockMediaUpload[] => mediaUploads(req).filter((u) => u.status === 'READY');
+
+function uploadAsset(req: MockRequest, u: MockMediaUpload): MockAsset {
+  return {
+    tenant_id: req.tenantId ?? '', asset_id: u.asset_id, creative_id: u.creative_id, origin: 'uploaded', study_id: u.study_id, name: u.name,
+    authorization: uploadRead(u).authorization, mime_type: u.mime_type, width_px: u.width_px ?? 1080, height_px: u.height_px ?? 1080,
+    size_bytes: u.size_bytes, checksum_sha256: u.checksum_sha256, provider: null, model: null, created_at: u.completed_at ?? u.created_at,
+  };
+}
+
 function withPolicySource(req: MockRequest, fn: (s: MockPolicySource) => Response): Response {
   const denied = needPolicyReader(req);
   if (denied) return denied;
@@ -1546,17 +1688,34 @@ function needCap({ user, tenantId }: MockRequest, cap: Capability) {
 /** Stands in for a signed link that has expired: the browser cannot draw it. */
 const EXPIRED_IMAGE_LINK = 'data:image/png;base64,ZXhwaXJlZA==';
 
-/** Seeded images plus the placeholder pictures finished jobs made. */
+/** Seeded images, the placeholder pictures finished jobs made, and checked uploads. */
 function findAsset(req: MockRequest, assetId: string): MockAsset | undefined {
   const mine = (a: MockAsset) => a.asset_id === assetId && a.tenant_id === req.tenantId;
   return req.data.ASSETS.find(mine)
-    ?? [...mockServer.jobs().values()].filter((j) => Date.now() - j.started_ms >= JOB_DONE_MS).map((j) => j.asset).find(mine);
+    ?? [...mockServer.jobs().values()].filter(jobMadeImage).map((j) => j.asset).find(mine)
+    ?? readyUploads(req).map((u) => uploadAsset(req, u)).find(mine);
 }
 
 const JOB_DONE_MS = 3200;
+/** How long a stop request stays CANCEL_REQUESTED before the fake worker confirms it. */
+const JOB_CANCEL_MS = 1200;
+
+/** The job ran to the end without being stopped, so its placeholder picture exists. */
+const jobMadeImage = (j: MockJob): boolean => j.cancel_requested_ms === undefined && Date.now() - j.started_ms >= JOB_DONE_MS;
 
 function readJob(j: MockJob): Schemas['JobRead'] {
   const t = Date.now() - j.started_ms;
+  if (j.cancel_requested_ms !== undefined) {
+    const confirmed = Date.now() - j.cancel_requested_ms >= JOB_CANCEL_MS;
+    return {
+      job_id: j.job_id, kind: 'image_generation', creative_id: j.creative_id, creative_version: j.creative_version,
+      state: confirmed ? 'CANCELLED' : 'CANCEL_REQUESTED', stage: null, provider_request_id: `sim-${j.job_id.slice(8)}`,
+      failure_code: null, failure_message: null, result_asset_id: null,
+      created_at: new Date(j.started_ms).toISOString(),
+      updated_at: new Date(confirmed ? j.cancel_requested_ms + JOB_CANCEL_MS : j.cancel_requested_ms).toISOString(),
+      completed_at: confirmed ? new Date(j.cancel_requested_ms + JOB_CANCEL_MS).toISOString() : null,
+    };
+  }
   const [state, stage] = t < 600 ? (['QUEUED', null] as const)
     : t < 1500 ? (['RUNNING', 'submitting'] as const)
       : t < JOB_DONE_MS ? (['WAITING_PROVIDER', 'waiting_provider'] as const)
@@ -1779,6 +1938,8 @@ export const problem = (status: number, code: string, message: string, retryable
 
 function match(method: string, path: string): { handler: Handler; params: Record<string, string> } | null {
   const parts = path.split('/').filter(Boolean);
+  // A fixed segment beats a :param, so /assets/upload-limits is not read as /assets/:id.
+  let best: { handler: Handler; params: Record<string, string>; fixed: number } | null = null;
   for (const [key, handler] of Object.entries(ROUTES)) {
     const [m, pattern] = key.split(' ');
     if (m !== method) continue;
@@ -1786,10 +1947,11 @@ function match(method: string, path: string): { handler: Handler; params: Record
     if (segs.length !== parts.length) continue;
     const params: Record<string, string> = {};
     if (segs.every((s, i) => (s.startsWith(':') ? ((params[s.slice(1)] = decodeURIComponent(parts[i])), true) : s === parts[i]))) {
-      return { handler, params };
+      const fixed = segs.filter((s) => !s.startsWith(':')).length;
+      if (!best || fixed > best.fixed) best = { handler, params, fixed };
     }
   }
-  return null;
+  return best && { handler: best.handler, params: best.params };
 }
 
 export const mockFetch: typeof fetch = async (input, init) => {

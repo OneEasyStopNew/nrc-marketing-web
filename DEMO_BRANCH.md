@@ -19,6 +19,23 @@ never merge it. The real work goes to `main` through the normal feature branches
 | Edit a draft | **Add a rule**, **Edit**, **Add wording**; **New draft from version N** on any version | `POST .../rules`, `PATCH .../rules/{id}`, `POST .../wordings`, `POST /policy-bundles` |
 | Policy files | Rulebooks → **Policy files**: list, upload (PDF, text, Markdown up to 50 MB), clauses per file | `/policy-sources/uploads…`, `POST/GET /policy-sources`, `/clauses` |
 
+### Added on 30 Nov 2026
+
+| Screen | How | API |
+|---|---|---|
+| Upload a picture (NRC-18 on NRC-3) | Media → **Upload**: file (types and size from the server), study, "Can a person be identified in it?", release reference, channel, end date. Steps shown: reading, sending, checking | `GET /assets/upload-limits`, `POST /assets/uploads` (Idempotency-Key), PUT to `upload.url`, `POST /assets/{id}/complete`, polling `GET /assets/uploads/{id}`; `POST /assets/{id}/upload-url` when the address expired |
+| Uploads in progress | Media page, above the library: waiting, held, being checked, rejected with the server's reason | `GET /assets/uploads?limit=20` |
+| Uploaded file details | Open an upload in the library: release status, reference, channel, end date | `GET /media` (`authorization`) |
+| Stop a generation (NRC-21) | While an image is being made: **Stop generating**, confirm; "Stop requested" until the job reads CANCELLED | `POST /jobs/{id}/cancel`, then polling `GET /jobs/{id}` |
+| Validation and Create post | Draft list with a check panel on Validation; rows open by click or keyboard; form mistakes shown on their field | no new endpoints |
+
+Uploads need the media worker running (`python -m app.workers.media`). Job cancel is on the API's
+`main` (#25) but not on the API demo branch yet; there the Stop button reports that it could not
+stop the job, and the job finishes by itself. Removing a library file and video stay "in
+development" (no backend endpoint yet). Model choice (NRC-21) stays off: `/generation-models` is
+only in API PR #24, and its price fields (`estimated_usd_per_image`, `price_checked_at`,
+`price_is_fixed`) are not the ones this branch reads yet.
+
 Handled from the contract: per-rule `NEEDS_REVIEW`, 429 `VALIDATION_LIMIT_REACHED` (shown as a
 retryable message), `suggested_correction` on findings, 409 `POLICY_BUNDLE_STATE` and
 `POLICY_BUNDLE_HAS_ISSUES` (the issues are listed in the dialog), 412 on a stale revision.

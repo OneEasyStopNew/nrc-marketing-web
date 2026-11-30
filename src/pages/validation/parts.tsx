@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, type ReactNode, type ReactElement } from 'react';
 import { exhaustive } from '@/lib/exhaustive';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Heading, Text } from '@astryxdesign/core/Text';
@@ -75,6 +75,24 @@ function GateBadge({ outcome }: { outcome: Outcome | undefined }) {
   return <Badge variant="waiting">Needs review</Badge>;
 }
 
+/**
+ * The result of each area the contract defines. An area the run did not
+ * report shows "Not assessed", never green. `children` adds rows after them.
+ */
+export function GateChecks({ run, stale, children }: { run: ValidationRun; stale: boolean; children?: ReactNode }): ReactElement {
+  const done = !isInProgress(run.state);
+  const gateOutcome = (g: Gate) => run.gates.find((x) => x.gate === g)?.outcome;
+  return (
+    <List hasDividers density="compact" aria-label="Checks by area">
+      {GATES.map((g) => (
+        <ListItem key={g} label={GATE_LABEL[g]}
+          endContent={!done ? <Badge>Waiting</Badge> : stale ? <Badge variant="waiting">Out of date</Badge> : <GateBadge outcome={gateOutcome(g)} />} />
+      ))}
+      {children}
+    </List>
+  );
+}
+
 /* ---------- Summary ---------- */
 
 /**
@@ -89,7 +107,6 @@ export function RunSummary({ run, currentVersion, stale, policyName }: {
   /** Name of the tenant's active policy, shown when the run used that version. */
   policyName?: string;
 }): ReactElement {
-  const gateOutcome = (g: Gate) => run.gates.find((x) => x.gate === g)?.outcome;
   const done = !isInProgress(run.state);
   return (
     <VStack gap={4}>
@@ -115,14 +132,10 @@ export function RunSummary({ run, currentVersion, stale, policyName }: {
 
       <VStack gap={2}>
         <Heading level={3}>Checks</Heading>
-        <List hasDividers density="compact" aria-label="Checks by area">
-          {GATES.map((g) => (
-            <ListItem key={g} label={GATE_LABEL[g]}
-              endContent={!done ? <Badge>Waiting</Badge> : stale ? <Badge variant="waiting">Out of date</Badge> : <GateBadge outcome={gateOutcome(g)} />} />
-          ))}
+        <GateChecks run={run} stale={stale}>
           <ListItem label="Human approval" endContent={<Badge>Separate step</Badge>} />
           <ListItem label="Ready to publish" endContent={<Badge>Not decided here</Badge>} />
-        </List>
+        </GateChecks>
         <Text type="supporting" color="secondary">Validation is an automated check, not an approval. A reviewer approves separately.</Text>
       </VStack>
     </VStack>
@@ -201,6 +214,21 @@ export function regionWords(r: Region): string {
 type Filter = 'all' | 'blocking' | 'minor' | 'decision';
 
 export const findingKey = (i: number): string => `finding-${i}`;
+
+/**
+ * The finding chosen with "Show in text". Choosing one scrolls to its marked
+ * words and moves keyboard and screen-reader focus there.
+ */
+export function useSelectedFinding(): [number | null, (i: number) => void] {
+  const [selected, setSelected] = useState<number | null>(null);
+  useEffect(() => {
+    if (selected == null) return;
+    const el = document.getElementById(findingKey(selected));
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el?.focus({ preventScroll: true });
+  }, [selected]);
+  return [selected, setSelected];
+}
 
 /**
  * Findings as in the ComplianceCheck pattern: severity, the rule and its

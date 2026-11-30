@@ -108,7 +108,29 @@ export const jobsApi = {
     if (!isUuid(jobId)) throw new ApiError(404);
     return http.get(`/jobs/${encodeURIComponent(jobId)}`, JobReadChecked, { signal: withTimeout(JOB_READ_TIMEOUT_MS, signal) });
   },
+
+  /**
+   * Asks the backend to stop a job (NRC-6). It answers with the job, usually
+   * CANCEL_REQUESTED: the worker stops it and settles credits, so the job is
+   * polled until CANCELLED. Repeating it is harmless. Stopping the spinner is
+   * not cancelling: only this call is.
+   */
+  cancel: async (jobId: string, signal?: AbortSignal): Promise<Job> => {
+    if (!isUuid(jobId)) throw new ApiError(404);
+    return http.post(`/jobs/${encodeURIComponent(jobId)}/cancel`, JobReadChecked, undefined, { signal: withTimeout(JOB_READ_TIMEOUT_MS, signal) });
+  },
 };
+
+/** Still working and not yet asked to stop: the only states a Stop button is offered for. */
+export const isJobStoppable = (state: JobState): boolean => state === 'QUEUED' || state === 'RUNNING' || state === 'WAITING_PROVIDER';
+
+/** Why a stop request was not accepted, in plain words. */
+export function cancelProblem(e: ApiError): { title: string; detail?: string } {
+  if (e.code === 'JOB_NOT_CANCELLABLE') return { title: 'It finished before it could be stopped', detail: 'The result is shown on the page.' };
+  if (e.kind === 'not_implemented') return { title: 'Stopping is not available here', detail: 'This environment cannot stop a generation. It will finish by itself.' };
+  if (e.retryable) return { title: 'Could not stop it yet', detail: 'The job is busy. Try again in a moment.' };
+  return { title: 'Could not stop the generation', detail: e.message };
+}
 
 /** The steps a job goes through, as the backend reports them. Progress counts known steps only: no time estimate. */
 export const JOB_STEPS = ['Queued', 'Sending to the image service', 'Image service working', 'Saving the image', 'Image saved'] as const;
@@ -156,9 +178,9 @@ export function jobProgress(job: Pick<Job, 'state' | 'stage'>): JobProgress {
     case 'NEEDS_REVIEW':
       return { step: 2, label: 'A person is reviewing this generation' };
     case 'CANCEL_REQUESTED':
-      return { step: 0, label: 'Stopping' };
+      return { step: 0, label: 'Stop requested, waiting for confirmation' };
     case 'CANCELLED':
-      return { step: 0, label: 'Cancelled' };
+      return { step: 0, label: 'Stopped' };
     case 'FAILED':
       return { step: 0, label: 'Not made' };
     default:

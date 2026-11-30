@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { Asset } from '@/api/assets';
 import type { Creative, GenerationEligibility } from '@/api/creatives';
@@ -20,6 +20,10 @@ vi.mock('./ModelChoice', async (orig) => ({
 }));
 
 afterEach(cleanup);
+
+// jsdom has no modal dialogs; the Astryx AlertDialog behind Stop calls these.
+HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) { this.setAttribute('open', ''); };
+HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) { this.removeAttribute('open'); };
 
 // Test fixtures: the step reads only these fields; the rest of each type is irrelevant here.
 const CREATIVE = { id: 'sim-cr-0001', version: 3 } as unknown as Creative;
@@ -100,7 +104,30 @@ describe('GenerationStep', () => {
 
   it('shows a job being stopped as stopping', () => {
     render(<GenerationStep {...props({ job: job('CANCEL_REQUESTED'), active: true })} />);
-    expect(status().textContent).toBe('Image generation: Stopping');
+    expect(status().textContent).toBe('Image generation: Stop requested, waiting for confirmation');
+    expect(shown('Stop requested')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Stop generating/ })).toBeNull();
+  });
+
+  it('offers Stop while a job runs and asks before stopping', async () => {
+    const onStop = vi.fn(() => Promise.resolve());
+    render(<GenerationStep {...props({ job: job('RUNNING', { stage: 'submitting' }), active: true, canStop: true, onStop })} />);
+    fireEvent.click(screen.getByRole('button', { name: /Stop generating/ }));
+    expect(onStop).not.toHaveBeenCalled();
+    expect(screen.getByText(/Credits it has already used may not be returned/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: /Stop generating/ }).at(-1)!);
+    await waitFor(() => expect(onStop).toHaveBeenCalledOnce());
+  });
+
+  it('hides Stop from someone who may not generate', () => {
+    render(<GenerationStep {...props({ job: job('RUNNING'), active: true, canStop: true, canGenerate: false, onStop: () => Promise.resolve() })} />);
+    expect(screen.queryByRole('button', { name: /Stop generating/ })).toBeNull();
+  });
+
+  it('says a stopped job made no image', () => {
+    render(<GenerationStep {...props({ job: job('CANCELLED') })} />);
+    expect(shown('Stopped')).toBeTruthy();
+    expect(screen.getByText(/no image was saved/)).toBeTruthy();
   });
 
   it('says an unconfirmed job is being confirmed and keeps Generate off', () => {

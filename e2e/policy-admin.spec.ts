@@ -276,6 +276,31 @@ test('uploading a policy file runs the steps, then the clauses are read; no rule
   await expect(page.getByLabel('Clauses', { exact: true })).toContainText('[SYNTHETIC] Placeholder clause 1.1 read from');
 });
 
+test('an upload mistake is shown at the field it belongs to', async ({ page }) => {
+  await signInAt(page, '/marketing/rules/sources', 'policy-admin');
+  const card = page.getByLabel('Upload a policy file', { exact: true });
+  const title = card.getByRole('textbox', { name: /^Title/ });
+  const top = async (l: ReturnType<typeof card.getByText>) => (await l.boundingBox())?.y ?? NaN;
+
+  await card.getByRole('button', { name: 'Upload' }).click();
+  const noFile = seen(page, 'Choose a file.', { exact: true });
+  await expect(noFile).toBeVisible();
+  // Under the File field, so above the Title field.
+  expect(await top(noFile)).toBeLessThan(await top(title));
+
+  await card.locator('input[type="file"]').setInputFiles({ name: 'synthetic-guidance.txt', mimeType: 'text/plain', buffer: Buffer.from('[SYNTHETIC] test policy text') });
+  await expect(noFile).toHaveCount(0);
+  await card.getByRole('button', { name: 'Upload' }).click();
+  const noTitle = seen(page, 'Give the file a title.', { exact: true });
+  await expect(noTitle).toBeVisible();
+  await expect(title).toHaveAttribute('aria-invalid', 'true');
+  // Under the Title field, so above the fields that follow it.
+  expect(await top(noTitle)).toBeLessThan(await top(card.getByText('Synthetic test document', { exact: true })));
+
+  await title.fill('[SYNTHETIC] Title given');
+  await expect(noTitle).toHaveCount(0);
+});
+
 test('a file that is not PDF, text or Markdown is refused before sending', async ({ page }) => {
   await signInAt(page, '/marketing/rules/sources', 'policy-admin');
   const card = page.getByLabel('Upload a policy file', { exact: true });

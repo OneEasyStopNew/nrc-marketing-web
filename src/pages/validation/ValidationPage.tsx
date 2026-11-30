@@ -4,7 +4,7 @@ import { useNow } from '@/lib/useNow';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { VStack } from '@astryxdesign/core/Layout';
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
-import { Link, Route, Routes, useParams } from 'react-router-dom';
+import { Route, Routes, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { isPlaceholderImage, useAsset } from '@/api/assets';
@@ -26,7 +26,14 @@ import type { DraftSummary } from '@/api/workspace';
 import { Tabs } from '@/components/ui/Misc';
 import { useDrafts } from '@/pages/shared/queries';
 import { InDevelopment, QueryState, ReviewBadge, StatCard, ValidationBadge, relTime, useInDevelopment } from '@/pages/shared/ui';
-import { EvidenceText, FindingsList, findingKey, KIND_WORD, regionWords, RunSummary, Verdict } from './parts';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { Icon } from '@/components/ui/Icon';
+import { Drawer } from '@/components/ui/Overlay';
+import { EvidenceText, FindingsList, KIND_WORD, regionWords, RunSummary, useSelectedFinding, Verdict } from './parts';
+import { DraftCheckBody, type DraftCheck } from './DraftCheck';
+import { draftsFor, latestRunId, VALIDATION_FILTERS, type ValidationFilter } from './draftList';
+import { knownRuns } from './knownRuns';
+import { rowOpens } from './rowOpens';
 import { evidencePanel } from './evidence';
 import { PolicyEvidence } from './PolicyEvidence';
 import { useStartValidation, useValidationContext, useValidationRun } from './useValidation';
@@ -44,25 +51,22 @@ export default function ValidationPage(): ReactElement {
   );
 }
 
-const VALIDATION_FILTERS = [
-  { id: 'attention', label: 'Needs attention' },
-  { id: 'passed', label: 'Passed' },
-  { id: 'all', label: 'All drafts' },
-] as const;
-type ValidationFilter = (typeof VALIDATION_FILTERS)[number]['id'];
-const NEEDS_ATTENTION = new Set<DraftSummary['validation']>(['FAIL', 'NEEDS_REVIEW', 'STALE', 'NOT_RUN', 'RUNNING']);
-
 function Start() {
   const draftListInDev = useInDevelopment('draftList');
   // The backend has no draft list yet (config/inDevelopment.ts): do not call it.
   const drafts = useDrafts(!draftListInDev);
   const [filter, setFilter] = useState<ValidationFilter>('attention');
+  const [search, setSearch] = useState('');
+  /** The draft whose check is open in the side panel. */
+  const [openId, setOpenId] = useState<string | null>(null);
   const all = drafts.data ?? [];
-  const pick = (f: ValidationFilter) => all.filter((d) => f === 'all' || (f === 'passed' ? d.validation === 'PASS' : NEEDS_ATTENTION.has(d.validation)));
-  const rows = pick(filter);
+  const rows = draftsFor(all, filter, search);
+  const open = all.find((d) => d.id === openId);
   const n = (v: DraftSummary['validation']) => all.filter((d) => d.validation === v).length;
   const now = useNow();
   const columns = useMemo(() => validationColumns(now), [now]);
+  // The whole row opens the side panel: a click anywhere on it, or Enter or Space with the keyboard.
+  const plugins = useMemo(() => ({ open: rowOpens<DraftSummary>((d) => setOpenId(d.id)) }), []);
 
   if (draftListInDev) {
     return (
@@ -85,17 +89,89 @@ function Start() {
       <Card>
         <>
           <Tabs<ValidationFilter> value={filter} onChange={setFilter}
-            tabs={VALIDATION_FILTERS.map((f) => ({ id: f.id, label: f.label, count: pick(f.id).length }))} />
+            tabs={VALIDATION_FILTERS.map((f) => ({ id: f.id, label: f.label, count: draftsFor(all, f.id, search).length }))} />
         </>
+        <VStack width={400} maxWidth="100%">
+          <TextInput label="Search briefs" isLabelHidden type="search" placeholder="Search briefs" value={search} onChange={setSearch} hasClear
+            startIcon={<Icon name="search" />} />
+        </VStack>
         <QueryState query={drafts} what="your drafts">
           {() => rows.length
-            ? <><Table<DraftSummary> data={rows} columns={columns} idKey="id" hasHover /></>
-            : <EmptyState icon="shield" title={filter === 'attention' ? 'Nothing needs attention' : 'No drafts here'}
-                description="Open a saved draft in Create and choose Validate. Its results open here."
-                action={<Button variant="secondary" href="/marketing/create">Go to Create post</Button>} />}
+            ? <><Table<DraftSummary> data={rows} columns={columns} idKey="id" hasHover plugins={plugins} /></>
+            : search.trim()
+              ? <EmptyState icon="search" title="No drafts match" description="Try another search, or look in another tab." />
+              : <EmptyState icon="shield" title={filter === 'attention' ? 'Nothing needs attention' : 'No drafts here'}
+                  description="Open a saved draft in Create and choose Validate. Its results open here."
+                  action={<Button variant="secondary" href="/marketing/create">Go to Create post</Button>} />}
         </QueryState>
       </Card>
+      {open && <DraftCheckDrawer draft={open} now={now} onClose={() => setOpenId(null)} />}
     </VStack>
+  );
+}
+
+/**
+ * The side panel of the list: one draft's latest check, read without leaving
+ * the list. It reads the draft for its runs, then the newest run.
+ */
+function DraftCheckDrawer({ draft, now, onClose }: { draft: DraftSummary; now: number; onClose: () => void }) {
+  const { context } = useSession();
+  const { can } = useAuth();
+  const tenantId = context.tenant.tenant_id;
+  const creativeQuery = useQuery({
+    queryKey: ['creative-for-validation', tenantId, draft.id],
+    queryFn: ({ signal }) => creativesApi.get(draft.id, signal),
+    staleTime: 0,
+  });
+  const creative = creativeQuery.data?.creative;
+  const runId = creative ? latestRunId(creative, knownRuns(tenantId, creative.id)) : undefined;
+  const runQuery = useValidationRun(runId);
+  const r = runQuery.data;
+
+  // The exact text the run checked. A version's text never changes, so the version number identifies it.
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- `creative` is only the way to read that version
+  const textQuery = useQuery({
+    queryKey: ['creative-version-text', tenantId, draft.id, r?.creative_version],
+    // enabled guarantees creative and r are set when this runs.
+    queryFn: ({ signal }) => creativesApi.versionText(creative!, r!.creative_version, signal),
+    enabled: !!creative && !!r && r.input_kind !== 'image',
+    staleTime: Infinity,
+  });
+  const policy = useActivePolicy();
+  const { start, starting } = useStartValidation();
+
+  const failure = creativeQuery.error ?? runQuery.error;
+  const check: DraftCheck = failure
+    ? { kind: 'failed', message: isApiError(failure) ? failure.message : 'Try again in a moment.' }
+    : !creative ? { kind: 'loading' }
+      : !runId ? { kind: 'none' }
+        : !r || (r.input_kind !== 'image' && textQuery.isPending) ? { kind: 'loading' }
+          : {
+              kind: 'ready', run: r, stale: !r.is_current || r.creative_version !== creative.version,
+              text: r.input_kind === 'image' || !textQuery.data ? null : r.input_kind === 'text' ? textQuery.data.caption : textQuery.data.prompt,
+            };
+
+  const study = creative && context.studies.find((s) => s.study_id === creative.study_id);
+  const canValidate = can('validation:run') && study?.recruitment_status === 'recruiting';
+  const running = !!r && isInProgress(r.state);
+  const draftId = encodeURIComponent(draft.id);
+
+  return (
+    <Drawer open onClose={onClose} title="Compliance check" badge={<ValidationBadge value={draft.validation} />} width={480}
+      footer={(
+        <>
+          {runId && <Button variant="ghost" href={`/marketing/validation/${draftId}/${encodeURIComponent(runId)}`}>Open full results</Button>}
+          <Button variant="secondary" href={`/marketing/create/${draftId}`}>Edit brief</Button>
+          {canValidate && creative && !running && (
+            <Button variant="primary" loading={starting} onClick={() => void start(creative, r?.input_kind ?? 'brief', r?.asset_id)}>
+              {runId ? 'Check again' : 'Check now'}
+            </Button>
+          )}
+        </>
+      )}>
+      <DraftCheckBody draft={draft} check={check} now={now} ruleOf={ruleLookup(policy.data)}
+        onRetry={() => { void creativeQuery.refetch(); void runQuery.refetch(); }} />
+    </Drawer>
   );
 }
 
@@ -104,7 +180,8 @@ const validationColumns = (now: number): TableColumn<DraftSummary>[] => [
     key: 'prompt_preview', header: 'Brief', width: proportional(3, { minWidth: 240 }),
     renderCell: (d) => (
       <VStack gap={0.5}>
-        <Link to={`/marketing/create/${encodeURIComponent(d.id)}`}>{d.prompt_preview}</Link>
+        {/* Plain text, not a link: the row itself opens the side panel (rowOpens). */}
+        <Text type="body">{d.prompt_preview}</Text>
         <Text type="supporting" display="block">{d.study_title} · version {d.version} · {d.created_by}</Text>
       </VStack>
     ),
@@ -155,13 +232,7 @@ function Workspace() {
   const evidenceQuery = useValidationContext(runId, hasEvidence);
   const evidence = evidencePanel(evidenceQuery);
 
-  const [selected, setSelected] = useState<number | null>(null);
-  useEffect(() => {
-    if (selected == null) return;
-    const el = document.getElementById(findingKey(selected));
-    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    el?.focus({ preventScroll: true });
-  }, [selected]);
+  const [selected, setSelected] = useSelectedFinding();
 
   const { start, starting } = useStartValidation();
   const stale = !!r && !!creative && (!r.is_current || r.creative_version !== creative.version);

@@ -88,6 +88,8 @@ export interface MockJob {
   started_ms: number;
   /** The placeholder picture it ends with. */
   asset: MockAsset;
+  /** Epoch ms a stop was asked for (POST /jobs/{id}/cancel); the job then never finishes its picture. */
+  cancel_requested_ms?: number;
 }
 
 /** A client's own post (NRC-41, proposed contract in api/clientPosts.ts) plus what the API keeps internally. */
@@ -214,7 +216,12 @@ export interface MockWorkspace {
   policy_sources?: MockPolicySource[];
   /** Policy file uploads in progress or done. Filled by the fake API; not seeded. */
   policy_uploads?: Schemas['PolicyUploadRead'][];
+  /** Picture uploads (NRC-18 on NRC-3). Filled by the fake API; not seeded. */
+  media_uploads?: MockMediaUpload[];
 }
+
+/** A picture upload as the fake API keeps it: the upload address is made fresh on each answer. */
+export type MockMediaUpload = Omit<Schemas['UploadRead'], 'upload'>;
 
 export interface MockPolicySource {
   source: Schemas['PolicySourceRead'];

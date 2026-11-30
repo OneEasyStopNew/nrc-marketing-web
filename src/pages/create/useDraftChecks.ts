@@ -5,7 +5,7 @@ import { useSession } from '@/auth/AuthProvider';
 import { useAsset, useDraftExport, type Asset } from '@/api/assets';
 import { creativesApi, currentValidation, latestValidation, type Creative, type GenerationEligibility, type ValidationKind, type ValidationRunSummary } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
-import { isJobDone, isJobUnsettled, isUuid, jobKeys, jobsApi, newJobKey, type ImageChoice, type Job } from '@/api/jobs';
+import { cancelProblem, isJobDone, isJobStoppable, isJobUnsettled, isUuid, jobKeys, jobsApi, newJobKey, type ImageChoice, type Job } from '@/api/jobs';
 import { requestProblemOf, type RequestProblem } from '@/api/generationModels';
 import { isInProgress } from '@/api/validations';
 import { useToast } from '@/components/ui/Toast';
@@ -152,6 +152,11 @@ export interface Generation {
   /** Why the last start was refused, tied to the field it is about (422 GENERATION_REQUEST_INVALID). */
   requestProblem: RequestProblem | null;
   clearRequestProblem: () => void;
+  /** Asks the backend to stop the running job (NRC-21). Only offered while `canStop`. */
+  stop: () => Promise<void>;
+  stopping: boolean;
+  /** The job is still working and has not been asked to stop yet. */
+  canStop: boolean;
   assetId: string | null;
   asset: UseQueryResult<Asset>;
   /** True until it is known whether the current version has an image. */
@@ -176,6 +181,7 @@ export function useGeneration(creative: Creative | undefined): Generation {
   const [ref, setRef] = useState<JobRef | null>(() => (storeKey ? readJob(storeKey) : null));
   const [starting, setStarting] = useState(false);
   const [requestProblem, setRequestProblem] = useState<RequestProblem | null>(null);
+  const [stopping, setStopping] = useState(false);
   /** Same key while the same request is retried; a new one for a new generation. */
   const pending = useRef<PendingCommand | null>(null);
   // Set synchronously, so a second click in the same frame is ignored before React re-renders.
@@ -261,6 +267,26 @@ export function useGeneration(creative: Creative | undefined): Generation {
     }
   };
 
+  /**
+   * Asks the backend to stop the job. The answer (usually CANCEL_REQUESTED)
+   * replaces the cached job, and polling carries on until the backend confirms
+   * CANCELLED. A job that finished first is read again so its result shows.
+   */
+  const canStop = active && isJobStoppable(job.state);
+  const stop = async () => {
+    if (!jobId || !canStop || stopping) return;
+    setStopping(true);
+    try {
+      qc.setQueryData(jobKeys.detail(tenantId, jobId), await jobsApi.cancel(jobId));
+    } catch (e: unknown) {
+      const p = isApiError(e) ? cancelProblem(e) : { title: 'Could not stop the generation', detail: 'Try again in a moment.' };
+      toast(p.title, isApiError(e) && e.code === 'JOB_NOT_CANCELLABLE' ? 'info' : 'blocked', p.detail);
+      void jobQ.refetch();
+    } finally {
+      setStopping(false);
+    }
+  };
+
   return {
     /** The job for the current version, if this tab started one. */
     job: forCurrent ? job : undefined,
@@ -273,6 +299,9 @@ export function useGeneration(creative: Creative | undefined): Generation {
     start,
     requestProblem,
     clearRequestProblem: () => setRequestProblem(null),
+    stop,
+    stopping,
+    canStop,
     assetId,
     asset,
     /** True until it is known whether the current version has an image. */

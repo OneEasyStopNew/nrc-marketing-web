@@ -46,46 +46,31 @@ export type DraftSummary = Row<typeof DraftSummarySchema>;
 export const MediaStatus = z.enum(['AVAILABLE', 'PENDING_CHECK', 'BLOCKED', 'EXPIRED']);
 export type MediaStatus = z.infer<typeof MediaStatus>;
 
-const MediaAssetSchema = z.object({
-  asset_id: z.string(),
-  name: z.string(),
-  kind: z.enum(['image', 'video']),
-  origin: z.enum(['generated', 'uploaded', 'stock']),
-  mime_type: z.string(),
-  width_px: z.number().int(),
-  height_px: z.number().int(),
-  size_bytes: z.number().int(),
-  duration_s: z.number().nullable(),
-  created_at: isoDateTime,
-  created_by: z.string(),
-  status: MediaStatus,
-  /** Why it is blocked or pending, for the person who must act. */
-  status_reason: z.string().nullable(),
-  rights: z.object({
-    source: z.string(),
-    licence: z.string(),
-    expires_at: isoDateTime.nullable(),
-    people_shown: z.boolean(),
-    consent_on_file: z.boolean(),
-  }),
-  tags: z.array(z.string()),
-  used_in: z.number().int(),
-  /** Short-lived link to show the file; never stored. */
-  preview_url: z.string().nullable(),
-});
-export type MediaAsset = Row<typeof MediaAssetSchema>;
-
-export interface MediaUpload {
+/**
+ * A file in the simulation's own media list, kept only so the sim-only
+ * "Remove from library" route and seeded data still work. The real library is
+ * MediaItem from GET /media (api/assets.ts); uploads are in api/uploads.ts.
+ */
+export interface MediaAsset {
+  asset_id: string;
   name: string;
   kind: 'image' | 'video';
+  origin: 'generated' | 'uploaded' | 'stock';
   mime_type: string;
+  width_px: number;
+  height_px: number;
   size_bytes: number;
-  source: string;
-  licence: string;
-  expires_at: string | null;
-  people_shown: boolean;
-  consent_on_file: boolean;
+  duration_s: number | null;
+  created_at: string;
+  created_by: string;
+  status: MediaStatus;
+  /** Why it is blocked or pending, for the person who must act. */
+  status_reason: string | null;
+  rights: { source: string; licence: string; expires_at: string | null; people_shown: boolean; consent_on_file: boolean };
   tags: string[];
+  used_in: number;
+  /** Short-lived link to show the file; never stored. */
+  preview_url: string | null;
 }
 
 /* ---------- Approvals (NRC-12 / NRC-23 full scope) ---------- */
@@ -247,8 +232,7 @@ const NoContent = z.undefined();
 export interface WorkspaceApi {
   drafts(signal?: AbortSignal): Promise<DraftSummary[]>;
   activity(signal?: AbortSignal): Promise<ActivityItem[]>;
-  // The media list is GET /media in api/assets.ts (in the OpenAPI); upload and remove are still proposals.
-  uploadMedia(body: MediaUpload): Promise<MediaAsset>;
+  // The media list is GET /media in api/assets.ts and uploads are in api/uploads.ts (both in the OpenAPI); remove is still a proposal.
   archiveMedia(id: string): Promise<void>;
   approvals(signal?: AbortSignal): Promise<ApprovalRequest[]>;
   approval(id: string, signal?: AbortSignal): Promise<ApprovalRequest>;
@@ -273,7 +257,6 @@ export const workspaceApi: WorkspaceApi = {
   drafts: (signal) => http.get('/creatives', z.array(DraftSummarySchema), { signal }),
   activity: (signal) => http.get('/activity', z.array(ActivityItemSchema), { signal }),
 
-  uploadMedia: async (body) => (await requestWithMeta('POST', '/media', MediaAssetSchema, { body, idempotencyKey: newKey('media') })).data,
   archiveMedia: async (assetId) => { await http.del(`/media/${id(assetId)}`, NoContent); },
 
 

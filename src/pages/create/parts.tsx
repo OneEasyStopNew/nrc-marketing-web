@@ -11,7 +11,10 @@ import { Divider } from '@astryxdesign/core/Divider';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Link as AxLink } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { Overlay } from '@astryxdesign/core/Overlay';
 import { Section } from '@astryxdesign/core/Section';
+import { Skeleton } from '@astryxdesign/core/Skeleton';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { HStack, VStack, StackItem } from '@astryxdesign/core/Layout';
 import type { PostFormat, StudySnapshot } from '@/api/session';
 import type { Creative, Versioned } from '@/api/creatives';
@@ -107,7 +110,7 @@ export function RequiredWording({ texts }: { texts: string[] }): ReactElement | 
 /* ---------- Live preview ---------- */
 
 /** How the post reads, before any image exists. Always a draft for review. */
-export function PostPreview({ tenantName, caption, format, image, full }: {
+export function PostPreview({ tenantName, caption, format, image, full, generating }: {
   tenantName: string;
   caption: string;
   format?: PostFormat;
@@ -115,8 +118,46 @@ export function PostPreview({ tenantName, caption, format, image, full }: {
   image?: { assetId: string; alt: string; provenance?: boolean };
   /** Final preview: the caption is never shortened. */
   full?: boolean;
+  /** An image job is running: the picture area is dimmed and shows a spinning circle until it ends. */
+  generating?: boolean;
 }): ReactElement {
   const ratio = format ? format.width_px / format.height_px : 1;
+  if (generating) {
+    // While a job runs an earlier image is not its result, so the area shows a dimmed placeholder instead.
+    return (
+      <PreviewCard tenantName={tenantName} caption={caption} format={format}>
+        <Overlay scrim="dark" position="fill" align="center"
+          content={<Spinner size="xl" shade="onMedia" label={image ? 'Generating a new image' : 'Generating the image'} />}>
+          <AspectRatio ratio={ratio} fit="cover"><Skeleton radius="none" /></AspectRatio>
+        </Overlay>
+      </PreviewCard>
+    );
+  }
+  return (
+    <PreviewCard tenantName={tenantName} caption={caption} format={format}>
+      {image
+        ? <GeneratedImagePreview assetId={image.assetId} alt={image.alt} ratio={ratio} provenance={image.provenance} />
+        : (
+          <AspectRatio ratio={ratio} fit="cover">
+            <Center axis="both" height="100%" padding={6}>
+              <VStack gap={2} hAlign="center">
+                <Icon name="img" size={24} color="secondary" />
+                <Text type="supporting" color="secondary" justify="center">{full ? 'No image yet. The image is generated after the brief passes validation.' : 'The image is generated from the brief after it passes validation.'}</Text>
+              </VStack>
+            </Center>
+          </AspectRatio>
+        )}
+    </PreviewCard>
+  );
+}
+
+/** The post card around the preview: who posts it, the format and the caption, then the picture area. */
+function PreviewCard({ tenantName, caption, format, children }: {
+  tenantName: string;
+  caption: string;
+  format?: PostFormat;
+  children: ReactNode;
+}): ReactElement {
   return (
     <AxCard padding={0} data-card="">
       <Section variant="transparent" padding={4}>
@@ -138,18 +179,7 @@ export function PostPreview({ tenantName, caption, format, image, full }: {
           </Text>
         </VStack>
       </Section>
-      {image
-        ? <GeneratedImagePreview assetId={image.assetId} alt={image.alt} ratio={ratio} provenance={image.provenance} />
-        : (
-          <AspectRatio ratio={ratio} fit="cover">
-            <Center axis="both" height="100%" padding={6}>
-              <VStack gap={2} hAlign="center">
-                <Icon name="img" size={24} color="secondary" />
-                <Text type="supporting" color="secondary" justify="center">{full ? 'No image yet. The image is generated after the brief passes validation.' : 'The image is generated from the brief after it passes validation.'}</Text>
-              </VStack>
-            </Center>
-          </AspectRatio>
-        )}
+      {children}
     </AxCard>
   );
 }

@@ -80,6 +80,12 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await page.waitForTimeout(400); // let the dialog finish fading in before checking contrast
   } },
   { name: 'validation-start', open: (page) => signInAt(page, '/marketing/validation', 'creator') },
+  { name: 'validation-panel', open: async (page) => {
+    await signInAt(page, '/marketing/validation', 'creator');
+    await page.getByRole('row').filter({ hasText: 'Placeholder brief: a guaranteed result for everyone who joins.' }).click();
+    await page.getByRole('dialog', { name: 'Compliance check' }).getByRole('heading', { name: '1 finding' }).waitFor();
+    await page.waitForTimeout(400); // let the panel finish sliding in before checking contrast
+  } },
   { name: 'validation-pass', open: (page) => signInAt(page, '/marketing/validation/sim-cr-0001/sim-run-0003', 'creator') },
   { name: 'validation-fail', open: async (page) => {
     await signInAt(page, '/marketing/create/sim-cr-0001', 'creator');

@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from 'react';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
@@ -23,7 +24,7 @@ import { EMPTY_CHOICE, ModelChoice, choiceToRequest, useGenerationModels } from 
  * a passed badge from an earlier version never enables it. Generation
  * finishing says nothing about validation or approval of the image.
  */
-export function GenerationStep({ creative, editing, canGenerate, eligibility, job, active, unsettled, pollingStopped, checking, onCheckAgain, starting, onGenerate, image, requestProblem, onChoiceChange }: {
+export function GenerationStep({ creative, editing, canGenerate, eligibility, job, active, unsettled, pollingStopped, checking, onCheckAgain, starting, onGenerate, image, requestProblem, onChoiceChange, canStop = false, stopping = false, onStop }: {
   creative: Creative;
   /** Unsaved or saving edits: the saved version is about to change. */
   editing: boolean;
@@ -46,7 +47,13 @@ export function GenerationStep({ creative, editing, canGenerate, eligibility, jo
   /** Why the last start was refused, for the field it is about. */
   requestProblem?: RequestProblem | null;
   onChoiceChange?: () => void;
+  /** The running job may be stopped (NRC-21): it is working and was not asked to stop yet. */
+  canStop?: boolean;
+  stopping?: boolean;
+  /** Asks the backend to stop the job; the page then follows it until the backend confirms. */
+  onStop?: () => Promise<void>;
 }): ReactElement {
+  const [confirmStop, setConfirmStop] = useState(false);
   const modelChoice = !useInDevelopment('modelChoice');
   const models = useGenerationModels(modelChoice);
   const [choice, setChoice] = useState(EMPTY_CHOICE);
@@ -92,7 +99,22 @@ export function GenerationStep({ creative, editing, canGenerate, eligibility, jo
           <ProgressBar value={progress.step} max={JOB_STEPS.length - 1} label={progress.label}
             valueLabel={`Step ${progress.step + 1} of ${JOB_STEPS.length}`} ariaLabel="Image generation progress" />
           <Text type="supporting" color="secondary">You can keep this page open or come back; the job continues.</Text>
+          {canGenerate && canStop && onStop && (
+            <HStack>
+              <Button variant="danger-outline" size="sm" icon="x" loading={stopping} onClick={() => setConfirmStop(true)}>Stop generating</Button>
+            </HStack>
+          )}
         </VStack>
+      )}
+      <AlertDialog isOpen={confirmStop} onOpenChange={setConfirmStop} title="Stop generating this image?"
+        description="The image service is asked to stop. Credits it has already used may not be returned. Your draft and its brief are kept."
+        actionLabel="Stop generating" cancelLabel="Keep generating" isActionLoading={stopping}
+        onAction={async () => { await onStop?.(); setConfirmStop(false); }} />
+
+      {job?.state === 'CANCEL_REQUESTED' && (
+        <Alert tone="waiting" title="Stop requested">
+          Waiting for the image service to confirm that it stopped. If the image was already finished, it is shown here instead.
+        </Alert>
       )}
 
       {pollingStopped && (
@@ -118,7 +140,7 @@ export function GenerationStep({ creative, editing, canGenerate, eligibility, jo
           Job reference <Text type="code">{job.job_id}</Text>.
         </Alert>
       )}
-      {!active && job?.state === 'CANCELLED' && <Alert tone="info">Generation was cancelled. No image was made.</Alert>}
+      {!active && job?.state === 'CANCELLED' && <Alert tone="info" title="Stopped">The generation was stopped and no image was saved. You can generate again when you are ready.</Alert>}
 
       {!active && !unsettled && <Text type="body" color="secondary">{image && eligible ? 'Editing the brief does not change this image. Generate again if it should match a new brief.' : why}</Text>}
 
