@@ -105,6 +105,17 @@ describe('stopping a job', () => {
   });
 });
 
+describe('step details', () => {
+  it('says what the server does in every stage and state, without a time estimate', () => {
+    const states: JobState[] = ['QUEUED', 'RUNNING', 'WAITING_PROVIDER', 'SUCCEEDED', 'FAILED', 'CANCEL_REQUESTED', 'CANCELLED', 'UNKNOWN', 'NEEDS_REVIEW'];
+    const all = [...JOB_STAGES.map((stage) => jobProgress({ state: 'RUNNING', stage })), ...states.map((state) => jobProgress({ state, stage: null }))];
+    for (const p of all) {
+      expect(p.detail.trim()).not.toBe('');
+      expect(p.detail).not.toMatch(/\d+\s*(s|sec|second|minute)/i);
+    }
+  });
+});
+
 describe('isJobStage', () => {
   it('accepts only the backend JobStage values', () => {
     expect(isJobStage('fetching_output')).toBe(true);

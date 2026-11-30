@@ -1,4 +1,7 @@
-import type { ReactNode, ReactElement } from 'react';
+import { useState, type ReactNode, type ReactElement } from 'react';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Stack } from '@astryxdesign/core/Stack';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { exhaustive } from '@/lib/exhaustive';
 import { ChannelLabel } from '@/components/ui/PlatformLogo';
 import { Heading, Text } from '@astryxdesign/core/Text';
@@ -11,9 +14,7 @@ import { Divider } from '@astryxdesign/core/Divider';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Link as AxLink } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { Overlay } from '@astryxdesign/core/Overlay';
 import { Section } from '@astryxdesign/core/Section';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { HStack, VStack, StackItem } from '@astryxdesign/core/Layout';
 import type { PostFormat, StudySnapshot } from '@/api/session';
@@ -22,7 +23,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardFoot, CardHead } from '@/components/ui/Card';
 import { GeneratedImagePreview } from '@/components/media/GeneratedImagePreview';
-import { Icon } from '@/components/ui/Icon';
+import { Icon, type IconName } from '@/components/ui/Icon';
 import { Modal } from '@/components/ui/Overlay';
 import { fmtDateTime } from '@/lib/utils';
 import type { SaveState } from './useDraftEditor';
@@ -42,14 +43,23 @@ export const formatKey = (f: Pick<PostFormat, 'channel' | 'post_format'>): strin
 
 /* ---------- Step section (from the NRC Connect "Create post" studio) ---------- */
 
-export function Step({ n, title, hint, children }: { n: number; title: string; hint?: ReactNode; children: ReactNode }): ReactElement {
+export function Step({ n, icon, title, hint, aside, children }: {
+  n: number;
+  /** Shown in place of the step number; the number is still read out as "Step n". */
+  icon: IconName;
+  title: string; hint?: ReactNode;
+  /** Shown at the right end of the step's heading row, such as a status badge. */
+  aside?: ReactNode;
+  children: ReactNode;
+}): ReactElement {
   return (
     <VStack gap={3}>
       {n > 1 && <Divider />}
       <HStack gap={2} vAlign="center" wrap="wrap">
-        <Badge>{n}</Badge>
+        <Icon name={icon} size={20} title={`Step ${n}`} />
         <Heading level={2}>{title}</Heading>
         {hint && <Text type="supporting" color="secondary">{hint}</Text>}
+        {aside && <><StackItem size="fill">{null}</StackItem>{aside}</>}
       </HStack>
       {children}
     </VStack>
@@ -58,12 +68,23 @@ export function Step({ n, title, hint, children }: { n: number; title: string; h
 
 /* ---------- Approved study facts (read-only) ---------- */
 
-/** Shown exactly as received from the study snapshot; never editable. */
+/**
+ * Shown exactly as received from the study snapshot; never editable. One line
+ * always shows the status and the key facts; the full facts open below it and
+ * start open, because the writer needs them while writing the brief.
+ */
 export function StudyFacts({ study }: { study: StudySnapshot }): ReactElement {
+  const [open, setOpen] = useState(true);
+  const narrow = useMediaQuery('(max-width: 640px)');
   const f = study.facts;
   const ages = f.min_age != null || f.max_age != null
     ? `${f.min_age ?? 'Any'} to ${f.max_age ?? 'any'} years`
     : null;
+  const summary = [
+    f.min_age != null || f.max_age != null ? `Ages ${f.min_age ?? 'any'} to ${f.max_age ?? 'any'}` : null,
+    f.sites.length ? f.sites.join(', ') : null,
+  ].filter(Boolean).join(' · ');
+  const recruiting = study.recruitment_status === 'recruiting';
   const rows: [string, ReactNode][] = [
     ['Condition', f.condition],
     ['Who can take part', f.eligibility_summary],
@@ -76,24 +97,47 @@ export function StudyFacts({ study }: { study: StudySnapshot }): ReactElement {
     ...(f.contact_url ? [['Contact', <AxLink href={f.contact_url} target="_blank">{f.contact_url}</AxLink>] as [string, ReactNode]] : []),
   ];
   return (
-    <>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Icon name="lock" color="secondary" />
-          <Text type="body" weight="semibold">Approved study facts</Text>
-          <Text type="supporting" color="secondary">Read-only</Text>
-          <StackItem size="fill">{null}</StackItem>
-          {study.is_synthetic && <Badge variant="waiting">Synthetic staging study</Badge>}
-          {study.recruitment_status === 'recruiting' ? <Badge variant="done">Recruiting</Badge> : <Badge>Closed</Badge>}
-        </HStack>
-        <MetadataList>
-          {rows.map(([k, v]) => <MetadataListItem key={k} label={k}>{v}</MetadataListItem>)}
-        </MetadataList>
-        <Text type="supporting" color="secondary">
-          Approved by {study.approved_by} on {fmtDateTime(study.approved_at)} · snapshot {study.snapshot_id} v{study.version}
-        </Text>
-      </VStack>
-    </>
+    <AxCard padding={0}>
+      {/* One line on wide screens, with the button at the end; on a phone the button sits under the facts line. */}
+      <Stack direction={narrow ? 'vertical' : 'horizontal'} gap={narrow ? 2 : 3} vAlign={narrow ? undefined : 'center'}
+        hAlign={narrow ? 'start' : undefined} paddingInline={3} paddingBlock={2}>
+        <StackItem size={narrow ? undefined : 'fill'}>
+          <HStack gap={3} vAlign="center" wrap="wrap">
+            <HStack gap={1.5} vAlign="center">
+              <Icon name="lock" title="Read-only" />
+              <Text type="body" weight="semibold">Approved facts</Text>
+            </HStack>
+            <HStack gap={1.5} vAlign="center">
+              <StatusDot variant={recruiting ? 'success' : 'neutral'} label="Recruitment status" />
+              <Text type="body" weight="medium">{recruiting ? 'Recruiting' : 'Closed'}</Text>
+            </HStack>
+            {summary && <Text type="body" color="secondary">{summary}</Text>}
+          </HStack>
+        </StackItem>
+        <StackItem>
+          <Button variant="secondary" size="sm" endIcon={open ? 'chev-up' : 'chev'} aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}>
+            {open ? 'Hide facts' : 'Show facts'}
+          </Button>
+        </StackItem>
+      </Stack>
+      {open && (
+        <Section variant="muted" dividers={['top']} paddingInline={3} paddingBlock={4}>
+          <VStack gap={4}>
+            <MetadataList>
+              {rows.map(([k, v]) => <MetadataListItem key={k} label={k}>{v}</MetadataListItem>)}
+            </MetadataList>
+            <HStack gap={3} vAlign="center" wrap="wrap">
+              <Text type="supporting" color="secondary">
+                Approved by <Text type="code" size="sm">{study.approved_by}</Text> on {fmtDateTime(study.approved_at)} · snapshot <Text type="code" size="sm">{`${study.snapshot_id} v${study.version}`}</Text>
+              </Text>
+              <StackItem size="fill">{null}</StackItem>
+              {study.is_synthetic && <Badge variant="waiting">Synthetic staging study</Badge>}
+            </HStack>
+          </VStack>
+        </Section>
+      )}
+    </AxCard>
   );
 }
 
@@ -110,7 +154,7 @@ export function RequiredWording({ texts }: { texts: string[] }): ReactElement | 
 /* ---------- Live preview ---------- */
 
 /** How the post reads, before any image exists. Always a draft for review. */
-export function PostPreview({ tenantName, caption, format, image, full, generating }: {
+export function PostPreview({ tenantName, caption, format, image, full }: {
   tenantName: string;
   caption: string;
   format?: PostFormat;
@@ -118,21 +162,8 @@ export function PostPreview({ tenantName, caption, format, image, full, generati
   image?: { assetId: string; alt: string; provenance?: boolean };
   /** Final preview: the caption is never shortened. */
   full?: boolean;
-  /** An image job is running: the picture area is dimmed and shows a spinning circle until it ends. */
-  generating?: boolean;
 }): ReactElement {
   const ratio = format ? format.width_px / format.height_px : 1;
-  if (generating) {
-    // While a job runs an earlier image is not its result, so the area shows a dimmed placeholder instead.
-    return (
-      <PreviewCard tenantName={tenantName} caption={caption} format={format}>
-        <Overlay scrim="dark" position="fill" align="center"
-          content={<Spinner size="xl" shade="onMedia" label={image ? 'Generating a new image' : 'Generating the image'} />}>
-          <AspectRatio ratio={ratio} fit="cover"><Skeleton radius="none" /></AspectRatio>
-        </Overlay>
-      </PreviewCard>
-    );
-  }
   return (
     <PreviewCard tenantName={tenantName} caption={caption} format={format}>
       {image
@@ -206,19 +237,137 @@ export function SaveStatus({ state, version }: { state: SaveState; version?: num
 
 interface CheckAction { onClick: () => void; busy: boolean; disabled?: boolean }
 
+/** The one "Validate version" action (NRC-7 one click), when it replaces the separate buttons. */
+export interface OneClickValidate extends CheckAction {
+  /** What this version has to check: the brief always, the caption when written, the image when made. */
+  given: CheckView['kind'][];
+  /** The results page of the last one-click check of this version, when this tab knows it. */
+  resultsHref?: string;
+}
+
+/**
+ * One line of the checklist (Validation 6 design): the mark first, the part's
+ * name, and the result in words at the end. Grey until its check has a result
+ * for this version; then a green tick (passed), a red cross (failed) or an
+ * orange mark (a person must decide). The word says the same as the mark, so
+ * the state never rests on colour alone. The name and the result are in italics, as in
+ * the design: Astryx Text has no italic option, so the plain HTML <i> carries it.
+ */
+function CheckLine({ check }: { check: CheckView }): ReactElement {
+  const [mark, word, settled] = ((): [ReactNode, string, boolean] => {
+    if (check.inProgress) return [<Spinner size="md" aria-label={`${check.label}: checking`} />, 'Checking', true];
+    if (check.text === 'Out of date') return [<Icon name="check-circle" color="disabled" />, 'Out of date', false];
+    switch (check.variant) {
+      case 'done': return [<Icon name="check-circle" color="success" />, 'Passed', true];
+      case 'blocked': return [<Icon name="x-circle" color="error" />, check.text, true];
+      case 'waiting': return [<Icon name="alert-circle" color="warning" />, check.text, true];
+      default: return [<Icon name="check-circle" color="disabled" />, 'Not run yet', false];
+    }
+  })();
+  return (
+    <VStack gap={0.5}>
+      <HStack gap={2} vAlign="center">
+        {mark}
+        <StackItem size="fill">
+          <Text type="body" color={settled ? 'primary' : 'secondary'}><i>{check.label}</i></Text>
+        </StackItem>
+        <Text type="body" color="secondary"><i>{word}</i></Text>
+      </HStack>
+      {/* An out-of-date line says why, such as which version was last validated. */}
+      {word === 'Out of date' && check.note && <Text type="supporting" color="secondary">{check.note}</Text>}
+    </VStack>
+  );
+}
+
+const GENERATION_DOT: Record<CheckView['variant'], 'success' | 'warning' | 'error' | 'accent' | 'neutral'> = {
+  done: 'success', waiting: 'warning', blocked: 'error', brand: 'accent', neutral: 'neutral',
+};
+
+/** A plain label and value row of the one-button card: the label grey, the value in words. */
+function PlainRow({ label, note, children }: { label: string; note?: string; children: ReactNode }): ReactElement {
+  return (
+    <VStack gap={1}>
+      <HStack gap={2} hAlign="between" vAlign="center">
+        <Text type="body" color="secondary">{label}</Text>
+        {children}
+      </HStack>
+      {note && <Text type="supporting" color="secondary">{note}</Text>}
+    </VStack>
+  );
+}
+
+/**
+ * The card with one "Validate version" (NRC-7 one click), laid out as the
+ * "Validation 6 — Plain, two columns" design: status and generation, a
+ * divider, one line per part the version has, then the button with
+ * "View results" beside it.
+ */
+function OneClickReadiness({ creative, editing, checks, generation, oneClick }: {
+  creative: Creative;
+  editing: boolean;
+  checks: CheckView[];
+  generation: { variant: CheckView['variant']; text: string; note?: string };
+  oneClick: OneClickValidate;
+}): ReactElement {
+  const link = (c: CheckView) => `/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(c.runId!)}`;
+  return (
+    <Card>
+      <CardHead title="Validation and generation" />
+      <VStack gap={2}>
+        <PlainRow label="Status"><Text type="body" weight="medium"><i>Draft for review</i></Text></PlainRow>
+        {/* The note says why generation waits; when it is allowed, the green dot is enough. */}
+        <PlainRow label="Generation" note={generation.variant === 'done' ? undefined : generation.note}>
+          <HStack gap={1.5} vAlign="center">
+            <StatusDot variant={GENERATION_DOT[generation.variant]} label="Generation" />
+            <Text type="body" weight="medium"><i>{generation.text}</i></Text>
+          </HStack>
+        </PlainRow>
+      </VStack>
+      <Divider />
+      <section aria-label={`Checks for version ${creative.version}`}>
+        <VStack gap={3}>
+          {checks.filter((c) => oneClick.given.includes(c.kind)).map((c) => <CheckLine key={c.kind} check={c} />)}
+        </VStack>
+      </section>
+      <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
+        <Button variant="primary" icon="shield" disabled={!!oneClick.disabled || editing || checks.some((c) => c.inProgress)}
+          loading={oneClick.busy} onClick={oneClick.onClick}>
+          Validate version {creative.version}
+        </Button>
+        <HStack gap={3} vAlign="center" wrap="wrap">
+          {oneClick.resultsHref
+            ? <AxLink href={oneClick.resultsHref}>View results</AxLink>
+            // No one-click check known in this tab: link each run the draft knows.
+            : checks.filter((c) => c.runId).map((c) => (
+              <AxLink key={c.kind} href={link(c)}>
+                {c.kind === 'brief' ? (c.inProgress ? 'Follow the running check' : 'View results') : `${c.label} results`}
+              </AxLink>
+            ))}
+        </HStack>
+      </HStack>
+      <Text type="supporting" color="secondary">
+        {editing ? 'Changes save first; then validate the new version.' : 'Validation is an automated check, not an approval.'}
+      </Text>
+    </Card>
+  );
+}
+
 /**
  * What is known about the current version: the brief, caption and image
  * checks, and whether the server allows generating the image. Local edits make
  * every result out of date at once.
  */
-export function ReadinessCard({ creative, editing, checks, generation, actions }: {
+export function ReadinessCard({ creative, editing, checks, generation, actions, oneClick }: {
   creative: Creative;
   editing: boolean;
   checks: CheckView[];
   generation: { variant: CheckView['variant']; text: string; note?: string };
   /** Present for a check when this user may run it on this draft now. */
   actions: Partial<Record<CheckView['kind'], CheckAction>>;
+  /** One button for every check (NRC-7 one click). When given, it replaces the separate buttons and links. */
+  oneClick?: OneClickValidate;
 }): ReactElement {
+  if (oneClick) return <OneClickReadiness creative={creative} editing={editing} checks={checks} generation={generation} oneClick={oneClick} />;
   const brief = checks.find((c) => c.kind === 'brief');
   const link = (c: CheckView) => `/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(c.runId!)}`;
   return (

@@ -119,7 +119,14 @@ export function useDraftChecks(creative: Creative | undefined, editing: boolean,
 
 const jobKey = (tenantId: string, creativeId: string) => `nrc.job.${tenantId}.${creativeId}`;
 // The stored id goes into a path, so it must be a UUID like the API issues (JS-58).
-const JobRefSchema = z.object({ job_id: z.string().refine(isUuid), version: z.number().int() });
+// Also what the job was started with, for the step header: the model id and whether words go in the
+// picture. Never the words themselves: they stay out of browser storage.
+const JobRefSchema = z.object({
+  job_id: z.string().refine(isUuid),
+  version: z.number().int(),
+  model: z.string().max(100).optional(),
+  text: z.boolean().optional(),
+});
 type JobRef = z.infer<typeof JobRefSchema>;
 
 /** The job this tab started for a draft, if a valid one is stored (JS-14, JS-59). */
@@ -136,6 +143,8 @@ const readJob = (k: string): JobRef | null => {
 export interface Generation {
   /** The job for the current version, if this tab started one. */
   job: Job | undefined;
+  /** What that job was started with, when model choice was used: the model id and whether words go in the picture. */
+  startedWith: { model: string; text: boolean } | null;
   /** The job is still working (queued, running, waiting on the provider, stopping). */
   active: boolean;
   /** The job waits on reconciliation or a person (UNKNOWN, NEEDS_REVIEW): Generate stays off. */
@@ -245,7 +254,7 @@ export function useGeneration(creative: Creative | undefined): Generation {
       const accepted = await jobsApi.startImage(creative.id, creative.version, command.key, ctrl.signal, choice);
       if (ctrl.signal.aborted) return;
       pending.current = null;
-      const next = { job_id: accepted.job_id, version: creative.version };
+      const next: JobRef = { job_id: accepted.job_id, version: creative.version, ...(choice?.model ? { model: choice.model, text: choice.image_text != null } : {}) };
       try {
         sessionStorage.setItem(storeKey, JSON.stringify(next));
       } catch {
@@ -290,6 +299,7 @@ export function useGeneration(creative: Creative | undefined): Generation {
   return {
     /** The job for the current version, if this tab started one. */
     job: forCurrent ? job : undefined,
+    startedWith: forCurrent && ref?.model ? { model: ref.model, text: !!ref.text } : null,
     active,
     unsettled,
     pollingStopped,

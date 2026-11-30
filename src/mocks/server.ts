@@ -1,4 +1,4 @@
-import type { MockAiFix, MockClientCheck, MockClientMedia, MockClientPost, MockCreative, MockJob, MockValidationRun, MockWorkspace } from './types';
+import type { MockAiFix, MockClientCheck, MockClientMedia, MockClientPost, MockCreative, MockJob, MockTextSet, MockValidationRun, MockWorkspace } from './types';
 
 /**
  * In-memory state of the pretend authorization server and API, shared by the
@@ -69,6 +69,21 @@ export const mockServer = {
     try { sessionStorage.setItem(RUNS_KEY, JSON.stringify([...runs.values()])); } catch { /* storage blocked */ }
   },
 
+  /** One-click text checks by id (NRC-7 text sets), kept across reloads like runs. */
+  textSets(): Map<string, MockTextSet> {
+    if (!textSets) {
+      let stored: MockTextSet[] | null = null;
+      // Written only by saveTextSets() in this tab (simulation, development only).
+      try { stored = JSON.parse(sessionStorage.getItem(TEXT_SETS_KEY) ?? 'null') as MockTextSet[] | null; } catch { /* start empty */ }
+      textSets = new Map((stored ?? []).map((t) => [t.text_set_id, t]));
+    }
+    return textSets;
+  },
+  saveTextSets(): void {
+    if (!textSets) return;
+    try { sessionStorage.setItem(TEXT_SETS_KEY, JSON.stringify([...textSets.values()])); } catch { /* storage blocked */ }
+  },
+
   /** Generation jobs by id, kept across reloads so a reload follows the same job. */
   jobs(): Map<string, MockJob> {
     if (!jobs) {
@@ -135,3 +150,5 @@ let workspaces: Record<string, MockWorkspace> | null = null;
 let creatives: Map<string, MockCreative> | null = null;
 let runs: Map<string, MockValidationRun> | null = null;
 let jobs: Map<string, MockJob> | null = null;
+let textSets: Map<string, MockTextSet> | null = null;
+const TEXT_SETS_KEY = 'nrc.sim.text-sets';

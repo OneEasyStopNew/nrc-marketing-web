@@ -40,23 +40,25 @@ export function SeverityBadge({ severity }: { severity: Severity }): ReactElemen
   return <Badge variant={SEVERITY[severity].variant}>{SEVERITY[severity].label}</Badge>;
 }
 
-/** Execution state: is the run still working, did it finish, did it break. Never the policy result. */
+/** Execution state in a word, with its tone: is the run still working, did it finish, did it break. Never the policy result. */
+export function executionWord(state: ExecutionState): [BadgeVariant, string] {
+  switch (state) {
+    case 'QUEUED': return ['neutral', 'Queued'];
+    case 'RUNNING': return ['brand', 'Checking'];
+    case 'WAITING_PROVIDER': return ['brand', 'Waiting for the checking service'];
+    case 'SUCCEEDED': return ['done', 'Finished'];
+    case 'NEEDS_REVIEW': return ['waiting', 'Finished, needs a person'];
+    case 'FAILED': return ['blocked', 'Could not finish'];
+    case 'CANCEL_REQUESTED': return ['waiting', 'Cancelling'];
+    case 'CANCELLED': return ['neutral', 'Cancelled'];
+    // The service could not confirm what happened: never shown as finished.
+    case 'UNKNOWN': return ['waiting', 'Status not confirmed'];
+    default: return exhaustive(state, ['waiting', 'Status unknown']);
+  }
+}
+
 export function ExecutionBadge({ state }: { state: ExecutionState }): ReactElement {
-  const [variant, text]: [BadgeVariant, string] = (() => {
-    switch (state) {
-      case 'QUEUED': return ['neutral', 'Queued'];
-      case 'RUNNING': return ['brand', 'Checking'];
-      case 'WAITING_PROVIDER': return ['brand', 'Waiting for the checking service'];
-      case 'SUCCEEDED': return ['done', 'Finished'];
-      case 'NEEDS_REVIEW': return ['waiting', 'Finished, needs a person'];
-      case 'FAILED': return ['blocked', 'Could not finish'];
-      case 'CANCEL_REQUESTED': return ['waiting', 'Cancelling'];
-      case 'CANCELLED': return ['neutral', 'Cancelled'];
-      // The service could not confirm what happened: never shown as finished.
-      case 'UNKNOWN': return ['waiting', 'Status not confirmed'];
-      default: return exhaustive(state, ['waiting', 'Status unknown']);
-    }
-  })();
+  const [variant, text] = executionWord(state);
   return <Badge variant={variant}>{text}</Badge>;
 }
 
@@ -149,16 +151,16 @@ function Pair({ k, children }: { k: string; children: ReactNode }) {
 }
 
 /**
- * The single verdict line at the top. "Passed" only when the backend says PASS,
- * every reported gate passed and nothing required went unassessed; an empty
- * findings list alone is never treated as a pass.
+ * What needs explaining about a finished run, as banners: it could not
+ * finish, it is for an earlier version, or a required check was not
+ * assessed. Nothing for a run that is going or that simply has a result; the
+ * result itself is one line (VerdictLine on the results page, Verdict in the
+ * side panel).
  */
-export function Verdict({ run, stale }: { run: ValidationRun; stale: boolean }): ReactElement {
+export function VerdictWarnings({ run, stale }: { run: ValidationRun; stale: boolean }): ReactElement | null {
   const unassessed = unassessedMandatory(run);
   const what = KIND_WORD[run.input_kind];
-  if (isInProgress(run.state)) {
-    return <Alert tone="info" icon="clock" title={`Checking the ${what}`}>Results appear here when the run finishes. You can leave this page; the run continues.</Alert>;
-  }
+  if (isInProgress(run.state)) return null;
   if (run.state === 'FAILED' || run.state === 'CANCELLED') {
     return (
       <Alert tone="blocked" title="Validation could not finish">
@@ -166,6 +168,7 @@ export function Verdict({ run, stale }: { run: ValidationRun; stale: boolean }):
       </Alert>
     );
   }
+  if (!stale && unassessed.length === 0) return null;
   return (
     <VStack gap={3}>
       {stale && (
@@ -178,6 +181,25 @@ export function Verdict({ run, stale }: { run: ValidationRun; stale: boolean }):
           {unassessed.map((r) => r.reason ?? `${r.rule_id} could not be assessed.`).join(' ')} The {what} cannot move on until it is.
         </Alert>
       )}
+    </VStack>
+  );
+}
+
+/**
+ * The single verdict line at the top. "Passed" only when the backend says PASS,
+ * every reported gate passed and nothing required went unassessed; an empty
+ * findings list alone is never treated as a pass.
+ */
+export function Verdict({ run, stale }: { run: ValidationRun; stale: boolean }): ReactElement {
+  const unassessed = unassessedMandatory(run);
+  const what = KIND_WORD[run.input_kind];
+  if (isInProgress(run.state)) {
+    return <Alert tone="info" icon="clock" title={`Checking the ${what}`}>Results appear here when the run finishes. You can leave this page; the run continues.</Alert>;
+  }
+  if (run.state === 'FAILED' || run.state === 'CANCELLED') return <VerdictWarnings run={run} stale={stale} />;
+  return (
+    <VStack gap={3}>
+      <VerdictWarnings run={run} stale={stale} />
       {!stale && passedAssessedChecks(run) && (
         <Alert tone="done" title="Passed the assessed checks">
           For version {run.creative_version}. This is not approval; a reviewer still decides.

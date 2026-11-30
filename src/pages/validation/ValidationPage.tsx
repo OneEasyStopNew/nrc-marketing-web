@@ -8,12 +8,12 @@ import { Route, Routes, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { isPlaceholderImage, useAsset } from '@/api/assets';
-import { creativesApi } from '@/api/creatives';
+import { creativesApi, type Creative } from '@/api/creatives';
 import { ruleLookup, useActivePolicy } from '@/api/policy';
 import { AspectRatio } from '@astryxdesign/core/AspectRatio';
 import { isApiError } from '@/api/errors';
 import { http } from '@/api/http';
-import { isInProgress, type ValidationInputKind } from '@/api/validations';
+import { isInProgress, type ValidationInputKind, type ValidationRun } from '@/api/validations';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { Alert, EmptyState, PageHeader, SkeletonRows, TwoColumn } from '@/components/ui/Misc';
@@ -30,12 +30,14 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { Icon } from '@/components/ui/Icon';
 import { Drawer } from '@/components/ui/Overlay';
 import { EvidenceText, FindingsList, KIND_WORD, regionWords, RunSummary, useSelectedFinding, Verdict } from './parts';
+import { VerdictLine } from './ResultParts';
 import { DraftCheckBody, type DraftCheck } from './DraftCheck';
 import { draftsFor, latestRunId, VALIDATION_FILTERS, type ValidationFilter } from './draftList';
 import { knownRuns } from './knownRuns';
 import { rowOpens } from './rowOpens';
 import { evidencePanel } from './evidence';
 import { PolicyEvidence } from './PolicyEvidence';
+import { ChecksWorkspace } from './ChecksPage';
 import { useStartValidation, useValidationContext, useValidationRun } from './useValidation';
 
 /** The way back to the draft names what was checked. */
@@ -46,6 +48,7 @@ export default function ValidationPage(): ReactElement {
   return (
     <Routes>
       <Route index element={<Start />} />
+      <Route path=":creativeId/checks/:textId/:imageId?" element={<ChecksWorkspace />} />
       <Route path=":creativeId/:runId" element={<Workspace />} />
     </Routes>
   );
@@ -132,7 +135,6 @@ function DraftCheckDrawer({ draft, now, onClose }: { draft: DraftSummary; now: n
   // eslint-disable-next-line @tanstack/query/exhaustive-deps -- `creative` is only the way to read that version
   const textQuery = useQuery({
     queryKey: ['creative-version-text', tenantId, draft.id, r?.creative_version],
-    // enabled guarantees creative and r are set when this runs.
     queryFn: ({ signal }) => creativesApi.versionText(creative!, r!.creative_version, signal),
     enabled: !!creative && !!r && r.input_kind !== 'image',
     staleTime: Infinity,
@@ -194,8 +196,7 @@ const validationColumns = (now: number): TableColumn<DraftSummary>[] => [
 function Workspace() {
   const { creativeId = '', runId = '' } = useParams();
   const { context } = useSession();
-  const { can, mode } = useAuth();
-  const { toast } = useToast();
+  const { can } = useAuth();
   const run = useValidationRun(runId);
   // Its own cache entry: the draft page must never open its editor from a copy
   // taken while this run was still in progress.
@@ -207,32 +208,9 @@ function Workspace() {
   const creative = draft.data?.creative;
   const r = run.data;
 
-  // The exact text this run checked: the current version, or that version from the history.
-  // A version's text never changes, so the version number identifies it; `creative` is only the way to read it.
-  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- see the line above
-  const checked = useQuery({
-    queryKey: ['creative-version-text', context.tenant.tenant_id, creativeId, r?.creative_version],
-    // enabled guarantees creative and r are set when this runs.
-    queryFn: ({ signal }) => creativesApi.versionText(creative!, r!.creative_version, signal),
-    enabled: !!creative && !!r && r.input_kind !== 'image',
-    staleTime: Infinity,
-  });
-  const checkedText = checked.data ? (r?.input_kind === 'text' ? checked.data.caption : checked.data.prompt) : null;
-  // The exact picture an image run checked, and the rules its findings cite.
-  const image = useAsset(r?.input_kind === 'image' ? r.asset_id : null);
-  const policy = useActivePolicy();
-  const policyName = r && context.active_policy?.version === r.policy_bundle_version ? context.active_policy.name : undefined;
-
   // A run that finished changes the draft's readiness: refresh it.
   const finished = r ? !isInProgress(r.state) : false;
   useEffect(() => { if (finished) void draft.refetch(); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The rules and source text a finished brief or caption run was checked against (an image run stores none).
-  const hasEvidence = finished && r?.input_kind !== 'image';
-  const evidenceQuery = useValidationContext(runId, hasEvidence);
-  const evidence = evidencePanel(evidenceQuery);
-
-  const [selected, setSelected] = useSelectedFinding();
 
   const { start, starting } = useStartValidation();
   const stale = !!r && !!creative && (!r.is_current || r.creative_version !== creative.version);
@@ -273,14 +251,9 @@ function Workspace() {
     );
   }
 
-  const simulate = async (mode: 'timeout' | 'extraction') => {
-    await http.post('/__sim/fail-next-validation', z.unknown(), { mode });
-    toast(mode === 'timeout' ? 'The next validation will time out' : 'The next validation cannot read the text', 'waiting');
-  };
-
   return (
     <VStack gap={6}>
-      <PageHeader title="Validation results" crumbs={crumbs}
+      <PageHeader title="Validation results" crumbs={crumbs} status={<VerdictLine run={r} stale={stale} />}
         actions={(
           <>
             <Button variant="secondary" href={draftLink}>{REVISE_LABEL[r.input_kind]}</Button>
@@ -291,17 +264,69 @@ function Workspace() {
             )}
           </>
         )} />
+      <RunBody run={r} creative={creative} canValidate={canValidate} />
+    </VStack>
+  );
+}
+
+/**
+ * The results of one validation run: the verdict, the checked text or image
+ * with its findings, what was not assessed, and the policy evidence. Shown on
+ * its own page and in each tab of a one-click check (NRC-7).
+ */
+export function RunBody({ run: r, creative, canValidate }: { run: ValidationRun; creative: Creative; canValidate: boolean }): ReactElement {
+  const { context } = useSession();
+  const { mode } = useAuth();
+  const { toast } = useToast();
+  const runId = r.validation_run_id;
+  const creativeId = creative.id;
+  const stale = !r.is_current || r.creative_version !== creative.version;
+  const finished = !isInProgress(r.state);
+  // The exact text this run checked: the current version, or that version from the history.
+  // A version's text never changes, so the version number identifies it; `creative` is only the way to read it.
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- see the line above
+  const checked = useQuery({
+    queryKey: ['creative-version-text', context.tenant.tenant_id, creativeId, r.creative_version],
+    queryFn: ({ signal }) => creativesApi.versionText(creative, r.creative_version, signal),
+    enabled: r.input_kind !== 'image',
+    staleTime: Infinity,
+  });
+  const checkedText = checked.data ? (r.input_kind === 'text' ? checked.data.caption : checked.data.prompt) : null;
+  // The exact picture an image run checked, and the rules its findings cite.
+  const image = useAsset(r.input_kind === 'image' ? r.asset_id : null);
+  const policy = useActivePolicy();
+  const active = context.active_policy;
+  const policyName = active?.version === r.policy_bundle_version ? active.name : undefined;
+
+  // The rules and source text a finished brief or caption run was checked against (an image run stores none).
+  const hasEvidence = finished && r.input_kind !== 'image';
+  const evidenceQuery = useValidationContext(runId, hasEvidence);
+  const evidence = evidencePanel(evidenceQuery);
+
+  const [selected, setSelected] = useSelectedFinding();
+
+  const simulate = async (mode: 'timeout' | 'extraction') => {
+    await http.post('/__sim/fail-next-validation', z.unknown(), { mode });
+    toast(mode === 'timeout' ? 'The next validation will time out' : 'The next validation cannot read the text', 'waiting');
+  };
+
+  return (
+    <>
 
       <VisuallyHidden><span role="status" aria-live="polite">
         {isInProgress(r.state) ? `Checking the ${KIND_WORD[r.input_kind]}` : 'Validation finished'}
       </span></VisuallyHidden>
-      <Verdict run={r} stale={stale} />
-
       <TwoColumn mainLabel="Validation summary" sideLabel="Findings">
         <VStack gap={6}>
+          {/* The result banner sits at the top of the main column, not across the whole page: the same for the brief,
+              the caption and the image, whatever the result. While the run is going the placeholders say so instead. */}
+          {finished && <Verdict run={r} stale={stale} />}
           <Card>
             <CardHead title="Summary" icon="shield" regulatory />
-            <CardBody><RunSummary run={r} currentVersion={creative.version} stale={stale} policyName={policyName} /></CardBody>
+            {/* While the run is going, placeholders stand where its summary will be. */}
+            <CardBody>
+              {finished ? <RunSummary run={r} currentVersion={creative.version} stale={stale} policyName={policyName} /> : <SkeletonRows rows={5} />}
+            </CardBody>
           </Card>
           <Card>
             <CardHead title={`Checked ${KIND_WORD[r.input_kind]}`} />
@@ -347,6 +372,13 @@ function Workspace() {
               </CardBody>
             </Card>
           )}
+          {/* While the run is going the card is already there, with placeholders where its rules will be. */}
+          {!finished && r.input_kind !== 'image' && (
+            <Card>
+              <CardHead title="Policy evidence" icon="doc" regulatory />
+              <CardBody><SkeletonRows rows={5} /></CardBody>
+            </Card>
+          )}
           {hasEvidence && (
             <Card>
               <CardHead title="Policy evidence" icon="doc" regulatory />
@@ -371,9 +403,10 @@ function Workspace() {
           <Card>
             <CardHead title="Findings" icon="flag" />
             {isInProgress(r.state)
-              ? <CardBody><Text type="body" color="secondary">Findings appear when the run finishes.</Text></CardBody>
+              ? <CardBody><SkeletonRows rows={2} /></CardBody>
               : <FindingsList findings={r.findings} selected={selected} onSelect={setSelected} canShowInText={checkedText != null} ruleOf={ruleLookup(policy.data)} />}
           </Card>
+          {isInProgress(r.state) && <Text type="body" color="secondary">You can leave this page. The run keeps going.</Text>}
           {SIMULATION_BUILD && mode === 'simulation' && canValidate && (
             <Card>
               <CardHead title="Simulation tools" icon="warn" />
@@ -385,6 +418,6 @@ function Workspace() {
           )}
         </VStack>
       </TwoColumn>
-    </VStack>
+    </>
   );
 }

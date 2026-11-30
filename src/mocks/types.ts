@@ -78,6 +78,21 @@ export interface MockValidationRun {
   final: Schemas['ValidationRunRead'];
 }
 
+/**
+ * A one-click text check (NRC-7 text sets, Firoz's unmerged branch): the brief
+ * and caption runs of one version, read together. The runs themselves are
+ * ordinary MockValidationRuns.
+ */
+export interface MockTextSet {
+  text_set_id: string;
+  tenant_id: string;
+  creative_id: string;
+  creative_version: number;
+  /** The run for each field the version has text for. */
+  runs: { input_kind: 'brief' | 'text'; validation_run_id: string }[];
+  not_provided: ('brief' | 'text')[];
+}
+
 /** A pretend generation job. The fake API walks it from queued to done over a few seconds. */
 export interface MockJob {
   job_id: string;

@@ -206,9 +206,11 @@ export function ListItem({ lead, title, sub, right, onClick, href, chevron, sele
 /* ---------- Page header ---------- */
 
 /** Breadcrumbs above the page title, one sentence under it, actions at the end. */
-export function PageHeader({ crumbs, title, description, actions, badge, info }: {
+export function PageHeader({ crumbs, title, description, status, actions, badge, info }: {
   crumbs?: { label: ReactNode; to?: string; mono?: boolean }[]; title: ReactNode; description?: ReactNode; actions?: ReactNode; badge?: ReactNode; className?: string;
   info?: string;
+  /** A line of its own under the title, for a result or a running state (an icon, a word, a note). */
+  status?: ReactNode;
 }): ReactElement {
   return (
     <VStack gap={2}>
@@ -222,6 +224,7 @@ export function PageHeader({ crumbs, title, description, actions, badge, info }:
               {badge}
             </HStack>
             {description && <Text type="body" color="secondary">{description}</Text>}
+            {status}
           </VStack>
         </StackItem>
         {actions && <HStack gap={2} vAlign="center" wrap="wrap">{actions}</HStack>}

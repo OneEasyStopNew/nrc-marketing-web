@@ -7,6 +7,7 @@ import type { Asset } from '@/api/assets';
 import type { Creative, GenerationEligibility } from '@/api/creatives';
 import type { Job, JobState } from '@/api/jobs';
 import { GenerationStep } from './Generation';
+import type { CheckView } from './useDraftChecks';
 
 /** One render per job state the step shows, plus its status region (JS-82). */
 
@@ -71,7 +72,8 @@ const props = (patch: Partial<Props> = {}): Props => ({
 });
 
 /** The step's own region: first in the step. Astryx buttons add their own (empty) status regions after it. */
-const status = () => screen.getAllByRole('status')[0];
+// Astryx also keeps one shared announcement area on the page (data-astryx-live-region); it is not the step's.
+const status = () => screen.getAllByRole('status').find((el) => !el.hasAttribute('data-astryx-live-region'))!;
 /** Visible text, outside the status region that repeats it for screen readers. */
 const shown = (text: string | RegExp) => {
   const hits = screen.getAllByText(text).filter((el) => !status().contains(el));
@@ -95,33 +97,34 @@ describe('GenerationStep', () => {
     expect(region.textContent).toBe('Image generation: The image is saved');
   });
 
-  it('shows progress by known steps while a job runs, with Generate off', () => {
+  it('shows progress by known steps while a job runs, with no Generate to press', () => {
     render(<GenerationStep {...props({ job: job('WAITING_PROVIDER', { stage: 'waiting_provider' }), active: true })} />);
     expect(screen.getByRole('progressbar', { name: 'Image generation progress' })).toBeTruthy();
     expect(shown('Step 3 of 5')).toBeTruthy();
-    expect(isOff(generateButton())).toBe(true);
+    // The running panel is the whole step: Generate comes back when the job ends.
+    expect(screen.queryByRole('button', { name: /Generate/ })).toBeNull();
   });
 
   it('shows a job being stopped as stopping', () => {
     render(<GenerationStep {...props({ job: job('CANCEL_REQUESTED'), active: true })} />);
     expect(status().textContent).toBe('Image generation: Stop requested, waiting for confirmation');
     expect(shown('Stop requested')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Stop generating/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   });
 
   it('offers Stop while a job runs and asks before stopping', async () => {
     const onStop = vi.fn(() => Promise.resolve());
     render(<GenerationStep {...props({ job: job('RUNNING', { stage: 'submitting' }), active: true, canStop: true, onStop })} />);
-    fireEvent.click(screen.getByRole('button', { name: /Stop generating/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(onStop).not.toHaveBeenCalled();
     expect(screen.getByText(/Credits it has already used may not be returned/)).toBeTruthy();
-    fireEvent.click(screen.getAllByRole('button', { name: /Stop generating/ }).at(-1)!);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop generating' }));
     await waitFor(() => expect(onStop).toHaveBeenCalledOnce());
   });
 
   it('hides Stop from someone who may not generate', () => {
     render(<GenerationStep {...props({ job: job('RUNNING'), active: true, canStop: true, canGenerate: false, onStop: () => Promise.resolve() })} />);
-    expect(screen.queryByRole('button', { name: /Stop generating/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   });
 
   it('says a stopped job made no image', () => {
@@ -163,8 +166,22 @@ describe('GenerationStep', () => {
   it('shows a saved image with its provenance and that it still needs final validation', () => {
     render(<GenerationStep {...props({ job: job('SUCCEEDED'), image: IMAGE })} />);
     expect(screen.getByText(/higgsfield \(soul\)/)).toBeTruthy();
-    expect(screen.getByText(/still needs its final validation/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Generate a new image' })).toBeTruthy();
+    // The steps: the image is ready, final validation is still needed, and nothing is reviewed yet.
+    expect(screen.getByText('Needed before review')).toBeTruthy();
+    expect(screen.getByText('Nothing is approved or published until then')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Generate again' })).toBeTruthy();
+  });
+
+  it('follows the image check in the final validation step', () => {
+    const check = (patch: Partial<CheckView>): CheckView => ({ kind: 'image', label: 'Image', variant: 'neutral', text: 'Not checked', inProgress: false, ...patch });
+    const { rerender } = render(<GenerationStep {...props({ image: IMAGE, imageCheck: check({ variant: 'brand', text: 'Checking', inProgress: true }) })} />);
+    expect(screen.getByText('Checking the image…')).toBeTruthy();
+    rerender(<GenerationStep {...props({ image: IMAGE, imageCheck: check({ variant: 'done', text: 'Passed the assessed checks' }) })} />);
+    expect(screen.getByText('Passed the assessed checks')).toBeTruthy();
+    rerender(<GenerationStep {...props({ image: IMAGE, imageCheck: check({ variant: 'blocked', text: 'Failed' }) })} />);
+    expect(screen.getByText('Failed: fix it before review')).toBeTruthy();
+    rerender(<GenerationStep {...props({ image: IMAGE, imageCheck: check({ variant: 'waiting', text: 'Needs review' }) })} />);
+    expect(screen.getByText('A person must decide on the findings')).toBeTruthy();
   });
 
   it('follows the eligibility answer for this version', () => {
@@ -173,5 +190,27 @@ describe('GenerationStep', () => {
     expect(screen.getByText('Validate this version first.')).toBeTruthy();
     rerender(<GenerationStep {...props()} />);
     expect(isOff(generateButton())).toBe(false);
+  });
+
+  it('names the step the server is on and changes the words when the step changes', () => {
+    const { rerender } = render(<GenerationStep {...props({ job: job('QUEUED'), active: true })} />);
+    expect(shown('Waiting to start')).toBeTruthy();
+    expect(shown('Step 1 of 5')).toBeTruthy();
+    expect(screen.getByText(/is in the queue/)).toBeTruthy();
+
+    rerender(<GenerationStep {...props({ job: job('RUNNING', { stage: 'submitting' }), active: true })} />);
+    expect(shown('Sending the brief to the image service')).toBeTruthy();
+    expect(shown('Step 2 of 5')).toBeTruthy();
+    expect(screen.getByText(/turning your validated brief into the image prompt/)).toBeTruthy();
+
+    rerender(<GenerationStep {...props({ job: job('WAITING_PROVIDER', { stage: 'waiting_provider' }), active: true })} />);
+    expect(shown('The image is being generated')).toBeTruthy();
+    expect(shown('Step 3 of 5')).toBeTruthy();
+    expect(screen.getByText(/is drawing the picture/)).toBeTruthy();
+
+    rerender(<GenerationStep {...props({ job: job('RUNNING', { stage: 'fetching_output' }), active: true })} />);
+    expect(shown('Saving the image')).toBeTruthy();
+    expect(shown('Step 4 of 5')).toBeTruthy();
+    expect(screen.getByText(/downloading the picture/)).toBeTruthy();
   });
 });

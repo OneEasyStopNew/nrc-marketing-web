@@ -17,8 +17,41 @@ body { margin: 0; background: var(--color-background-body); color: var(--color-t
 .diff-del { background: var(--color-error-muted); color: var(--color-on-error-muted); text-decoration: line-through; border-radius: var(--radius-inner); padding: 0 2px; }
 .diff-ins { background: var(--color-success-muted); color: var(--color-on-success-muted); text-decoration: underline; border-radius: var(--radius-inner); padding: 0 2px; }
 
+/* A third exception: things that are still happening (the "Generating 3" and "Results loading" designs).
+   Astryx has no shimmer text and no stepped bar whose current part moves. .live-text is
+   a line that is still happening; .job-part is one of the five parts of the step bar.
+   Colours are Astryx theme tokens, so both themes work; with reduced motion nothing moves. */
+@keyframes live-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.live-text {
+  font-style: italic; font-weight: 500; color: var(--color-text-secondary);
+  background: linear-gradient(100deg, var(--color-text-secondary) 35%, var(--color-border-emphasized) 50%, var(--color-text-secondary) 65%) 0 0 / 200% 100%;
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  animation: live-shimmer 1.8s linear infinite;
+}
+.job-part { display: block; height: 6px; border-radius: var(--radius-full); background: var(--color-border); }
+.job-part[data-part='done'] { background: var(--color-accent); }
+.job-part[data-part='current'] {
+  background: linear-gradient(100deg, var(--color-accent) 35%, var(--color-accent-muted) 50%, var(--color-accent) 65%) 0 0 / 200% 100%;
+  animation: live-shimmer 1.8s linear infinite;
+}
+/* The slim line under the check cards on the validation results page: a piece that slides from
+   left to right while a check is going. Astryx's moving bar has one height, which is too tall there. */
+@keyframes live-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.live-line { display: block; height: 3px; border-radius: var(--radius-full); background: var(--color-border); overflow: hidden; }
+.live-line::after { content: ''; display: block; height: 100%; width: 30%; border-radius: inherit; background: var(--color-accent); animation: live-slide 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .live-text, .job-part[data-part='current'], .live-line::after { animation: none; }
+  .live-text { -webkit-text-fill-color: currentColor; }
+}
+
 /* The other exception: two-column pages (TwoColumn) scroll each column separately (Astryx
    LayoutContent and LayoutPanel) without visible scrollbar boxes. Wheel, touchpad
    and keyboard scrolling still work. Astryx has no option to hide scrollbars. */
 [data-plain-scroll] { scrollbar-width: none; }
+
+/* A fourth exception: the page's scroll area (AppLayout) keeps the space of its scrollbar even
+   when the page fits. Otherwise a page that grows past the screen, such as the Image tab of the
+   validation results, gets a scrollbar and everything slides about 10px sideways.
+   Astryx has no option for this; its own gutter handling is internal to its dialogs. */
+[data-page-scroll] { scrollbar-gutter: stable; }
 [data-plain-scroll]::-webkit-scrollbar { display: none; }

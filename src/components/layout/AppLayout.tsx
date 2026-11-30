@@ -143,7 +143,8 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
         {/* Fill height: the page scrolls inside the content area and the footer stays at the bottom of the screen. */}
         <Layout
           content={(
-            <LayoutContent padding={0}>
+            // data-page-scroll: the page keeps its scrollbar's space, so it never shifts sideways when it grows past the screen (src/index.css).
+            <LayoutContent padding={0} data-page-scroll="">
               {/* Padding sits on the stack, not on LayoutContent: Table bleeds past LayoutContent padding (as in the Astryx table template). */}
               <VStack key={location.pathname} gap={8} padding={6}>{children}</VStack>
             </LayoutContent>

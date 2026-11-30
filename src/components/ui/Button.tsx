@@ -1,6 +1,7 @@
 import { isValidElement, type ButtonHTMLAttributes, type ReactNode, type Ref, type ReactElement } from 'react';
 import { Button as AxButton } from '@astryxdesign/core/Button';
-import { Icon, type IconName } from './Icon';
+import { Icon as AxIcon } from '@astryxdesign/core/Icon';
+import { Icon, iconComponent, type IconName } from './Icon';
 
 /**
  * Button: Astryx Button with the NRC Connect variant names.
@@ -19,6 +20,8 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   size?: ButtonSize;
   /** Leading icon from the NRC icon set. */
   icon?: IconName;
+  /** Trailing icon after the label, such as the arrow on a show or hide toggle. */
+  endIcon?: IconName;
   /** Icon-only square button; pass `aria-label`. */
   iconOnly?: boolean;
   pill?: boolean;
@@ -49,7 +52,7 @@ function textOf(node: ReactNode): string {
 }
 
 export function Button({
-  variant = 'secondary', size = 'md', icon, iconOnly, pill: _pill, block, loading, active, tip, className: _className, children,
+  variant = 'secondary', size = 'md', icon, endIcon, iconOnly, pill: _pill, block, loading, active, tip, className: _className, children,
   disabled, type = 'button', href, ref, 'aria-label': ariaLabel, ...props
 }: ButtonProps): ReactElement {
   const label = ariaLabel ?? textOf(children);
@@ -64,6 +67,7 @@ export function Button({
       variant={AX_VARIANT[variant]}
       size={size}
       icon={icon ? <Icon name={icon} /> : undefined}
+      endContent={endIcon ? <AxIcon icon={iconComponent(endIcon)} /> : undefined}
       isIconOnly={iconOnly}
       isLoading={loading}
       isDisabled={disabled}

@@ -67,8 +67,8 @@ function NewBrief() {
   // Always a chooser, so it is clear the study is a choice. The first recruiting
   // study is selected to start with and can be changed until the draft is created.
   const picker = (error: string | undefined) => (
-    <Select label="Study" required value={studyId} error={error} onChange={(e) => setStudyId(e.target.value)}
-      help={closedCount ? 'Closed studies are not listed; they cannot be used for new posts.' : 'The post is checked against this study\'s approved facts.'}>
+    // The step heading already says "Study", so the label is read out but not shown.
+    <Select label="Study" labelHidden required value={studyId} error={error} onChange={(e) => setStudyId(e.target.value)}>
       <option value="" disabled>Choose a study</option>
       {recruiting.map((s) => <option key={s.study_id} value={s.study_id}>{s.study_title}</option>)}
     </Select>
@@ -77,7 +77,8 @@ function NewBrief() {
   return (
     <Page>
       <EntryChoice value="create" />
-      <Composer study={study} initial={null} studyId={studyId} studyPicker={picker} />
+      <Composer study={study} initial={null} studyId={studyId} studyPicker={picker}
+        studyNote={closedCount ? 'Closed studies are not listed.' : 'The post is checked against this study\'s approved facts.'} />
       <DraftList />
     </Page>
   );

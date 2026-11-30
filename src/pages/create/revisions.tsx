@@ -186,7 +186,12 @@ export type FixField = 'prompt' | 'caption';
 
 export function FindingsToFix({ creative, editing, onApply }: { creative: Creative; editing: boolean; onApply?: (field: FixField, next: string) => void }): ReactElement | null {
   const { context } = useSession();
-  const latest = latestValidation(creative);
+  // Brief and caption runs only: an image run's findings point at the picture, not at words to fix.
+  // One click checks both texts of a version (NRC-7), so of the newest version, the one with something open wins.
+  const texts = [latestValidation(creative, 'brief'), latestValidation(creative, 'text')].filter((r) => r !== undefined);
+  const newest = Math.max(...texts.map((r) => r.creative_version));
+  const ofNewest = texts.filter((r) => r.creative_version === newest);
+  const latest = ofNewest.find((r) => r.outcome !== 'PASS') ?? ofNewest.at(0);
   if (latest) {
     if (isInProgress(latest.state) || latest.state === 'FAILED' || latest.state === 'CANCELLED' || latest.outcome === 'PASS') return null;
     return <FindingsToFixList creative={creative} runId={latest.validation_run_id} editing={editing} onApply={onApply} />;

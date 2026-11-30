@@ -42,7 +42,7 @@ test('demo journey: brief, failed check, fix, passed check, final preview, sign 
   await expect(page.locator('mark')).toHaveText('guaranteed');
 
   // 3. Fix it in the draft, with the findings beside the editor.
-  await page.getByRole('link', { name: 'Revise the brief' }).click();
+  await page.getByRole('link', { name: 'Back to the draft' }).click();
   await expect(page.getByRole('region', { name: 'Findings to fix' })).toContainText('guaranteed');
   await brief(page).fill('An optional research study for adults, explained by the study team near them.');
   await expect(saveStatus(page)).toHaveText('Saved · version 2', { timeout: 10_000 });
@@ -53,7 +53,7 @@ test('demo journey: brief, failed check, fix, passed check, final preview, sign 
   await expect(seen(page, 'This is not approval; a reviewer still decides.')).toBeVisible();
 
   // 5. Final preview of the exact version.
-  await page.getByRole('link', { name: 'Revise the brief' }).click();
+  await page.getByRole('link', { name: 'Back to the draft' }).click();
   await page.getByRole('link', { name: 'Open final preview' }).click();
   await expect(page.getByRole('heading', { name: 'Final preview' })).toBeVisible();
   await expect(seen(page, /^2 · saved/)).toBeVisible();

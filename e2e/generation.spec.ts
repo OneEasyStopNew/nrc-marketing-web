@@ -18,9 +18,9 @@ test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 
 const SEEDED = '/marketing/create/sim-cr-0001';
 const brief = (page: Page) => page.getByRole('textbox', { name: /^Brief/ });
-const generate = (page: Page) => page.getByRole('button', { name: /^Generate (image|a new image)$/ });
+const generate = (page: Page) => page.getByRole('button', { name: /^Generate (image|again)$/ });
 /** NRC-21: say whether the image shows text before generating; No keeps the default model. */
-const noText = (page: Page) => page.getByRole('radio', { name: 'No', exact: true }).check();
+const noText = (page: Page) => page.getByRole('radio', { name: 'No text', exact: true }).check();
 
 test('a new draft cannot be generated until its brief passes', async ({ page }) => {
   await signInAt(page, '/marketing/create', 'creator');
@@ -46,17 +46,20 @@ test('a passed brief can be generated; the job survives a reload and the image c
   await expect(seen(page, 'Image ready')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('img', { name: /^Generated image for the brief: .+ \(placeholder picture\)$/ })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Check image' }).click();
-  await expect(page).toHaveURL(/\/marketing\/validation\/sim-cr-0001\//);
+  // One "Validate version" checks the brief, caption and the new image together (NRC-7); the image has its own tab.
+  await page.getByRole('button', { name: 'Validate version 3' }).click();
+  await expect(page).toHaveURL(/\/marketing\/validation\/sim-cr-0001\/checks\/[^/]+\/sim-run-/);
+  await page.getByRole('group', { name: 'Checks of this version' }).getByText('Image', { exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Checked image' })).toBeVisible();
   await expect(seen(page, 'A person needs to decide on the findings marked below.')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('img', { name: /The visual that was checked/ })).toBeVisible();
   await expect(seen(page, /starts 12% from the left and 55% from the top/).first()).toBeVisible();
 
-  // Back on the draft, the image check is listed with its result; passing the brief is still not approval.
+  // Back on the draft, the checklist shows each result and links to them; passing the brief is still not approval.
   await page.getByRole('link', { name: 'Back to the draft' }).click();
   await expect(page).toHaveURL(new RegExp(`${SEEDED}$`));
-  await expect(page.getByRole('link', { name: 'Image check results' })).toBeVisible();
+  await expect(page.getByRole('region', { name: /^Checks for version/ }).getByText('Image', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'View results', exact: true })).toBeVisible();
   await expect(seen(page, 'Validation is an automated check, not an approval.')).toBeVisible();
 });
 
@@ -67,15 +70,15 @@ test('a running generation can be stopped, and the page waits for the backend to
   await generate(page).click();
 
   // Asks first: stopping may not give back credits already used.
-  await page.getByRole('button', { name: 'Stop generating' }).click();
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(seen(page, /Credits it has already used may not be returned/)).toBeVisible();
-  await page.getByRole('button', { name: 'Stop generating' }).last().click();
+  await page.getByRole('button', { name: 'Stop generating' }).click();
 
   // Requested first, then confirmed by the backend; no image is saved and Generate is back.
   await expect(seen(page, 'Stop requested', { exact: true })).toBeVisible();
   await expect(seen(page, 'Stopped', { exact: true })).toBeVisible({ timeout: 10_000 });
   await expect(seen(page, /no image was saved/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Stop generating' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
   await expect(generate(page)).toBeEnabled();
 });
 
@@ -126,23 +129,26 @@ test('a tampered job reference in this tab is ignored, and Generate stays availa
   expect(await storedJobIds(page)).toHaveLength(0);
 });
 
-test('the model follows the text question, and a refused request is shown next to its field', async ({ page }) => {
+test('the image step offers the models for each answer, never a locked list', async ({ page }) => {
   await signInAt(page, SEEDED, 'creator');
-  // No model and no generating until the question is answered.
-  await expect(page.getByRole('radio', { name: 'No', exact: true })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: /Image model/ })).toHaveCount(0);
-  await expect(generate(page)).toBeDisabled();
-
-  await page.getByRole('radio', { name: 'No', exact: true }).check();
-  await expect(page.getByRole('combobox', { name: /Image model/ })).toContainText('Soul 2 (simulation) (default)');
+  // Starts at "No text" with that list's default model, so Generate is ready.
+  await expect(page.getByRole('radio', { name: 'No text', exact: true })).toBeChecked();
+  const model = page.getByRole('combobox', { name: /Image model/ });
+  await expect(model).toContainText('Soul 2 (simulation) · default');
+  await expect(model).toBeEnabled();
   await expect(generate(page)).toBeEnabled();
+  await model.click();
+  await expect(page.getByRole('option', { name: 'Soul 2 (simulation) · default' })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Marketing Studio (simulation)' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
-  // Text in the image: Ideogram only, its cost shown, and the text is required.
-  await page.getByRole('radio', { name: /Yes, words in the picture/ }).check();
-  await expect(page.getByRole('combobox', { name: /Image model/ })).toHaveCount(0);
-  await expect(seen(page, /Model: Ideogram \(simulation\).*\$0\.06 an image, compared with \$0\.006/)).toBeVisible();
+  // With words: only models that write words, still a list you can open, and the words are required.
+  await page.getByRole('radio', { name: 'With words', exact: true }).check();
+  await expect(model).toContainText('Ideogram (simulation)');
+  await expect(model).toBeEnabled();
   await expect(generate(page)).toBeDisabled();
-  await page.getByRole('textbox', { name: /^Text in the image/ }).fill('Living with high blood pressure?');
-  await expect(seen(page, /characters left for the brief and the image text together/)).toBeVisible();
+  await page.getByRole('textbox', { name: /^Words to show in the image/ }).fill('Living with high blood pressure?');
+  // This draft already has an image, so the count sits in the step header.
+  await expect(seen(page, /^\d+ characters left$/)).toBeVisible();
   await expect(generate(page)).toBeEnabled();
 });

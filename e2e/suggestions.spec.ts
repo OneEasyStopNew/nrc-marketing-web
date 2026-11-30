@@ -23,7 +23,7 @@ test('the suggested wording replaces the flagged words in the brief, and the new
   await expect(page.getByRole('status').filter({ hasText: /^Saved · version 4$/ }).or(seen(page, 'Saved · version 4')).first()).toBeVisible({ timeout: 10_000 });
   await page.getByRole('button', { name: 'Validate version 4' }).click();
   await expect(seen(page, 'Finished', { exact: true })).toBeVisible({ timeout: 15_000 });
-  await page.getByRole('link', { name: 'Revise the brief' }).click();
+  await page.getByRole('link', { name: 'Back to the draft' }).click();
   await expect(page.getByRole('region', { name: 'Findings to fix' })).toContainText('guaranteed: Claims a benefit');
   await page.getByRole('button', { name: /^Use the suggested wording for / }).first().click();
   await expect(seen(page, 'Suggested wording put in the brief')).toBeVisible();

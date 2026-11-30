@@ -134,30 +134,39 @@ export function cancelProblem(e: ApiError): { title: string; detail?: string } {
 
 /** The steps a job goes through, as the backend reports them. Progress counts known steps only: no time estimate. */
 export const JOB_STEPS = ['Queued', 'Sending to the image service', 'Image service working', 'Saving the image', 'Image saved'] as const;
+/** The same steps in one or two words, for the labels under the step bar. */
+export const JOB_STEP_SHORT = ['Queued', 'Sending', 'Generating', 'Saving', 'Saved'] as const;
 
 export interface JobProgress {
   /** Index into JOB_STEPS of the step in progress (or reached, when done). */
   step: number;
   /** What is happening now, in plain words. */
   label: string;
+  /**
+   * What the server is doing in this step, in one sentence. It follows the
+   * stage the backend reports (NRC-6 JobStage) and never guesses a time.
+   */
+  detail: string;
 }
 
 function stageProgress(stage: JobStage): JobProgress {
   switch (stage) {
     case 'submitting':
-      return { step: 1, label: 'Sending the brief to the image service' };
+      return { step: 1, label: 'Sending the brief to the image service', detail: 'The server is turning your validated brief into the image prompt and sending it, with the chosen model, to the image service.' };
     case 'retry_wait':
-      return { step: 1, label: 'The image service was busy; trying again with the same request' };
+      return { step: 1, label: 'The image service was busy; trying again with the same request', detail: 'The server will send the same request again shortly, so you are not charged twice.' };
     case 'reconcile':
-      return { step: 2, label: 'Confirming with the image service' };
+      return { step: 2, label: 'Confirming with the image service', detail: 'The answer was unclear, so the server is asking the image service whether the picture was made, using the same request.' };
     case 'waiting_provider':
-      return { step: 2, label: 'The image is being generated' };
+      return { step: 2, label: 'The image is being generated', detail: 'The image service has the prompt and is drawing the picture. The server checks on it until it is done.' };
     case 'output_ready':
+      return { step: 3, label: 'Saving the image', detail: 'The image service has finished. The server is about to collect the picture.' };
     case 'fetching_output':
+      return { step: 3, label: 'Saving the image', detail: 'The server is downloading the picture from the image service and storing it with this draft version.' };
     case 'stored':
-      return { step: 3, label: 'Saving the image' };
+      return { step: 3, label: 'Saving the image', detail: 'The picture is stored. The server is finishing the job.' };
     default:
-      return exhaustive(stage, { step: 1, label: 'Working on the image' });
+      return exhaustive(stage, { step: 1, label: 'Working on the image', detail: 'The server is working on the image.' });
   }
 }
 
@@ -166,25 +175,25 @@ export function jobProgress(job: Pick<Job, 'state' | 'stage'>): JobProgress {
   const running = (fallback: JobProgress): JobProgress => (isJobStage(job.stage) ? stageProgress(job.stage) : fallback);
   switch (job.state) {
     case 'QUEUED':
-      return { step: 0, label: 'Waiting to start' };
+      return { step: 0, label: 'Waiting to start', detail: 'Your validated brief is in the queue. The server starts it as soon as a generation slot is free.' };
     case 'RUNNING':
-      return running({ step: 1, label: 'Sending the brief to the image service' });
+      return running(stageProgress('submitting'));
     case 'WAITING_PROVIDER':
-      return running({ step: 2, label: 'The image is being generated' });
+      return running(stageProgress('waiting_provider'));
     case 'SUCCEEDED':
-      return { step: 4, label: 'The image is saved' };
+      return { step: 4, label: 'The image is saved', detail: 'The picture is saved with this draft version. It still needs its final validation.' };
     case 'UNKNOWN':
-      return { step: 2, label: 'Confirming with the image service' };
+      return { step: 2, label: 'Confirming with the image service', detail: 'The server is checking with the image service whether the picture was made.' };
     case 'NEEDS_REVIEW':
-      return { step: 2, label: 'A person is reviewing this generation' };
+      return { step: 2, label: 'A person is reviewing this generation', detail: 'The answer from the image service could not be settled automatically.' };
     case 'CANCEL_REQUESTED':
-      return { step: 0, label: 'Stop requested, waiting for confirmation' };
+      return { step: 0, label: 'Stop requested, waiting for confirmation', detail: 'The server has asked the image service to stop and is waiting for it to confirm. If the picture was already finished, it is shown instead.' };
     case 'CANCELLED':
-      return { step: 0, label: 'Stopped' };
+      return { step: 0, label: 'Stopped', detail: 'The generation was stopped and no image was saved.' };
     case 'FAILED':
-      return { step: 0, label: 'Not made' };
+      return { step: 0, label: 'Not made', detail: 'The image could not be generated.' };
     default:
-      return exhaustive(job.state, { step: 0, label: 'Being confirmed' });
+      return exhaustive(job.state, { step: 0, label: 'Being confirmed', detail: 'The server is confirming where the job is.' });
   }
 }
 

@@ -74,19 +74,21 @@ test('an edit autosaves a new version and makes the old validation out of date a
   // AC: an edit clears stale validation/approval indicators immediately and refreshes backend readiness.
   await signInAt(page, SEEDED, 'creator');
   await expect(status(page)).toHaveText('Saved · version 3');
-  await expect(seen(page, 'Passed the assessed checks')).toBeVisible();
+  // The checklist under "Validate version 3" (NRC-7 one click): the brief of this version passed.
+  await expect(page.getByRole('region', { name: /^Checks for version/ }).getByText('Brief', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: /^Checks for version/ }).getByText('Passed', { exact: true })).toBeVisible();
   // The brief of this version passed, so the server allows generation (the draft already has an image).
   // NRC-21: the text question is answered first.
-  await page.getByRole('radio', { name: 'No', exact: true }).check();
-  await expect(page.getByRole('button', { name: 'Generate a new image' })).toBeEnabled();
+  await page.getByRole('radio', { name: 'No text', exact: true }).check();
+  await expect(page.getByRole('button', { name: 'Generate again' })).toBeEnabled();
 
   await caption(page).press('Control+End');
   await caption(page).pressSequentially(' More.');
-  await expect(seen(page, 'Out of date')).toBeVisible();
+  await expect(seen(page, 'Out of date').first()).toBeVisible();
   await expect(seen(page, 'The brief changed after the last validation.')).toBeVisible();
 
   await expect(status(page)).toHaveText('Saved · version 4', { timeout: 10_000 });
-  await expect(seen(page, 'Out of date')).toBeVisible();
+  await expect(seen(page, 'Out of date').first()).toBeVisible();
   await expect(seen(page, 'Last validated version 3.')).toBeVisible();
 });
 

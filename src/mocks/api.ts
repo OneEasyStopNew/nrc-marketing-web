@@ -2,7 +2,7 @@ import { API_PREFIX } from '@/config/env';
 import { TENANT_HEADER } from '@/api/http';
 import type { Capability, ContextWire, MeWire } from '@/api/session';
 import { CAPTION_MAX, PROMPT_MAX, type Creative } from '@/api/creatives';
-import type { DummyUser, MockAiFix, MockAsset, MockClientCheck, MockClientMedia, MockClientPost, MockCreative, MockData, MockJob, MockMediaUpload, MockPolicyBundle, MockPolicySource, MockValidationRun, MockWorkspace } from './types';
+import type { DummyUser, MockAiFix, MockAsset, MockClientCheck, MockClientMedia, MockClientPost, MockCreative, MockData, MockJob, MockMediaUpload, MockPolicyBundle, MockPolicySource, MockTextSet, MockValidationRun, MockWorkspace } from './types';
 import type { AiFix, ClientCheck } from '@/api/clientPosts';
 import { fromMicros, sumMoney, toMicros } from '@/api/usage';
 import type { Schemas } from '@/api/schemas.gen';
@@ -217,35 +217,68 @@ const ROUTES: Record<string, Handler> = {
     if (inputKind === 'image' && !findAsset(req, body.asset_id ?? '')) {
       return fieldsProblem([{ loc: ['body', 'asset_id'], msg: 'Send the asset_id of an image of this draft.', type: 'value_error' }]);
     }
-    const text = inputKind === 'brief' ? c.current_prompt : inputKind === 'text' ? c.caption ?? '' : '';
-    const failure = mockServer.nextValidationFailure;
-    mockServer.nextValidationFailure = null;
-    const id = `sim-run-${crypto.randomUUID().slice(0, 8)}`;
-    const result = failure
-      ? {
-          outcome: null, gates: [], rule_results: [], findings: [],
-          coverage_gaps: [{
-            rule_id: null,
-            reason: failure === 'timeout'
-              ? 'The checking service did not answer in time (simulation). Nothing was assessed.'
-              : 'The text could not be read for checking (simulation). Nothing was assessed.',
-          }],
-        }
-      : inputKind === 'image' ? IMAGE_RESULT : evaluate(text, req.data.VALIDATION_RULES);
-    const run: MockValidationRun = {
-      tenant_id: c.tenant_id, creative_id: c.id, started_ms: Date.now(),
-      final: {
-        validation_run_id: id, job_id: `sim-job-${id.slice(8)}`, input_kind: inputKind,
-        creative_version: c.version, state: failure ? 'FAILED' : 'SUCCEEDED', is_current: true,
-        evaluated_at: null, input_hash: `sim-${text.length}`, asset_id: inputKind === 'image' ? body.asset_id ?? null : null,
-        study_snapshot_version: c.study_snapshot_version, policy_bundle_version: req.data.POLICY_BUNDLE_VERSION,
-        ...result,
-      },
-    };
-    mockServer.runs(req.data.VALIDATION_RUNS).set(id, run);
-    mockServer.saveRuns();
+    const run = makeRun(req, c, inputKind, body.asset_id ?? null);
+    const id = run.final.validation_run_id;
     mockServer.idempotency.set(`${req.tenantId}:val:${key}`, { payload, id });
     return json(202, { job_id: run.final.job_id, validation_run_id: id, state: 'QUEUED' });
+  },
+
+  /**
+   * One-click text validation (NRC-7 text sets, Firoz's unmerged branch): one
+   * run for the brief and one for the caption, read together. A caption-less
+   * version lists `text` as not provided. Clicking again while the same
+   * version is still being checked answers with the same set.
+   */
+  'POST /validations/text-sets': (req) => {
+    const denied = needCap(req, 'validation:run');
+    if (denied) return denied;
+    const key = req.idempotencyKey;
+    if (!key || !/^[A-Za-z0-9_-]{8,128}$/.test(key)) {
+      return fieldsProblem([{ loc: ['header', 'Idempotency-Key'], msg: 'Send an Idempotency-Key of 8 to 128 letters, digits, _ or -.', type: 'missing' }]);
+    }
+    const body = req.body as { creative_id?: string; creative_version?: number };
+    const payload = JSON.stringify(body);
+    const sets = mockServer.textSets();
+    const earlier = mockServer.idempotency.get(`${req.tenantId}:textset:${key}`);
+    if (earlier) {
+      if (earlier.payload !== payload) return problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request.');
+      return json(202, textSetAccepted(req, sets.get(earlier.id)!));
+    }
+    const c = store(req).get(body.creative_id ?? '');
+    if (c?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
+    if (body.creative_version !== c.version) {
+      return problem(409, 'VERSION_CONFLICT', 'The creative changed since you loaded it. Reload and validate the latest version.', false, { current_version: c.version });
+    }
+    const study = (req.data.STUDIES[c.tenant_id] ?? []).find((st) => st.study_id === c.study_id);
+    if (study?.recruitment_status !== 'recruiting') return problem(409, 'STUDY_CLOSED', 'The study is closed.');
+
+    // The same version still being checked: the same set, so a second click starts nothing new.
+    const running = [...sets.values()].find((t) => t.tenant_id === req.tenantId && t.creative_id === c.id && t.creative_version === c.version
+      && t.runs.some((r) => Date.now() - (mockServer.runs(req.data.VALIDATION_RUNS).get(r.validation_run_id)?.started_ms ?? 0) < RUNNING_MS));
+    const set: MockTextSet = running ?? {
+      text_set_id: crypto.randomUUID(), tenant_id: c.tenant_id, creative_id: c.id, creative_version: c.version,
+      runs: [], not_provided: [],
+    };
+    if (!running) {
+      for (const kind of ['brief', 'text'] as const) {
+        const given = (kind === 'brief' ? c.current_prompt : c.caption ?? '').trim() !== '';
+        if (given) set.runs.push({ input_kind: kind, validation_run_id: makeRun(req, c, kind, null).final.validation_run_id });
+        else set.not_provided.push(kind);
+      }
+      sets.set(set.text_set_id, set);
+      mockServer.saveTextSets();
+    }
+    mockServer.idempotency.set(`${req.tenantId}:textset:${key}`, { payload, id: set.text_set_id });
+    return json(202, textSetAccepted(req, set));
+  },
+
+  'GET /validations/text-sets/:id': (req) => {
+    const denied = needCap(req, 'creative:read');
+    if (denied) return denied;
+    const set = mockServer.textSets().get(req.params.id);
+    const c = set?.tenant_id === req.tenantId ? store(req).get(set.creative_id) : undefined;
+    if (!set || !c) return problem(404, 'NOT_FOUND', 'This text validation does not exist or is not available to you.');
+    return json(200, readTextSet(req, set, c));
   },
 
   'GET /validations/:id': (req) => {
@@ -1495,6 +1528,91 @@ function readRun(run: MockValidationRun, c: MockCreative): ValidationRunRead {
   // A visibly fake replacement for findings with a span and advice, so "Use the suggested wording" can be tried (NRC-22; real wording comes from NRC-11).
   const findings = run.final.findings.map((f) => ({ ...f, replacement_text: f.text_span && f.suggested_correction ? '[approved wording]' : null }));
   return { ...run.final, findings, is_current, evaluated_at: run.final.evaluated_at ?? new Date(run.started_ms + RUNNING_MS).toISOString() };
+}
+
+/**
+ * Makes and stores one validation run for a version. The simulation tools can
+ * make the next one time out or be unreadable.
+ */
+function makeRun(req: MockRequest, c: MockCreative, inputKind: 'brief' | 'text' | 'image', assetId: string | null): MockValidationRun {
+  const text = inputKind === 'brief' ? c.current_prompt : inputKind === 'text' ? c.caption ?? '' : '';
+  const failure = mockServer.nextValidationFailure;
+  mockServer.nextValidationFailure = null;
+  const id = `sim-run-${crypto.randomUUID().slice(0, 8)}`;
+  const result = failure
+    ? {
+        outcome: null, gates: [], rule_results: [], findings: [],
+        coverage_gaps: [{
+          rule_id: null,
+          reason: failure === 'timeout'
+            ? 'The checking service did not answer in time (simulation). Nothing was assessed.'
+            : 'The text could not be read for checking (simulation). Nothing was assessed.',
+        }],
+      }
+    : inputKind === 'image' ? IMAGE_RESULT : evaluate(text, req.data.VALIDATION_RULES);
+  const run: MockValidationRun = {
+    tenant_id: c.tenant_id, creative_id: c.id, started_ms: Date.now(),
+    final: {
+      validation_run_id: id, job_id: `sim-job-${id.slice(8)}`, input_kind: inputKind,
+      creative_version: c.version, state: failure ? 'FAILED' : 'SUCCEEDED', is_current: true,
+      evaluated_at: null, input_hash: `sim-${text.length}`, asset_id: inputKind === 'image' ? assetId : null,
+      study_snapshot_version: c.study_snapshot_version, policy_bundle_version: req.data.POLICY_BUNDLE_VERSION,
+      ...result,
+    },
+  };
+  mockServer.runs(req.data.VALIDATION_RUNS).set(id, run);
+  mockServer.saveRuns();
+  return run;
+}
+
+const textSetRuns = (req: MockRequest, set: MockTextSet, c: MockCreative): ValidationRunRead[] =>
+  set.runs.map((r) => readRun(mockServer.runs(req.data.VALIDATION_RUNS).get(r.validation_run_id)!, c));
+
+function textSetAccepted(req: MockRequest, set: MockTextSet) {
+  const c = store(req).get(set.creative_id)!;
+  const reads = textSetRuns(req, set, c);
+  return {
+    text_set_id: set.text_set_id,
+    state: reads.some((r) => r.state === 'QUEUED' || r.state === 'RUNNING') ? 'QUEUED' : 'SUCCEEDED',
+    fields: reads.map((r) => ({ input_kind: r.input_kind, validation_run_id: r.validation_run_id, state: r.state })),
+    not_provided: set.not_provided,
+  };
+}
+
+const OUTCOME_ORDER: Schemas['Outcome'][] = ['FAIL', 'NEEDS_REVIEW', 'PASS'];
+const worst = (outcomes: (Schemas['Outcome'] | null)[]): Schemas['Outcome'] | null =>
+  OUTCOME_ORDER.find((o) => outcomes.includes(o)) ?? null;
+
+/** The set as GET answers it: the runs, the worst outcome, and visibly fake rewrites for failed fields. */
+function readTextSet(req: MockRequest, set: MockTextSet, c: MockCreative) {
+  const fields = textSetRuns(req, set, c);
+  const running = fields.some((r) => r.state === 'QUEUED' || r.state === 'RUNNING');
+  const gates = (['completeness', 'study_facts', 'policy', 'media'] as const)
+    .map((gate) => ({ gate, outcome: worst(fields.flatMap((f) => f.gates.filter((g) => g.gate === gate).map((g) => g.outcome))) }))
+    .filter((g): g is { gate: typeof g.gate; outcome: Schemas['Outcome'] } => g.outcome !== null);
+  const failed = fields.filter((f) => f.outcome === 'FAIL');
+  const items = failed.map((f) => ({
+    input_kind: f.input_kind,
+    replacement: `[Simulated rewrite] ${f.input_kind === 'brief' ? c.current_prompt : c.caption ?? ''}`,
+    scope: 'WHOLE_FIELD' as const,
+    rule_ids: f.rule_results.filter((r) => r.result === 'FAIL').map((r) => r.rule_id),
+    rationale: `Simulated: rewrites the ${f.input_kind === 'brief' ? 'brief' : 'caption'} so the flagged parts follow the approved study facts and rules.`,
+  }));
+  return {
+    text_set_id: set.text_set_id, creative_id: set.creative_id, creative_version: set.creative_version,
+    state: running ? 'RUNNING' : 'SUCCEEDED',
+    outcome: running ? null : worst(fields.map((f) => f.outcome)),
+    is_current: set.creative_version === c.version,
+    gates: running ? [] : gates,
+    fields,
+    not_provided: set.not_provided,
+    suggestions: {
+      state: running ? 'RUNNING' : 'SUCCEEDED',
+      result: running ? null : items.length ? 'READY' : 'NOT_NEEDED',
+      failure: null, is_simulated: true, model_id: running ? null : 'sim-suggest', prompt_version: running ? null : 'sim-1',
+      items: running ? [] : items,
+    },
+  };
 }
 
 const summaryOf = (r: ValidationRunRead) => ({

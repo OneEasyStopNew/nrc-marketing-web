@@ -29,15 +29,17 @@ async function validateBrief(page: Page, text: string) {
   // The status was just asserted to read "Saved · version N".
   const version = /version (\d+)/.exec((await saveStatus(page).textContent())!)![1];
   await page.getByRole('button', { name: `Validate version ${version}` }).click();
-  await expect(page).toHaveURL(/\/marketing\/validation\/sim-cr-0001\/sim-run-/);
-  await expect(seen(page, 'Checking the brief', { exact: true }).first()).toBeVisible();
+  // One click checks the whole version (NRC-7) and opens its results on the Brief tab.
+  await expect(page).toHaveURL(/\/marketing\/validation\/sim-cr-0001\/checks\/[^/]+/);
+  // The run may already be done when the results page has loaded, so either state is fine here.
+  await expect(seen(page, 'Checking the brief against the rules…', { exact: true }).or(seen(page, 'Finished', { exact: true })).first()).toBeVisible();
   await expect(seen(page, 'Finished', { exact: true }).or(seen(page, 'Could not finish', { exact: true }))).toBeVisible({ timeout: 15_000 });
   return Number(version);
 }
 
 test('the seeded PASS opens from the draft and keeps approval separate', async ({ page }) => {
   await signInAt(page, SEEDED, 'creator');
-  await page.getByRole('link', { name: 'View results for version 3' }).click();
+  await page.getByRole('link', { name: 'View results', exact: true }).click();
   await expect(page).toHaveURL(/\/marketing\/validation\/sim-cr-0001\/sim-run-0003$/);
   await expect(page.getByRole('heading', { name: 'Validation results' })).toBeVisible();
   await expect(seen(page, 'Passed the assessed checks').first()).toBeVisible();
@@ -45,7 +47,8 @@ test('the seeded PASS opens from the draft and keeps approval separate', async (
   // The run reported no media gate: shown as not assessed, never green.
   await expect(checks.getByRole('listitem').filter({ hasText: 'Image and media' })).toContainText('Not assessed');
   await expect(checks.getByRole('listitem').filter({ hasText: 'Human approval' })).toContainText('Separate step');
-  await expect(seen(page, 'This is not approval; a reviewer still decides.')).toBeVisible();
+  // The result is one line under the title, and it says a pass is not an approval.
+  await expect(seen(page, '· Version 3 · Not an approval; a reviewer still decides.')).toBeVisible();
   await expect(seen(page, 'Placeholder rules (simulation)')).toBeVisible();
 });
 
@@ -106,11 +109,11 @@ test('editing the brief makes the result out of date, and the run survives a rel
   await page.waitForURL((u) => u.pathname === runUrl);
   await expect(seen(page, 'Passed the assessed checks').first()).toBeVisible();
 
-  await page.getByRole('link', { name: 'Revise the brief' }).click();
+  await page.getByRole('link', { name: 'Back to the draft' }).click();
   await brief(page).press('Control+End');
   await brief(page).pressSequentially(' Edited.');
   await expect(saveStatus(page)).toHaveText(`Saved · version ${version + 1}`, { timeout: 10_000 });
-  await expect(seen(page, 'Out of date')).toBeVisible();
+  await expect(seen(page, 'Out of date').first()).toBeVisible();
 
   await page.goBack();
   await page.waitForURL((u) => u.pathname === runUrl);
@@ -126,7 +129,7 @@ test('a timeout and an unreadable text are shown as failures to run, not as resu
   await validateBrief(page, 'A calm clinic waiting room for a research study post.');
 
   await page.getByRole('button', { name: 'Make the next validation time out' }).click();
-  await page.getByRole('link', { name: 'Revise the brief' }).click();
+  await page.getByRole('link', { name: 'Back to the draft' }).click();
   await validateBrief(page, 'A bright clinic waiting room for a research study post.');
   await expect(seen(page, 'Validation could not finish')).toBeVisible();
   await expect(seen(page, /did not answer in time/)).toBeVisible();
@@ -164,7 +167,7 @@ test('a run that stored no policy context says so, without an error', async ({ p
   await signInAt(page, SEEDED, 'creator');
   await validateBrief(page, 'A calm clinic waiting room for a research study post.');
   await page.getByRole('button', { name: 'Make the next validation time out' }).click();
-  await page.getByRole('link', { name: 'Revise the brief' }).click();
+  await page.getByRole('link', { name: 'Back to the draft' }).click();
   // A run that could not finish checked nothing, so it stored no context.
   await validateBrief(page, 'A bright clinic waiting room for a research study post.');
   await expect(seen(page, 'Validation could not finish')).toBeVisible();

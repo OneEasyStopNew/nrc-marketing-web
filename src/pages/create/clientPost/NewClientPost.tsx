@@ -146,18 +146,18 @@ export function NewClientPost(): ReactElement {
         The caption and files are checked against the study's approved facts and the policy rules. No AI image or video is made, so there is no generation cost.
       </Alert>
 
-      <Step n={1} title="Study">
+      <Step n={1} icon="study" title="Study">
         <VStack gap={3}>
-          <Select label="Study" required value={studyId} error={errors.study_id} onChange={(e) => setStudyId(e.target.value)}
-            help="The post is checked against this study's approved facts.">
+          <Select label="Study" labelHidden required value={studyId} error={errors.study_id} onChange={(e) => setStudyId(e.target.value)}>
             <option value="" disabled>Choose a study</option>
             {recruiting.map((s) => <option key={s.study_id} value={s.study_id}>{s.study_title}</option>)}
           </Select>
           {study && <StudyFacts study={study} />}
+          <Text type="supporting" color="secondary">The post is checked against this study's approved facts.</Text>
         </VStack>
       </Step>
 
-      <Step n={2} title="Where it goes">
+      <Step n={2} icon="mega" title="Where it goes">
         <Grid columns={{ minWidth: 220 }} gap={4}>
           <Select label="Post format" value={formatKey(setup)} error={errors.post_format}
             onChange={(e) => {
@@ -173,7 +173,7 @@ export function NewClientPost(): ReactElement {
         </Grid>
       </Step>
 
-      <Step n={3} title="The post as it is">
+      <Step n={3} icon="doc" title="The post as it is">
         <VStack gap={4}>
           <Textarea label="Caption" rows={5} value={caption} limit={CLIENT_CAPTION_MAX} error={errors.caption}
             help="Paste the caption exactly as it would be posted."

@@ -60,7 +60,7 @@ test('findings sit beside the editor, and a fixed brief revalidates as a new ver
   await expect(seen(page, 'Finished', { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(seen(page, 'Failed', { exact: true }).first()).toBeVisible();
 
-  await page.getByRole('link', { name: 'Revise the brief' }).click();
+  await page.getByRole('link', { name: 'Back to the draft' }).click();
   const toFix = page.getByRole('region', { name: 'Findings to fix' });
   await expect(toFix).toContainText('guaranteed: Claims a benefit');
   await expect(toFix).toContainText('Suggested: Describe the study as research');
@@ -68,11 +68,11 @@ test('findings sit beside the editor, and a fixed brief revalidates as a new ver
   await brief(page).fill('An optional research study for adults, explained by the study team.');
   await expect(toFix).toContainText('These are for version 4.');
   await expect(saveStatus(page)).toHaveText('Saved · version 5', { timeout: 10_000 });
-  await expect(seen(page, 'Out of date')).toBeVisible();
+  await expect(seen(page, 'Out of date').first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Validate version 5' }).click();
   await expect(seen(page, 'Passed the assessed checks').first()).toBeVisible({ timeout: 15_000 });
-  await page.getByRole('link', { name: 'Revise the brief' }).click();
+  await page.getByRole('link', { name: 'Back to the draft' }).click();
   await expect(page.getByRole('region', { name: 'Findings to fix' })).toHaveCount(0);
   await expect(versions(page).first()).toContainText('Passed');
   await expect(versions(page).nth(1)).toContainText('Failed');

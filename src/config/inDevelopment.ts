@@ -65,4 +65,12 @@ export const IN_DEVELOPMENT = {
    * GET /generation-models and Dinesh's image_text. Set to false when both are live.
    */
   modelChoice: true,
+  /**
+   * One "Validate version" button that checks the brief, caption and image
+   * together, with a tabbed results page (NRC-7). Needs Firoz's
+   * POST/GET /validations/text-sets (feature/NRC-7-one-click-validation, not
+   * merged). While true, real builds keep the separate Validate, Check caption
+   * and Check image buttons. Set to false when it is merged.
+   */
+  oneClickValidation: true,
 } as const;

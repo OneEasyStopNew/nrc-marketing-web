@@ -15,6 +15,12 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   { name: 'section', open: (page) => signInAt(page, '/marketing/rules', 'admin') },
   { name: 'create-new', open: (page) => signInAt(page, '/marketing/create', 'creator') },
   { name: 'create-draft', open: (page) => signInAt(page, '/marketing/create/sim-cr-0001', 'creator') },
+  { name: 'create-generating', open: async (page) => {
+    await signInAt(page, '/marketing/create/sim-cr-0001', 'creator');
+    await page.getByRole('radio', { name: 'No text', exact: true }).check();
+    await page.getByRole('button', { name: /^Generate (image|again)$/ }).click();
+    await page.getByRole('progressbar', { name: 'Image generation progress' }).waitFor();
+  } },
   { name: 'create-errors', open: async (page) => { await signInAt(page, '/marketing/create', 'creator'); await page.getByRole('button', { name: 'Create draft' }).click(); } },
   { name: 'create-no-studies', open: (page) => signInAt(page, '/marketing/create', 'creator-no-studies') },
   { name: 'check-new', open: async (page) => {

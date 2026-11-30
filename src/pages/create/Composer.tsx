@@ -2,16 +2,18 @@ import { SIMULATION_BUILD } from '@/config/env';
 import { z } from 'zod';
 import { ChannelLabel } from '@/components/ui/PlatformLogo';
 import { Heading, Text } from '@astryxdesign/core/Text';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack, VStack, StackItem } from '@astryxdesign/core/Layout';
 import { Grid } from '@astryxdesign/core/Grid';
 import { useEffect, useRef, useState, type ReactNode, type ReactElement } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import type { StudySnapshot } from '@/api/session';
 import { CAPTION_MAX, PROMPT_MAX, type DraftSetup, type FieldErrors, type GenerationEligibility, type Versioned } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
 import { http } from '@/api/http';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardFoot, CardHead } from '@/components/ui/Card';
 import { Select, Textarea } from '@/components/ui/Form';
@@ -27,9 +29,16 @@ import {
 import { useDraftEditor } from './useDraftEditor';
 import { FindingsToFix, VersionHistory } from './revisions';
 import { GenerationStep } from './Generation';
+import { useGenerationModels } from './ModelChoice';
+import { useInDevelopment } from '@/pages/shared/ui';
 import { PostCost } from '@/pages/usage/PostCost';
 import { useDraftChecks, useGeneration } from './useDraftChecks';
 import { useStartValidation } from '@/pages/validation/useValidation';
+import { useStartChecks } from '@/pages/validation/useChecks';
+import { checksPath, lastCheckSet } from '@/pages/validation/knownRuns';
+
+/** A rewrite the results page hands to the editor (NRC-7 suggestions), for one field of one version. */
+export interface HandedSuggestion { field: 'prompt' | 'caption'; text: string; version: number }
 
 /** The Generation row: only what the server says about this exact version. */
 function generationView(editing: boolean, e: GenerationEligibility | undefined, notConnected: boolean): { variant: 'neutral' | 'done' | 'waiting'; text: string; note?: string } {
@@ -45,7 +54,7 @@ function generationView(editing: boolean, e: GenerationEligibility | undefined, 
  * until "Create draft"; an existing draft autosaves its brief and caption as
  * new versions. Language and format are chosen once, at creation.
  */
-export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker, studyId }: {
+export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker, studyId, studyNote }: {
   /** The study shown in step 1; null while none is chosen. */
   study: StudySnapshot | null;
   initial: Versioned | null;
@@ -55,6 +64,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   studyPicker?: (error: string | undefined) => ReactNode;
   /** New briefs only: the chosen study ('' = not chosen yet). */
   studyId?: string;
+  /** New briefs only: a short note under the study facts, such as that closed studies are not listed. */
+  studyNote?: string;
 }): ReactElement {
   const { context } = useSession();
   const { mode, can } = useAuth();
@@ -66,8 +77,51 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   const creative = ed.base?.creative;
   const editing = ed.dirty || ed.state.kind === 'saving';
   const gen = useGeneration(creative);
+  // Step 4's header: what a running job was started with, else whether this version may be generated.
+  const models = useGenerationModels(!useInDevelopment('modelChoice') && !!gen.startedWith);
+  const startedModel = gen.startedWith && (models.data?.find((m) => m.model === gen.startedWith?.model)?.label ?? gen.startedWith.model);
   const asset = gen.asset;
   const { checks, eligibility } = useDraftChecks(creative, editing, gen.assetId);
+  // One "Validate version" for the brief, caption and image (NRC-7 one click) while it is in development.
+  const oneClickInDev = useInDevelopment('oneClickValidation');
+  const checksStart = useStartChecks();
+  const lastSet = creative ? lastCheckSet(context.tenant.tenant_id, creative.id) : null;
+
+  // "Use this" on the results page hands a suggested rewrite here: it only fills the editor;
+  // the user reads it, the draft saves it as a new version, and that version is validated again.
+  const location = useLocation();
+  const handed = (location.state as { suggestion?: HandedSuggestion } | null)?.suggestion;
+  // The same handed suggestion is used once, even when the effect runs twice (React's development check).
+  const usedSuggestion = useRef<HandedSuggestion | null>(null);
+  useEffect(() => {
+    if (!handed || !creative || ed.state.kind === 'readonly' || usedSuggestion.current === handed) return;
+    usedSuggestion.current = handed;
+    navigate(location.pathname, { replace: true, state: null });
+    if (handed.version !== creative.version) {
+      toast('The suggestion was not used', 'waiting', `It was made for version ${handed.version}, and the draft is now at version ${creative.version}. Validate again for a new one.`);
+      return;
+    }
+    ed.setField(handed.field, handed.text);
+    toast(`Suggested rewrite put in the ${handed.field === 'prompt' ? 'brief' : 'caption'}`, 'done', 'It saves as a new version. Validate that version before generating.');
+    // Once, when the draft has loaded with a handed suggestion.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see the line above
+  }, [handed, creative?.id]);
+  /** Characters the chosen model leaves for the brief; shown in the header once the draft has an image. */
+  const [charsLeft, setCharsLeft] = useState<number | null>(null);
+  // On phones the header has no room for these, so they go inside the running panel and the header keeps its height.
+  const narrow = useMediaQuery('(max-width: 640px)');
+  const startedWords = gen.active && gen.startedWith ? `${gen.startedWith.text ? 'With words' : 'No text'} · ${startedModel}` : undefined;
+  const imageStepAside = gen.active && gen.startedWith && !narrow
+    ? (
+      <HStack gap={2} wrap="wrap">
+        <Badge>{gen.startedWith.text ? 'With words' : 'No text'}</Badge>
+        <Badge>{startedModel}</Badge>
+      </HStack>
+    )
+    : gen.active ? undefined
+    : asset.data && charsLeft != null && charsLeft >= 0
+      ? <Text type="supporting" color="secondary"><Text type="code" color="primary">{charsLeft}</Text> characters left</Text>
+      : creative && !editing && eligibility.data?.eligible ? <Badge variant="done" icon="check">Brief passed validation</Badge> : undefined;
 
   const firstFormat = context.post_formats[0];
   const [setup, setSetup] = useState<DraftSetup>(() => creative
@@ -148,14 +202,15 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
       <Card>
         {readOnly && <Alert tone="waiting">{readOnlyReason}</Alert>}
 
-        <Step n={1} title="Study">
+        <Step n={1} icon="study" title="Study">
           <VStack gap={3}>
             {studyPicker?.(studyMissing && !studyId ? 'Choose a study.' : undefined)}
             {study ? <StudyFacts study={study} /> : <Text type="body" color="secondary">Choose a study to see its approved facts.</Text>}
+            {studyNote && <Text type="supporting" color="secondary">{studyNote}</Text>}
           </VStack>
         </Step>
 
-        <Step n={2} title="Where it goes" hint={creative ? 'Fixed after the draft is created' : undefined}>
+        <Step n={2} icon="mega" title="Where it goes" hint={creative ? 'Fixed after the draft is created' : undefined}>
           {creative ? (
             <ChannelLabel text={`${formatLabel({ ...setup, aspect_ratio: format?.aspect_ratio })} · ${languageLabel(setup.language)}`} />
           ) : (
@@ -175,7 +230,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
           )}
         </Step>
 
-        <Step n={3} title="Write the post">
+        <Step n={3} icon="write" title="Write the post">
           <VStack gap={4}>
             <Textarea ref={promptRef} label="Brief" required rows={5} value={ed.text.prompt} disabled={disabled}
               help="Describe the image and message you want. It is checked against the study facts and rules before anything is generated."
@@ -196,14 +251,16 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
           </VStack>
         </Step>
 
-        <Step n={4} title="Image">
+        <Step n={4} icon="img" title="Image"
+          aside={imageStepAside}>
           {creative
             ? <GenerationStep creative={creative} editing={editing} canGenerate={can('generation:run') && !disabled}
                 eligibility={eligibility} job={gen.job} active={gen.active} unsettled={gen.unsettled}
                 pollingStopped={gen.pollingStopped} checking={gen.checking} onCheckAgain={gen.checkAgain}
                 starting={gen.starting} onGenerate={(choice) => void gen.start(choice)} image={asset.data}
                 requestProblem={gen.requestProblem} onChoiceChange={gen.clearRequestProblem}
-                canStop={gen.canStop} stopping={gen.stopping} onStop={gen.stop} />
+                canStop={gen.canStop} stopping={gen.stopping} onStop={gen.stop}
+                imageCheck={checks.find((c) => c.kind === 'image')} onCharsLeft={setCharsLeft} startedWith={narrow ? startedWords : undefined} />
             : <Text type="body" color="secondary">The image is generated from the brief after the draft is created and the brief passes validation.</Text>}
         </Step>
 
@@ -242,7 +299,6 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
           </Alert>
         )}
         <PostPreview tenantName={context.tenant.name} caption={ed.text.caption} format={format}
-          generating={gen.active || gen.starting}
           image={gen.assetId ? { assetId: gen.assetId, alt: imageAltForBrief(creative?.current_prompt) } : undefined} />
         {creative && (
           <Button variant="secondary" block href={`/marketing/create/${encodeURIComponent(creative.id)}/preview`}
@@ -257,7 +313,14 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               brief: { onClick: () => void validation.start(creative, 'brief'), busy: validation.startingKind === 'brief' },
               text: { onClick: () => void validation.start(creative, 'text'), busy: validation.startingKind === 'text', disabled: !creative.caption?.trim() },
               image: { onClick: () => void validation.start(creative, 'image', gen.assetId), busy: validation.startingKind === 'image', disabled: !gen.assetId },
-            } : {}} />
+            } : {}}
+            oneClick={oneClickInDev ? undefined : {
+              onClick: () => void checksStart.start(creative, gen.assetId),
+              busy: checksStart.starting,
+              disabled: !(can('validation:run') && !disabled && ed.state.kind === 'saved'),
+              given: ['brief', ...(creative.caption?.trim() ? ['text' as const] : []), ...(gen.assetId ? ['image' as const] : [])],
+              resultsHref: lastSet?.version === creative.version ? checksPath(creative.id, lastSet) : undefined,
+            }} />
         )}
         {creative && (
           <VersionHistory creative={creative} current={ed.text} readOnly={disabled || ed.state.kind === 'conflict'}
