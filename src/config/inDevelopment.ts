@@ -17,15 +17,13 @@ export const IN_DEVELOPMENT = {
   approvals: true,
   /** Publications (NRC-24): outside the demo. */
   publications: true,
-  /** Connected accounts (NRC-24): outside the demo. */
-  accounts: true,
+  /** Connected accounts (NRC-13, in API main): the Meta connect flow is live. */
+  accounts: false,
   /**
-   * Removing a file from the media library (NRC-18). Uploading is live (Firoz's NRC-3,
-   * POST /assets/uploads), but the backend has no remove or archive endpoint yet. Set to false
-   * when it has one: the Remove dialog in MediaPage.tsx then runs again, and the
-   * IN_DEVELOPMENT.mediaRemove branch in e2e/workspace.spec.ts needs updating.
+   * Removing a file from the media library (NRC-18): POST /assets/{id}/archive and
+   * /restore are in API main (Firoz's NRC-3, #48), so the Remove dialog in MediaPage.tsx runs.
    */
-  mediaRemove: true,
+  mediaRemove: false,
   /** Video in the media library (NRC-18): "video remains later". */
   mediaVideo: true,
   /**
@@ -61,25 +59,23 @@ export const IN_DEVELOPMENT = {
    */
   analytics: true,
   /**
-   * Choosing the image model and "Text in image" (NRC-21). Needs Firoz's
-   * GET /generation-models and Dinesh's image_text. Set to false when both are live.
+   * Choosing the image model and "Text in image" (NRC-21): GET /generation-models
+   * (Firoz, NRC-10 #24) and image_text on the creative (Dinesh, NRC-2 #32/#35) are in API main.
    */
-  modelChoice: true,
+  modelChoice: false,
   /**
    * One "Validate version" button that checks the brief, caption and image
-   * together, with a tabbed results page (NRC-7). Needs Firoz's
-   * POST/GET /validations/text-sets (feature/NRC-7-one-click-validation, not
-   * merged). While true, real builds keep the separate Validate, Check caption
-   * and Check image buttons. Set to false when it is merged.
+   * together, with a tabbed results page (NRC-7): POST/GET /validations/text-sets
+   * are in API main (Firoz, #31).
    */
-  oneClickValidation: true,
+  oneClickValidation: false,
   /**
    * The words on the image saved with each version and checked with the brief
-   * and caption (Create post design, 2 Dec 2026). Saving them needs Dinesh's
-   * NRC-2 image_text (pull requests #32 and #35, not merged); checking them
-   * needs Firoz's text sets to accept an image_text field, which no backend
-   * branch does yet. While true, real builds show neither; the simulation does.
-   * Set to false when both are live.
+   * and caption (Create post design, 2 Dec 2026). Saving them is in API main
+   * (Dinesh's NRC-2 image_text, #32 and #35), but checking them is not: main's
+   * ValidationInputKind is only brief, text and image (checked 4 Dec 2026). While
+   * true, real builds show neither; the simulation does. Set to false when the
+   * text sets check image_text.
    */
   imageTextValidation: true,
   /**

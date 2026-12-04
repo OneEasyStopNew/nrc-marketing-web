@@ -41,11 +41,13 @@ export const useApprovalSearch = (query: ApprovalQuery): UseQueryResult<Approval
   });
 };
 /** One page of publications, under the publications key so scheduling or cancelling refreshes it. */
-/** At most this many pages of 100 for one month or week of the calendar (500 posts). */
-export const CALENDAR_MAX_PAGES = 5;
+/** At most this many pages of 50 for one month or week of the calendar (500 posts). */
+export const CALENDAR_MAX_PAGES = 10;
+/** The calendar reads the largest page the API allows. */
+const CALENDAR_PAGE = 50;
 
 /**
- * Every post of the days the calendar shows (3 Dec 2026), read 100 at a time, at most
+ * Every post of the days the calendar shows (3 Dec 2026), read 50 at a time (the largest page), at most
  * CALENDAR_MAX_PAGES pages. The day counts (by_day) come from the first page and are always
  * whole, so a day past the cap still says how many posts it has.
  */
@@ -54,10 +56,10 @@ export const useCalendarPublications = (query: Omit<PublicationQuery, 'page' | '
   return useQuery({
     queryKey: ['ws', t, 'publications', 'calendar', query],
     queryFn: async ({ signal }) => {
-      const first = await workspaceApi.searchPublications({ ...query, page: 1, page_size: 100 }, signal);
+      const first = await workspaceApi.searchPublications({ ...query, page: 1, page_size: CALENDAR_PAGE }, signal);
       const items = [...first.items];
-      const pages = Math.min(CALENDAR_MAX_PAGES, Math.ceil(first.total / 100));
-      for (let page = 2; page <= pages; page++) items.push(...(await workspaceApi.searchPublications({ ...query, page, page_size: 100 }, signal)).items);
+      const pages = Math.min(CALENDAR_MAX_PAGES, Math.ceil(first.total / CALENDAR_PAGE));
+      for (let page = 2; page <= pages; page++) items.push(...(await workspaceApi.searchPublications({ ...query, page, page_size: CALENDAR_PAGE }, signal)).items);
       return { items, by_day: first.by_day };
     },
     placeholderData: keepPreviousData,

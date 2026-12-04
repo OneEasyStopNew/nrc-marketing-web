@@ -151,6 +151,33 @@ export const POLICY_PAGE_MAX = 50;
 const enc = encodeURIComponent;
 const bundlePath = (id: string): string => `/policy-bundles/${enc(id)}`;
 
+/** The most a page may hold (API main); a rulebook is read whole, page after page. */
+const PAGE_LIMIT = 500;
+/** A stop for a cursor that never ends: 100 pages of 500 is far beyond any rulebook. */
+const MAX_PAGES = 100;
+
+/**
+ * Every item of a list the API sends in pages (rules, nodes, edges, clauses; API main sends 100 by
+ * default). The editor and its coverage checks need the whole list, so the pages are read with
+ * `after` until next_cursor is null, and returned as one list.
+ */
+async function allPages<T>(
+  path: string,
+  schema: z.ZodType<{ items: T[]; next_cursor: string | null }>,
+  query: Record<string, string | number | boolean>,
+  signal?: AbortSignal,
+): Promise<{ items: T[]; next_cursor: null }> {
+  const items: T[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const res: { items: T[]; next_cursor: string | null } = await http.get(path, schema, { query: { ...query, limit: PAGE_LIMIT, after: after ?? undefined }, signal });
+    items.push(...res.items);
+    if (!res.next_cursor || res.next_cursor === after) break;
+    after = res.next_cursor;
+  }
+  return { items, next_cursor: null };
+}
+
 export const policyAdminApi = {
   /* ---------- Rulebooks (bundles) ---------- */
   bundles: (q: { state?: BundleState; before_version?: number; limit?: number } = {}, signal?: AbortSignal): Promise<PolicyBundlePage> =>
@@ -160,11 +187,11 @@ export const policyAdminApi = {
   createBundle: (body: S.BundleCreate): Promise<PolicyBundleDetail> =>
     http.post('/policy-bundles', S.PolicyBundleDetail, body),
   ruleRecords: (id: string, includeProposals = true, signal?: AbortSignal): Promise<S.PolicyRuleList> =>
-    http.get(`${bundlePath(id)}/rule-records`, S.PolicyRuleList, { query: { include_proposals: includeProposals }, signal }),
+    allPages(`${bundlePath(id)}/rule-records`, S.PolicyRuleList, { include_proposals: includeProposals }, signal),
   nodes: (id: string, signal?: AbortSignal): Promise<S.PolicyNodeList> =>
-    http.get(`${bundlePath(id)}/nodes`, S.PolicyNodeList, { signal }),
+    allPages(`${bundlePath(id)}/nodes`, S.PolicyNodeList, {}, signal),
   edges: (id: string, signal?: AbortSignal): Promise<S.PolicyEdgeList> =>
-    http.get(`${bundlePath(id)}/edges`, S.PolicyEdgeList, { signal }),
+    allPages(`${bundlePath(id)}/edges`, S.PolicyEdgeList, {}, signal),
   checks: (id: string, signal?: AbortSignal): Promise<S.PolicyBundleChecks> =>
     http.get(`${bundlePath(id)}/checks`, S.PolicyBundleChecks, { signal }),
   audit: (id: string, q: { before?: string; limit?: number } = {}, signal?: AbortSignal): Promise<S.PolicyAuditPage> =>
@@ -178,11 +205,11 @@ export const policyAdminApi = {
 
   /* ---------- Editing a DRAFT bundle ---------- */
   createRule: (id: string, revision: number, body: S.RuleCreate): Promise<PolicyRuleRecord> =>
-    http.post(`${bundlePath(id)}/rules`, S.PolicyRuleRead, body, { etag: ifMatch(revision) }),
+    http.post(`${bundlePath(id)}/rule-records`, S.PolicyRuleRead, body, { etag: ifMatch(revision) }),
   updateRule: (id: string, revision: number, ruleId: string, body: S.RuleUpdate): Promise<PolicyRuleRecord> =>
-    http.patch(`${bundlePath(id)}/rules/${enc(ruleId)}`, S.PolicyRuleRead, body, { etag: ifMatch(revision) }),
+    http.patch(`${bundlePath(id)}/rule-records/${enc(ruleId)}`, S.PolicyRuleRead, body, { etag: ifMatch(revision) }),
   addWording: (id: string, revision: number, ruleId: string, body: S.WordingCreate): Promise<PolicyWording> =>
-    http.post(`${bundlePath(id)}/rules/${enc(ruleId)}/wordings`, S.PolicyWordingRead, body, { etag: ifMatch(revision) }),
+    http.post(`${bundlePath(id)}/rule-records/${enc(ruleId)}/wordings`, S.PolicyWordingRead, body, { etag: ifMatch(revision) }),
   createNode: (id: string, revision: number, body: S.NodeCreate): Promise<PolicyNode> =>
     http.post(`${bundlePath(id)}/nodes`, S.PolicyNodeRead, body, { etag: ifMatch(revision) }),
   updateNode: (id: string, revision: number, nodeId: string, body: S.NodeUpdate): Promise<PolicyNode> =>
@@ -196,7 +223,7 @@ export const policyAdminApi = {
   source: (id: string, signal?: AbortSignal): Promise<PolicySource> =>
     http.get(`/policy-sources/${enc(id)}`, S.PolicySourceRead, { signal }),
   clauses: (id: string, signal?: AbortSignal): Promise<S.PolicyClauseList> =>
-    http.get(`/policy-sources/${enc(id)}/clauses`, S.PolicyClauseList, { signal }),
+    allPages(`/policy-sources/${enc(id)}/clauses`, S.PolicyClauseList, {}, signal),
   createSource: (body: S.PolicySourceCreate): Promise<PolicySource> =>
     http.post('/policy-sources', S.PolicySourceRead, body),
 

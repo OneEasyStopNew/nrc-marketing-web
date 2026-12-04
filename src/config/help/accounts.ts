@@ -11,16 +11,16 @@ export const ACCOUNTS_TERMS = {
   permissions: { term: 'Permissions', meaning: 'What the person who connected the account allowed the app to do on the network.' },
 } satisfies Record<string, Term>;
 
-/** Publishers and administrators manage the accounts. */
-const MANAGE: Role[] = ['publisher', 'admin'];
+/** Administrators who manage members connect and fix the accounts (the API asks for membership:manage). */
+const MANAGE: Role[] = ['admin'];
 
 /** The Connected accounts page tour, in order. */
 export const ACCOUNTS_TOUR: TourStep[] = [
-  { target: 'connect-account', for: MANAGE, title: 'Connect an account', text: 'Add a page or profile for Marketing to post to. You sign in to the network yourself; the app never sees your password.' },
-  { target: 'accounts-summary', title: 'Every account at a glance', text: 'How many accounts there are and how many can take a post now. Anything under "Can\'t post" needs a fix first.' },
-  { target: 'accounts-filters', title: 'Find an account', text: 'Search a page or profile name, or choose a social set, a network or a status. Sets with no matching account are left out.' },
-  { target: 'social-set', title: 'Accounts are grouped in sets', text: 'A social set is one brand or one region. The bar shows how many accounts it holds out of its limit.' },
-  { target: 'account-card', title: 'One card per account', text: 'The network, the status, the kinds of post it takes, the caption limit and when its access runs out.' },
-  { target: 'reconnect', for: MANAGE, optional: true, title: 'Fix an account', text: 'An account that can\'t post says why in red. Click Reconnect and sign in to the network again.' },
-  { target: 'disconnect', for: MANAGE, title: 'Stop posting to an account', text: 'Disconnect removes it from its set. You confirm first, and posts already live stay live.' },
+  { target: 'connect-account', for: MANAGE, title: 'Connect a Page', text: 'Log in to Meta, then choose which Facebook Pages and Instagram accounts to connect. Nothing is connected until you choose, and the app never sees your password.' },
+  { target: 'account-card', title: 'One card per account', text: 'The status as a word, whether it can publish now, and why not when it cannot. Disconnected accounts stay listed so history stays readable.' },
+  { target: 'account-capabilities', title: 'What it can publish', text: 'The kinds of post, the limits and the permissions this account has now, as Meta states them. Values Meta does not state are shown as such.' },
+  { target: 'account-check', for: MANAGE, title: 'Check with Meta', text: 'Asks Meta for the current access and permissions of the account, and shows when it was last checked.' },
+  { target: 'account-reconnect', for: MANAGE, title: 'Fix an account', text: 'An account that cannot publish says why. Reconnect logs in to Meta again and refreshes that one account.' },
+  { target: 'account-disconnect', for: MANAGE, title: 'Stop publishing to an account', text: 'Disconnect stops publishing and forgets its Meta access. You confirm first, and posts already live stay live.' },
+  { target: 'list-pager', optional: true, title: 'More accounts', text: 'Pages of accounts, with a choice of how many to show. Use Next for the following page.' },
 ];

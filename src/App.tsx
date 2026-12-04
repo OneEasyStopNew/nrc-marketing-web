@@ -1,7 +1,7 @@
 import { SIMULATION_BUILD } from '@/config/env';
 import { exhaustive } from '@/lib/exhaustive';
 import { lazy, Suspense, type ReactElement } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthProvider';
 import { HOME_PATH } from '@/auth/returnTo';
 import { NAV, type NavItem } from '@/config/nav';
@@ -22,7 +22,7 @@ const ValidationPage = lazy(() => import('@/pages/validation/ValidationPage'));
 const MediaPage = lazy(() => import('@/pages/media/MediaPage'));
 const RulesSection = lazy(() => import('@/pages/rules/RulesSection'));
 const ApprovalsPage = lazy(() => import('@/pages/approvals/ApprovalsPage'));
-const PublicationsPage = lazy(() => import('@/pages/publications/PublicationsPage'));
+const PublicationsPage = lazy(() => import('@/pages/publications/PublicationsRoutes'));
 const AccountsPage = lazy(() => import('@/pages/accounts/AccountsPage'));
 const TeamPage = lazy(() => import('@/pages/team/TeamPage'));
 const UsagePage = lazy(() => import('@/pages/usage/UsagePage'));
@@ -50,6 +50,16 @@ function Guarded({ item }: { item: NavItem }) {
   if (!can(item.capability)) return <NoPermission section={item.name} />;
   const Page = PAGES[item.href];
   return Page ? <Page /> : <Section item={item} />;
+}
+
+/**
+ * The backend sends a Meta login that fails its state check (invalid, used or malformed) to its
+ * default /accounts, whatever return path was asked for. Our accounts page is /marketing/integrations,
+ * so the address is passed on with its query: the page reads the outcome and clears the address.
+ */
+function AccountsReturn(): ReactElement {
+  const { search } = useLocation();
+  return <Navigate to={`${HOME_PATH}/integrations${search}`} replace />;
 }
 
 /** Simulation only: a page that fails while rendering, to test the error boundary. */
@@ -80,6 +90,7 @@ export default function App(): ReactElement {
           <Route path="/" element={<Navigate to={HOME_PATH} replace />} />
           <Route path="/auth/callback" element={<Navigate to={HOME_PATH} replace />} />
           <Route path="/signed-out" element={<Navigate to={HOME_PATH} replace />} />
+          <Route path="/accounts" element={<AccountsReturn />} />
           <Route path={HOME_PATH} element={<Home />} />
           {NAV.map((item) => <Route key={item.href} path={`${item.href}/*`} element={<Guarded item={item} />} />)}
           {SIMULATION_BUILD && mode === 'simulation' && <Route path="/marketing/__sim/crash" element={<SimCrash />} />}

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { stagingLabel } from '@/lib/utils';
 import { http, requestWithMeta } from './http';
+import * as S from './schemas.gen';
 
 /**
  * Media, rules, approvals, publications, social accounts and team members.
@@ -69,7 +70,7 @@ export interface DraftQuery {
   direction: 'asc' | 'desc';
   /** From 1. */
   page: number;
-  /** 20, 50 or 100. */
+  /** 10, 20, 30 or 50. */
   page_size: number;
 }
 const DraftPageSchema = z.object({
@@ -182,7 +183,7 @@ export type Decision = 'APPROVE' | 'REQUEST_CHANGES' | 'REJECT';
 
 /* ---------- Social sets and accounts (NRC-13, NRC-31; eight channels NRC-39) ---------- */
 
-export const AccountState = z.enum(['CONNECTED', 'PERMISSION_MISSING', 'PENDING_APP_REVIEW', 'EXPIRED', 'REVOKED', 'TEST_ONLY']);
+export const AccountState = z.enum(['CONNECTED', 'PERMISSION_MISSING', 'PENDING_APP_REVIEW', 'EXPIRED', 'REVOKED', 'TEST_ONLY', 'DISCONNECTED']);
 export type AccountState = z.infer<typeof AccountState>;
 /** The eight networks NRC-39 covers. What each account can do comes from the backend, never from this list. */
 export const SocialChannel = z.enum(['facebook', 'instagram', 'threads', 'tiktok', 'linkedin', 'youtube', 'pinterest', 'snapchat']);
@@ -351,7 +352,7 @@ export interface ActivityQuery {
   sort: 'at';
   direction: 'asc' | 'desc';
   page: number;
-  /** 20, 50 or 100. */
+  /** 10, 20, 30 or 50. */
   page_size: number;
 }
 const ActivityPageSchema = z.object({
@@ -365,7 +366,6 @@ export type ActivityPage = z.infer<typeof ActivityPageSchema>;
 /* ---------- Calls ---------- */
 
 /** A 204 No Content answer. */
-const NoContent = z.undefined();
 
 /** The proposed workspace endpoints. Every response is checked against its schema. */
 export interface WorkspaceApi {
@@ -374,16 +374,20 @@ export interface WorkspaceApi {
   activity(signal?: AbortSignal): Promise<ActivityItem[]>;
   searchActivity(query: ActivityQuery, signal?: AbortSignal): Promise<ActivityPage>;
   // The media list is GET /media in api/assets.ts and uploads are in api/uploads.ts (both in the OpenAPI); remove is still a proposal.
-  archiveMedia(id: string): Promise<void>;
+  /**
+   * Remove a file from the library: a soft delete (API main, POST /assets/{id}/archive). Hidden
+   * from GET /media, nothing is deleted, and restoreMedia brings it back. Needs media:archive;
+   * a creator may remove only files they added. 409 ASSET_IN_USE while a draft shows it.
+   */
+  archiveMedia(id: string, reason?: string | null): Promise<S.ArchiveState>;
+  /** Put a removed file back in the library (POST /assets/{id}/restore). Safe to repeat. */
+  restoreMedia(id: string): Promise<S.ArchiveState>;
   approvals(signal?: AbortSignal): Promise<ApprovalRequest[]>;
   searchApprovals(query: ApprovalQuery, signal?: AbortSignal): Promise<ApprovalPage>;
   approval(id: string, signal?: AbortSignal): Promise<ApprovalRequest>;
   decide(id: string, version: number, decision: Decision, reason: string): Promise<ApprovalRequest>;
   accounts(signal?: AbortSignal): Promise<SocialAccount[]>;
   socialSets(signal?: AbortSignal): Promise<SocialSet[]>;
-  connectAccount(channel: SocialAccount['channel'], name: string, socialSetId: string): Promise<SocialAccount>;
-  reconnectAccount(id: string): Promise<SocialAccount>;
-  disconnectAccount(id: string): Promise<void>;
   publications(signal?: AbortSignal): Promise<Publication[]>;
   searchPublications(query: PublicationQuery, signal?: AbortSignal): Promise<PublicationPage>;
   schedule(body: PublicationRequest): Promise<Publication>;
@@ -402,7 +406,8 @@ export const workspaceApi: WorkspaceApi = {
   activity: (signal) => http.get('/activity', z.array(ActivityItemSchema), { signal }),
   searchActivity: (query, signal) => http.post('/activity/search', ActivityPageSchema, query, { signal }),
 
-  archiveMedia: async (assetId) => { await http.del(`/media/${id(assetId)}`, NoContent); },
+  archiveMedia: (assetId, reason) => http.post(`/assets/${id(assetId)}/archive`, S.ArchiveState, reason?.trim() ? { reason: reason.trim() } : null),
+  restoreMedia: (assetId) => http.post(`/assets/${id(assetId)}/restore`, S.ArchiveState),
 
 
   approvals: (signal) => http.get('/approvals', z.array(ApprovalRequestSchema), { signal }),
@@ -415,10 +420,6 @@ export const workspaceApi: WorkspaceApi = {
 
   accounts: (signal) => http.get('/accounts', z.array(SocialAccountSchema), { signal }),
   socialSets: (signal) => http.get('/social-sets', z.array(SocialSetSchema), { signal }),
-  connectAccount: async (channel, name, socialSetId) =>
-    (await requestWithMeta('POST', '/accounts', SocialAccountSchema, { body: { channel, name, social_set_id: socialSetId }, idempotencyKey: newKey('account') })).data,
-  reconnectAccount: (accountId) => http.post(`/accounts/${id(accountId)}/reconnect`, SocialAccountSchema),
-  disconnectAccount: async (accountId) => { await http.del(`/accounts/${id(accountId)}`, NoContent); },
 
   publications: (signal) => http.get('/publications', z.array(PublicationSchema), { signal }),
   searchPublications: (query, signal) => http.post('/publications/search', PublicationPageSchema, query, { signal }),

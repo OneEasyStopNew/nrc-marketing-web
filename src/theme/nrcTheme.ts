@@ -37,6 +37,11 @@ export const nrcTheme = defineTheme({
       base: { fontWeight: 'var(--font-weight-normal)' },
       'selected:selected': { fontWeight: 'var(--font-weight-semibold)' },
     },
+    // Upload preview tiles on Check an existing post: 112px squares, as in the
+    // "Images or video upload" prototype (agreed 4 Dec 2026). Astryx's own size is 64px.
+    thumbnail: {
+      base: { width: '112px' },
+    },
     'segmented-control-item': {
       base: { fontWeight: 'var(--font-weight-normal)' },
       'selected:selected': { fontWeight: 'var(--font-weight-semibold)' },

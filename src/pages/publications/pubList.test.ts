@@ -24,11 +24,11 @@ describe('publicationQueryOf', () => {
 
   it('sends the network, the dates, a trimmed search and the page', () => {
     expect(publicationQueryOf({
-      ...base, view: 'history', search: '  clinic ', page: 2, pageSize: 100, sort: { sortKey: 'created_at', direction: 'descending' },
+      ...base, view: 'history', search: '  clinic ', page: 2, pageSize: 50, sort: { sortKey: 'created_at', direction: 'descending' },
       filters: { channel: 'tiktok', publish_from: '2026-10-01', publish_to: '2026-10-31' },
     })).toEqual({
       view: 'history', channel: ['tiktok'], q: 'clinic', publish_from: '2026-10-01', publish_to: '2026-10-31',
-      sort: 'created_at', direction: 'desc', page: 2, page_size: 100,
+      sort: 'created_at', direction: 'desc', page: 2, page_size: 50,
     });
   });
 

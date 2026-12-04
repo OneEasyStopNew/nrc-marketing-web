@@ -18,8 +18,8 @@ export type ExportManifest = S.ExportManifest;
 export type MediaItem = S.MediaItem;
 export type MediaPage = S.MediaPage;
 
-/** The page sizes GET /media allows (limit is at most 50). */
-export const MEDIA_PAGE_SIZES = [20, 50] as const;
+/** The page sizes offered for GET /media (its limit is at most 50); it opens at 20. */
+export const MEDIA_PAGE_SIZES = [10, 20, 30, 50] as const;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 // What the contract cannot say but the screens rely on: the link becomes an <img src>, the size a frame ratio.

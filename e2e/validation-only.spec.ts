@@ -17,6 +17,12 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 
 const file = (name: string, mimeType: string) => ({ name, mimeType, buffer: Buffer.from('placeholder') });
+/** Shows the Preview and Replace buttons on the one file: a tap on a phone, pointing elsewhere. */
+async function reveal(page: Page, name: string) {
+  const img = page.getByRole('img', { name }).first();
+  if (test.info().project.use.hasTouch) await img.tap(); else await img.hover();
+}
+
 const caption = (page: Page) => page.getByRole('textbox', { name: /^Caption/ });
 /** Paid generation requests the fake API holds; validation only must never add one. */
 const jobs = (page: Page) => page.evaluate(() => (JSON.parse(sessionStorage.getItem('nrc.sim.jobs') ?? '[]') as unknown[]).length);
@@ -33,15 +39,19 @@ test('the creator picks "Check an existing post" and sees no brief or generation
 test('an existing post is checked, fixed, replaced and checked again without any generation', async ({ page }) => {
   await signInAt(page, '/marketing/create/check', 'creator');
   await caption(page).fill('Join our research study. Results guaranteed for adults. [Required disclosure placeholder: this is a research study.]');
-  await page.locator('input[type=file]').first().setInputFiles([
-    file('clinic-photo.jpg', 'image/jpeg'), file('guaranteed-results.png', 'image/png'), file('corrupt-banner.jpg', 'image/jpeg'),
-  ]);
-  await expect(seen(page, 'Rejected')).toBeVisible();
+  // A feed post takes one file: it shows large in the middle.
+  await page.locator('input[type=file]').first().setInputFiles(file('corrupt-banner.jpg', 'image/jpeg'));
+  await expect(seen(page, 'Not allowed')).toBeVisible();
 
-  // A rejected file blocks saving until it is removed.
+  // A rejected file blocks saving until it is replaced; Replace image sits on the file itself.
   await page.getByRole('button', { name: 'Save and check' }).click();
   await expect(seen(page, 'Remove the files that could not be used.').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Remove corrupt-banner.jpg' }).click();
+  await reveal(page, 'corrupt-banner.jpg');
+  await expect(page.getByRole('button', { name: 'Replace image' })).toBeVisible();
+  await page.getByLabel('Replace the file').setInputFiles(file('guaranteed-results.png', 'image/png'));
+  await expect(seen(page, 'Ready')).toBeVisible();
+  await expect(seen(page, 'Replaced corrupt-banner.jpg').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove corrupt-banner.jpg' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Save and check' }).click();
   await expect(page).toHaveURL(/\/marketing\/create\/check\/[^/]+$/);
 
@@ -55,7 +65,7 @@ test('an existing post is checked, fixed, replaced and checked again without any
   await expect(seen(page, 'The post changed after its last check')).toBeVisible();
 
   // Replacing the flagged image makes version 3; check it.
-  await page.locator('input[type=file]').nth(1).setInputFiles(file('fixed-banner.png', 'image/png'));
+  await page.locator('input[type=file]').first().setInputFiles(file('fixed-banner.png', 'image/png'));
   await page.getByRole('button', { name: 'Check version 3' }).click();
   // Pictures are not inspected in simulation: never a plain pass.
   await expect(seen(page, 'Passed what could be assessed').first()).toBeVisible({ timeout: 15_000 });
@@ -101,30 +111,27 @@ test('every version is listed with its own check, and an older one can be compar
 
 const PASSING_CAPTION = 'Join our research study for adults. [Required disclosure placeholder: this is a research study.]';
 
-test('the carousel order is set before saving and changed later as a new version', async ({ page }) => {
+// A feed image post holds one file (uploadRules fileLimit). The carousel order (several images,
+// CarouselOrder.tsx) comes back once the backend has a carousel post format.
+test('a feed post takes one file: it is shown in the middle, can be previewed, and extra files are left out', async ({ page }) => {
   await signInAt(page, '/marketing/create/check', 'creator');
   await caption(page).fill(PASSING_CAPTION);
+  // Choosing several keeps only the first, and says so.
   await page.locator('input[type=file]').first().setInputFiles([file('first.png', 'image/png'), file('second.png', 'image/png'), file('third.png', 'image/png')]);
-  await expect(page.getByText('Ready', { exact: true })).toHaveCount(3);
+  await expect(page.getByText('Ready', { exact: true })).toHaveCount(1);
+  await expect(seen(page, 'A feed post takes one image or one video, so only the first file was used.')).toBeVisible();
+  await expect(seen(page, 'first.png', { exact: true })).toBeVisible();
 
-  // Before saving: the third image moves to the top.
-  await page.getByRole('button', { name: 'Move third.png up' }).click();
-  await page.getByRole('button', { name: 'Move third.png up' }).click();
-  await expect(page.getByRole('list', { name: 'Chosen files' }).getByRole('listitem').first()).toContainText('1. third.png');
-  await expect(page.getByRole('button', { name: 'Move third.png up' })).toBeDisabled();
+  // Pointing at the image shows Preview and Replace image; Preview opens it large.
+  await reveal(page, 'first.png');
+  await page.getByRole('button', { name: 'Preview' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
   await page.getByRole('button', { name: 'Save and check' }).click();
-
-  // After saving, the order card shows that order; changing it saves version 2.
-  const order = page.getByRole('list', { name: 'Carousel order' });
-  await expect(order.getByRole('listitem')).toHaveText([/1\. third\.png/, /2\. first\.png/, /3\. second\.png/]);
-  await expect(page.getByRole('button', { name: /Save order/ })).toHaveCount(0);
-  await order.getByRole('button', { name: 'Move second.png up' }).click();
-  await page.getByRole('button', { name: 'Save order as version 2' }).click();
-  await expect(seen(page, 'Saved as version 2').first()).toBeVisible();
-  await expect(order.getByRole('listitem')).toHaveText([/1\. third\.png/, /2\. second\.png/, /3\. first\.png/]);
-  await expect(page.getByRole('heading', { name: 'Image 2: second.png' })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Saved versions, newest first' }).getByRole('listitem').first()).toContainText('Changed the image order');
-  await expect(seen(page, 'The post changed after its last check')).toBeVisible();
+  await expect(page).toHaveURL(/\/marketing\/create\/check\/[^/]+$/);
+  await expect(page.getByRole('list', { name: 'Carousel order' })).toHaveCount(0);
 });
 
 test('a flagged image is fixed with AI only after the cost is confirmed, and the new version is checked again', async ({ page }) => {

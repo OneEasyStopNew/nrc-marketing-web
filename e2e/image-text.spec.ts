@@ -74,7 +74,7 @@ test('one Validate checks the words too; the results show what failed and why, a
   await cards.getByText('Text on the image', { exact: true }).click();
   await expect(seen(page, 'Checked text on the image')).toBeVisible();
   await expect(seen(page, 'Text on the image, version 2')).toBeVisible();
-  await expect(seen(page, 'Suggested rewrite')).toBeVisible();
+  await expect(seen(page, 'Suggested rewrite', { exact: true })).toBeVisible();
   await expect(seen(page, 'Your text on the image')).toBeVisible();
 
   await page.getByRole('link', { name: 'Back to the draft' }).click();

@@ -17,7 +17,7 @@ import { Icon } from '@/components/ui/Icon';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { EmptyState, ListPager, PageHeader, SkeletonRows } from '@/components/ui/Misc';
 import { TERMS } from '@/config/help';
-import { PAGE_SIZES, pageOf, readPage, readPageSize } from '@/lib/listState';
+import { DEFAULT_PAGE_SIZE, pageOf, readPage, readPageSize } from '@/lib/listState';
 import { fmtDateTime, stagingLabel } from '@/lib/utils';
 import { GATE_LABEL, QueryState, SectionTitle, SeverityBadge } from '@/pages/shared/ui';
 import {
@@ -114,7 +114,7 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
   const setPaging = (page: number, size: number): void => setParams((prev) => {
     const next = new URLSearchParams(prev);
     if (page > 1) next.set('page', String(page)); else next.delete('page');
-    if (size === PAGE_SIZES[0]) next.delete('size'); else next.set('size', String(size));
+    if (size === DEFAULT_PAGE_SIZE) next.delete('size'); else next.set('size', String(size));
     return next;
   }, { replace: true });
   const setFilter = (f: PolicyFilter): void => setParams((prev) => paramsWithFilter(prev, f), { replace: true });

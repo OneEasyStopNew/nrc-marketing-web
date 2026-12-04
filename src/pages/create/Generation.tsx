@@ -133,7 +133,8 @@ export function GenerationStep({ creative, editing, canGenerate, eligibility, jo
       {image && !active && <ImageJourney image={image} version={creative.version} check={imageCheck} />}
       {image && !active && onValidateImage && !imageCheck?.inProgress && imageCheck?.variant !== 'done' && (
         <HStack>
-          <Button variant="primary" icon="shield" loading={validatingImage} onClick={onValidateImage}>Validate the image</Button>
+          {/* Secondary: the draft card's "Validate version" is the page's one primary action (CLAUDE.md). */}
+          <Button variant="secondary" icon="shield" loading={validatingImage} onClick={onValidateImage}>Validate the image</Button>
         </HStack>
       )}
 

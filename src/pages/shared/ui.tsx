@@ -59,7 +59,7 @@ export const MediaBadge = badge({
 
 const ACCOUNT_LOOK = {
   CONNECTED: ['done', 'Connected'], TEST_ONLY: ['brand', 'Test only'], PENDING_APP_REVIEW: ['waiting', 'App review pending'],
-  PERMISSION_MISSING: ['blocked', 'Permission missing'], EXPIRED: ['blocked', 'Expired'], REVOKED: ['blocked', 'Revoked'],
+  PERMISSION_MISSING: ['blocked', 'Permission missing'], EXPIRED: ['blocked', 'Expired'], REVOKED: ['blocked', 'Revoked'], DISCONNECTED: ['neutral', 'Disconnected'],
 } satisfies Record<AccountState, [BadgeVariant, string]>;
 export const AccountBadge = badge(ACCOUNT_LOOK);
 /** The word of each account status, the same in badges and filters. */
@@ -67,7 +67,7 @@ export const accountWord = (v: AccountState): string => ACCOUNT_LOOK[v][1];
 
 export const SeverityBadge = badge({ critical: ['blocked', 'Critical'], major: ['blocked', 'Major'], minor: ['waiting', 'Minor'] });
 
-export const GATE_LABEL: Record<string, string> = { completeness: 'Completeness', study_facts: 'Study facts', policy: 'Policy rules', media: 'Image and media' };
+export const GATE_LABEL: Record<string, string> = { completeness: 'Completeness', study_facts: 'Study facts', policy: 'Policy rules', media: 'Image and media', reviewer_gate: 'Reviewer sign-off', channel_readiness: 'Channel readiness' };
 export const ROLE_LABEL: Record<string, string> = { creator: 'Creator', reviewer: 'Reviewer', policy_admin: 'Policy administrator', publisher: 'Publisher', admin: 'Administrator' };
 
 /* ---------- Metric tile ---------- */

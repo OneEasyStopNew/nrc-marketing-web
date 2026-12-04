@@ -1,39 +1,22 @@
-import { z } from 'zod';
 import { http } from './http';
 import { isApiError } from './errors';
+import * as S from './schemas.gen';
 
 /**
- * Image models the organisation may generate with (NRC-21; Firoz's API:
- * GET /generation-models, POST /creative-jobs `model`; Dinesh's `image_text`).
+ * Image models the organisation may generate with (NRC-21, API main: GET /generation-models;
+ * POST /creative-jobs takes `model` only, the words on the image are saved with the version).
  *
- * PROPOSED until Firoz's PR is merged: the fields follow his message of 17 Nov
- * (model, is_default, text_in_image, aspect_ratios, max_brief_chars). The
- * label and price are a frontend proposal so the cost can be shown before
- * generating. Gated by config/inDevelopment.ts (modelChoice).
+ * `estimated_usd_per_image` is read but never shown: how cost is shown to NRC is on hold until
+ * the team decides (Firoz, 4 Dec 2026). Gated by config/inDevelopment.ts (modelChoice).
  */
-
-const Money = z.string().regex(/^\d+(\.\d{1,6})?$/);
-
-const GenerationModelSchema = z.object({
-  model: z.string(),
-  label: z.string(),
-  is_default: z.boolean(),
-  /** Renders text written in the image; the only kind offered when the image shows text. */
-  text_in_image: z.boolean(),
-  aspect_ratios: z.array(z.string()),
-  /** Longest brief this model takes. For a text-in-image model the brief and the image text share it. */
-  max_brief_chars: z.number().int(),
-  /** Price of one image in USD, when known. */
-  price_usd: Money.nullable(),
-});
-export type GenerationModel = z.infer<typeof GenerationModelSchema>;
+export type GenerationModel = S.GenerationModel;
 
 /** Hard cap on the text written in the image, in characters (proposed to Dinesh). */
 export const IMAGE_TEXT_MAX = 300;
 
 export const generationModelsApi = {
   list: async (signal?: AbortSignal): Promise<GenerationModel[]> =>
-    (await http.get('/generation-models', z.object({ items: z.array(GenerationModelSchema) }), { signal })).items,
+    (await http.get('/generation-models', S.GenerationModelList, { signal })).items,
 };
 
 /** Which field a refused generation request is about (422 GENERATION_REQUEST_INVALID). */

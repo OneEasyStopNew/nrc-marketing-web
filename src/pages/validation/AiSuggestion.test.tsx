@@ -7,20 +7,17 @@ import { AiSuggestion, type AiSuggestionProps } from './AiSuggestion';
 
 afterEach(cleanup);
 
-const item = {
-  replacement: 'one',
-  alternatives: [
-    { text: 'A research study for eligible volunteers.', changed: ['research study'] },
-    { text: 'B option.', changed: [] },
-    { text: 'C option.', changed: [] },
-  ],
-  words: [{ text: 'guaranteed cure', reason: 'Claims a benefit', options: ['research study', 'study option', 'study treatment'] }],
-};
+// Up to three items per field, each a full replacement with its scope (API main, Firoz 4 Dec 2026).
+const items = [
+  { replacement: 'A research study for eligible volunteers.', scope: 'WHOLE_FIELD' as const, rationale: 'Synthetic reason A' },
+  { replacement: 'B option.', scope: 'FLAGGED_PART' as const, rationale: 'Synthetic reason B' },
+  { replacement: 'C option.', scope: 'WHOLE_FIELD' as const, rationale: 'Synthetic reason C' },
+];
 
 const base: AiSuggestionProps = {
   label: 'Brief', noun: 'brief', version: 2,
   text: 'A guaranteed cure for everyone.',
-  checking: false, outcome: 'FAIL', item, canUse: true, onUse: () => {},
+  checking: false, outcome: 'FAIL', items, canUse: true, onUse: () => {},
 };
 
 let reduced = false;
@@ -31,26 +28,32 @@ beforeEach(() => {
 
 describe('AiSuggestion', () => {
   it('while the check runs: the text is scanned and no suggestion is shown yet', () => {
-    render(<AiSuggestion {...base} checking item={null} />);
+    render(<AiSuggestion {...base} checking items={[]} />);
     expect(screen.getAllByText('Checking…').length).toBeGreaterThan(0);
-    expect(screen.getByText('Suggested paragraphs and words are written after the check finishes.')).toBeTruthy();
+    expect(screen.getByText('Suggested rewrites are written after the check finishes.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Use this' })).toBeNull();
   });
 
   it('opened after the check finished: the options are shown at once', () => {
     render(<AiSuggestion {...base} />);
-    expect(screen.getByText('1 to fix')).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Use this' })).toHaveLength(3);
     expect(screen.getByText(/options/).textContent).toContain('3');
   });
 
-  it('plays marking, thinking and writing after the result lands, in that order', () => {
+  it('says what each suggestion replaces, and why', () => {
+    render(<AiSuggestion {...base} />);
+    expect(screen.getAllByText(/Rewrites the whole brief/)).toHaveLength(2);
+    expect(screen.getByText(/Changes only the flagged parts/)).toBeTruthy();
+    expect(screen.getByText(/Synthetic reason B/)).toBeTruthy();
+    expect(screen.queryByText('Suggested words')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Apply words' })).toBeNull();
+  });
+
+  it('plays thinking and writing after the result lands, in that order', () => {
     vi.useFakeTimers();
     try {
-      const { rerender } = render(<AiSuggestion {...base} checking item={null} />);
+      const { rerender } = render(<AiSuggestion {...base} checking items={[]} />);
       rerender(<AiSuggestion {...base} />);
-      expect(screen.getByText('Marking the words to fix…')).toBeTruthy();
-      act(() => { vi.advanceTimersByTime(800 + 900); });
       expect(screen.getByText('Reading your brief…')).toBeTruthy();
       act(() => { vi.advanceTimersByTime(800); });
       expect(screen.getByText('Writing suggestions…')).toBeTruthy();
@@ -65,7 +68,7 @@ describe('AiSuggestion', () => {
 
   it('with reduced motion the result is shown directly', () => {
     reduced = true;
-    const { rerender } = render(<AiSuggestion {...base} checking item={null} />);
+    const { rerender } = render(<AiSuggestion {...base} checking items={[]} />);
     rerender(<AiSuggestion {...base} />);
     expect(screen.getAllByRole('button', { name: 'Use this' })).toHaveLength(3);
   });
@@ -74,18 +77,7 @@ describe('AiSuggestion', () => {
     const onUse = vi.fn();
     render(<AiSuggestion {...base} onUse={onUse} />);
     fireEvent.click(screen.getAllByRole('button', { name: 'Use this' })[1]);
-    expect(onUse).toHaveBeenCalledWith('B option.', 'Paragraph 2');
-  });
-
-  it('"Apply words" waits until every flagged word has a pick, then hands the text with the picks', () => {
-    const onUse = vi.fn();
-    render(<AiSuggestion {...base} onUse={onUse} />);
-    const apply = screen.getByRole('button', { name: 'Apply words' });
-    expect(apply.getAttribute('aria-disabled') === 'true' || apply.hasAttribute('disabled')).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'study option' }));
-    expect(screen.getByText('1 of 1 picked')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Apply words' }));
-    expect(onUse).toHaveBeenCalledWith('A study option for everyone.', '1 word replaced');
+    expect(onUse).toHaveBeenCalledWith('B option.', 'Suggestion 2');
   });
 
   it('a chosen suggestion is shown with the Validate action, and can be taken back', () => {
@@ -102,7 +94,7 @@ describe('AiSuggestion', () => {
   });
 
   it('a passed field says so and shows its text', () => {
-    render(<AiSuggestion {...base} outcome="PASS" item={null} />);
+    render(<AiSuggestion {...base} outcome="PASS" items={[]} />);
     expect(screen.getByText('Brief passed')).toBeTruthy();
     expect(screen.getByText('A guaranteed cure for everyone.')).toBeTruthy();
   });

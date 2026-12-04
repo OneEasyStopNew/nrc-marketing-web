@@ -1,38 +1,26 @@
-import { useRef, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { FileInput } from '@astryxdesign/core/FileInput';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
 import { Text } from '@astryxdesign/core/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import {
-  CLIENT_CAPTION_MAX, MAX_IMAGES, MAX_UPLOAD_BYTES, clientPostsApi, newClientKey, type ClientMedia, type ClientPostSetup,
+  CLIENT_CAPTION_MAX, MAX_IMAGES, clientPostsApi, newClientKey, type ClientPostSetup,
 } from '@/api/clientPosts';
 import { fieldErrorsOf } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardFoot } from '@/components/ui/Card';
 import { Select, Textarea } from '@/components/ui/Form';
 import { Alert, EmptyState } from '@/components/ui/Misc';
 import { useToast } from '@/components/ui/Toast';
 import { charCount } from '@/lib/utils';
-import { fmtBytes } from '@/pages/shared/ui';
 import { StudyFacts, Step, formatKey, formatLabel, languageLabel } from '../parts';
-import { MoveButtons, moveItem } from './order';
-import { Wrap } from './Wrap';
+import { moveItem } from './order';
+import { UploadTiles, type Picked } from './UploadTiles';
+import { fileLimit, kindOf, planAdd } from './uploadRules';
 import { postKey } from './useClientPost';
-
-/** One file the user chose: uploading, or as the server answered. */
-interface Picked {
-  localId: string;
-  name: string;
-  uploading: boolean;
-  media?: ClientMedia;
-  error?: string;
-}
 
 type Errors = Partial<Record<'study_id' | 'caption' | 'files' | 'post_format' | 'language', string>>;
 
@@ -61,6 +49,11 @@ export function NewClientPost(): ReactElement {
   const [saving, setSaving] = useState(false);
   /** Same key when the same post is saved again after a lost answer. */
   const pendingCreate = useRef<{ body: string; key: string } | null>(null);
+  /** What was left out of the last files chosen, and why. */
+  const [notes, setNotes] = useState('');
+  /** Previews read from the chosen files, in memory only; let go when the page closes. */
+  const previews = useRef(new Set<string>());
+  useEffect(() => { const urls = previews.current; return () => urls.forEach((u) => URL.revokeObjectURL(u)); }, []);
 
   if (!recruiting.length) {
     return (
@@ -71,14 +64,23 @@ export function NewClientPost(): ReactElement {
     );
   }
 
+  // How many files this format holds, and its shape for the one-file preview ("4:5" is 4/5).
+  const limit = fileLimit(setup.post_format);
+  const [rw, rh] = (context.post_formats.find((f) => formatKey(f) === formatKey(setup))?.aspect_ratio ?? '1:1').split(':').map(Number);
+  const ratio = rw > 0 && rh > 0 ? rw / rh : 1;
+
   const ready = files.flatMap((f) => (f.media?.state === 'READY' ? [f.media] : []));
   const uploading = files.some((f) => f.uploading);
   const problems = files.filter((f) => f.error || (f.media && f.media.state !== 'READY'));
   const videos = ready.filter((m) => m.kind === 'video').length;
 
-  const upload = async (list: File[]) => {
-    const added = list.map((file) => ({ localId: crypto.randomUUID(), name: file.name, uploading: true }));
-    setFiles((fs) => [...fs, ...added]);
+  const upload = async (list: File[], replace: boolean) => {
+    const added: Picked[] = list.map((file) => {
+      const previewUrl = URL.createObjectURL(file);
+      previews.current.add(previewUrl);
+      return { localId: crypto.randomUUID(), name: file.name, kind: kindOf(file.type) ?? 'image', bytes: file.size, previewUrl, uploading: true };
+    });
+    setFiles((fs) => (replace ? added : [...fs, ...added]));
     setErrors((e) => ({ ...e, files: undefined }));
     await Promise.all(list.map(async (file, i) => {
       const localId = added[i].localId;
@@ -92,6 +94,29 @@ export function NewClientPost(): ReactElement {
     }));
   };
 
+  /** Adds what fits: up to 10 images or one video. Files of the other kind replace the old ones, with Undo. */
+  const addFiles = (list: File[]) => {
+    const plan = planAdd(files.map((f) => f.kind), list.map((f) => kindOf(f.type)), limit);
+    setNotes(plan.notes.join(' '));
+    const chosen = plan.accepted.map((i) => list[i]);
+    if (!chosen.length) return;
+    if (plan.replaces) {
+      const before = files;
+      const gone = files.length === 1 ? files[0].name : plan.replaces === 'video' ? 'the video' : 'the earlier images';
+      toast(`Replaced ${gone}`, 'info', undefined,
+        { label: 'Undo', onClick: () => setFiles(before) });
+    }
+    void upload(chosen, plan.replaces !== null);
+  };
+
+  const removeFile = (localId: string) => {
+    const before = files;
+    const gone = files.find((f) => f.localId === localId);
+    setFiles((fs) => fs.filter((f) => f.localId !== localId));
+    setErrors((e) => ({ ...e, files: undefined }));
+    if (gone) toast(`Removed ${gone.name}`, 'info', undefined, { label: 'Undo', onClick: () => setFiles(before) });
+  };
+
   /** Obvious completeness and limits; the backend stays authoritative. */
   const localErrors = (): Errors => {
     const e: Errors = {};
@@ -101,7 +126,7 @@ export function NewClientPost(): ReactElement {
     if (uploading) e.files = 'Wait for the uploads to finish.';
     else if (problems.length) e.files = 'Remove the files that could not be used.';
     else if (videos && ready.length > 1) e.files = 'A post holds images or one video, not both. Remove the extra files.';
-    else if (ready.length > MAX_IMAGES) e.files = `A carousel holds up to ${MAX_IMAGES} images.`;
+    else if (ready.length > limit) e.files = limit === 1 ? 'A feed post takes one image or one video. Remove the extra files.' : `A carousel holds up to ${MAX_IMAGES} images.`;
     return e;
   };
 
@@ -130,14 +155,6 @@ export function NewClientPost(): ReactElement {
     } finally {
       setSaving(false);
     }
-  };
-
-  const fileState = (f: Picked) => {
-    if (f.uploading) return <Badge variant="brand">Uploading</Badge>;
-    if (f.error) return <Badge variant="blocked">Upload failed</Badge>;
-    if (f.media?.state === 'READY') return <Badge variant="done">Ready</Badge>;
-    if (f.media?.state === 'SCANNING') return <Badge variant="waiting">Being checked for safety</Badge>;
-    return <Badge variant="blocked">Rejected</Badge>;
   };
 
   return (
@@ -178,41 +195,14 @@ export function NewClientPost(): ReactElement {
           <Textarea label="Caption" rows={5} value={caption} limit={CLIENT_CAPTION_MAX} error={errors.caption}
             help="Paste the caption exactly as it would be posted."
             onChange={(e) => { setCaption(e.target.value); setErrors((x) => ({ ...x, caption: undefined })); }} />
-          <VStack gap={2}>
-            <FileInput label="Images or video" mode="dropzone" isMultiple accept="image/*,video/*" value={[]} maxSize={MAX_UPLOAD_BYTES}
-              description={`Up to ${MAX_IMAGES} images for a carousel, or one video. The order below is the order they are posted in. Files are checked for safety when they arrive.`}
-              status={errors.files ? { type: 'error', message: errors.files } : undefined} statusVariant="detached"
-              onChange={(picked) => { const list = Array.isArray(picked) ? picked : picked ? [picked] : []; if (list.length) void upload(list); }} />
-            {files.length > 0 && (
-              <List hasDividers aria-label="Chosen files">
-                {files.map((f, i) => (
-                  <ListItem key={f.localId}
-                    label={<HStack gap={2} vAlign="center" wrap="wrap"><Text type="body" weight="semibold" wordBreak="break-word">{i + 1}. {f.name}</Text>{fileState(f)}</HStack>}
-                    description={f.error ?? f.media?.state_reason
-                      ? <Wrap secondary>{f.error ?? f.media?.state_reason}</Wrap>
-                      : f.media
-                        ? `${f.media.kind === 'video' ? `Video, ${f.media.duration_s ?? '?'} s` : 'Image'} · ${f.media.width_px}×${f.media.height_px} · ${fmtBytes(f.media.size_bytes)}`
-                        : undefined}
-                    endContent={(
-                      <HStack gap={1} vAlign="center">
-                        {files.length > 1 && (
-                          <MoveButtons index={i} count={files.length} name={f.name} disabled={saving}
-                            onMove={(from, to) => setFiles((fs) => moveItem(fs, from, to))} />
-                        )}
-                        <Button variant="ghost" size="sm" icon="x" aria-label={`Remove ${f.name}`} disabled={f.uploading}
-                          onClick={() => setFiles((fs) => fs.filter((x) => x.localId !== f.localId))}>Remove</Button>
-                      </HStack>
-                    )} />
-                ))}
-              </List>
-            )}
-          </VStack>
+          <UploadTiles files={files} limit={limit} ratio={ratio} error={errors.files} notes={notes} disabled={saving}
+            onAdd={addFiles} onRemove={removeFile} onMove={(from, to) => setFiles((fs) => moveItem(fs, from, to))} />
         </VStack>
       </Step>
 
       <CardFoot>
         <HStack gap={3} vAlign="center" wrap="wrap">
-          <Button variant="primary" icon="shield" loading={saving} disabled={!can('creative:write') || uploading} onClick={() => void save()}>
+          <Button variant="primary" icon="shield" loading={saving} disabled={!can('creative:write') || uploading || files.some((f) => f.media?.state === 'SCANNING')} onClick={() => void save()}>
             Save and check
           </Button>
           <Text type="supporting" color="secondary">

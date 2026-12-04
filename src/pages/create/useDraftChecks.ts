@@ -248,15 +248,15 @@ export function useGeneration(creative: Creative | undefined): Generation {
     inFlight.current = true;
     const ctrl = new AbortController();
     request.current = ctrl;
-    // A different model or image text is a different request, so it gets its own key.
-    const command = commandFor(pending.current, `${creative.id}:${creative.version}:${choice?.model ?? ''}:${choice?.image_text ?? ''}`, newJobKey);
+    // A different model is a different request, so it gets its own key (the words are part of the version).
+    const command = commandFor(pending.current, `${creative.id}:${creative.version}:${choice?.model ?? ''}`, newJobKey);
     pending.current = command;
     setStarting(true);
     try {
       const accepted = await jobsApi.startImage(creative.id, creative.version, command.key, ctrl.signal, choice);
       if (ctrl.signal.aborted) return;
       pending.current = null;
-      const next: JobRef = { job_id: accepted.job_id, version: creative.version, ...(choice?.model ? { model: choice.model, text: choice.image_text != null } : {}) };
+      const next: JobRef = { job_id: accepted.job_id, version: creative.version, ...(choice?.model ? { model: choice.model, text: !!creative.image_text?.trim() } : {}) };
       try {
         sessionStorage.setItem(storeKey, JSON.stringify(next));
       } catch {

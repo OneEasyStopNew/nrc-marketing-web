@@ -240,6 +240,14 @@ export interface CampaignDraft {
   end_date: string | null;
 }
 
+export interface EligibleQuery {
+  q?: string;
+  /** One post, when "Run as ad" is opened from that publication. Empty page when it may not run as an ad. */
+  publication_id?: string;
+  page: number;
+  page_size: number;
+}
+
 export const CAMPAIGN_SORTS = ['updated_at', 'spend', 'start_date', 'name'] as const;
 export type CampaignSort = (typeof CAMPAIGN_SORTS)[number];
 
@@ -266,7 +274,7 @@ export const adsApi = {
   account: (signal?: AbortSignal): Promise<AdAccount> => http.get('/ads/account', AdAccountSchema, { signal }),
   sitePresets: (signal?: AbortSignal): Promise<SitePreset[]> => http.get('/ads/site-presets', z.array(SitePresetSchema), { signal }),
   /** Published, approved Facebook Page posts that may run as an ad. */
-  eligiblePosts: (q: { q?: string; page: number; page_size: number }, signal?: AbortSignal): Promise<EligiblePage> =>
+  eligiblePosts: (q: EligibleQuery, signal?: AbortSignal): Promise<EligiblePage> =>
     http.get(`/ads/eligible-posts${qs(q)}`, EligiblePageSchema, { signal }),
   campaigns: (q: CampaignQuery, signal?: AbortSignal): Promise<CampaignPage> => http.get(`/ads/campaigns${qs(q)}`, CampaignPageSchema, { signal }),
   campaign: (id: string, signal?: AbortSignal): Promise<CampaignDetail> => http.get(`/ads/campaigns/${encodeURIComponent(id)}`, CampaignDetailSchema, { signal }),

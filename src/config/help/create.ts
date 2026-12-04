@@ -15,5 +15,6 @@ export const CREATE_TOUR: TourStep[] = [
   { target: 'create-brief', title: 'Write the brief', text: 'Describe the image and message you want. Words that checks flag are underlined here. The caption box sits below it.' },
   { target: 'create-image-text', optional: true, title: 'Words on the image', text: 'Choose No text or With words. Your answer decides which image models you can pick later.' },
   { target: 'create-draft', title: 'Create the draft', text: 'Nothing is saved until you click this. After that your changes save by themselves as new versions.' },
-  { target: 'create-preview', title: 'Live preview', text: 'See how the post will look as you type, with the save status beside it. Checks and image come after the draft exists.' },
+  // The preview panel slides in once the draft exists ("Create post flow", 3 Dec 2026), so a new post has no preview yet.
+  { target: 'create-preview', optional: true, title: 'Live preview', text: 'See how the post will look as you type, with the save status beside it.' },
 ];

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { GenerationModel } from '@/api/generationModels';
-import { EMPTY_CHOICE, choiceToRequest, chosenModel, modelsFor } from './ModelChoice';
+import { EMPTY_CHOICE, choiceToRequest, chosenModel, modelLabel, modelsFor } from './ModelChoice';
 
 const model = (patch: Partial<GenerationModel>): GenerationModel => ({
-  model: 'm', label: 'M', is_default: false, text_in_image: false, aspect_ratios: ['1:1'], max_brief_chars: 1000, price_usd: null, ...patch,
+  model: 'm', label: 'M', is_default: false, text_in_image: false, aspect_ratios: ['1:1'], max_brief_chars: 1000,
+  estimated_usd_per_image: '0.04', price_checked_at: '2026-12-01', price_is_fixed: true, ...patch,
 });
 
 const SOUL = model({ model: 'soul-2', label: 'Soul 2', is_default: true });
@@ -33,11 +34,16 @@ describe('image model choice', () => {
     expect(chosenModel({ text: true, model: 'words-2', imageText: '' }, all)?.model).toBe('words-2');
   });
 
-  it('sends the words only for With words, and only once they are written', () => {
+  it('sends only the model: the words are saved with the version (POST /creative-jobs refuses image_text)', () => {
     const all = [SOUL, IDEOGRAM];
     expect(choiceToRequest({ text: true, model: '', imageText: '  ' }, all)).toBeNull();
-    expect(choiceToRequest({ text: true, model: '', imageText: 'Join us' }, all)).toEqual({ model: 'ideogram', image_text: 'Join us' });
+    expect(choiceToRequest({ text: true, model: '', imageText: 'Join us' }, all)).toEqual({ model: 'ideogram' });
     expect(choiceToRequest({ text: false, model: '', imageText: 'left over' }, all)).toEqual({ model: 'soul-2' });
     expect(choiceToRequest(EMPTY_CHOICE, undefined)).toBeNull();
+  });
+
+  it('names a model without any dollar estimate (cost display on hold, Firoz 4 Dec 2026)', () => {
+    expect(modelLabel(SOUL)).toBe('Soul 2 · default');
+    expect(modelLabel(STUDIO)).not.toContain('$');
   });
 });

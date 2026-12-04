@@ -340,6 +340,25 @@ function PlainRow({ label, note, shown, children }: { label: string; note?: stri
   );
 }
 
+/** Where a reviewer opens this post (NRC-12): the link goes by creative id, because the backend lists no review queue. */
+const reviewPath = (creativeId: string): string => `/marketing/approvals/post/${encodeURIComponent(creativeId)}`;
+
+/** The link to this post's review page, to open or to copy and send to a reviewer. */
+function ReviewLink({ creativeId }: { creativeId: string }): ReactElement {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard.writeText(`${window.location.origin}${reviewPath(creativeId)}`).then(() => setCopied(true));
+  };
+  return (
+    <PlainRow label="Review link" note="Send this link to a reviewer. They open the post, choose the account it goes to and decide.">
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <AxLink href={reviewPath(creativeId)}>Open review page</AxLink>
+        <Button variant="ghost" size="sm" onClick={copy}>{copied ? 'Link copied' : 'Copy review link'}</Button>
+      </HStack>
+    </PlainRow>
+  );
+}
+
 /** The review status as a badge colour: the word always says the same. */
 const REVIEW_BADGE: Record<string, CheckView['variant']> = {
   'Waiting for review': 'waiting', Approved: 'done', 'Changes requested': 'blocked', Rejected: 'blocked',
@@ -376,6 +395,7 @@ function OneClickReadiness({ creative, editing, checks, generation, oneClick, re
         <PlainRow label="Generation" note={generation.variant === 'done' ? undefined : generation.note}>
           <Badge variant={generation.variant}>{generation.text}</Badge>
         </PlainRow>
+        {!editing && <ReviewLink creativeId={creative.id} />}
       </VStack>
       <Divider />
       <section aria-label={`Checks for version ${creative.version}`}>

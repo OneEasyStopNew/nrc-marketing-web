@@ -52,6 +52,7 @@ const creativeBody = (patch: Record<string, unknown> = {}) => ({
   original_prompt: 'Synthetic prompt',
   current_prompt: 'Synthetic prompt',
   caption: null,
+  headline: null, call_to_action: null, destination_url: null, site: null, audience: null, visual_instructions: null, image_text: null,
   language: 'en',
   channel: 'facebook',
   post_format: 'feed_image',

@@ -9,7 +9,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { creativesApi, textOf, type Creative } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
-import { suggestionFor, type TextKind, type TextSetRead } from '@/api/textSets';
+import { suggestionsFor, type TextKind, type TextSetRead } from '@/api/textSets';
 import { isInProgress, isTerminal, type ValidationInputKind, type ValidationRun } from '@/api/validations';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -242,7 +242,7 @@ function SuggestionCard({ set, kind, run, creative, canEdit, chosen, onChoose, o
   validate: ReactNode;
 }): ReactElement | null {
   const { context } = useSession();
-  const s = suggestionFor(set, kind);
+  const s = suggestionsFor(set, kind);
   // The text this run checked (the same cache entry as the results below).
   // eslint-disable-next-line @tanstack/query/exhaustive-deps -- a version's text never changes
   const checked = useQuery({
@@ -254,11 +254,11 @@ function SuggestionCard({ set, kind, run, creative, canEdit, chosen, onChoose, o
   const suggestionsGoing = set.suggestions.state === 'QUEUED' || set.suggestions.state === 'RUNNING';
   return (
     <AiSuggestion
-        badge={s && set.suggestions.is_simulated ? <Badge variant="waiting">Simulated suggestion</Badge> : undefined}
+        badge={s.length > 0 && set.suggestions.is_simulated ? <Badge variant="waiting">Simulated suggestion</Badge> : undefined}
         label={TAB_LABEL[kind]} noun={KIND_WORD[kind]} version={run.creative_version}
         text={checked.data ? checkedTextOf(checked.data, kind) : null}
         checking={isInProgress(run.state) || suggestionsGoing}
-        outcome={run.outcome} item={s}
+        outcome={run.outcome} items={s}
         canUse={canEdit && sameVersion}
         useBlockedTip={sameVersion ? undefined : `Made for version ${set.creative_version}; the draft is now at version ${creative.version}.`}
         chosen={chosen} onClear={onClear} validate={validate}

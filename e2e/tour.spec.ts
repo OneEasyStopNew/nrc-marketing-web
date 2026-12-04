@@ -13,19 +13,19 @@ test.use({ reducedMotion: 'reduce' });
 
 const card = (page: Page) => page.getByRole('dialog');
 
-test('the Guide button walks a Publisher through Connected accounts, and Done or Esc ends it', async ({ page }) => {
+test('the Guide button walks an administrator through Connected accounts, and Done or Esc ends it', async ({ page }) => {
   test.skip(IN_DEVELOPMENT.accounts, 'connected accounts are in development (config/inDevelopment.ts)');
-  await signInAt(page, '/marketing/integrations', 'publisher');
+  await signInAt(page, '/marketing/integrations', 'admin');
   await page.getByRole('button', { name: 'Guide' }).click();
 
-  await expect(card(page).getByRole('heading', { name: 'Connect an account' })).toBeVisible();
+  await expect(card(page).getByRole('heading', { name: 'Connect a Page' })).toBeVisible();
   await expect(card(page).getByText('1 of 8', { exact: true })).toBeVisible();
   await expect(card(page).getByRole('button', { name: 'Back' })).toHaveCount(0);
   // The main button has the focus, so the keyboard can move through the tour.
   await expect(card(page).getByRole('button', { name: 'Next' })).toBeFocused();
 
   await card(page).getByRole('button', { name: 'Next' }).click();
-  await expect(card(page).getByRole('heading', { name: 'Every account at a glance' })).toBeVisible();
+  await expect(card(page).getByRole('heading', { name: 'One card per account' })).toBeVisible();
   await card(page).getByRole('button', { name: 'Back' }).click();
   await expect(card(page).getByText('1 of 8', { exact: true })).toBeVisible();
 

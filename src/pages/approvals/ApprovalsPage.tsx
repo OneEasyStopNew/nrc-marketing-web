@@ -33,9 +33,23 @@ import { useApprovalSearch, useWorkspaceMutation } from '@/pages/shared/queries'
 import { InDevelopment, QueryState, ReviewBadge, ValidationBadge, reviewWord, useInDevelopment, validationWord } from '@/pages/shared/ui';
 import { approvalQueryOf, QUEUE_DATE_KEYS, QUEUE_FILTER_KEYS, VIEW_STATES, viewCount, VIEWS, type View } from './queueList';
 import { DecisionBar } from './DecisionBar';
+import PostReview from './PostReview';
 
-/** /marketing/approvals (queue) and /marketing/approvals/:id (one review). */
+/**
+ * /marketing/approvals/post/:creativeId (review of one post, on the real API: NRC-12), and the
+ * queue at /marketing/approvals with /marketing/approvals/:id (still dummy data, behind the
+ * "approvals" flag, until the backend lists the posts waiting for review).
+ */
 export default function ApprovalsPage(): ReactElement {
+  return (
+    <Routes>
+      <Route path="post/:creativeId" element={<PostReview />} />
+      <Route path="*" element={<ApprovalsQueue />} />
+    </Routes>
+  );
+}
+
+function ApprovalsQueue(): ReactElement {
   const approvalsInDev = useInDevelopment('approvals');
   // Formal approvals are outside the current demo (config/inDevelopment.ts).
   if (approvalsInDev) {

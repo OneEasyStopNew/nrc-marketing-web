@@ -34,7 +34,7 @@ Request fields (in the body of a `POST …/search`, see below):
 | Field | Type | Meaning |
 |---|---|---|
 | `page` | integer ≥ 1 | Which page. A page past the end returns the last page. |
-| `page_size` | 20, 50 or 100 | Rows a page. Anything else is 422. |
+| `page_size` | 10, 20, 30 or 50 | Rows a page. Anything else is 422. |
 | `sort` | column name | Each list names the columns it can sort by. |
 | `direction` | `asc` or `desc` | |
 | `q` | string, optional | Search words. Case does not matter. |
@@ -137,7 +137,7 @@ Next) and cannot jump to page 9 or say "of 1,284". Each needs `total` (or a
 | `GET /media` | Media | `total`; server search (`q`: file name, draft, person) and filters (kind, status, created dates). The page search only searches the page on screen today. |
 | `GET /policy-bundles` | Rules › Rulebooks | `total` and counts per status. The status filter already goes to the server. |
 | `GET /policy-sources` | Rules › Policy files | `total`; search on the file name. |
-| `GET /usage/attempts` | Usage | a `limit` the client chooses (20, 50, 100). `totals.attempts` already gives the count. |
+| `GET /usage/attempts` | Usage | a `limit` the client chooses (10, 20, 30, 50). `totals.attempts` already gives the count. |
 
 ### Lists the client still cuts into pages
 

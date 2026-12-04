@@ -1,3 +1,5 @@
+import type { ApprovalRead } from '@/api/approvals';
+import type { PublicationRead, PublishingControlsRead } from '@/api/publications';
 import type { MockAiFix, MockClientCheck, MockClientMedia, MockClientPost, MockCreative, MockJob, MockTextSet, MockValidationRun, MockWorkspace } from './types';
 
 /**
@@ -26,6 +28,14 @@ export const mockServer = {
   nextImageLinks: [] as ('expired' | 'unavailable' | 'other-organisation')[],
   /** Create requests already handled: `${tenant}:${Idempotency-Key}` â†’ payload and the draft it made. */
   idempotency: new Map<string, { payload: string; id: string }>(),
+  /** Post review decisions (NRC-12) by `${tenant}:${creative}`, oldest first; each keeps its Idempotency-Key and payload so a retry replays it. */
+  decisions: new Map<string, { key: string; payload: string; approval: ApprovalRead }[]>(),
+  /** Approvals seeded from PUBLISH_SIM, so each is made once per tenant and post. */
+  seededApprovals: new Set<string>(),
+  /** Publications (NRC-14) by tenant, newest first; each keeps the Idempotency-Key and payload that made it so a retry replays it. */
+  publications: new Map<string, { key: string | null; payload: string | null; pub: PublicationRead }[]>(),
+  /** The tenant's publishing pause by tenant. */
+  publishingPause: new Map<string, Pick<PublishingControlsRead, 'tenant_paused' | 'reason' | 'changed_by' | 'changed_at'>>(),
 
   issueToken(userId: string): string {
     const token = `sim.${crypto.randomUUID()}`;

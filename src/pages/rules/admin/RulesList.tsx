@@ -26,6 +26,10 @@ import { useRulebookEdges, useRulebookIssues, useRulebookNodes, useRulebookRules
  * Wording is shown exactly as the API supplies it.
  */
 
+const CHECK_WORD: Record<string, string> = {
+  deterministic: 'Checked by exact rules', semantic: 'Checked by meaning (AI)', manual_attestation: 'Confirmed by a reviewer',
+};
+
 const EDGE_WORD: Record<PolicyEdge['edge_type'], string> = {
   supported_by: 'Comes from',
   requires_disclosure: 'Needs this disclosure',
@@ -201,7 +205,7 @@ function RuleItem({ bundle, rule: r, graph, editable, onEdit, onAddWording }: {
     <VStack gap={4}>
       <Blockquote>{r.requirement}</Blockquote>
       <Text type="supporting" color="secondary">
-        {`${GATE_LABEL[r.gate] ?? r.gate} · ${r.check_type === 'deterministic' ? 'Checked by exact rules' : 'Checked by meaning (AI)'} · ${ORIGIN_WORD[r.node.origin]}`}
+        {`${GATE_LABEL[r.gate] ?? r.gate} · ${CHECK_WORD[r.check_type] ?? r.check_type} · ${ORIGIN_WORD[r.node.origin]}`}
       </Text>
       {r.node.review_state === 'PROPOSED' && (
         <ReviewButtons bundle={bundle} item={{ kind: 'node', nodeType: r.node.node_type }} id={r.node.id} name={`rule ${r.rule_id}`} />

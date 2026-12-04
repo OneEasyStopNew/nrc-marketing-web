@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { lightTheme, navOf, openNav, seen, settle, signInAt } from './helpers';
+import { lightTheme, navOf, openNav, seen, settle, signInAgain, signInAt } from './helpers';
 import { IN_DEVELOPMENT_IN_SIM as IN_DEVELOPMENT } from './helpers';
 
 /**
@@ -146,11 +146,13 @@ test('media and connected accounts show their fixtures and what needs fixing', a
   await expect(h1(page)).toHaveText('Media');
   await expect(page.getByRole('button', { name: 'Upload' }).or(page.getByRole('button', { name: /Upload/ })).first()).toBeVisible();
 
-  await signInAt(page, '/marketing/integrations', 'publisher');
+  await signInAt(page, '/marketing/integrations', 'admin');
   await expect(h1(page)).toHaveText('Connected accounts');
   await expect(seen(page, 'Access expired on 2 Nov 2026. Reconnect to publish again.')).toBeVisible();
-  await page.getByRole('button', { name: 'Reconnect' }).first().click();
-  await expect(seen(page, /reconnected$/)).toBeVisible();
+  await page.getByRole('button', { name: /^Reconnect NRC Community/ }).click();
+  // The simulated Meta login sends the browser straight back, and the person signs in again.
+  await signInAgain(page, 'admin');
+  await expect(seen(page, 'Account reconnected')).toBeVisible();
 });
 
 test('features that are not planned yet show the in-development screen, not dummy data', async ({ page }) => {

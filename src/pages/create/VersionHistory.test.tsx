@@ -20,12 +20,14 @@ const BASE = 'http://api.test/v1/marketing';
 vi.mock('@/auth/AuthProvider', () => ({ useSession: () => ({ context: { tenant: { tenant_id: 'tenant-1' } } }) }));
 
 const creative: Creative = {
+  headline: null, call_to_action: null, destination_url: null, site: null, audience: null, visual_instructions: null,
   id: 'cccccccc-0000-4000-8000-000000000001', study_id: 'ssssssss-0000-4000-8000-000000000001', version: 12,
   original_prompt: 'Synthetic prompt', current_prompt: 'Synthetic prompt', caption: null, language: 'en', channel: 'facebook',
   post_format: 'feed_image', study_snapshot_id: 'snap-0001', study_snapshot_version: 2, asset_id: null, created_by: 'user-1',
   created_at: '2026-11-12T09:00:00Z', updated_at: '2026-11-12T09:30:00Z', validation_runs: [],
 };
 const version = (n: number) => ({
+  headline: null, call_to_action: null, destination_url: null, site: null, audience: null, visual_instructions: null, image_text: null,
   version: n, current_prompt: `Synthetic brief ${n}`, caption: null, study_snapshot_id: 'snap-0001', language: 'en', channel: 'facebook',
   post_format: 'feed_image', created_by: 'user-1', created_by_name: 'Synthetic Person',
   created_at: n > 10 ? `2026-12-03T1${n - 10}:00:00Z` : `2026-11-${String(10 + n).padStart(2, '0')}T10:00:00Z`,

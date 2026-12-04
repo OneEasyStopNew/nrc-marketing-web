@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
-import { VStack } from '@astryxdesign/core/Layout';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
@@ -101,7 +101,12 @@ function NewCheck() {
   return (
     <Page>
       <EntryChoice value="check" />
-      {available ? <NewClientPost /> : <Card><InDevelopment feature="Check an existing post" description={CHECK_GATED} /></Card>}
+      {/* Same centred column as Create with AI before its draft is saved (Composer.tsx), so both modes line up. */}
+      <HStack hAlign="center">
+        <VStack width="100%" maxWidth={880}>
+          {available ? <NewClientPost /> : <Card><InDevelopment feature="Check an existing post" description={CHECK_GATED} /></Card>}
+        </VStack>
+      </HStack>
     </Page>
   );
 }

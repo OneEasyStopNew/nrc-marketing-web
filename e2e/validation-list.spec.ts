@@ -51,10 +51,11 @@ test('the search narrows the open tab and the counts on every tab', async ({ pag
   await expect(briefs(page)).toHaveCount(20);
 });
 
-test('the pages move through the list, and the address keeps the page', async ({ page }) => {
+test('the pages move through the list, and the address keeps the page', async ({ page }, info) => {
   await signInAt(page, LIST, 'creator');
   const first = await briefs(page).first().innerText();
-  await pager(page).getByRole('button', { name: /page 2/i }).click();
+  // A phone shows "Page 1 of N" with back and next instead of page numbers (ListPager).
+  await pager(page).getByRole('button', { name: info.project.name === 'mobile' ? 'Go to next page' : /page 2/i }).click();
   await expect(pager(page)).toContainText(/Showing 21–40 of/);
   await expect(page).toHaveURL(/[?&]page=2/);
   await expect(briefs(page).first()).not.toHaveText(first);
@@ -64,8 +65,10 @@ test('the pages move through the list, and the address keeps the page', async ({
   await expect(page).not.toHaveURL(/[?&]page=/);
 });
 
-test('a filter narrows the list and is kept in the address', async ({ page }) => {
+test('a filter narrows the list and is kept in the address', async ({ page }, info) => {
   await signInAt(page, LIST, 'creator');
+  // A phone folds the filters behind one "Filters" button.
+  if (info.project.name === 'mobile') await page.getByRole('button', { name: 'Filters' }).click();
   await page.getByRole('combobox', { name: 'Check result' }).click();
   await page.getByRole('option', { name: 'Failed' }).click();
   await expect(page).toHaveURL(/[?&]check=FAIL/);

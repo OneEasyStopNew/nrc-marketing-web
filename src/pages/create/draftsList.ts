@@ -3,7 +3,7 @@ import { apiPageOf, rowsOnPage, TEN_A_PAGE, TEN_A_PAGE_API_SIZE } from '@/lib/te
 
 /**
  * "Your drafts" on Create post (3 Dec 2026): 10 drafts a page, with a search, filters and an order,
- * all answered by the drafts search (POST /creatives/search). That API takes 20, 50 or 100 a page
+ * all answered by the drafts search (POST /creatives/search). That API takes 10, 20, 30 or 50 a page
  * (docs/contracts/workspace.md), so one API page of 20 holds two screen pages of 10.
  */
 

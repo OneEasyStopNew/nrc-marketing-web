@@ -30,13 +30,14 @@ describe('applyPicks', () => {
 });
 
 describe('optionsOf', () => {
-  it('uses the three rewrites when the backend sends them', () => {
-    const item = { replacement: 'one', alternatives: [{ text: 'a', changed: ['a'] }, { text: 'b', changed: [] }, { text: 'c', changed: [] }] };
-    expect(optionsOf(item).map((o) => o.text)).toEqual(['a', 'b', 'c']);
+  it("shows each of the field's suggestions as one paragraph, in the backend's order", () => {
+    const items = [{ replacement: 'a', scope: 'WHOLE_FIELD' as const }, { replacement: 'b', scope: 'FLAGGED_PART' as const }];
+    expect(optionsOf(items)).toEqual([{ text: 'a', changed: [] }, { text: 'b', changed: [] }]);
   });
 
-  it('falls back to the one replacement the backend sends today', () => {
-    expect(optionsOf({ replacement: 'one' })).toEqual([{ text: 'one', changed: [] }]);
+  it('shows at most three', () => {
+    const items = ['a', 'b', 'c', 'd'].map((replacement) => ({ replacement, scope: 'WHOLE_FIELD' as const }));
+    expect(optionsOf(items).map((o) => o.text)).toEqual(['a', 'b', 'c']);
   });
 });
 

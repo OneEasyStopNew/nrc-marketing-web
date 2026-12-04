@@ -80,11 +80,11 @@ function checkDraft(ads: MockAds, d: CampaignDraft): Violation[] {
   if (d.age_min > d.age_max) {
     v.push({ rule_id: 'ADS-AGE-ORDER', rule_title: 'Valid age range', field: 'audience', message: 'The youngest age is above the oldest age.', evidence: `${d.age_min}–${d.age_max}`, source: null });
   }
-  const pay = post.caption.match(PAYMENT);
+  const pay = PAYMENT.exec(post.caption);
   if (pay) {
     v.push({ rule_id: 'ADS-PAYMENT', rule_title: 'No emphasis on payment', field: 'copy', message: 'Recruitment ads must not put payment first (FDA recruitment guidance). Change the post and approve it again.', evidence: pay[0], source: 'Sim ads policy (simulation) §4' });
   }
-  const health = post.caption.match(HEALTH_ATTRIBUTE);
+  const health = HEALTH_ATTRIBUTE.exec(post.caption);
   if (health) {
     v.push({ rule_id: 'ADS-PERSONAL-ATTRIBUTE', rule_title: 'No implied health condition', field: 'copy', message: 'Ad text must not suggest it knows the reader has a health condition (Meta personal attributes policy).', evidence: health[0], source: 'Meta advertising standards' });
   }
@@ -138,7 +138,9 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     const denied = needCap(req, 'publication:manage');
     if (denied) return denied;
     const words = (req.query.get('q') ?? '').toLowerCase();
+    const one = req.query.get('publication_id');
     const rows = (adsOf(req)?.eligible_posts ?? [])
+      .filter((p) => !one || p.publication_id === one)
       .filter((p) => !words || `${p.study_title} ${p.caption} ${p.creative_id}`.toLowerCase().includes(words))
       .sort((a, b) => b.published_at.localeCompare(a.published_at));
     return json(200, paged(rows, req.query));
@@ -185,7 +187,7 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     const denied = needCap(req, 'publication:manage');
     if (denied) return denied;
     const ads = adsOf(req);
-    if (!ads || ads.account.state !== 'CONNECTED') return problem(409, 'AD_ACCOUNT_NOT_CONNECTED', 'The ad account is not connected, so no campaign can be created.');
+    if (ads?.account.state !== 'CONNECTED') return problem(409, 'AD_ACCOUNT_NOT_CONNECTED', 'The ad account is not connected, so no campaign can be created.');
     if (ads.account.emergency_stop) return problem(409, 'EMERGENCY_STOP', 'The emergency stop is on. No campaign can be created until it is lifted.');
     // Same Idempotency-Key, same campaign: a retried click never creates two (NRC-52).
     const key = req.idempotencyKey ? `${req.tenantId}:${req.idempotencyKey}` : null;
@@ -278,7 +280,7 @@ function decide(req: AdsRequest, approve: boolean): Response {
   const c = ads?.campaigns.find((x) => x.campaign_id === req.params.id);
   if (!ads || !c) return problem(404, 'NOT_FOUND', 'This campaign does not exist or is not available to you.');
   const p = c.pending_change;
-  if (!p || p.change_id !== req.params.changeId) return problem(409, 'CHANGE_GONE', 'This request was already decided or withdrawn. Reload to see the campaign now.');
+  if (p?.change_id !== req.params.changeId) return problem(409, 'CHANGE_GONE', 'This request was already decided or withdrawn. Reload to see the campaign now.');
   if (p.requested_by_id === req.user.user_id) return problem(403, 'SELF_APPROVAL', 'You asked for this change, so another person must decide it.');
   if (approve && (p.kind === 'ACTIVATE' || p.kind === 'RESUME') && ads.account.emergency_stop) return problem(409, 'EMERGENCY_STOP', 'The emergency stop is on. Lift it before running ads again.');
   c.pending_change = null;

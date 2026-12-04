@@ -1,204 +1,269 @@
-import { useMemo, useState, type ReactElement } from 'react';
-import { PLATFORM_NAME, PlatformLogo } from '@/components/ui/PlatformLogo';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { Card as AxCard } from '@astryxdesign/core/Card';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
-import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { Popover } from '@astryxdesign/core/Popover';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Selector } from '@/components/ui/Selector';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Token } from '@astryxdesign/core/Token';
-import { useAuth } from '@/auth/AuthProvider';
-import { fieldMessagesOf, isApiError } from '@/api/errors';
-import { AccountState, SocialChannel, workspaceApi, type RequiredField, type SocialAccount, type SocialSet } from '@/api/workspace';
+import { useAuth, useSession } from '@/auth/AuthProvider';
+import {
+  channelAccountsApi, newConnectKey, outcomeFromUrl,
+  type ChannelAccountRead, type ConnectCandidate, type MetaConnectionRead, type ReturnedFromMeta,
+} from '@/api/channelAccounts';
+import { isApiError } from '@/api/errors';
 import { Button } from '@/components/ui/Button';
-import { Card, CardFoot } from '@/components/ui/Card';
-import { Badge } from '@/components/ui/Badge';
-import { InfoTip } from '@/components/ui/InfoTip';
-import { TERMS } from '@/config/help';
-import { Alert, EmptyState, ListPager, PageHeader, ProgressBar } from '@/components/ui/Misc';
-import { Icon } from '@/components/ui/Icon';
-import { ListFilters, useListSearch } from '@/components/ui/ListFilters';
-import { pageOf, useUrlList } from '@/lib/listState';
+import { Card } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Overlay';
+import { Alert, EmptyState, ListPager, PageHeader } from '@/components/ui/Misc';
+import { PLATFORM_NAME, PlatformLogo } from '@/components/ui/PlatformLogo';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
-import { useAccounts, useSocialSets, useWorkspaceMutation } from '@/pages/shared/queries';
-import { AccountBadge, accountWord, InDevelopment, QueryState, SectionTitle, useInDevelopment } from '@/pages/shared/ui';
-
-export const FIELD_LABEL: Record<RequiredField, string> = { title: 'Title', privacy: 'Privacy setting', ai_disclosure: 'AI-content answer' };
+import { ProblemText } from '@/pages/publications/publishParts';
+import { AccountBadge, QueryState, accountWord } from '@/pages/shared/ui';
+import { accountProblem, failedMessage, loginTarget, pickedSelections, returnedMessage, type AccountProblem } from './accountRules';
 
 /**
- * Connected accounts (NRC-24, eight networks NRC-39): the accounts Marketing
- * may post to, grouped by social set (a brand or region), with what each
- * account can do and what needs fixing. Tokens never reach the browser;
- * connecting goes through the backend's sign-in flow (simulated here).
+ * Connected accounts (NRC-13, in API main): the Facebook Pages and Instagram accounts Marketing
+ * may publish to. Connecting is a Meta login in this browser tab: Marketing starts it, the
+ * browser goes to Meta, and Meta sends it back here with an outcome in the address. The person
+ * then picks which of the listed accounts to connect, and only those are bound. Access tokens
+ * stay on the server; the address Meta needs is used once and never stored.
  */
-export default function AccountsPage(): ReactElement {
-  const accountsInDev = useInDevelopment('accounts');
-  const { can } = useAuth();
-  // Not fetched while connected accounts are in development: the backend has no /accounts yet.
-  const accounts = useAccounts(!accountsInDev);
-  const sets = useSocialSets(!accountsInDev);
-  const [connecting, setConnecting] = useState<string | null>(null);
-  const manage = can('publication:manage');
-  // The set, network and status filters and the page live in the address; the typed search stays on the page.
-  const list = useUrlList({ filters: ACCOUNT_FILTER_KEYS, sorts: ['name'], defaultSort: { sortKey: 'name', direction: 'ascending' } });
-  const { setPage, setFilters } = list;
-  const { search, setSearch, settled } = useListSearch(setPage);
-  const f = list.filters;
-  const network = SocialChannel.safeParse(f.network).data;
-  const state = AccountState.safeParse(f.state).data;
-  const narrowed = !!network || !!state || !!settled.trim();
-  const matching = useMemo(() => {
-    const words = settled.trim().toLowerCase();
-    return (accounts.data ?? []).filter((a) => (!network || a.channel === network) && (!state || a.state === state)
-      && (!words || `${a.name} ${a.handle}`.toLowerCase().includes(words)));
-  }, [accounts.data, network, state, settled]);
-  // Sets with no matching account are left out while an account filter is set; the set filter shows one set.
-  const shownSets = useMemo(() => (sets.data ?? []).filter((s) => (!f.set || s.social_set_id === f.set)
-    && (!narrowed || matching.some((a) => a.social_set_id === s.social_set_id))), [sets.data, f.set, narrowed, matching]);
-  const setsPage = pageOf(shownSets, list.page, SETS_PER_PAGE);
-  const filtered = !!f.set || narrowed || !!search;
-  const clearFilters = (): void => { setSearch(''); setFilters({ set: undefined, network: undefined, state: undefined }); };
 
-  if (accountsInDev) {
-    return (
-      <VStack gap={8}>
-        <PageHeader title="Connected accounts" description="The pages and profiles Marketing may post to. Access tokens stay on the server." />
-        <InDevelopment feature="Connected accounts" description="Connecting social accounts is being built and will be available soon." />
-      </VStack>
-    );
-  }
+/** Where Meta sends the browser back to: this page. */
+const ACCOUNTS_PATH = '/marketing/integrations';
+const PAGE_SIZES = [10, 25, 50, 100] as const;
+
+export default function AccountsPage(): ReactElement {
+  const { can } = useAuth();
+  const { context } = useSession();
+  const tenant = context.tenant.tenant_id;
+  const manage = can('membership:manage');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const { toast } = useToast();
+
+  // The outcome is read once, then taken out of the address so a reload does not repeat it.
+  const [returned, setReturned] = useState<ReturnedFromMeta | null>(() => outcomeFromUrl(location.search));
+  useEffect(() => {
+    if (outcomeFromUrl(location.search)) navigate(location.pathname, { replace: true });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, on arrival
+
+  const [cursors, setCursors] = useState<(string | null)[]>([null]);
+  const [limit, setLimit] = useState<number>(PAGE_SIZES[0]);
+  const cursor = cursors[cursors.length - 1];
+  const list = useQuery({
+    queryKey: ['accounts', tenant, 'list', cursor, limit],
+    queryFn: ({ signal }) => channelAccountsApi.list({ cursor: cursor ?? undefined, limit }, signal),
+  });
+  const items = list.data?.items ?? [];
+  const next = list.data?.next_cursor ?? null;
+  const toPage = (n: number) => {
+    if (n > cursors.length) { if (next) setCursors([...cursors, next]); } else setCursors(cursors.slice(0, Math.max(1, n)));
+  };
+  const reload = () => {
+    void client.invalidateQueries({ queryKey: ['accounts', tenant] });
+    // The older screens read the same accounts under their own key.
+    void client.invalidateQueries({ queryKey: ['ws', tenant, 'accounts'] });
+  };
+
+  const [problem, setProblem] = useState<AccountProblem | null>(null);
+  const attempt = useRef<string | null>(null);
+  const start = useMutation({ mutationFn: (key: string) => channelAccountsApi.connectStart(ACCOUNTS_PATH, key) });
+  const connect = async () => {
+    setProblem(null);
+    attempt.current ??= newConnectKey();
+    try {
+      const started = await start.mutateAsync(attempt.current);
+      const target = loginTarget(started.authorization_url, window.location.origin);
+      if (!target) { attempt.current = null; setProblem({ message: 'Marketing got a Meta login address it will not open. Nothing was changed. Try again; if it happens again, tell the team.' }); return; }
+      attempt.current = null;
+      // A full-page navigation, as Meta requires. The address is used here and not kept.
+      window.location.assign(target);
+    } catch (e) {
+      setProblem(accountProblem(e));
+      if (isApiError(e) && e.status !== 0 && e.status < 500 && e.status !== 429) attempt.current = null;
+    }
+  };
 
   return (
     <VStack gap={8}>
-      <PageHeader title="Connected accounts" description="The pages and profiles Marketing may post to, by social set. Access tokens stay on the server."
-        actions={manage ? <Button variant="primary" icon="plus" data-tour="connect-account" onClick={() => setConnecting('')}>Connect an account</Button> : undefined} />
-      {accounts.data && sets.data && <Summary accounts={accounts.data} sets={sets.data.length} />}
-      <ListFilters data-tour="accounts-filters" active={[f.set, network, state].filter(Boolean).length}
-        onClear={filtered ? clearFilters : undefined}
-        search={<TextInput label="Search accounts" type="search" placeholder="Page or profile name" value={search} onChange={setSearch} hasClear
-          startIcon={<Icon name="search" />} />}>
-        {(sets.data?.length ?? 0) > 1 && (
-          <Selector label="Social set" width="100%" value={f.set ?? null} hasClear placeholder="Every social set"
-            onChange={(v) => setFilters({ set: v ?? undefined })}
-            options={(sets.data ?? []).map((s) => ({ value: s.social_set_id, label: s.name }))} />
+      <PageHeader title="Connected accounts"
+        description="The Facebook Pages and Instagram accounts Marketing may publish to. Access tokens stay on the server."
+        actions={manage ? <Button variant="primary" icon="plus" data-tour="connect-account" loading={start.isPending} onClick={() => void connect()}
+          tip="Log in to Meta, then choose which Pages and Instagram accounts to connect">Connect a Page</Button> : undefined} />
+
+      {problem && <Alert tone="blocked" title="Could not start the Meta login"><ProblemText message={problem.message} reference={problem.reference} /></Alert>}
+
+      {returned && <Returned returned={returned} manage={manage} onDone={() => setReturned(null)}
+        onBound={(n) => { setReturned(null); setCursors([null]); reload(); toast(n === 1 ? '1 account connected' : `${n} accounts connected`, 'done', 'It shows in the list below with its status.'); }} />}
+
+      <VStack gap={4}>
+        <QueryState query={list} what="connected accounts">
+          {() => items.length ? (
+            <Grid columns={{ minWidth: 340, repeat: 'fill' }} gap={4} data-tour="accounts-list">
+              {items.map((a) => <AccountCard key={a.id} account={a} manage={manage} onChanged={reload} />)}
+            </Grid>
+          ) : (
+            <EmptyState icon="globe" title="No accounts connected"
+              description={manage ? 'Marketing cannot publish anywhere yet. Use Connect a Page to log in to Meta and choose the accounts.' : 'Marketing cannot publish anywhere yet. An administrator who manages members connects the accounts.'} />
+          )}
+        </QueryState>
+        {list.isSuccess && (
+          <ListPager page={cursors.length} pageSize={limit} shown={items.length} hasMore={!!next} sizes={PAGE_SIZES} what="accounts"
+            onPage={toPage} onPageSize={(n) => { setLimit(n); setCursors([null]); }} />
         )}
-        <Selector label="Network" width="100%" value={network ?? null} hasClear placeholder="Every network"
-          onChange={(v) => setFilters({ network: v ?? undefined })}
-          options={SocialChannel.options.map((c) => ({ value: c, label: PLATFORM_NAME[c] }))} />
-        <Selector label="Status" width="100%" value={state ?? null} hasClear placeholder="Any status"
-          onChange={(v) => setFilters({ state: v ?? undefined })}
-          options={AccountState.options.map((s) => ({ value: s, label: accountWord(s) }))} />
-      </ListFilters>
-      <QueryState query={sets} what="social sets"
-        empty={<EmptyState icon="globe" title="No social sets" description="An administrator creates a social set (a brand or region) before accounts are connected." />}>
-        {() => setsPage.items.length ? (
-          <VStack gap={10}>
-            {setsPage.items.map((s) => (
-              <SetSection key={s.social_set_id} set={s} accounts={matching.filter((a) => a.social_set_id === s.social_set_id)}
-                loading={accounts.isPending} manage={manage} onConnect={() => setConnecting(s.social_set_id)} />
-            ))}
-            <ListPager page={setsPage.page} pageSize={SETS_PER_PAGE} total={setsPage.total} sizes={[SETS_PER_PAGE]} what="social sets"
-              onPage={setPage} onPageSize={() => undefined} />
-          </VStack>
-        ) : (
-          <EmptyState icon="globe" title="No accounts match" description="Try another search, network or status."
-            action={<Button variant="secondary" size="sm" onClick={clearFilters}>Clear filters</Button>} />
-        )}
-      </QueryState>
-      {connecting != null && sets.data && <ConnectDialog sets={sets.data} initialSet={connecting} onClose={() => setConnecting(null)} />}
+      </VStack>
     </VStack>
   );
 }
 
-/** The address keys of the filters: a social set, a network and an account status. */
-const ACCOUNT_FILTER_KEYS = ['set', 'network', 'state'] as const;
-/** Each set can hold many accounts, so a page holds a few sets. */
-const SETS_PER_PAGE = 5;
+/* ---------- Coming back from Meta ---------- */
 
-/** Accounts that cannot take a post until someone fixes them. */
-const CANT_POST: ReadonlySet<AccountState> = new Set(['PERMISSION_MISSING', 'PENDING_APP_REVIEW', 'EXPIRED', 'REVOKED']);
+function Returned({ returned, manage, onDone, onBound }: { returned: ReturnedFromMeta; manage: boolean; onDone: () => void; onBound: (n: number) => void }): ReactElement | null {
+  const asked = manage && returned.outcome !== 'reconnected' && !!returned.connectionId;
+  const connection = useQuery({
+    queryKey: ['accounts', 'connection', returned.connectionId],
+    queryFn: ({ signal }) => channelAccountsApi.connection(returned.connectionId as string, signal),
+    enabled: asked, retry: false,
+  });
+  const dismiss = <Button size="sm" variant="secondary" onClick={onDone}>Dismiss</Button>;
 
-/** The numbers above the sets: how many accounts there are and how many can take a post now. */
-function Summary({ accounts, sets }: { accounts: SocialAccount[]; sets: number }) {
-  const connected = accounts.filter((a) => a.state === 'CONNECTED');
-  const stats = [
-    { label: 'Accounts', value: accounts.length, note: `in ${sets} social ${sets === 1 ? 'set' : 'sets'}`, info: TERMS.accounts.socialSet.meaning },
-    { label: 'Ready to post', value: connected.filter((a) => a.publish_mode === 'API').length, note: 'sent by Marketing', info: TERMS.accounts.readyToPost.meaning },
-    { label: 'By hand', value: connected.filter((a) => a.publish_mode === 'MANUAL').length, note: 'no publishing API', info: TERMS.accounts.byHand.meaning },
-    { label: 'Test only', value: accounts.filter((a) => a.state === 'TEST_ONLY').length, note: 'only test users see posts', info: TERMS.accounts.testOnly.meaning },
-    { label: "Can't post", value: accounts.filter((a) => CANT_POST.has(a.state)).length, note: 'need a fix', info: TERMS.accounts.cantPost.meaning },
-  ];
-  return (
-    <section aria-label="Summary" data-tour="accounts-summary">
-      <AxCard padding={5}>
-        <Grid columns={{ minWidth: 120, repeat: 'fit' }} gap={5}>
-          {stats.map((st) => (
-            <VStack key={st.label} gap={1}>
-              <HStack gap={1} vAlign="center">
-                <Text type="label" color="secondary">{st.label}</Text>
-                <InfoTip text={st.info} label={`What "${st.label}" means`} />
-              </HStack>
-              <Text type="display-3" hasTabularNumbers>{st.value}</Text>
-              <Text type="supporting" color="secondary">{st.note}</Text>
-            </VStack>
-          ))}
-        </Grid>
-      </AxCard>
-    </section>
-  );
+  if (returned.outcome === 'reconnected') {
+    return <Alert tone="done" title="Account reconnected" action={dismiss}>{returnedMessage('reconnected')}</Alert>;
+  }
+  if (!manage) {
+    return <Alert tone="waiting" title="Meta login finished" action={dismiss}>Your role cannot connect accounts, so nothing was connected. Ask an administrator who manages members.</Alert>;
+  }
+  if (returned.outcome === 'failed') {
+    if (asked && connection.isPending) return null;
+    return <Alert tone="blocked" title="Meta login did not finish" action={dismiss}>{failedMessage(connection.data?.error_code ?? null, returned.reason)}</Alert>;
+  }
+  // select_accounts
+  if (!returned.connectionId) {
+    return <Alert tone="blocked" title="Meta login did not finish" action={dismiss}>{failedMessage(null, returned.reason)}</Alert>;
+  }
+  if (connection.isPending) return null;
+  if (connection.isError) {
+    const p = accountProblem(connection.error);
+    return <Alert tone="blocked" title="Could not read what the Meta login offers" action={dismiss}><ProblemText message={p.message} reference={p.reference} /></Alert>;
+  }
+  const c = connection.data;
+  if (c.status === 'FAILED') return <Alert tone="blocked" title="Meta login did not finish" action={dismiss}>{failedMessage(c.error_code, undefined)}</Alert>;
+  if (c.status !== 'AWAITING_SELECTION') {
+    return <Alert tone="waiting" title="This Meta login was already used" action={dismiss}>Its accounts were already connected, or it expired. Nothing changed. Start another with Connect a Page.</Alert>;
+  }
+  return <Picker connection={c} onClose={onDone} onBound={onBound} />;
 }
 
-function SetSection({ set: s, accounts, loading, manage, onConnect }: {
-  set: SocialSet; accounts: SocialAccount[]; loading: boolean; manage: boolean; onConnect: () => void;
-}) {
-  const full = s.account_count >= s.account_limit;
-  const over = s.account_count > s.account_limit;
-  return (
-    <section aria-label={s.name} data-tour="social-set">
-      <VStack gap={4}>
-        <SectionTitle title={s.name}
-          description={`${s.region} · used by ${s.access_groups.join(', ') || 'nobody yet'}`}
-          actions={(
-            <>
-              <Grid columns={{ minWidth: 100 }}>
-                <ProgressBar value={Math.min(s.account_count, s.account_limit)} max={s.account_limit} tone={over ? 'blocked' : 'brand'} ariaLabel={`${s.name}: ${s.account_count} of ${s.account_limit} accounts`} />
-              </Grid>
-              <Text type="supporting" weight="semibold" hasTabularNumbers>{s.account_count} of {s.account_limit} accounts</Text>
-              {over && <Badge variant="blocked">Over the limit</Badge>}
-              {manage && !full && <Button variant="secondary" size="sm" icon="plus" onClick={onConnect} tip={`Add an account to ${s.name}`}>Connect to this set</Button>}
-            </>
-          )} />
-        {over && <Alert tone="waiting">No account can be added to this set until one is disconnected or an administrator raises the limit. Nothing was removed and history is kept.</Alert>}
-        {full && !over && <Text type="supporting" color="secondary">This set is at its limit. Disconnect an account, or ask an administrator to raise the limit, to add another.</Text>}
-        {loading ? null : accounts.length
-          ? <Grid columns={{ minWidth: 300, repeat: 'fill' }} gap={4}>{accounts.map((a) => <AccountCard key={a.account_id} account={a} manage={manage} />)}</Grid>
-          : <EmptyState icon="globe" title="No accounts in this set" description="Connect an account to post to it." />}
-      </VStack>
-    </section>
-  );
-}
+/** Shows the accounts the login offers and binds only the ones the person picks. */
+function Picker({ connection, onClose, onBound }: { connection: MetaConnectionRead; onClose: () => void; onBound: (n: number) => void }): ReactElement {
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [problem, setProblem] = useState<AccountProblem | null>(null);
+  const attempt = useRef<{ payload: string; key: string } | null>(null);
+  const bind = useMutation({ mutationFn: (v: { body: ReturnType<typeof pickedSelections>; key: string }) => channelAccountsApi.bind(connection.connection_id, v.body, v.key) });
+  const chosen = pickedSelections(connection.candidates, picked);
 
-function AccountCard({ account: a, manage }: { account: SocialAccount; manage: boolean }) {
-  const { toast } = useToast();
-  const [confirm, setConfirm] = useState(false);
-  const reconnect = useWorkspaceMutation((id: string) => workspaceApi.reconnectAccount(id), ['accounts', 'social-sets']);
-  const disconnect = useWorkspaceMutation((id: string) => workspaceApi.disconnectAccount(id), ['accounts', 'social-sets']);
-  const healthy = a.state === 'CONNECTED' || a.state === 'TEST_ONLY';
-
-  const doReconnect = () => {
-    void (async () => {
-      try { await reconnect.mutateAsync([a.account_id]); toast(`${a.name} reconnected`, 'done'); }
-      catch (e) { toast(isApiError(e) ? e.message : 'Could not reconnect', 'blocked'); }
-    })();
+  const toggle = (id: string, on: boolean) => setPicked((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n; });
+  const submit = async () => {
+    if (!chosen.length) return;
+    const payload = JSON.stringify(chosen);
+    if (attempt.current?.payload !== payload) attempt.current = { payload, key: newConnectKey() };
+    setProblem(null);
+    try {
+      const out = await bind.mutateAsync({ body: chosen, key: attempt.current.key });
+      attempt.current = null;
+      onBound(out.items.length);
+    } catch (e) {
+      setProblem(accountProblem(e));
+      if (isApiError(e) && e.status !== 0 && e.status < 500 && e.status !== 429) attempt.current = null;
+    }
   };
 
+  return (
+    <Modal open onClose={onClose} title="Choose the accounts to connect" icon="globe"
+      subtitle="Meta listed these accounts for your login. Nothing is connected until you choose."
+      footer={(
+        <>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={bind.isPending} disabled={!chosen.length} onClick={() => void submit()}>
+            {chosen.length === 1 ? 'Connect 1 account' : `Connect ${chosen.length} accounts`}
+          </Button>
+        </>
+      )}>
+      <VStack gap={4}>
+        {problem && <Alert tone="blocked" title="Nothing was connected"><ProblemText message={problem.message} reference={problem.reference} /></Alert>}
+        <VStack gap={3} role="group" aria-label="Accounts Meta listed">
+          {connection.candidates.map((c) => <Candidate key={`${c.channel}-${c.provider_account_id}`} candidate={c} on={picked.has(c.provider_account_id)} onChange={(on) => toggle(c.provider_account_id, on)} />)}
+        </VStack>
+        <Text type="supporting" color="secondary">Marketing keeps only the access Meta grants for each account you pick. Your Meta password is never seen.</Text>
+      </VStack>
+    </Modal>
+  );
+}
+
+function Candidate({ candidate: c, on, onChange }: { candidate: ConnectCandidate; on: boolean; onChange: (on: boolean) => void }): ReactElement {
+  const notes = [
+    c.handle ? `@${c.handle}` : null,
+    c.already_connected ? 'Already connected' : null,
+    !c.can_publish && !c.already_connected ? `Cannot publish yet: Meta did not grant ${c.missing_permissions.join(', ') || 'a permission'}. It can still be connected and fixed later.` : null,
+  ].filter(Boolean).join(' · ');
+  return (
+    <CheckboxInput label={`${PLATFORM_NAME[c.channel]}: ${c.name}`} description={notes || undefined} value={on} onChange={onChange}
+      isDisabled={c.already_connected} disabledMessage={c.already_connected ? 'Already connected to Marketing' : undefined} />
+  );
+}
+
+/* ---------- One account ---------- */
+
+function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccountRead; manage: boolean; onChanged: () => void }): ReactElement {
+  const { toast } = useToast();
+  const [confirm, setConfirm] = useState(false);
+  const [showCaps, setShowCaps] = useState(false);
+  const [problem, setProblem] = useState<AccountProblem | null>(null);
+  // One key per action the person takes; kept only while the same action is retried.
+  const keys = useRef<Record<string, string | null>>({});
+  const keyFor = (action: string): string => (keys.current[action] ??= newConnectKey());
+  const settle = (action: string, e: unknown) => { if (!isApiError(e) || (e.status !== 0 && e.status < 500 && e.status !== 429)) keys.current[action] = null; };
+
+  const check = useMutation({ mutationFn: () => channelAccountsApi.check(a.id, keyFor('check')) });
+  const disconnect = useMutation({ mutationFn: () => channelAccountsApi.disconnect(a.id, keyFor('disconnect')) });
+  const reconnect = useMutation({ mutationFn: () => channelAccountsApi.reconnect(a.id, ACCOUNTS_PATH, keyFor('reconnect')) });
+
+  const doCheck = async () => {
+    setProblem(null);
+    try {
+      const r = await check.mutateAsync();
+      keys.current.check = null;
+      toast(`${r.name} checked with Meta`, 'done', `Status: ${accountWord(r.state)}.`);
+      onChanged();
+    } catch (e) { settle('check', e); setProblem(accountProblem(e)); }
+  };
+  const doReconnect = async () => {
+    setProblem(null);
+    try {
+      const started = await reconnect.mutateAsync();
+      const target = loginTarget(started.authorization_url, window.location.origin);
+      keys.current.reconnect = null;
+      if (!target) { setProblem({ message: 'Marketing got a Meta login address it will not open. Nothing was changed. Try again; if it happens again, tell the team.' }); return; }
+      window.location.assign(target);
+    } catch (e) { settle('reconnect', e); setProblem(accountProblem(e)); }
+  };
+  const doDisconnect = async () => {
+    setProblem(null);
+    try {
+      const r = await disconnect.mutateAsync();
+      keys.current.disconnect = null;
+      setConfirm(false);
+      toast(`${r.name} disconnected`, 'done', 'It stays in the list as Disconnected. Posts already live were not removed.');
+      onChanged();
+    } catch (e) { settle('disconnect', e); setConfirm(false); setProblem(accountProblem(e)); }
+  };
+
+  const gone = a.state === 'DISCONNECTED';
   return (
     <Card aria-label={`${a.name}, ${PLATFORM_NAME[a.channel]}`} data-tour="account-card">
       <HStack gap={3} vAlign="center">
@@ -206,169 +271,91 @@ function AccountCard({ account: a, manage }: { account: SocialAccount; manage: b
         <StackItem size="fill">
           <VStack gap={0}>
             <Heading level={3}>{a.name}</Heading>
-            <Text type="supporting" color="secondary">{PLATFORM_NAME[a.channel]} · {a.handle}</Text>
+            <Text type="supporting" color="secondary">{PLATFORM_NAME[a.channel]}{a.handle ? ` · @${a.handle}` : ''}</Text>
           </VStack>
         </StackItem>
       </HStack>
-      <HStack><AccountBadge value={a.state} /></HStack>
-      {a.state_reason && (
-        <Alert tone={healthy ? 'info' : 'blocked'} title={a.state_reason}
-          action={manage && !healthy ? <Button variant="secondary" size="sm" loading={reconnect.isPending} data-tour="reconnect" onClick={doReconnect} tip={`Sign in to ${PLATFORM_NAME[a.channel]} again to renew the app's access`}>Reconnect</Button> : undefined} />
-      )}
-      <VStack gap={2}>
-        <HStack gap={1} vAlign="center">
-          <Text type="label" color="secondary">Can post</Text>
-          <InfoTip text={TERMS.accounts.canPost.meaning} label={`What "Can post" means for ${a.name}`} />
-        </HStack>
-        {a.formats.length
-          ? <HStack gap={2} wrap="wrap">{a.formats.map((f) => <Token key={f} label={f} size="sm" />)}</HStack>
-          : <Text color="secondary">Nothing until fixed</Text>}
-      </VStack>
+      <HStack gap={2} vAlign="center"><AccountBadge value={a.state} /><Text type="supporting" color="secondary">{a.can_publish ? 'Can publish' : 'Cannot publish'}</Text></HStack>
+      {a.state_reason && <Text type="supporting" color={a.can_publish ? 'secondary' : undefined}>{a.state_reason}</Text>}
+      {problem && <Alert tone="blocked" title="Nothing was changed"><ProblemText message={problem.message} reference={problem.reference} /></Alert>}
       <MetadataList columns={2}>
-        <MetadataListItem label="Caption limit">{a.caption_max != null ? `${a.caption_max} characters` : 'No caption'}</MetadataListItem>
-        <MetadataListItem label="Access expires">{a.expires_at ? fmtDateTime(a.expires_at) : 'Not set'}</MetadataListItem>
-        <MetadataListItem label="Posting">{a.publish_mode === 'MANUAL' ? 'By hand: no publishing API' : 'Sent by Marketing'}</MetadataListItem>
         <MetadataListItem label="Connected">{a.connected_by} · {fmtDateTime(a.connected_at)}</MetadataListItem>
+        <MetadataListItem label="Access expires">{a.expires_at ? fmtDateTime(a.expires_at) : 'Meta did not say'}</MetadataListItem>
+        <MetadataListItem label="Last checked with Meta">{a.last_checked_at ? fmtDateTime(a.last_checked_at) : 'Not checked yet'}</MetadataListItem>
+        {a.disconnected_at && <MetadataListItem label="Disconnected">{fmtDateTime(a.disconnected_at)}</MetadataListItem>}
+        {a.missing_permissions.length > 0 && <MetadataListItem label="Missing permissions">{a.missing_permissions.join(', ')}</MetadataListItem>}
       </MetadataList>
-      {a.required_fields.length > 0 && (
-        <MetadataList label={{ position: 'top' }}>
-          <MetadataListItem label="Needs with each post">{a.required_fields.map((f) => FIELD_LABEL[f]).join(', ')}</MetadataListItem>
-        </MetadataList>
-      )}
-      <CardFoot>
-        <StackItem size="fill">
-          <Popover label={`Permissions for ${a.name}`} content={(
-            <VStack gap={2}>
-              <Text type="label">Permissions granted</Text>
-              <Text type="supporting" color="secondary">{TERMS.accounts.permissions.meaning}</Text>
-              {a.permissions.length
-                ? <VStack gap={1}>{a.permissions.map((p) => <Text key={p}>{p}</Text>)}</VStack>
-                : <Text color="secondary">None granted</Text>}
-            </VStack>
-          )}>
-            <Link label={`Permissions for ${a.name}`}>Permissions</Link>
-          </Popover>
-        </StackItem>
-        {manage && <Button variant="ghost" size="sm" data-tour="disconnect" onClick={() => setConfirm(true)} tip="Stop Marketing posting to this account. You confirm first.">Disconnect</Button>}
-      </CardFoot>
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Button size="sm" variant="secondary" data-tour="account-capabilities" onClick={() => setShowCaps(true)} aria-label={`What ${a.name} can publish`}>What it can publish</Button>
+        {manage && !gone && <Button size="sm" variant="secondary" data-tour="account-check" loading={check.isPending} onClick={() => void doCheck()} aria-label={`Check ${a.name} with Meta`}
+          tip="Ask Meta for the account's current access and permissions">Check</Button>}
+        {manage && <Button size="sm" variant="secondary" data-tour="account-reconnect" loading={reconnect.isPending} onClick={() => void doReconnect()} aria-label={`Reconnect ${a.name}`}
+          tip="Log in to Meta again to refresh this account's access">Reconnect</Button>}
+        {manage && !gone && <Button size="sm" variant="ghost" data-tour="account-disconnect" onClick={() => setConfirm(true)} aria-label={`Disconnect ${a.name}`}
+          tip="Stop Marketing publishing to this account. You confirm first.">Disconnect</Button>}
+      </HStack>
       <AlertDialog isOpen={confirm} onOpenChange={setConfirm} title={`Disconnect ${a.name}?`}
-        description="Marketing will no longer be able to post to it. Posts already live stay live and history is kept; scheduled posts must be cancelled first."
-        actionLabel="Disconnect" isActionLoading={disconnect.isPending}
-        onAction={async () => {
-          try { await disconnect.mutateAsync([a.account_id]); setConfirm(false); toast(`${a.name} disconnected`, 'done'); }
-          catch (e) { setConfirm(false); toast(isApiError(e) ? e.message : 'Could not disconnect', 'blocked'); }
-        }} />
+        description="Marketing stops publishing to this account and forgets its Meta access. It stays in the list as Disconnected. Posts already live on Meta are not removed. To publish again, reconnect it."
+        actionLabel="Disconnect" isActionLoading={disconnect.isPending} onAction={() => doDisconnect()} />
+      {showCaps && <Capabilities account={a} onClose={() => setShowCaps(false)} />}
     </Card>
   );
 }
 
-const CHANNEL_HINT: Record<SocialChannel, string> = {
-  facebook: 'A Facebook page.', instagram: 'An Instagram professional profile. Text-only posts are not possible.',
-  threads: 'A Threads profile linked to Instagram.', tiktok: 'A TikTok business account. Videos only.',
-  linkedin: 'A LinkedIn company page.', youtube: 'A YouTube channel. Videos and Shorts.',
-  pinterest: 'A Pinterest business account. Pins.', snapchat: 'A Snapchat public profile.',
+/* ---------- What an account can publish ---------- */
+
+const AVAILABILITY_WORD: Record<string, string> = {
+  available: 'Available', test_only: 'Test accounts only', app_review_pending: 'App review pending', scope_missing: 'Permission missing',
+  expired: 'Expired', revoked: 'Revoked', disconnected: 'Disconnected', not_built: 'Not built yet',
 };
+const CONTENT_WORD: Record<string, string> = {
+  text: 'Text', image: 'Image', multi_image: 'Several images', video: 'Video', short_video: 'Short video', story: 'Story', link: 'Link',
+};
+const SUPPORT_WORD: Record<string, string> = { supported: 'Supported', restricted: 'Restricted', unsupported: 'Not supported' };
+const NOT_STATED = 'Meta does not say';
 
-/**
- * Connect an account, in two steps ("Connect 3" prototype, 3 Dec 2026): first the network, from a
- * searchable list with each network's logo and what it can post; then the details (social set and
- * page name) under a card of the chosen network that can be changed, and the sign-in.
- */
-function ConnectDialog({ sets, initialSet, onClose }: { sets: SocialSet[]; initialSet: string; onClose: () => void }) {
-  const { toast } = useToast();
-  const open = sets.filter((s) => s.account_count < s.account_limit);
-  const [setId, setSetId] = useState(open.some((s) => s.social_set_id === initialSet) ? initialSet : open[0]?.social_set_id ?? '');
-  const [channel, setChannel] = useState<SocialChannel | null>(null);
-  const [find, setFind] = useState('');
-  const [name, setName] = useState('');
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const connect = useWorkspaceMutation((c: SocialChannel, n: string, s: string) => workspaceApi.connectAccount(c, n, s), ['accounts', 'social-sets']);
-  const words = find.trim().toLowerCase();
-  const networks = SocialChannel.options.filter((c) => !words || `${PLATFORM_NAME[c]} ${CHANNEL_HINT[c]}`.toLowerCase().includes(words));
-
-  const submit = async () => {
-    if (!channel) return;
-    const e: Record<string, string> = {};
-    if (!setId) e.social_set_id = 'Choose a social set.';
-    if (!name.trim()) e.name = 'Name the page or profile.';
-    setErrors(e);
-    if (Object.keys(e).length) return;
-    try {
-      const acc = await connect.mutateAsync([channel, name.trim(), setId]);
-      toast(`${acc.name} connected`, 'done');
-      onClose();
-    } catch (err) {
-      const f = fieldMessagesOf(err);
-      if (Object.keys(f).length) setErrors(f);
-      else setErrors({ name: isApiError(err) ? err.message : 'Could not connect' });
-    }
-  };
-
-  const full = !open.length && (
-    <Alert tone="waiting" title="Every social set is at its limit">Disconnect an account, or ask an administrator to raise a limit, before connecting another.</Alert>
-  );
-
-  if (!channel) {
-    return (
-      <Modal open onClose={onClose} title="Connect an account" subtitle="Choose the network to connect." size="lg">
-        <VStack gap={3}>
-          {full}
-          <TextInput label="Search networks" isLabelHidden type="search" placeholder="Search networks" value={find} onChange={setFind} hasClear
-            startIcon={<Icon name="search" />} width="100%" />
-          {networks.length ? (
-            <List hasDividers aria-label="Networks">
-              {networks.map((c) => (
-                <ListItem key={c} label={<Text type="body" weight="semibold">{PLATFORM_NAME[c]}</Text>} description={CHANNEL_HINT[c]}
-                  startContent={<PlatformLogo platform={c} size={24} decorative />}
-                  endContent={<Icon name="chev-right" color="secondary" />}
-                  onClick={() => { setChannel(c); setErrors({}); }} />
-              ))}
-            </List>
-          ) : (
-            <Text type="body" color="secondary">No network matches "{find.trim()}".</Text>
-          )}
-        </VStack>
-      </Modal>
-    );
-  }
-
+function Capabilities({ account: a, onClose }: { account: ChannelAccountRead; onClose: () => void }): ReactElement {
+  const caps = useQuery({ queryKey: ['accounts', 'capabilities', a.id], queryFn: ({ signal }) => channelAccountsApi.capabilities(a.id, signal) });
   return (
-    <Modal open onClose={onClose} title="Connect an account" subtitle="Add the details, then sign in." size="lg"
-      footer={(
-        <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" loading={connect.isPending} disabled={!open.length} onClick={() => void submit()}>Continue to sign in</Button>
-        </>
-      )}>
-      <VStack gap={5}>
-        {full}
-        <AxCard padding={3} aria-label={`Network: ${PLATFORM_NAME[channel]}`}>
-          <HStack gap={3} vAlign="center">
-            <PlatformLogo platform={channel} size={24} decorative />
-            <StackItem size="fill">
-              <VStack gap={0}>
-                <Text type="body" weight="semibold">{PLATFORM_NAME[channel]}</Text>
-                <Text type="supporting" color="secondary">{CHANNEL_HINT[channel]}</Text>
+    <Modal open onClose={onClose} title={`What ${a.name} can publish`} icon="globe" size="lg"
+      subtitle="What the app can publish to this account now, from Meta's limits and the access this account has."
+      footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+      <QueryState query={caps} what="what this account can publish">
+        {(c) => (
+          <VStack gap={5}>
+            {c.capability_stale && (
+              <Alert tone="waiting" title="Connected under an older record">
+                This account was connected under {c.connected_under_version}; the current record is {c.capability_version}. Reconnect it to refresh.
+              </Alert>
+            )}
+            <MetadataList columns={2}>
+              <MetadataListItem label="Availability">{AVAILABILITY_WORD[c.availability] ?? c.availability}</MetadataListItem>
+              <MetadataListItem label="Can publish now">{c.can_publish ? 'Yes' : 'No'}</MetadataListItem>
+              <MetadataListItem label="Kinds of post">{c.publishable_content_types.length ? c.publishable_content_types.map((t) => CONTENT_WORD[t] ?? t).join(', ') : 'None until fixed'}</MetadataListItem>
+              <MetadataListItem label="Permissions granted">{c.granted_scopes.length ? c.granted_scopes.join(', ') : 'None'}</MetadataListItem>
+              {c.missing_permissions.length > 0 && <MetadataListItem label="Missing permissions">{c.missing_permissions.join(', ')}</MetadataListItem>}
+              <MetadataListItem label="Caption limit">{c.record.text_max_chars != null ? `${c.record.text_max_chars} characters` : NOT_STATED}</MetadataListItem>
+              <MetadataListItem label="Posts a day">{c.record.daily_post_cap != null ? String(c.record.daily_post_cap) : NOT_STATED}</MetadataListItem>
+              <MetadataListItem label="Scheduling">{SUPPORT_WORD[c.record.operations.schedule]}</MetadataListItem>
+              <MetadataListItem label="Record">{`${c.record.display_name} · ${c.record.api_version} · checked ${c.record.verified_on}`}</MetadataListItem>
+            </MetadataList>
+            <VStack gap={2}>
+              <Heading level={4}>Kinds of post</Heading>
+              {c.record.formats.map((f) => (
+                <Text key={f.content_type}>
+                  {`${CONTENT_WORD[f.content_type] ?? f.content_type}: ${SUPPORT_WORD[f.support]}${f.enabled ? '' : ', not built in Marketing yet'}`}
+                </Text>
+              ))}
+            </VStack>
+            {c.record.restrictions.length > 0 && (
+              <VStack gap={2}>
+                <Heading level={4}>Limits to know</Heading>
+                {c.record.restrictions.map((r) => <Text key={r} type="supporting" color="secondary">{r}</Text>)}
               </VStack>
-            </StackItem>
-            <Link aria-label={`Change the network (now ${PLATFORM_NAME[channel]})`} onClick={() => setChannel(null)}>Change</Link>
-          </HStack>
-        </AxCard>
-        <Selector label="Social set" isRequired width="100%" value={setId || undefined} placeholder="Choose a social set"
-          options={open.map((s) => ({ value: s.social_set_id, label: s.name, description: `${s.account_count} of ${s.account_limit} accounts` }))}
-          onChange={(v) => setSetId(v ?? '')}
-          status={errors.social_set_id ? { type: 'error', message: errors.social_set_id } : undefined} statusVariant="detached" />
-        <TextInput label="Page or profile name" value={name} onChange={(v) => { setName(v); setErrors((x) => ({ ...x, name: '' })); }} isRequired width="100%"
-          placeholder="For example, NRC Research" status={errors.name ? { type: 'error', message: errors.name } : undefined} statusVariant="detached" />
-        <AxCard padding={3} variant="muted">
-          <HStack gap={2} vAlign="start">
-            <Icon name="lock" color="secondary" />
-            <Text type="supporting" color="secondary">
-              You sign in to {PLATFORM_NAME[channel]} and choose the account. Marketing never sees your password or the access token. What the account can post is read from the network after sign-in.
-            </Text>
-          </HStack>
-        </AxCard>
-      </VStack>
+            )}
+          </VStack>
+        )}
+      </QueryState>
     </Modal>
   );
 }

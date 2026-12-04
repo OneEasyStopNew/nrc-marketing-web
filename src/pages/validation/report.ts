@@ -107,6 +107,8 @@ const GATE_LABEL: Record<Gate, string> = {
   study_facts: 'Study facts',
   policy: 'Policy',
   media: 'Media',
+  reviewer_gate: 'Reviewer sign-off',
+  channel_readiness: 'Channel readiness',
 };
 
 const STATE_LABEL: Record<ExecutionState, string> = {

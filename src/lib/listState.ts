@@ -12,8 +12,10 @@ import { ISO_DATE, TOKEN, useRememberAddress } from './urlState';
  * dates, ids). Never typed search text: it can hold words of a prompt (OR-102).
  */
 
-/** The page sizes a person can choose. The first is the default. */
-export const PAGE_SIZES = [20, 50, 100] as const;
+/** The page sizes a person can choose (agreed 4 Dec 2026). */
+export const PAGE_SIZES = [10, 20, 30, 50] as const;
+/** The size a list opens with. */
+export const DEFAULT_PAGE_SIZE = 20;
 
 export type SortDirection = 'ascending' | 'descending';
 export interface SortEntry<S extends string = string> { sortKey: S; direction: SortDirection }
@@ -30,10 +32,10 @@ export function readPage(raw: string | null): number {
   return n >= 1 && n <= MAX_PAGE ? n : 1;
 }
 
-/** The page size in the address: one of PAGE_SIZES, else the default. */
+/** The page size in the address: one of PAGE_SIZES, else DEFAULT_PAGE_SIZE. */
 export function readPageSize(raw: string | null): number {
   const n = Number(raw);
-  return (PAGE_SIZES as readonly number[]).includes(n) ? n : PAGE_SIZES[0];
+  return (PAGE_SIZES as readonly number[]).includes(n) ? n : DEFAULT_PAGE_SIZE;
 }
 
 /** A sort written as `column.asc` or `column.desc`, for a column that can be sorted; else the fallback. */
@@ -127,7 +129,7 @@ export function useUrlList<K extends string, S extends string>(o: UrlListOptions
       else next.delete('page');
     }), [update]),
     setPageSize: useCallback((size) => update((next) => {
-      if (size === PAGE_SIZES[0]) next.delete('size');
+      if (size === DEFAULT_PAGE_SIZE) next.delete('size');
       else next.set('size', String(size));
       next.delete('page');
     }), [update]),

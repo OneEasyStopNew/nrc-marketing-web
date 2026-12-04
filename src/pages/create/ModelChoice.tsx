@@ -8,7 +8,6 @@ import { Text } from '@astryxdesign/core/Text';
 import { useSession } from '@/auth/AuthProvider';
 import { IMAGE_TEXT_MAX, generationModelsApi, type GenerationModel, type RequestProblem } from '@/api/generationModels';
 import type { ImageChoice } from '@/api/jobs';
-import { fmtUsd } from '@/api/usage';
 import { Alert, SkeletonRows } from '@/components/ui/Misc';
 import { charCount } from '@/lib/utils';
 
@@ -34,14 +33,17 @@ export function chosenModel(v: ModelChoiceValue, models: GenerationModel[]): Gen
   return list.find((m) => m.model === v.model) ?? list.find((m) => m.is_default) ?? list[0];
 }
 
-/** The job request for a complete choice, or null while something is missing. */
+/**
+ * The job request for a complete choice, or null while something is missing. Only the model is
+ * sent; with words, the saved words must exist (the backend refuses IMAGE_TEXT_REQUIRED otherwise).
+ */
 export function choiceToRequest(v: ModelChoiceValue, models: GenerationModel[] | undefined): ImageChoice | null {
   if (!models) return null;
   const model = chosenModel(v, models);
   if (!model) return null;
   if (!v.text) return { model: model.model };
   if (!v.imageText.trim() || charCount(v.imageText) > IMAGE_TEXT_MAX) return null;
-  return { model: model.model, image_text: v.imageText };
+  return { model: model.model };
 }
 
 export function useGenerationModels(enabled: boolean): UseQueryResult<GenerationModel[]> {
@@ -49,11 +51,11 @@ export function useGenerationModels(enabled: boolean): UseQueryResult<Generation
   return useQuery({ queryKey: ['generation-models', context.tenant.tenant_id], queryFn: ({ signal }) => generationModelsApi.list(signal), enabled, staleTime: 5 * 60_000 });
 }
 
-/** A model's name in the list; the compact row adds its estimated price, labelled as an estimate. */
-const optionLabel = (m: GenerationModel, withPrice = false): string =>
-  `${m.label}${m.is_default ? ' · default' : ''}${withPrice && m.price_usd ? ` · ~${fmtUsd(m.price_usd)} an image (estimate)` : ''}`;
-/** The model's price for one image, as the backend estimates it; null when none is reported. */
-const estimate = (m: GenerationModel | undefined): string | null => (m?.price_usd ? fmtUsd(m.price_usd) : null);
+/**
+ * A model's name in the list. No price: how cost is shown to NRC is on hold until the team
+ * decides (Firoz, 4 Dec 2026), so estimated_usd_per_image is not shown anywhere.
+ */
+export const modelLabel = (m: GenerationModel): string => `${m.label}${m.is_default ? ' · default' : ''}`;
 
 /**
  * NRC-21, the image step in one row: the image model and the Generate button
@@ -64,9 +66,9 @@ const estimate = (m: GenerationModel | undefined): string | null => (m?.price_us
  * - No text: the models that do not write words, the default chosen to start with; no image text is sent.
  * - With words: the models that write words in images; the saved words are sent with the job.
  * - The model list is never disabled for being short: it shows what the backend lists for the answer.
- * - Under the row: the estimate, and how much of the model's brief limit is left.
- * - `compact` (once the draft has an image): no visible label or line under the row; the price
- *   is in each model's name and the characters left go to the step header through `onCharsLeft`.
+ * - Under the row: how much of the model's brief limit is left. No price (on hold, Firoz 4 Dec 2026).
+ * - `compact` (once the draft has an image): no visible label or line under the row; the
+ *   characters left go to the step header through `onCharsLeft`.
  */
 export function ModelChoice({ value, onChange, brief, problem, disabled, action, note, compact = false, onCharsLeft }: {
   value: ModelChoiceValue;
@@ -97,7 +99,6 @@ export function ModelChoice({ value, onChange, brief, problem, disabled, action,
   const chosen = chosenModel(value, models);
   const offered = modelsFor(value.text, models);
   const left = leftNow;
-  const cost = estimate(chosen);
 
   return (
     <VStack gap={3}>
@@ -107,7 +108,7 @@ export function ModelChoice({ value, onChange, brief, problem, disabled, action,
             {/* Never disabled for having one model: the list is whatever the backend offers for this answer. */}
             <Selector label="Image model" isLabelHidden={compact} width="100%" isDisabled={disabled}
               value={chosen?.model}
-              options={offered.map((m) => ({ value: m.model, label: optionLabel(m, compact) }))}
+              options={offered.map((m) => ({ value: m.model, label: modelLabel(m) }))}
               onChange={(v) => v && onChange({ ...value, model: v })}
               status={problem?.field === 'model' ? { type: 'error', message: problem.message } : undefined} statusVariant="detached" />
           </VStack>
@@ -121,9 +122,7 @@ export function ModelChoice({ value, onChange, brief, problem, disabled, action,
       {left != null && left < 0
         ? <Alert tone="blocked" title={`${-left} characters too long for ${chosen?.label ?? 'this model'}`}>Shorten the {value.text ? 'brief or the text on the image' : 'brief'}, validate it again, then generate.</Alert>
         : !compact && (
-          <HStack gap={4} vAlign="center" wrap="wrap">
-            {cost && <Text type="supporting" color="secondary">Estimate: <Text type="code" color="primary">{cost}</Text> an image</Text>}
-            <StackItem size="fill">{null}</StackItem>
+          <HStack gap={4} vAlign="center" wrap="wrap" justify="end">
             {left != null && (
               <Text type="supporting" color="secondary">
                 <Text type="code" color="primary">{left}</Text> characters left for the brief{value.text ? ' and the words' : ''}

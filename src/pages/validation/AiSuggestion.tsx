@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Card as AxCard } from '@astryxdesign/core/Card';
 import { Divider } from '@astryxdesign/core/Divider';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
@@ -9,21 +8,31 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
-import { applyPicks, flagParts, optionsOf, TIMING, tokensOf, writingPlan, type SuggestedOption } from './suggestionText';
+import { flagParts, optionsOf, TIMING, tokensOf, writingPlan, type SuggestedOption, type SuggestionScope } from './suggestionText';
 
 /**
  * The "Suggested rewrite" card of the validation results, as the "Create post and validation flow"
  * prototype plays it (3 Dec 2026). The order is strict, because each step needs the one before:
  *   checking  the check runs: the text shimmers under a scanning light, no suggestion yet;
- *   marking   the result is back: the flagged words are crossed one after the other;
  *   thinking  "Reading your …", then "Writing suggestions…", over skeleton lines;
- *   writing   each rewrite is typed in word by word, the word choices pop in;
- *   ready     "Use this" on a paragraph, or a word for each flagged phrase and "Apply words".
+ *   writing   each rewrite is typed in word by word;
+ *   ready     "Use this" on a rewrite.
  * A page opened after the check finished shows "ready" at once. With reduced motion nothing moves.
  * The moving parts are the labelled exception in src/index.css (data-ai-*).
+ *
+ * The rewrites are the backend's suggestions for the field (API main, Firoz 4 Dec 2026): up to
+ * three, each a full replacement of the field, scoped WHOLE_FIELD or FLAGGED_PART. There are no
+ * word-by-word choices: the earlier "Suggested words" proposal is not in the contract.
  */
 
-type Phase = 'checking' | 'marking' | 'thinking' | 'writing' | 'ready';
+type Phase = 'checking' | 'thinking' | 'writing' | 'ready';
+
+/** One suggestion for the field, as the backend sends it. */
+export interface SuggestionItem {
+  replacement: string;
+  scope: SuggestionScope;
+  rationale?: string;
+}
 
 export interface AiSuggestionProps {
   /** "Brief", "Caption" or "Text on the image", and the same in a sentence ("brief"). */
@@ -35,17 +44,14 @@ export interface AiSuggestionProps {
   /** The check, or its suggestion, is still going. */
   checking: boolean;
   outcome: 'PASS' | 'FAIL' | 'NEEDS_REVIEW' | null;
-  item: {
-    replacement: string;
-    alternatives?: SuggestedOption[];
-    words?: { text: string; reason: string; options: string[] }[];
-  } | null;
+  /** The field's suggestions; empty when there are none. */
+  items: SuggestionItem[];
   canUse: boolean;
   /** Why "Use this" cannot be used, as a tooltip. */
   useBlockedTip?: string;
   /** Shown beside the title, such as "Simulated suggestion". */
   badge?: ReactNode;
-  /** The chosen text, and what was done ("Paragraph 2", "2 words replaced"). */
+  /** The chosen text, and what was done ("Suggestion 2"). */
   onUse: (text: string, what: string) => void;
   /** The suggestion picked on this page, not saved yet; validating saves it as a new version. */
   chosen?: { text: string; what: string } | null;
@@ -55,30 +61,30 @@ export interface AiSuggestionProps {
   validate?: ReactNode;
 }
 
+/** What a suggestion replaces, in a sentence about the field ("brief"). */
+const scopeWords = (scope: SuggestionScope, noun: string): string =>
+  scope === 'WHOLE_FIELD' ? `Rewrites the whole ${noun}` : 'Changes only the flagged parts';
+
 const stillMotion = (): boolean => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
-  const { label, noun, version, text, checking, outcome, item, canUse, useBlockedTip, badge, onUse, chosen, onClear, validate } = props;
-  const narrow = useMediaQuery('(max-width: 900px)');
+  const { label, noun, version, text, checking, outcome, items, canUse, useBlockedTip, badge, onUse, chosen, onClear, validate } = props;
   const [phase, setPhase] = useState<Phase>(checking ? 'checking' : 'ready');
   const [step, setStep] = useState(0);
   const [elapsed, setElapsed] = useState(0);
-  const [picks, setPicks] = useState<Record<string, string>>({});
 
-  const words = item?.words ?? [];
-  const options = item ? optionsOf(item) : [];
+  const shown = items.slice(0, 3);
+  const options = optionsOf(shown);
   const plan = writingPlan(options);
-  const flagged = text ? flagParts(text, words.map((w) => w.text)).filter((p) => p.flag).length : 0;
+  const hasItems = shown.length > 0;
 
   // The check starts again (Validate again), or its result lands.
   const wasChecking = useRef(checking);
   useEffect(() => {
     if (checking && !wasChecking.current) setPhase('checking');
-    if (!checking && wasChecking.current) {
-      setPhase(stillMotion() || !item ? 'ready' : flagged ? 'marking' : 'thinking');
-    }
+    if (!checking && wasChecking.current) setPhase(stillMotion() || !hasItems ? 'ready' : 'thinking');
     wasChecking.current = checking;
-  }, [checking, item, flagged]);
+  }, [checking, hasItems]);
 
   // Each phase moves on by itself, on the prototype's timings.
   useEffect(() => {
@@ -87,7 +93,6 @@ export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
     const timers: number[] = [];
     const at = (ms: number, f: () => void) => timers.push(window.setTimeout(f, ms));
     if (phase === 'checking') TIMING.checkSteps.forEach((ms, i) => at(ms, () => setStep(i + 1)));
-    if (phase === 'marking') at(flagged * TIMING.markEach + TIMING.markTail, () => setPhase('thinking'));
     if (phase === 'thinking') {
       at(TIMING.thinkWriting, () => setStep(1));
       at(TIMING.thinkDone, () => setPhase('writing'));
@@ -95,11 +100,11 @@ export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
     let tick: number | undefined;
     if (phase === 'writing') tick = window.setInterval(() => setElapsed((e) => e + TIMING.perWord), TIMING.perWord);
     return () => { timers.forEach((t) => window.clearTimeout(t)); if (tick) window.clearInterval(tick); };
-  }, [phase, flagged]);
+  }, [phase]);
   useEffect(() => { if (phase === 'writing' && elapsed >= plan.done) setPhase('ready'); }, [phase, elapsed, plan.done]);
 
   // A passed field: its text, and that it passed.
-  if (!checking && !item) {
+  if (!checking && !hasItems) {
     if (outcome !== 'PASS') return null;
     return (
       <Card>
@@ -116,98 +121,11 @@ export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
   const busy = phase === 'thinking' || phase === 'writing';
   const status: ReactNode = phase === 'checking'
     ? live([`Reading your ${noun}…`, 'Checking against the study facts…', 'Checking the policy rules…'][step])
-    : phase === 'marking' ? live('Marking the words to fix…')
-      : phase === 'thinking' ? live(step ? 'Writing suggestions…' : `Reading your ${noun}…`)
-        : phase === 'writing' ? live('Writing suggestions…')
-          : <Text type="body" color="secondary">{options.length} {options.length === 1 ? 'option' : 'options'}</Text>;
+    : phase === 'thinking' ? live(step ? 'Writing suggestions…' : `Reading your ${noun}…`)
+      : phase === 'writing' ? live('Writing suggestions…')
+        : <Text type="body" color="secondary">{options.length} {options.length === 1 ? 'option' : 'options'}</Text>;
 
-  const original = text == null ? null : phase === 'checking'
-    ? <span data-ai-scan-text="">{text}</span>
-    : flagParts(text, words.map((w) => w.text)).map((p, i) => {
-      if (!p.flag) return <span key={i}>{p.text}</span>;
-      const index = words.findIndex((w) => w.text === p.flag);
-      const pick = picks[p.flag];
-      return (
-        <span key={i}>
-          <span data-ai-flag={phase === 'marking' ? 'marking' : ''} data-ai-flag-index={index}>{p.text}</span>
-          {pick && <span data-ai-swap="">{pick}</span>}
-        </span>
-      );
-    });
-
-  const picked = Object.keys(picks).length;
-  const togglePick = (bad: string, opt: string) => setPicks((p) => {
-    const next = { ...p };
-    if (next[bad] === opt) delete next[bad]; else next[bad] = opt;
-    return next;
-  });
-
-  const paragraphs = (
-    <VStack gap={0}>
-      <HStack gap={3} vAlign="center" justify="between">
-        <Text type="body" weight="semibold">Suggested paragraphs</Text>
-        <Text type="supporting" color="secondary">Use one as it is</Text>
-      </HStack>
-      {options.map((o, i) => (
-        <VStack key={i} gap={0}>
-          <Divider />
-          <HStack gap={3} vAlign="center" paddingBlock={3} minHeight={61}>
-            {phase === 'thinking' && <VStack width={`${[92, 78, 86][i] ?? 80}%`} height={12} data-ai-sk="" aria-hidden="true">{null}</VStack>}
-            {phase === 'writing' && <Typed option={o} upTo={elapsed - plan.rowStarts[i]} />}
-            {phase === 'ready' && (
-              <>
-                <StackItem size="fill"><OneLine>{changedParts(o)}</OneLine></StackItem>
-                <StackItem size="static">
-                  {chosen?.text === o.text
-                    ? <Button size="sm" active onClick={onClear}>Chosen</Button>
-                    : <Button size="sm" disabled={!canUse} tip={canUse ? undefined : useBlockedTip} onClick={() => onUse(o.text, `Paragraph ${i + 1}`)}>Use this</Button>}
-                </StackItem>
-              </>
-            )}
-          </HStack>
-        </VStack>
-      ))}
-    </VStack>
-  );
-
-  const chipsShown = phase === 'writing' ? Math.floor((elapsed - TIMING.chipsStart) / TIMING.chipEach) + 1 : 0;
-  const wordChoices = words.length > 0 && (
-    <VStack gap={0}>
-      <HStack gap={3} vAlign="center" justify="between">
-        <Text type="body" weight="semibold">Suggested words</Text>
-        <Text type="supporting" color="secondary">Or pick one for each</Text>
-      </HStack>
-      {words.map((w, gi) => (
-        <VStack key={w.text} gap={0}>
-          <Divider />
-          <VStack gap={2} paddingBlock={3}>
-            <VStack gap={0}>
-              <Text type="body"><span data-ai-flag="">{w.text}</span></Text>
-              {phase !== 'thinking' && <Text type="supporting" color="secondary">{w.reason}</Text>}
-            </VStack>
-            <HStack gap={2} wrap="wrap" vAlign="center">
-              {phase === 'thinking' && [96, 120, 84].map((width, i) => <VStack key={i} width={width} height={32} data-ai-sk="chip" aria-hidden="true">{null}</VStack>)}
-              {phase === 'writing' && w.options.map((opt, oi) => gi * 3 + oi < chipsShown && (
-                <span key={opt} data-ai-pop=""><Button size="sm" data-ai-chip="" disabled>{opt}</Button></span>
-              ))}
-              {phase === 'ready' && w.options.map((opt) => (
-                <Button key={opt} size="sm" data-ai-chip="" active={picks[w.text] === opt} disabled={!canUse}
-                  onClick={() => togglePick(w.text, opt)}>{opt}</Button>
-              ))}
-            </HStack>
-          </VStack>
-        </VStack>
-      ))}
-      <Divider />
-      <HStack gap={3} vAlign="center" justify="between" paddingBlockStart={3}>
-        <Text type="supporting" color="secondary">{phase === 'ready' ? `${picked} of ${words.length} picked` : ''}</Text>
-        <Button size="sm" disabled={phase !== 'ready' || !canUse || picked < words.length}
-          onClick={() => text != null && onUse(applyPicks(text, picks), `${picked} word${picked > 1 ? 's' : ''} replaced`)}>
-          Apply words
-        </Button>
-      </HStack>
-    </VStack>
-  );
+  const original = text == null ? null : phase === 'checking' ? <span data-ai-scan-text="">{text}</span> : text;
 
   return (
     <Card data-tour="ai-suggestion">
@@ -219,10 +137,10 @@ export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
         </HStack>
         {status}
       </HStack>
-      <VisuallyHidden><span role="status" aria-live="polite">{phase === 'ready' ? `${options.length} suggested ${options.length === 1 ? 'paragraph' : 'paragraphs'} ready` : phase === 'checking' ? `Checking the ${noun}` : 'Writing suggestions'}</span></VisuallyHidden>
+      <VisuallyHidden><span role="status" aria-live="polite">{phase === 'ready' ? `${options.length} suggested ${options.length === 1 ? 'rewrite' : 'rewrites'} ready` : phase === 'checking' ? `Checking the ${noun}` : 'Writing suggestions'}</span></VisuallyHidden>
 
       <YourText noun={noun} version={version} scanning={phase === 'checking'}
-        badge={phase === 'checking' ? live('Checking…', 'supporting') : words.length > 0 ? <Badge variant="blocked">{words.length} to fix</Badge> : undefined}>
+        badge={phase === 'checking' ? live('Checking…', 'supporting') : undefined}>
         {original != null && <OneLine>{original}</OneLine>}
       </YourText>
 
@@ -243,22 +161,47 @@ export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
         </AxCard>
       )}
 
-      {phase === 'checking' || phase === 'marking'
+      {phase === 'checking'
         ? (
           <HStack gap={3} vAlign="center" padding={4} data-ai-wait="">
             <Icon name="spark" size={20} color="secondary" />
-            <Text type="body" color="secondary">Suggested paragraphs and words are written after the check finishes.</Text>
+            <Text type="body" color="secondary">Suggested rewrites are written after the check finishes.</Text>
           </HStack>
         )
-        : wordChoices && !narrow
-          ? (
-            <HStack gap={6} vAlign="start">
-              <StackItem size="fill">{paragraphs}</StackItem>
-              <Divider orientation="vertical" />
-              <StackItem size="static"><VStack width={360}>{wordChoices}</VStack></StackItem>
+        : (
+          <VStack gap={0}>
+            <HStack gap={3} vAlign="center" justify="between">
+              <Text type="body" weight="semibold">Suggested rewrites</Text>
+              <Text type="supporting" color="secondary">Use one as it is</Text>
             </HStack>
-          )
-          : <VStack gap={6}>{paragraphs}{wordChoices}</VStack>}
+            {options.map((o, i) => (
+              <VStack key={i} gap={0}>
+                <Divider />
+                <HStack gap={3} vAlign="center" paddingBlock={3} minHeight={61}>
+                  {phase === 'thinking' && <VStack width={`${[92, 78, 86][i] ?? 80}%`} height={12} data-ai-sk="" aria-hidden="true">{null}</VStack>}
+                  {phase === 'writing' && <Typed option={o} upTo={elapsed - plan.rowStarts[i]} />}
+                  {phase === 'ready' && (
+                    <>
+                      <StackItem size="fill">
+                        <VStack gap={1}>
+                          <OneLine>{changedParts(o)}</OneLine>
+                          <Text type="supporting" color="secondary">
+                            {scopeWords(shown[i].scope, noun)}{shown[i].rationale ? ` · ${shown[i].rationale}` : ''}
+                          </Text>
+                        </VStack>
+                      </StackItem>
+                      <StackItem size="static">
+                        {chosen?.text === o.text
+                          ? <Button size="sm" active onClick={onClear}>Chosen</Button>
+                          : <Button size="sm" disabled={!canUse} tip={canUse ? undefined : useBlockedTip} onClick={() => onUse(o.text, `Suggestion ${i + 1}`)}>Use this</Button>}
+                      </StackItem>
+                    </>
+                  )}
+                </HStack>
+              </VStack>
+            ))}
+          </VStack>
+        )}
     </Card>
   );
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { auditLayout, seen, settle, signInAt } from './helpers';
+import { auditLayout, seen, settle, signInAgain, signInAt } from './helpers';
 import { IN_DEVELOPMENT_IN_SIM as IN_DEVELOPMENT } from './helpers';
 
 /**
@@ -31,11 +31,9 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   { name: 'create-no-studies', open: (page) => signInAt(page, '/marketing/create', 'creator-no-studies') },
   { name: 'check-new', open: async (page) => {
     await signInAt(page, '/marketing/create/check', 'creator');
-    await page.locator('input[type=file]').first().setInputFiles([
-      { name: 'clinic-photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') },
-      { name: 'corrupt-banner.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') },
-    ]);
-    await page.getByText('Rejected').first().waitFor();
+    // A feed post takes one file: a refused one shows large in the middle with its reason.
+    await page.locator('input[type=file]').first().setInputFiles({ name: 'corrupt-banner.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') });
+    await page.getByText('Not allowed').first().waitFor();
   } },
   { name: 'check-results', open: async (page) => {
     await signInAt(page, '/marketing/create/check', 'creator');
@@ -55,14 +53,8 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await page.getByRole('dialog').waitFor();
     await page.waitForTimeout(400); // let the dialog finish fading in before checking contrast
   } },
-  { name: 'check-carousel', open: async (page) => {
-    await signInAt(page, '/marketing/create/check', 'creator');
-    await page.locator('input[type=file]').first().setInputFiles(['one.png', 'two.png', 'three.png'].map((name) => ({ name, mimeType: 'image/png', buffer: Buffer.from('x') })));
-    await page.getByText('Ready', { exact: true }).nth(2).waitFor();
-    await page.getByRole('button', { name: 'Save and check' }).click();
-    await page.getByRole('list', { name: 'Carousel order' }).getByRole('button', { name: 'Move two.png up' }).click();
-    await page.getByRole('button', { name: 'Save order as version 2' }).waitFor();
-  } },
+  // check-carousel (the carousel order card) returns once the backend has a carousel post format;
+  // a feed image post holds one file (uploadRules fileLimit).
   { name: 'check-ai-fix-confirm', open: async (page) => {
     await signInAt(page, '/marketing/create/check', 'creator');
     await page.locator('input[type=file]').first().setInputFiles({ name: 'guaranteed-results.png', mimeType: 'image/png', buffer: Buffer.from('x') });
@@ -127,6 +119,12 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await page.locator('li button', { hasText: 'NRC (simulation)' }).click();
     await settle(page);
   } }]),
+  // Demo 2 (NRC-12, NRC-49): pages opened from a post link, on the real contracts.
+  { name: 'post-review', open: (page) => signInAt(page, '/marketing/approvals/post/sim-cr-0001', 'reviewer') },
+  { name: 'publish-post', open: (page) => signInAt(page, '/marketing/publications/publish/sim-cr-0003', 'publisher') },
+  { name: 'publish-expired', open: (page) => signInAt(page, '/marketing/publications/publish/sim-cr-0005', 'admin') },
+  { name: 'publication-blocked', open: (page) => signInAt(page, '/marketing/publications/item/sim-pub-n-blocked', 'publisher') },
+  { name: 'publication-unknown', open: (page) => signInAt(page, '/marketing/publications/item/sim-pub-n-unknown', 'publisher') },
   { name: 'publications', open: (page) => signInAt(page, '/marketing/publications', 'publisher') },
   // The schedule dialog is not reachable while publishing is in development.
   ...(IN_DEVELOPMENT.publications ? [] : [{ name: 'publications-schedule', open: async (page: Page) => {
@@ -135,18 +133,18 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await page.getByRole('dialog').waitFor();
     await page.waitForTimeout(400);
   } }]),
-  { name: 'accounts', open: (page) => signInAt(page, '/marketing/integrations', 'publisher') },
-  { name: 'accounts-connect', open: async (page) => {
-    await signInAt(page, '/marketing/integrations', 'publisher');
-    await page.getByRole('button', { name: 'Connect an account' }).click();
-    await page.getByRole('dialog').waitFor();
+  { name: 'accounts', open: (page) => signInAt(page, '/marketing/integrations', 'admin') },
+  { name: 'accounts-capabilities', open: async (page) => {
+    await signInAt(page, '/marketing/integrations', 'admin');
+    await page.getByRole('button', { name: /^What .* can publish$/ }).first().click();
+    await page.getByRole('dialog').getByText('Availability').waitFor();
     await page.waitForTimeout(400);
   } },
-  { name: 'accounts-connect-details', open: async (page) => {
-    await signInAt(page, '/marketing/integrations', 'publisher');
-    await page.getByRole('button', { name: 'Connect an account' }).click();
-    await page.getByRole('dialog').getByRole('list', { name: 'Networks' }).getByText('Instagram', { exact: true }).click();
-    await page.getByRole('dialog').getByLabel('Network: Instagram').waitFor();
+  { name: 'accounts-pick', open: async (page) => {
+    await signInAt(page, '/marketing/integrations', 'admin');
+    await page.getByRole('button', { name: 'Connect a Page' }).click();
+    await signInAgain(page, 'admin');
+    await page.getByRole('dialog', { name: 'Choose the accounts to connect' }).waitFor();
     await page.waitForTimeout(400);
   } },
   { name: 'publications-calendar', open: async (page) => {

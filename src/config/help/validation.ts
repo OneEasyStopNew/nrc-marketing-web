@@ -18,7 +18,7 @@ export const VALIDATION_TOUR: TourStep[] = [
   { target: 'validation-summary', title: 'Results at a glance', text: 'How many drafts passed, failed, need a person or have not been checked yet.' },
   { target: 'validation-tabs', title: 'Pick which drafts to see', text: 'Needs attention is the default. Switch to Passed or All drafts to see the rest.' },
   { target: 'validation-filters', title: 'Find and filter drafts', text: 'Search a brief, a study or a person, or filter by check result, review, study and dates. The tab numbers follow the filters.' },
-  { target: 'list-pager', optional: true, title: 'One page at a time', text: 'The list shows 20 drafts a page. Move between pages here, or show 50 or 100 a page.' },
+  { target: 'list-pager', optional: true, title: 'One page at a time', text: 'The list shows 20 drafts a page. Move between pages here, or show 10, 30 or 50 a page.' },
   { target: 'validation-table', optional: true, title: 'One row per draft', text: 'The validation result, the review status and when it changed. Click a row to open its check in a side panel.' },
   { target: 'check-cards', optional: true, title: 'One card per check', text: 'The brief, the text on the image, the caption and the image each have a card. Click one to read that check.' },
   { target: 'result-summary', optional: true, title: 'What was checked', text: 'The version checked, the rules used and the result for each area. A pass here is not an approval.' },

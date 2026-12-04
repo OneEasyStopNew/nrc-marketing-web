@@ -20,7 +20,7 @@ import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { useAuth } from '@/auth/AuthProvider';
 import { fieldMessagesOf, isApiError } from '@/api/errors';
 import { PUBLICATION_SORTS, SocialChannel, workspaceApi, type ApprovalRequest, type Publication, type PublicationRequest, type PublicationSort, type PublicationTarget, type PublicationView, type SocialAccount } from '@/api/workspace';
-import { PAGE_SIZES, useUrlList, type SortEntry } from '@/lib/listState';
+import { DEFAULT_PAGE_SIZE, useUrlList, type SortEntry } from '@/lib/listState';
 import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
 import { Icon } from '@/components/ui/Icon';
 import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
@@ -37,7 +37,8 @@ import { saveFile } from '@/lib/download';
 import { charCount, fmtDateTime } from '@/lib/utils';
 import { useAccounts, usePublicationSearch, useSocialSets, useWorkspaceMutation } from '@/pages/shared/queries';
 import { AccountBadge, InDevelopment, PublicationBadge, QueryState, publicationWord, relTime, useInDevelopment } from '@/pages/shared/ui';
-import { FIELD_LABEL } from '@/pages/accounts/AccountsPage';
+import { runAsAdHref } from '@/pages/ads/parts';
+import { FIELD_LABEL } from '@/pages/accounts/accountRules';
 import { PublicationsCalendar } from './PublicationsCalendar';
 import { ChosenPost } from './ChosenPost';
 
@@ -196,6 +197,9 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
   const manage = can('publication:manage');
   const cancellable = manage && (pub.state === 'SCHEDULED' || pub.state === 'QUEUED');
   const manual = pub.channels.filter((c) => c.state === 'MANUAL');
+  // Meta ads (NRC-55): a post live on a Facebook Page can run as an ad. The ads page checks approval and the rules.
+  const adsInDev = useInDevelopment('ads');
+  const canRunAsAd = manage && !adsInDev && pub.channels.some((c) => c.channel === 'facebook' && c.state === 'PUBLISHED');
 
   /** The hand-off for accounts with no publishing API: the exact caption and what to post where. */
   const downloadHandoff = () => {
@@ -215,10 +219,11 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
 
   return (
     <Drawer open onClose={onClose} title={`${pub.creative_id} · version ${pub.creative_version}`} subtitle={pub.study_title} badge={<PublicationBadge value={pub.state} />}
-      footer={cancellable ? (
+      footer={cancellable || canRunAsAd ? (
         <HStack gap={2} wrap="wrap">
-          {pub.state === 'SCHEDULED' && <Button variant="secondary" icon="cal" tip="Move this post to another date and time" onClick={() => setMoving(true)}>Reschedule</Button>}
-          <Button variant="danger" tip="Stop this post before it is sent. You confirm first." onClick={() => setConfirm(true)}>Cancel this post</Button>
+          {canRunAsAd && <Button variant="secondary" icon="mega" href={runAsAdHref(pub.publication_id)} tip="Use this Facebook post as a Meta ad. You set the audience and budget; it starts paused until a second person activates it.">Run as ad</Button>}
+          {cancellable && pub.state === 'SCHEDULED' && <Button variant="secondary" icon="cal" tip="Move this post to another date and time" onClick={() => setMoving(true)}>Reschedule</Button>}
+          {cancellable && <Button variant="danger" tip="Stop this post before it is sent. You confirm first." onClick={() => setConfirm(true)}>Cancel this post</Button>}
         </HStack>
       ) : undefined}>
       <VStack gap={5}>
@@ -369,7 +374,7 @@ function approvedSource(): SearchSource<ApprovedItem> {
     inFlight?.abort();
     const ctrl = new AbortController();
     inFlight = ctrl;
-    const page = await workspaceApi.searchApprovals({ state: ['APPROVED'], ...(q.trim() ? { q: q.trim() } : {}), sort: 'submitted_at', direction: 'desc', page: 1, page_size: PAGE_SIZES[0] }, ctrl.signal);
+    const page = await workspaceApi.searchApprovals({ state: ['APPROVED'], ...(q.trim() ? { q: q.trim() } : {}), sort: 'submitted_at', direction: 'desc', page: 1, page_size: DEFAULT_PAGE_SIZE }, ctrl.signal);
     return page.items.map((a) => ({ id: `${a.creative_id}|${a.creative_version}`, label: `${a.creative_id} · version ${a.creative_version}`, auxiliaryData: a }));
   };
   return { search: (q: string) => find(q), bootstrap: () => find(''), cancel: () => inFlight?.abort() };

@@ -419,7 +419,7 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
                     )}
                     {r.findings.filter((f) => f.image_region).map((f, i) => (
                       <Text key={i} type="body" wordBreak="break-word">
-                        <Text type="body" weight="semibold">{f.rule_id}</Text> points to this area: {regionWords(f.image_region!)}
+                        <Text type="body" weight="semibold">{f.rule_id}</Text> points to this {f.region_source === 'model_estimate' ? 'approximate area (estimated by the model)' : 'area'}: {regionWords(f.image_region!)}
                       </Text>
                     ))}
                   </VStack>

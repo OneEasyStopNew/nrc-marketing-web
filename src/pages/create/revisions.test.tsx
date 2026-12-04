@@ -21,6 +21,7 @@ const RUN_ID = 'rrrrrrrr-0000-4000-8000-000000000001';
 vi.mock('@/auth/AuthProvider', () => ({ useSession: () => ({ context: { tenant: { tenant_id: 'tenant-1' } } }) }));
 
 const creative: Creative = {
+  headline: null, call_to_action: null, destination_url: null, site: null, audience: null, visual_instructions: null,
   id: 'cccccccc-0000-4000-8000-000000000001',
   study_id: 'ssssssss-0000-4000-8000-000000000001',
   version: 3,

@@ -194,6 +194,45 @@ describe('policyAdminApi: what goes over the wire', () => {
     expect(calls[0]).toMatchObject({ url: '/policy-sources/uploads', headers: { 'Idempotency-Key': 'key-1' } });
   });
 
+  it('edits rules under /rule-records, the addresses of API main (Firoz, 4 Dec 2026)', async () => {
+    configureHttp({ baseUrl: '', fetch: answer(500, {}), tokens: null });
+    const body = {} as never;
+    await policyAdminApi.createRule(BUNDLE_ID, 3, body).catch(() => undefined);
+    await policyAdminApi.updateRule(BUNDLE_ID, 3, 'r 1', body).catch(() => undefined);
+    await policyAdminApi.addWording(BUNDLE_ID, 3, 'r 1', body).catch(() => undefined);
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      `POST /policy-bundles/${BUNDLE_ID}/rule-records`,
+      `PATCH /policy-bundles/${BUNDLE_ID}/rule-records/r%201`,
+      `POST /policy-bundles/${BUNDLE_ID}/rule-records/r%201/wordings`,
+    ]);
+  });
+
+  it('reads every page of rules, nodes, edges and clauses (API main pages them by 100)', async () => {
+    // Page 1 points to page 2 with next_cursor; page 2 is the last.
+    const pages = (): typeof fetch => {
+      let n = 0;
+      return (input, init) => {
+        n += 1;
+        return answer(200, { items: [], next_cursor: n % 2 === 1 ? 'k1' : null })(input, init);
+      };
+    };
+    for (const read of [
+      () => policyAdminApi.ruleRecords(BUNDLE_ID),
+      () => policyAdminApi.nodes(BUNDLE_ID),
+      () => policyAdminApi.edges(BUNDLE_ID),
+      () => policyAdminApi.clauses('s1'),
+    ]) {
+      calls.length = 0;
+      configureHttp({ baseUrl: '', fetch: pages(), tokens: null });
+      const result = await read();
+      expect(result.next_cursor).toBeNull();
+      expect(calls).toHaveLength(2);
+      expect(calls[0].url).toContain('limit=500');
+      expect(calls[0].url).not.toContain('after=');
+      expect(calls[1].url).toContain('after=k1');
+    }
+  });
+
   it('refuses a bundle the contract does not describe', async () => {
     configureHttp({ baseUrl: '', fetch: answer(200, detail({ lifecycle_state: 'SOMETHING_ELSE' })), tokens: null });
     const err: unknown = await policyAdminApi.bundle(BUNDLE_ID).catch((e: unknown) => e);

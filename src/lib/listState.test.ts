@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PAGE_SIZES, pageOf, readPage, readPageSize, readSort, sortParam } from './listState';
+import { DEFAULT_PAGE_SIZE, pageOf, readPage, readPageSize, readSort, sortParam } from './listState';
 
 describe('reading a list page from the address', () => {
   it('starts at page 1 and keeps a whole page number of 1 or more', () => {
@@ -9,11 +9,14 @@ describe('reading a list page from the address', () => {
   });
 
   it('takes only the offered page sizes', () => {
-    expect(readPageSize(null)).toBe(PAGE_SIZES[0]);
+    expect(readPageSize(null)).toBe(DEFAULT_PAGE_SIZE);
     expect(readPageSize('50')).toBe(50);
-    expect(readPageSize('100')).toBe(100);
-    expect(readPageSize('5000')).toBe(PAGE_SIZES[0]);
-    expect(readPageSize('ten')).toBe(PAGE_SIZES[0]);
+    expect(readPageSize('10')).toBe(10);
+    expect(readPageSize('30')).toBe(30);
+    // 100 is no longer offered (4 Dec 2026): it falls back to the default.
+    expect(readPageSize('100')).toBe(DEFAULT_PAGE_SIZE);
+    expect(readPageSize('5000')).toBe(DEFAULT_PAGE_SIZE);
+    expect(readPageSize('ten')).toBe(DEFAULT_PAGE_SIZE);
   });
 
   it('reads a sort as column.direction, and only for sortable columns', () => {

@@ -13,8 +13,9 @@ import { InputKind, VALIDATION_READ_TIMEOUT_MS } from './validations';
  * GET /validations/{id} still reads it. The image is checked separately with
  * POST /validations.
  *
- * Written by hand from that branch's contracts/openapi.json, because it is not
- * in our openapi.json yet. Move to schemas.gen.ts once it is merged.
+ * Written by hand because the frontend also reads `image_text` fields, which the
+ * contract does not list yet. Kept in step with S.TextSetRead (API main): the same
+ * fields are optional here as there.
  */
 
 /**
@@ -35,24 +36,17 @@ const TextSuggestionItem = z.object({
   scope: SuggestionScope,
   rule_ids: z.array(z.string()),
   rationale: z.string(),
-  /**
-   * FRONTEND PROPOSAL (3 Dec 2026, not in Firoz's contract yet): three full rewrites, each with
-   * the parts it changed, and three replacement words for every flagged phrase. Without them the
-   * screen shows the one `replacement` and no word choices.
-   */
-  alternatives: z.array(z.object({ text: z.string(), changed: z.array(z.string()) })).max(3).optional(),
-  words: z.array(z.object({ text: z.string(), reason: z.string(), options: z.array(z.string()).max(3) })).optional(),
 });
 export type TextSuggestionItem = z.infer<typeof TextSuggestionItem>;
 
 const TextSuggestions = z.object({
   state: S.ExecutionState,
   result: SuggestionState.nullable(),
-  failure: SuggestionFailure.nullable(),
+  failure: SuggestionFailure.nullable().optional(),
   /** Made by the stand-in model: the screen labels it. */
-  is_simulated: z.boolean(),
-  model_id: z.string().nullable(),
-  prompt_version: z.string().nullable(),
+  is_simulated: z.boolean().optional(),
+  model_id: z.string().nullable().optional(),
+  prompt_version: z.string().nullable().optional(),
   items: z.array(TextSuggestionItem),
 });
 
@@ -106,10 +100,11 @@ export const textSetsApi = {
 };
 
 /**
- * The suggestion to show for one field, or none. Only a READY answer is shown;
- * NOT_NEEDED and UNAVAILABLE show nothing (the backend's rule).
+ * The suggestions to show for one field: up to three, each a full replacement of the field with
+ * its scope, WHOLE_FIELD or FLAGGED_PART (API main, Firoz 4 Dec 2026). Only a READY answer is
+ * shown; NOT_NEEDED and UNAVAILABLE show nothing (the backend's rule).
  */
-export function suggestionFor(set: TextSetRead | undefined, kind: TextKind): TextSuggestionItem | null {
-  if (set?.suggestions.result !== 'READY') return null;
-  return set.suggestions.items.find((i) => i.input_kind === kind) ?? null;
+export function suggestionsFor(set: TextSetRead | undefined, kind: TextKind): TextSuggestionItem[] {
+  if (set?.suggestions.result !== 'READY') return [];
+  return set.suggestions.items.filter((i) => i.input_kind === kind).slice(0, 3);
 }

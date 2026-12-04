@@ -13,7 +13,9 @@ import { SeverityBadge } from './parts';
 const NODE_TYPE: Record<ContextEvidence['node_type'], string> = {
   RULE: 'Rule', CLAUSE: 'Clause', DISCLOSURE: 'Disclosure', EXCEPTION: 'Exception', INTERPRETATION: 'Interpretation', EXAMPLE: 'Example',
 };
-const CHECKED_BY: Record<ContextRule['check_type'], string> = { semantic: 'Checked by the model', deterministic: 'Checked by code' };
+const CHECKED_BY: Record<ContextRule['check_type'], string> = {
+  semantic: 'Checked by the model', deterministic: 'Checked by code', manual_attestation: 'Confirmed by a reviewer',
+};
 const APPLIES: Record<ValidationContext['exceptions'][number]['applicable'], [BadgeVariant, string]> = {
   true: ['waiting', 'Applies'], false: ['neutral', 'Does not apply'], unresolved: ['waiting', 'Not settled'],
 };

@@ -25,6 +25,18 @@ export async function signInAt(page: Page, path: string, identity: string) {
   await settle(page);
 }
 
+/**
+ * Signs in again on the page the browser is on. Leaving the app (for the simulated Meta login)
+ * reloads it, and simulation tokens live in memory, so the Sign in page comes back first.
+ */
+export async function signInAgain(page: Page, identity: string) {
+  await page.getByRole('heading', { level: 1, name: 'Sign in' }).waitFor();
+  await page.locator('li button', { hasText: identityLabel(identity) }).click();
+  await page.getByRole('heading', { level: 1, name: 'Sign in' }).waitFor({ state: 'detached' });
+  await page.waitForURL((u) => !u.pathname.startsWith('/auth/callback'));
+  await settle(page);
+}
+
 const LABELS: Record<string, string> = {
   creator: 'Marketing creator', reviewer: 'Policy reviewer', admin: 'Marketing administrator',
   'no-access': 'No Marketing access', disabled: 'Disabled account', mfa: 'Two-step sign-in missing',

@@ -16,7 +16,9 @@ import { ChannelOption } from './session';
  * (replacement_text, proposed for the correction service, NRC-11).
  * suggested_correction stays advice; only replacement_text is ever applied.
  */
-const FindingWithFix = S.Finding.extend({ replacement_text: z.string().nullable().optional() });
+const FindingWithFix = S.Finding.extend({
+  replacement_text: z.string().nullable().optional(),
+});
 
 /**
  * The parts a run can check. `image_text`, the words drawn on the image, is a

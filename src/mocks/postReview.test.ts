@@ -1,0 +1,168 @@
+// @vitest-environment jsdom
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { API_PREFIX } from '@/config/env';
+import { TENANT_HEADER } from '@/api/http';
+import * as S from '@/api/schemas.gen';
+import { mockFetch } from './api';
+import { mockServer } from './server';
+import * as data from './data';
+
+/**
+ * The fake review API (NRC-12): it must behave like the contract, because the
+ * review page is built and tried against it until the real API is connected.
+ */
+
+const REVIEWER = 'reviewer';
+const CREATIVE = 'sim-cr-0001'; // written by sim-creator, version 3, has an image and a passed brief check
+const OWN = 'sim-cr-0005'; // written by sim-admin
+const NEEDS_PERSON = 'sim-cr-0003'; // version 2, has an image; its image check will need a person
+
+let n = 0;
+
+const call = async (as: string, method: string, path: string, body?: unknown, key?: string) => {
+  const token = tokens[as] ?? (tokens[as] = mockServer.issueToken(as));
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, [TENANT_HEADER]: 'sim-nrc' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (key) headers['Idempotency-Key'] = key;
+  const res = await mockFetch(`http://localhost${API_PREFIX}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: res.status, body: await res.json() as Record<string, any> };
+};
+const tokens: Record<string, string> = {};
+const newKey = () => `key_${++n}_0000000000`;
+
+/** Gives a version the text and image check runs the manifest needs (the brief run is seeded). */
+const addRuns = (id: string, version: number, outcome: 'PASS' | 'NEEDS_REVIEW' = 'PASS') => {
+  const runs = mockServer.runs(data.VALIDATION_RUNS);
+  const base = [...runs.values()].find((r) => r.creative_id === 'sim-cr-0001')!;
+  for (const kind of (id === CREATIVE ? ['text', 'image'] : ['brief', 'text', 'image']) as ('brief' | 'text' | 'image')[]) {
+    const id2 = `sim-run-${id}-${kind}-${outcome}`;
+    runs.set(id2, {
+      ...structuredClone(base), creative_id: id, started_ms: Date.parse('2026-11-05T10:30:30Z'),
+      final: {
+        ...structuredClone(base.final), validation_run_id: id2, input_kind: kind, creative_version: version, outcome: kind === 'image' ? outcome : 'PASS',
+        rule_results: kind === 'image' && outcome === 'NEEDS_REVIEW'
+          ? [{ rule_id: 'SIM-IMG-9', rule_version: 1, mandatory: false, result: 'NEEDS_REVIEW', reason: null }]
+          : base.final.rule_results,
+      },
+    });
+  }
+};
+
+let account = '';
+beforeAll(async () => {
+  const page = await call(REVIEWER, 'GET', '/channel-accounts');
+  account = page.body.items[0].id;
+  addRuns(CREATIVE, 3);
+});
+afterEach(() => vi.useRealTimers());
+
+describe('fake channel accounts', () => {
+  it('lists Facebook Pages and Instagram accounts in the contract shape', async () => {
+    const r = await call(REVIEWER, 'GET', '/channel-accounts');
+    expect(r.status).toBe(200);
+    expect(S.ChannelAccountPage.safeParse(r.body).success).toBe(true);
+    expect(r.body.items.every((a: { channel: string }) => ['facebook', 'instagram'].includes(a.channel))).toBe(true);
+  });
+});
+
+describe('fake approval manifest', () => {
+  it('has a PLACEMENT_MISSING blocker until an account is chosen', async () => {
+    const r = await call(REVIEWER, 'GET', `/creatives/${CREATIVE}/approval-manifest`);
+    expect(S.ApprovalManifestRead.safeParse(r.body).success).toBe(true);
+    expect(r.body.approvable).toBe(false);
+    expect(r.body.blockers.map((b: { code: string }) => b.code)).toContain('PLACEMENT_MISSING');
+  });
+
+  it('is approvable for an account when every check passed, with a hash that changes with the account', async () => {
+    const r = await call(REVIEWER, 'GET', `/creatives/${CREATIVE}/approval-manifest?channel_account_id=${account}`);
+    expect(S.ApprovalManifestRead.safeParse(r.body).success).toBe(true);
+    expect(r.body.blockers).toEqual([]);
+    expect(r.body.approvable).toBe(true);
+    expect(r.body.manifest.placement.channel_account_id).toBe(account);
+    const other = await call(REVIEWER, 'GET', '/channel-accounts');
+    const second = other.body.items[1].id;
+    const r2 = await call(REVIEWER, 'GET', `/creatives/${CREATIVE}/approval-manifest?channel_account_id=${second}`);
+    expect(r2.body.manifest_sha256).not.toBe(r.body.manifest_sha256);
+    expect(r.body.manifest_sha256).toMatch(/^sim-/);
+  });
+
+  it('names the checks a version is missing as blockers', async () => {
+    const r = await call(REVIEWER, 'GET', `/creatives/sim-cr-0006/approval-manifest?channel_account_id=${account}`);
+    expect(r.body.approvable).toBe(false);
+    expect(r.body.blockers.some((b: { code: string }) => b.code === 'VALIDATION_MISSING')).toBe(true);
+  });
+
+  it('asks for an adjudication of a rule that needs a person', async () => {
+    addRuns(NEEDS_PERSON, 2, 'NEEDS_REVIEW');
+    const r = await call(REVIEWER, 'GET', `/creatives/${NEEDS_PERSON}/approval-manifest?channel_account_id=${account}`);
+    expect(S.ApprovalManifestRead.safeParse(r.body).success).toBe(true);
+    expect(r.body.adjudications_required.map((a: { rule_id: string }) => a.rule_id)).toEqual(['SIM-IMG-9']);
+  });
+
+  it('refuses a person without the approval capability', async () => {
+    const r = await call('creator', 'GET', `/creatives/${CREATIVE}/approval-manifest`);
+    expect(r.status).toBe(403);
+  });
+});
+
+describe('fake decisions', () => {
+  const manifest = async () => (await call(REVIEWER, 'GET', `/creatives/${CREATIVE}/approval-manifest?channel_account_id=${account}`)).body;
+  const body = (m: Record<string, any>, patch: Record<string, unknown> = {}) => ({
+    creative_id: m.creative_id, creative_version: m.creative_version, channel_account_id: account, manifest_sha256: m.manifest_sha256,
+    decision: 'APPROVE', reason: null, adjudications: [], expected_sequence: m.latest_sequence, ...patch,
+  });
+
+  it('refuses the person who wrote the post', async () => {
+    const m = (await call('admin', 'GET', `/creatives/${OWN}/approval-manifest?channel_account_id=${account}`)).body;
+    const r = await call('admin', 'POST', '/approvals', body(m), newKey());
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('SELF_APPROVAL_NOT_ALLOWED');
+  });
+
+  it('refuses when the post changed after the manifest was read', async () => {
+    const m = await manifest();
+    const r = await call(REVIEWER, 'POST', '/approvals', body(m, { manifest_sha256: 'sim-stale' }), newKey());
+    expect([r.status, r.body.code]).toEqual([409, 'APPROVAL_MANIFEST_MISMATCH']);
+  });
+
+  it('refuses when someone else decided first, and says the current sequence', async () => {
+    const m = await manifest();
+    const r = await call(REVIEWER, 'POST', '/approvals', body(m, { expected_sequence: m.latest_sequence + 5 }), newKey());
+    expect([r.status, r.body.code]).toEqual([409, 'DECISION_CONFLICT']);
+    expect(r.body.details.current_sequence).toBe(m.latest_sequence);
+  });
+
+  it('needs a reason to reject, and an adjudication to approve what a person must decide', async () => {
+    const m = await manifest();
+    const noReason = await call(REVIEWER, 'POST', '/approvals', body(m, { decision: 'REJECT' }), newKey());
+    expect(noReason.status).toBe(422);
+    const adj = (await call(REVIEWER, 'GET', `/creatives/${NEEDS_PERSON}/approval-manifest?channel_account_id=${account}`)).body;
+    const r = await call(REVIEWER, 'POST', '/approvals', {
+      ...body(adj), creative_id: NEEDS_PERSON,
+    }, newKey());
+    expect([r.status, r.body.code]).toEqual([409, 'APPROVAL_NOT_ALLOWED']);
+    expect(r.body.details.missing_adjudications[0].rule_id).toBe('SIM-IMG-9');
+  });
+
+  it('records an approval once per Idempotency-Key, shows it as fresh, and lets it expire after a day', async () => {
+    const m = await manifest();
+    const key = newKey();
+    const first = await call(REVIEWER, 'POST', '/approvals', body(m), key);
+    expect(first.status).toBe(201);
+    expect(S.ApprovalRead.safeParse(first.body).success).toBe(true);
+    const again = await call(REVIEWER, 'POST', '/approvals', body(m), key);
+    expect(again.body.approval_id).toBe(first.body.approval_id);
+
+    const h = await call(REVIEWER, 'GET', `/creatives/${CREATIVE}/approvals`);
+    expect(S.ApprovalHistory.safeParse(h.body).success).toBe(true);
+    expect(h.body.items).toHaveLength(1);
+    expect(h.body.effective).toMatchObject({ state: 'APPROVED', fresh: true, next_action: 'DISPATCH' });
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 25 * 3600 * 1000);
+    const later = await call(REVIEWER, 'GET', `/creatives/${CREATIVE}/approvals`);
+    expect(later.body.effective).toMatchObject({ fresh: false, stale_reasons: ['EXPIRED'] });
+    expect(later.body.effective.state).toBe('STALE');
+    expect(later.body.items[0]).toMatchObject({ fresh: false, stale_reasons: ['EXPIRED'] });
+  });
+});

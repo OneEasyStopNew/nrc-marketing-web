@@ -77,11 +77,12 @@ const State = S.ExecutionState.catch('UNKNOWN');
 const JobReadChecked = S.JobRead.extend({ job_id: JobId, state: State, stage: z.string().nullable() });
 const JobAcceptedChecked = S.JobAccepted.extend({ job_id: JobId, state: State });
 
-/** The model and, for a text-in-image model, the exact text (proposed; NRC-21). */
+/**
+ * The image model (NRC-21). Only the model is sent: POST /creative-jobs refuses image_text, the
+ * backend reads the words on the image from the saved version (Firoz, 4 Dec 2026).
+ */
 export interface ImageChoice {
   model?: string;
-  /** One line per line. Only for a text-in-image model; never an empty string. */
-  image_text?: string;
 }
 
 export const jobsApi = {
@@ -94,11 +95,10 @@ export const jobsApi = {
       await requestWithMeta('POST', '/creative-jobs', JobAcceptedChecked, {
         idempotencyKey,
         signal: withTimeout(JOB_START_TIMEOUT_MS, signal),
-        // `model` and `image_text` are left out entirely when not chosen: omitted means the default model and no text.
+        // `model` is left out when not chosen: omitted means the default model.
         body: {
           creative_id: creativeId, creative_version: creativeVersion, kind: 'image_generation',
           ...(choice?.model ? { model: choice.model } : {}),
-          ...(choice?.image_text != null ? { image_text: choice.image_text } : {}),
         },
       })
     ).data,

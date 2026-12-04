@@ -68,14 +68,14 @@ test('a failing caption gets a labelled suggestion; "Use this" picks it and it i
 
   await page.getByRole('button', { name: 'Validate version 2' }).click();
   await card(page, 'Caption').click();
-  await expect(seen(page, 'Suggested rewrite')).toBeVisible({ timeout: 15_000 });
+  await expect(seen(page, 'Suggested rewrite', { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(seen(page, 'Simulated suggestion')).toBeVisible();
 
-  // Three suggested paragraphs are typed in; the first one is picked, and the page stays.
+  // Three suggestions are typed in; the first one is picked, and the page stays.
   await expect(page.getByRole('button', { name: 'Use this' })).toHaveCount(3, { timeout: 15_000 });
   const before = page.url();
   await page.getByRole('button', { name: 'Use this' }).first().click();
-  await expect(seen(page, 'Chosen: Paragraph 1')).toBeVisible();
+  await expect(seen(page, 'Chosen: Suggestion 1')).toBeVisible();
   expect(page.url()).toBe(before);
 
   // "Save and validate" saves it as version 3 and checks that version, still on the Caption tab.
@@ -159,7 +159,7 @@ test('the check cards stay short and the moving line under them is slim', async 
   if (await line.count()) expect((await line.boundingBox())?.height ?? 3).toBeLessThanOrEqual(4);
 });
 
-test('the suggestion card offers a word for each flagged part, and the results move in one scroll', async ({ page }) => {
+test('each suggestion says what it replaces, and the results move in one scroll', async ({ page }) => {
   await newDraft(page);
   await caption(page).fill('A guaranteed cure for everyone.');
   await savedAt(page, 2);
@@ -170,14 +170,12 @@ test('the suggestion card offers a word for each flagged part, and the results m
   // The card, the findings and the summary scroll with the page, not each on its own.
   await expect(page.locator('[data-column]')).toHaveCount(0);
 
-  // "Apply words" waits for a word for every flagged part.
-  const apply = page.getByRole('button', { name: 'Apply words' });
-  await expect(apply).toHaveAttribute('aria-disabled', 'true');
-  await page.getByRole('button', { name: '[approved wording B]' }).nth(0).click();
-  await page.getByRole('button', { name: '[approved wording B]' }).nth(1).click();
-  await expect(seen(page, '2 of 2 picked')).toBeVisible();
-  await apply.click();
-  await expect(seen(page, 'Chosen: 2 words replaced')).toBeVisible();
+  // Each suggestion is a full replacement and says what it changes (API main, Firoz 4 Dec 2026).
+  await expect(seen(page, /Changes only the flagged parts/)).toHaveCount(2);
+  await expect(seen(page, /Rewrites the whole caption/)).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Apply words' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Use this' }).nth(1).click();
+  await expect(seen(page, 'Chosen: Suggestion 2')).toBeVisible();
   const before = page.url();
   await page.getByRole('button', { name: 'Save and validate' }).click();
   await expect(page).not.toHaveURL(before);

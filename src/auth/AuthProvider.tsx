@@ -202,7 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
       const lastAuto = Number(store.get(AUTO_AT) ?? 0);
       if (p.mode === 'cognito' && store.get(ACTIVE) && Date.now() - lastAuto > 30_000) {
         store.set(AUTO_AT, String(Date.now()));
-        await p.startSignIn(safeReturnTo(path));
+        await p.startSignIn(safeReturnTo(path + window.location.search));
         return;
       }
       setStatus({ kind: 'signed_out', reason: 'none' });
@@ -229,8 +229,8 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     const p = provider.current;
     if (!p) return;
     const from = location.pathname === '/signed-out' ? HOME_PATH : location.pathname;
-    void p.startSignIn(safeReturnTo(from), opts);
-  }, [location.pathname]);
+    void p.startSignIn(safeReturnTo(from + location.search), opts);
+  }, [location.pathname, location.search]);
 
   const signOut = useCallback(() => {
     void dropTenantData();

@@ -39,8 +39,11 @@ export interface DummyUser {
   hidden?: boolean;
 }
 
+/** The link-post fields the API added on 4 Dec 2026 (main 473f95c); optional in dummy data, served as null. */
+export type BriefFieldName = 'headline' | 'call_to_action' | 'destination_url' | 'site' | 'audience' | 'visual_instructions';
+
 /** A stored draft plus the tenant that owns it (the API never returns tenant_id in the body). */
-export interface MockCreative extends Creative {
+export interface MockCreative extends Omit<Creative, BriefFieldName>, Partial<Pick<Creative, BriefFieldName>> {
   tenant_id: string;
   /** Earlier versions, oldest first (served by GET /creatives/{id}/versions). */
   history?: CreativeVersion[];
@@ -157,14 +160,26 @@ export interface MockAiFix {
 }
 
 /** What data.ts must export. Later tickets add their collections here. */
+type ApprovedRecords = 'approved_claim_records' | 'required_disclosure_records';
+type StudyAdded = 'study_title_source' | 'recruitment_starts_at' | 'recruitment_ends_at';
+/**
+ * A study snapshot in dummy data. The fields the API added on 4 Dec 2026 are optional: the approved
+ * wording records are served as [], the recruitment dates as null, the title source as the default.
+ */
+export type MockStudy = Omit<StudySnapshot, 'facts' | StudyAdded> & Partial<Pick<StudySnapshot, StudyAdded>> & {
+  facts: Omit<StudySnapshot['facts'], ApprovedRecords> & Partial<Pick<StudySnapshot['facts'], ApprovedRecords>>;
+};
+/** A post format in dummy data: link_fields is optional and served as []. */
+export type MockPostFormat = Omit<PostFormat, 'link_fields'> & Partial<Pick<PostFormat, 'link_fields'>>;
+
 export interface MockData {
   TENANTS: Record<string, TenantMembership>;
   USERS: DummyUser[];
   /** Study snapshots per tenant id. Missing or [] = no studies configured. */
-  STUDIES: Record<string, StudySnapshot[]>;
+  STUDIES: Record<string, MockStudy[]>;
   /** Language codes accepted for new drafts. */
   LANGUAGES: Language[];
-  POST_FORMATS: PostFormat[];
+  POST_FORMATS: MockPostFormat[];
   /** Drafts that exist when the page loads (e.g. one already validated, one for a closed study). */
   CREATIVES: MockCreative[];
   /** Placeholder rules the fake validator applies (NRC-19). */
@@ -208,6 +223,36 @@ export interface MockData {
    * tenant = no ad account connected. Optional so data.ts files without it still compile.
    */
   ADS?: Record<string, MockAds>;
+  /** Fixed values for the simulated post review (NRC-12). Missing = the review routes answer 503. */
+  REVIEW_SIM?: MockReviewSim;
+  /** Approvals and publications that exist before anyone acts, for the simulated publishing (NRC-14, NRC-49). Missing = none. */
+  PUBLISH_SIM?: MockPublishSim;
+  /** The simulated Meta connect flow (NRC-13). Missing = connect answers 501, like an API where Meta is not set up. */
+  META_SIM?: MockMetaSim;
+}
+
+/** What the simulated approval review needs that the drafts do not hold. Every value is visibly fake. */
+export interface MockReviewSim {
+  /** How long an approval stays fresh, in hours (the real API's staging default is 24). */
+  validity_hours: number;
+  /** Starts every fake manifest hash, so none is taken for a real one. */
+  hash_prefix: string;
+}
+
+/**
+ * What the simulated publishing starts with. The fake review cannot approve a post whose checks are
+ * still open, so the posts to publish come with an approval already recorded, some of them older
+ * than the approval's validity so the expired case can be seen. Every value is visibly fake.
+ */
+export interface MockPublishSim {
+  /** Approved posts. The approval is for the first connected Facebook account. */
+  approvals: { creative_id: string; hours_ago: number }[];
+  /** Publications already made on those approvals, to show each state. */
+  publications: {
+    id: string; creative_id: string; hours_ago: number;
+    state: 'PUBLISHED' | 'FAILED' | 'BLOCKED' | 'UNKNOWN' | 'SCHEDULED';
+    state_code: string | null; state_message: string | null;
+  }[];
 }
 
 /** One organisation's Meta ads. Every name and amount is visibly fake. */
@@ -260,6 +305,39 @@ export interface MockWorkspace {
   policy_uploads?: Schemas['PolicyUploadRead'][];
   /** Picture uploads (NRC-18 on NRC-3). Filled by the fake API; not seeded. */
   media_uploads?: MockMediaUpload[];
+  /** Meta logins and what the connected-accounts list holds beyond a social account (NRC-13). Filled by the fake API; not seeded. */
+  channel_meta?: MockChannelMeta;
+}
+
+/** The simulated Meta connect flow: logins by id, and the fields of GET /channel-accounts that a SocialAccount lacks. */
+export interface MockChannelMeta {
+  connections: MockMetaConnection[];
+  extras: Record<string, { provider_account_id: string; last_checked_at: string | null; disconnected_at: string | null; missing_permissions?: string[] }>;
+}
+
+export interface MockMetaConnection {
+  connection_id: string;
+  /** The user who started it; null = any admin can read it (the seeded failed login). */
+  started_by: string | null;
+  status: Schemas['MetaConnectionRead']['status'];
+  error_code: string | null;
+  expires_at: string;
+  /** Set for a reconnect. */
+  account_id: string | null;
+  /** The Idempotency-Key that started it, so a retry returns the same login. */
+  start_key?: string;
+  /** The key and request of the one bind this login allows, so a retry replays it. */
+  bound?: { key: string; payload: string; account_ids: string[] };
+}
+
+/** Fixed values for the simulated Meta connect flow (NRC-13). Every value is visibly fake. */
+export interface MockMetaSim {
+  /** The accounts a simulated Meta login offers. */
+  candidates: Schemas['ConnectCandidate'][];
+  /** A login that already failed, so the failed outcome can be opened by address. */
+  failed_connection_id: string;
+  /** What the capabilities view shows, per network. */
+  capability_records: Record<'facebook' | 'instagram', Schemas['CapabilityRecord']>;
 }
 
 /** A picture upload as the fake API keeps it: the upload address is made fresh on each answer. */

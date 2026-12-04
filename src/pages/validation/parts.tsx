@@ -28,6 +28,9 @@ export const GATE_LABEL: Record<Gate, string> = {
   study_facts: 'Study facts',
   policy: 'Policy rules',
   media: 'Image and media',
+  // Policy bundle v0.3: rules a reviewer confirms by hand, and the network's publish readiness.
+  reviewer_gate: 'Reviewer sign-off',
+  channel_readiness: 'Channel readiness',
 };
 
 const SEVERITY: Record<Severity, { label: string; variant: BadgeVariant; mark: string; icon: 'warn' | 'clock' }> = {
@@ -239,6 +242,11 @@ export function regionWords(r: Region): string {
   return `${down[0].toUpperCase()}${down.slice(1)}, ${across}: starts ${pct(r.x)} from the left and ${pct(r.y)} from the top, ${pct(r.width)} wide and ${pct(r.height)} tall.`;
 }
 
+/** How a finding's image area is introduced: an estimate by the vision model says it is approximate. */
+export function areaLabel(source: Finding['region_source']): string {
+  return source === 'model_estimate' ? 'Approximate area of the image (estimated by the model)' : 'Area of the image';
+}
+
 type Filter = 'all' | 'blocking' | 'minor' | 'decision';
 
 export const findingKey = (i: number): string => `finding-${i}`;
@@ -313,7 +321,7 @@ export function FindingsList({ findings, selected, onSelect, canShowInText, rule
               <VStack gap={2}>
                 <Text type="body" wordBreak="break-word">{f.explanation}</Text>
                 {f.offending_excerpt && <Text type="body" color="secondary">Text: <q>{f.offending_excerpt}</q></Text>}
-                {f.image_region && <Text type="body" color="secondary">Area of the image: {regionWords(f.image_region)}</Text>}
+                {f.image_region && <Text type="body" color="secondary">{areaLabel(f.region_source)}: {regionWords(f.image_region)}</Text>}
                 {f.suggested_correction && <Text type="body" color="secondary">Suggested: {f.suggested_correction}</Text>}
                 <Collapsible trigger={`Source: ${f.source.clause}`} defaultIsOpen={false}>
                   <VStack gap={1}>

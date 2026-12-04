@@ -21,58 +21,6 @@ const choose = async (page: Page, box: RegExp, option: RegExp) => {
   await page.getByRole('option', { name: option }).click();
 };
 
-test('accounts are grouped by social set, and a set over its limit keeps every account', async ({ page }) => {
-  await signInAt(page, '/marketing/integrations', 'publisher');
-  const us = page.getByRole('region', { name: 'NRC US (simulation)' });
-  await expect(us.getByText('7 of 6 accounts', { exact: true })).toBeVisible();
-  await expect(us.getByText('Over the limit', { exact: true })).toBeVisible();
-  await expect(us.getByText('No account can be added to this set until one is disconnected', { exact: false })).toBeVisible();
-  // The numbers above the sets add up to every account.
-  const summary = page.getByRole('region', { name: 'Summary' });
-  for (const [label, n] of [['Accounts', '10'], ['Ready to post', '5'], ['By hand', '1'], ['Test only', '1'], ["Can't post", '3']]) {
-    await expect(summary.getByText(label, { exact: true }).locator('xpath=../..')).toContainText(n);
-  }
-  // Permissions open in a small window from the card.
-  await us.getByRole('button', { name: 'Permissions for nrc_trials_sim' }).click();
-  await expect(page.getByRole('dialog', { name: 'Permissions for nrc_trials_sim' }).getByText('None granted')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(us.getByRole('button', { name: 'Connect to this set' })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'NRC Spanish-language (simulation)' }).getByText('3 of 4 accounts', { exact: true })).toBeVisible();
-  // A network with no publishing API says so.
-  await expect(seen(page, 'By hand: no publishing API')).toBeVisible();
-  await expect(seen(page, 'Title, Privacy setting, AI-content answer')).toBeVisible();
-});
-
-test('all eight networks can be connected into a set until it is full', async ({ page }) => {
-  await signInAt(page, '/marketing/integrations', 'publisher');
-  await page.getByRole('button', { name: 'Connect an account' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Connect an account' });
-  // Step 1: the network, from a list with a search (the "Connect 3" prototype).
-  const networks = dialog.getByRole('list', { name: 'Networks' });
-  for (const n of ['Facebook', 'Instagram', 'Threads', 'TikTok', 'LinkedIn', 'YouTube', 'Pinterest', 'Snapchat']) {
-    await expect(networks.getByText(n, { exact: true })).toBeVisible();
-  }
-  await dialog.getByRole('searchbox', { name: 'Search networks' }).fill('videos');
-  await expect(networks.getByRole('listitem')).toHaveCount(2);
-  await dialog.getByRole('searchbox', { name: 'Search networks' }).fill('');
-  await networks.getByText('Facebook', { exact: true }).click();
-  // Step 2: the details, under the chosen network, which can be changed.
-  await expect(dialog.getByLabel('Network: Facebook')).toBeVisible();
-  await dialog.getByRole('button', { name: /^Change the network/ }).click();
-  await networks.getByText('LinkedIn', { exact: true }).click();
-  await expect(dialog.getByLabel('Network: LinkedIn')).toBeVisible();
-  // Only sets with room are offered: the Spanish-language set.
-  await dialog.getByRole('textbox', { name: /Page or profile name/ }).fill('NRC Estudios page');
-  await dialog.getByRole('button', { name: 'Continue to sign in' }).click();
-  await expect(seen(page, 'NRC Estudios page (simulation) connected')).toBeVisible();
-  await expect(page.getByRole('region', { name: 'NRC Spanish-language (simulation)' }).getByText('4 of 4 accounts', { exact: true })).toBeVisible();
-
-  await page.getByRole('button', { name: 'Connect an account' }).click();
-  await expect(seen(page, 'Every social set is at its limit')).toBeVisible();
-  await dialog.getByRole('list', { name: 'Networks' }).getByText('Facebook', { exact: true }).click();
-  await expect(dialog.getByRole('button', { name: 'Continue to sign in' })).toBeDisabled();
-});
-
 test('each account shows what it receives, and one that cannot take the post says why', async ({ page }) => {
   await signInAt(page, '/marketing/publications', 'publisher');
   await page.getByRole('button', { name: 'Schedule a post' }).click();

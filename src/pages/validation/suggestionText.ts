@@ -51,9 +51,15 @@ export function applyPicks(text: string, picks: Record<string, string>): string 
   return flagParts(text, Object.keys(picks)).map((p) => (p.flag ? picks[p.flag] : p.text)).join('');
 }
 
-/** The rewrites to show: the backend's three when it sends them, otherwise its one replacement. */
-export function optionsOf(item: { replacement: string; alternatives?: SuggestedOption[] | null }): SuggestedOption[] {
-  return item.alternatives?.length ? item.alternatives : [{ text: item.replacement, changed: [] }];
+/** Whether a suggestion rewrites the whole field or only its flagged parts (API main). */
+export type SuggestionScope = 'WHOLE_FIELD' | 'FLAGGED_PART';
+
+/**
+ * The rewrites to show: one per suggestion the backend sends for the field, at most three, in
+ * its order. Each is a full replacement of the field (Firoz, 4 Dec 2026).
+ */
+export function optionsOf(items: { replacement: string; scope: SuggestionScope }[]): SuggestedOption[] {
+  return items.slice(0, 3).map((i) => ({ text: i.replacement, changed: [] }));
 }
 
 /** The words a rewrite is typed in by, split after each space as the prototype does. */

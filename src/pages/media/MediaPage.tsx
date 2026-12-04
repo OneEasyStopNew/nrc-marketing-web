@@ -20,6 +20,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { MEDIA_PAGE_SIZES, useMediaPage, type MediaItem } from '@/api/assets';
+import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { isApiError } from '@/api/errors';
 import { RELEASE_REF, RELEASE_REF_MAX, mediaFileProblem, typeWords, type IdentifiablePerson, type Upload } from '@/api/uploads';
 import { workspaceApi } from '@/api/workspace';
@@ -58,7 +59,7 @@ export default function MediaPage(): ReactElement {
   const { can } = useAuth();
   // GET /media pages with a cursor and sends no total: the cursors of the pages seen so far, the first is null.
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
-  const [limit, setLimit] = useState<number>(MEDIA_PAGE_SIZES[0]);
+  const [limit, setLimit] = useState<number>(DEFAULT_PAGE_SIZE);
   const media = useMediaPage(cursors[cursors.length - 1], limit);
   const [search, setSearch] = useState('');
   const [kind, setKind] = useUrlChoice<Kind>('type', 'all', KINDS);
@@ -175,13 +176,14 @@ function MediaDrawer({ m, onClose }: { m: MediaItem; onClose: () => void }) {
   const { toast } = useToast();
   const [confirm, setConfirm] = useState(false);
   const archive = useWorkspaceMutation((id: string) => workspaceApi.archiveMedia(id), ['media-library']);
+  const restore = useWorkspaceMutation((id: string) => workspaceApi.restoreMedia(id), ['media-library']);
   const draftHref = mediaDraftHref(m);
   const uploaded = m.origin === 'uploaded';
   const study = m.study_id ? context.studies.find((s) => s.study_id === m.study_id) : undefined;
   const a = m.authorization;
   return (
     <Drawer open onClose={onClose} title={mediaName(m)} subtitle={`Image · ${m.width_px}×${m.height_px} · ${fmtBytes(m.size_bytes)}`}
-      footer={can('creative:write') ? <Button variant="danger-outline" tip="Take this file out of the library so new posts cannot use it" onClick={() => setConfirm(true)}>Remove from library</Button> : undefined}>
+      footer={can('media:archive') ? <Button variant="danger-outline" tip="Take this file out of the library so new posts cannot use it" onClick={() => setConfirm(true)}>Remove from library</Button> : undefined}>
       <VStack gap={5}>
         {m.download_url
           ? <AspectRatio ratio={m.width_px / m.height_px} fit="contain"><img src={m.download_url} alt={uploaded ? `Uploaded file ${mediaName(m)}` : `Generated for ${mediaName(m)}`} /></AspectRatio>
@@ -225,7 +227,20 @@ function MediaDrawer({ m, onClose }: { m: MediaItem; onClose: () => void }) {
         description="It will no longer be available for new posts."
         actionLabel="Remove" isActionLoading={archive.isPending}
         onAction={async () => {
-          try { await archive.mutateAsync([m.asset_id]); setConfirm(false); onClose(); toast('File removed', 'done'); }
+          try {
+            await archive.mutateAsync([m.asset_id]);
+            setConfirm(false);
+            onClose();
+            // A soft delete: Undo puts the file back (POST /assets/{id}/restore).
+            toast('File removed from the library', 'done', (
+              <Button size="sm" variant="secondary" onClick={() => {
+                restore.mutateAsync([m.asset_id]).then(
+                  () => toast('File restored', 'done'),
+                  (e: unknown) => toast(isApiError(e) ? e.message : 'Could not restore the file', 'blocked'),
+                );
+              }}>Undo</Button>
+            ));
+          }
           catch (e) { setConfirm(false); toast(isApiError(e) ? e.message : 'Could not remove the file', 'blocked'); }
         }} />
     </Drawer>

@@ -27,8 +27,8 @@ describe('ReadinessCard with one Validate button', () => {
   it('shows one button and a line for each part the version has, all not run yet', () => {
     const onClick = vi.fn();
     card(ALL, ['brief', 'text'], onClick);
-    // One action; the info icons beside the title and rows only explain.
-    const actions = screen.getAllByRole('button').filter((b) => !/^(About |Validation and generation)/.test(b.getAttribute('aria-label') ?? ''));
+    // One action; the info icons beside the title and rows only explain, and copying the review link is not a check.
+    const actions = screen.getAllByRole('button').filter((b) => !/^(About |Validation and generation)/.test(b.getAttribute('aria-label') ?? '') && b.textContent !== 'Copy review link');
     expect(actions).toHaveLength(1);
     expect(screen.getByText('Brief')).toBeTruthy();
     expect(screen.getByText('Caption')).toBeTruthy();
@@ -81,5 +81,25 @@ describe('ReadinessCard with one Validate button', () => {
     expect(screen.getByRole('button', { name: 'Validate version 3' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByText('Out of date')).toBeTruthy();
     expect(screen.getByText('Last checked version 2.')).toBeTruthy();
+  });
+});
+
+describe('ReadinessCard review link', () => {
+  it('gives the link to the review page of this post, to open or to copy for the reviewer', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    card(ALL, ['brief']);
+    expect(screen.getByRole('link', { name: 'Open review page' }).getAttribute('href')).toBe('/marketing/approvals/post/sim-cr-0001');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy review link' }));
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/marketing/approvals/post/sim-cr-0001`);
+    expect(await screen.findByText('Link copied')).toBeTruthy();
+  });
+
+  it('is not offered while the draft has unsaved changes', () => {
+    render(
+      <ReadinessCard creative={CREATIVE} editing checks={ALL} generation={GENERATION} actions={{}}
+        oneClick={{ onClick: vi.fn(), busy: false, given: ['brief'] }} />,
+    );
+    expect(screen.queryByRole('link', { name: 'Open review page' })).toBeNull();
   });
 });
