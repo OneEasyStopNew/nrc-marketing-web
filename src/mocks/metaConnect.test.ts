@@ -1,16 +1,21 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 import { API_PREFIX } from '@/config/env';
 import { TENANT_HEADER } from '@/api/http';
 import * as S from '@/api/schemas.gen';
 import { mockFetch } from './api';
 import { mockServer } from './server';
-import * as data from './data';
+import { loadMockData } from './load';
 
 /**
  * The fake Meta connect flow (NRC-13): it must behave like the contract, because the accounts
  * page is built and tried against it until Meta is set up on the real API.
  */
+
+// The fake server answers from the local dummy data (src/mocks/data.ts), which is git-ignored.
+// A clean checkout, such as the GitHub checks, has none, so these tests are skipped there.
+const data = await loadMockData();
+const withData = describe.skipIf(!data);
 
 const tokens: Record<string, string> = {};
 let n = 0;
@@ -37,7 +42,7 @@ const listAll = async () => accountPage(await call('admin', 'GET', '/channel-acc
 const RETURN = '/marketing/integrations';
 const start = async () => S.MetaConnectStarted.parse((await call('admin', 'POST', '/integrations/meta/connect', { return_path: RETURN })).body);
 
-describe('fake GET /channel-accounts', () => {
+withData('fake GET /channel-accounts', () => {
   it('lists Facebook first, then Instagram, in the contract shape', async () => {
     const r = await call('admin', 'GET', '/channel-accounts');
     expect(r.status).toBe(200);
@@ -67,7 +72,7 @@ describe('fake GET /channel-accounts', () => {
   });
 });
 
-describe('fake Meta connect', () => {
+withData('fake Meta connect', () => {
   it('starts a login whose address leads back to our own page, visibly fake', async () => {
     const r = await call('admin', 'POST', '/integrations/meta/connect', { return_path: RETURN });
     expect(r.status).toBe(201);
@@ -100,7 +105,9 @@ describe('fake Meta connect', () => {
   });
 
   it('has a failed login to open by address', async () => {
-    const r = await call('admin', 'GET', `/integrations/meta/connections/${data.META_SIM.failed_connection_id}`);
+    const failed = data?.META_SIM?.failed_connection_id;
+    assert(failed, 'src/mocks/data.ts has no META_SIM');
+    const r = await call('admin', 'GET', `/integrations/meta/connections/${failed}`);
     expect(r.status).toBe(200);
     const read = S.MetaConnectionRead.parse(r.body);
     expect(read.status).toBe('FAILED');
@@ -152,7 +159,7 @@ describe('fake Meta connect', () => {
   });
 });
 
-describe('fake actions on one account', () => {
+withData('fake actions on one account', () => {
   const inState = async (state: string) => (await listAll()).find((a) => a.state === state)!;
   const first = () => inState('EXPIRED');
 

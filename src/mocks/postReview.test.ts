@@ -1,16 +1,21 @@
 // @vitest-environment jsdom
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 import { API_PREFIX } from '@/config/env';
 import { TENANT_HEADER } from '@/api/http';
 import * as S from '@/api/schemas.gen';
 import { mockFetch } from './api';
 import { mockServer } from './server';
-import * as data from './data';
+import { loadMockData } from './load';
 
 /**
  * The fake review API (NRC-12): it must behave like the contract, because the
  * review page is built and tried against it until the real API is connected.
  */
+
+// The fake server answers from the local dummy data (src/mocks/data.ts), which is git-ignored.
+// A clean checkout, such as the GitHub checks, has none, so these tests are skipped there.
+const data = await loadMockData();
+const withData = describe.skipIf(!data);
 
 const REVIEWER = 'reviewer';
 const CREATIVE = 'sim-cr-0001'; // written by sim-creator, version 3, has an image and a passed brief check
@@ -40,6 +45,7 @@ const newKey = () => `key_${++n}_0000000000`;
 
 /** Gives a version the text and image check runs the manifest needs (the brief run is seeded). */
 const addRuns = (id: string, version: number, outcome: 'PASS' | 'NEEDS_REVIEW' = 'PASS') => {
+  assert(data, 'src/mocks/data.ts is missing');
   const runs = mockServer.runs(data.VALIDATION_RUNS);
   const base = [...runs.values()].find((r) => r.creative_id === 'sim-cr-0001')!;
   for (const kind of id === CREATIVE ? (['text', 'image'] as const) : (['brief', 'text', 'image'] as const)) {
@@ -58,13 +64,14 @@ const addRuns = (id: string, version: number, outcome: 'PASS' | 'NEEDS_REVIEW' =
 
 let account = '';
 beforeAll(async () => {
+  if (!data) return;
   const page = await call(REVIEWER, 'GET', '/channel-accounts');
   account = accountPage(page).items[0].id;
   addRuns(CREATIVE, 3);
 });
 afterEach(() => vi.useRealTimers());
 
-describe('fake channel accounts', () => {
+withData('fake channel accounts', () => {
   it('lists Facebook Pages and Instagram accounts in the contract shape', async () => {
     const r = await call(REVIEWER, 'GET', '/channel-accounts');
     expect(r.status).toBe(200);
@@ -72,7 +79,7 @@ describe('fake channel accounts', () => {
   });
 });
 
-describe('fake approval manifest', () => {
+withData('fake approval manifest', () => {
   it('has a PLACEMENT_MISSING blocker until an account is chosen', async () => {
     const r = await call(REVIEWER, 'GET', `/creatives/${CREATIVE}/approval-manifest`);
     const m = manifestOf(r);
@@ -112,7 +119,7 @@ describe('fake approval manifest', () => {
   });
 });
 
-describe('fake decisions', () => {
+withData('fake decisions', () => {
   const manifest = async () => manifestOf(await call(REVIEWER, 'GET', `/creatives/${CREATIVE}/approval-manifest?channel_account_id=${account}`));
   const body = (m: S.ApprovalManifestRead, patch: Record<string, unknown> = {}) => ({
     creative_id: m.creative_id, creative_version: m.creative_version, channel_account_id: account, manifest_sha256: m.manifest_sha256,

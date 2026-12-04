@@ -6,12 +6,18 @@ import { ApiErrorBody } from '@/api/errors';
 import * as S from '@/api/schemas.gen';
 import { mockFetch } from './api';
 import { mockServer } from './server';
+import { loadMockData } from './load';
 import { zonedToUtc } from './publishing';
 
 /**
  * The fake publishing API (NRC-14, NRC-49): the publish form and the publication page are built and
  * tried against it, so its answers are checked against the same generated schemas the pages use.
  */
+
+// The fake server answers from the local dummy data (src/mocks/data.ts), which is git-ignored.
+// A clean checkout, such as the GitHub checks, has none, so these tests are skipped there.
+const hasData = (await loadMockData()) !== null;
+const withData = describe.skipIf(!hasData);
 
 const FRESH = 'sim-cr-0003'; // seeded: approved an hour ago, has an image
 const EXPIRED = 'sim-cr-0005'; // seeded: approved 30 hours ago, so the approval has run out
@@ -50,9 +56,9 @@ const createBody = async (creative: string, patch: Record<string, unknown> = {})
 const make = async (creative = FRESH, patch: Record<string, unknown> = {}) => call('publisher', 'POST', '/publications', await createBody(creative, patch), { key: newKey() });
 
 afterEach(() => vi.useRealTimers());
-beforeAll(async () => { await call('publisher', 'GET', '/channel-accounts'); });
+beforeAll(async () => { if (hasData) await call('publisher', 'GET', '/channel-accounts'); });
 
-describe('seeded approvals', () => {
+withData('seeded approvals', () => {
   it('a publisher can read the history of an approved post, and it is fresh', async () => {
     const r = await call('publisher', 'GET', `/creatives/${FRESH}/approvals`);
     expect(r.status).toBe(200);
@@ -80,7 +86,7 @@ describe('zonedToUtc', () => {
   });
 });
 
-describe('POST /publications', () => {
+withData('POST /publications', () => {
   it('needs the publication capability', async () => {
     const r = await call('creator', 'POST', '/publications', await createBody(FRESH), { key: newKey() });
     expect(r.status).toBe(403);
@@ -151,7 +157,7 @@ describe('POST /publications', () => {
   });
 });
 
-describe('an approval that runs out while the post waits', () => {
+withData('an approval that runs out while the post waits', () => {
   it('turns the scheduled post BLOCKED with APPROVAL_NOT_FRESH, nothing sent, and retry is refused the same way', async () => {
     const made = await make(FRESH, { publish_now: false, scheduled_local_time: '2030-01-01T09:00:00', timezone: 'UTC' });
     const id = pub(made).publication_id;
@@ -166,7 +172,7 @@ describe('an approval that runs out while the post waits', () => {
   });
 });
 
-describe('GET /publications', () => {
+withData('GET /publications', () => {
   it('lists seeded publications newest first in the contract page shape, with the blocked and unknown cases', async () => {
     const r = await call('publisher', 'GET', '/publications?limit=100');
     const items = pubs(r).items;
@@ -203,7 +209,7 @@ describe('GET /publications', () => {
   });
 });
 
-describe('cancel, reschedule, retry and reconcile', () => {
+withData('cancel, reschedule, retry and reconcile', () => {
   const scheduled = async () => pub(await make(FRESH, { publish_now: false, scheduled_local_time: '2031-05-01T09:00:00', timezone: 'UTC' }));
   const firstIn = async (state: string) => pubs(await call('publisher', 'GET', `/publications?state=${state}&limit=5`)).items[0];
 
@@ -283,7 +289,7 @@ describe('cancel, reschedule, retry and reconcile', () => {
   });
 });
 
-describe('publishing controls', () => {
+withData('publishing controls', () => {
   it('reads the mode (simulator) and pauses and resumes the tenant', async () => {
     const c = await call('publisher', 'GET', '/publishing-controls');
     expect(controls(c)).toMatchObject({ publishing_mode: 'simulator', tenant_paused: false });
@@ -304,7 +310,7 @@ describe('publishing controls', () => {
   });
 });
 
-describe('a publication of another organisation or an unknown id', () => {
+withData('a publication of another organisation or an unknown id', () => {
   it('is 404', async () => {
     const r = await call('publisher', 'GET', '/publications/does-not-exist');
     expect(r.status).toBe(404);
