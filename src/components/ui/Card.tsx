@@ -15,15 +15,17 @@ export interface CardProps {
   children?: ReactNode;
   ref?: Ref<HTMLDivElement>;
   'aria-label'?: string;
+  /** The name a page tour step uses to light up this card (config/help). */
+  'data-tour'?: string;
   /** Kept so older call sites compile; styling comes from the library. */
   className?: string;
   selected?: boolean;
   padding?: 'body' | 'none';
 }
 
-export function Card({ children, ref, 'aria-label': ariaLabel }: CardProps): ReactElement {
+export function Card({ children, ref, 'aria-label': ariaLabel, 'data-tour': tour }: CardProps): ReactElement {
   return (
-    <AxCard ref={ref} data-card="" aria-label={ariaLabel} padding={6}>
+    <AxCard ref={ref} data-card="" data-tour={tour} aria-label={ariaLabel} padding={6}>
       <VStack gap={4}>{children}</VStack>
     </AxCard>
   );

@@ -23,7 +23,8 @@ export type SaveState =
 export const AUTOSAVE_MS = 1500;
 const RETRY_MS = 3000;
 
-export const sameText = (a: BriefText, b: BriefText): boolean => a.prompt === b.prompt && a.caption.trim() === b.caption.trim();
+export const sameText = (a: BriefText, b: BriefText): boolean =>
+  a.prompt === b.prompt && a.caption.trim() === b.caption.trim() && a.imageText.trim() === b.imageText.trim();
 
 /** What the composer gets from useDraftEditor. */
 export interface DraftEditor {
@@ -49,7 +50,7 @@ export interface DraftEditor {
 
 export function useDraftEditor(opts: { initial: Versioned | null; readOnly?: boolean }): DraftEditor {
   const [base, setBase] = useState<Versioned | null>(opts.initial);
-  const [text, setText] = useState<BriefText>(opts.initial ? textOf(opts.initial.creative) : { prompt: '', caption: '' });
+  const [text, setText] = useState<BriefText>(opts.initial ? textOf(opts.initial.creative) : { prompt: '', caption: '', imageText: '' });
   const [errors, setErrors] = useState<FieldErrors>({});
   const [state, setState] = useState<SaveState>(
     opts.readOnly ? { kind: 'readonly' } : opts.initial ? { kind: 'saved' } : { kind: 'unsaved' },
@@ -64,7 +65,7 @@ export function useDraftEditor(opts: { initial: Versioned | null; readOnly?: boo
   /** The create attempt in progress: its payload and key, so a retry of the same payload reuses the key. */
   const createKey = useRef<{ payload: string; key: string } | null>(null);
 
-  const dirty = base ? !sameText(text, textOf(base.creative)) : text.prompt.trim() !== '' || text.caption.trim() !== '';
+  const dirty = base ? !sameText(text, textOf(base.creative)) : text.prompt.trim() !== '' || text.caption.trim() !== '' || text.imageText.trim() !== '';
 
   const setField = useCallback(<K extends keyof BriefText>(key: K, value: BriefText[K]) => {
     setText((t) => ({ ...t, [key]: value }));
@@ -103,7 +104,7 @@ export function useDraftEditor(opts: { initial: Versioned | null; readOnly?: boo
     inFlight.current = true;
     setState({ kind: 'saving' });
     try {
-      const next = await creativesApi.update(current.creative.id, current.etag, sent);
+      const next = await creativesApi.update(current.creative.id, current.etag, sent, !!current.creative.image_text);
       retried.current = false;
       setBase(next);
       baseRef.current = next;

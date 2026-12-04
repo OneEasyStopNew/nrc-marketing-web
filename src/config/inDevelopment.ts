@@ -15,26 +15,20 @@ export const IN_DEVELOPMENT = {
    * endpoints yet.
    */
   approvals: true,
-  /** Publications (NRC-24): outside the demo. */
-  publications: true,
-  /** Connected accounts (NRC-24): outside the demo. */
-  accounts: true,
   /**
-   * Adding, editing, activating and retiring rules (NRC-20): the demo is read-only.
-   * Owner: Firoz (NRC-20). Set to false when the backend /rules write endpoints
-   * (draft, edit, activate, retire; Dinesh) are merged. Undo then: the e2e test
-   * 'rule editing controls stay visible but only open the in-development dialog'
-   * and layout case 'rule-new-in-development' skip or go; 'a policy administrator
-   * drafts a rule…' (workspace.spec.ts) runs again.
+   * The publishing planner at /marketing/publications/planner (NRC-24, NRC-39): the calendar and
+   * scheduling to several networks, on sample data. Outside the demo; the next release. The
+   * Publications list itself runs on the backend's GET /publications (API main e51d4a8) and is
+   * not behind this flag.
    */
-  ruleEditing: true,
+  publishingPlanner: true,
+  /** Connected accounts (NRC-13, in API main): the Meta connect flow is live. */
+  accounts: false,
   /**
-   * Uploading and removing media (NRC-18): "user upload remains later". Owner: Firoz.
-   * Set to false when the backend upload (NRC-3) and media archive endpoints are live. Then the
-   * Upload and Remove dialogs in MediaPage.tsx run again: update the IN_DEVELOPMENT.mediaUpload
-   * branch in e2e/workspace.spec.ts, and the "media-upload" layout audit then covers the real dialog.
+   * Removing a file from the media library (NRC-18): POST /assets/{id}/archive and
+   * /restore are in API main (Firoz's NRC-3, #48), so the Remove dialog in MediaPage.tsx runs.
    */
-  mediaUpload: true,
+  mediaRemove: false,
   /** Video in the media library (NRC-18): "video remains later". */
   mediaVideo: true,
   /**
@@ -44,4 +38,66 @@ export const IN_DEVELOPMENT = {
    * Validation start page.
    */
   draftList: true,
+  /**
+   * Checking a client's existing post without generating (NRC-41). The
+   * endpoints are a frontend proposal (api/clientPosts.ts) until Dinesh's
+   * NRC-40 and Firoz's uploads (NRC-3) and validators (NRC-8/9) exist. While
+   * true, real builds hide the entry; the simulation shows it so the screens
+   * can be built and reviewed. Set to false when the backend endpoints are live.
+   */
+  validationOnly: true,
+  /**
+   * The optional, paid AI fix of a flagged client image (NRC-41). Needs the
+   * generation service (Firoz, NRC-5) and the proposed /client-posts/{id}/ai-fixes
+   * endpoints (Dinesh, NRC-40). While true, real builds do not offer it; the
+   * simulation does. Set to false when those endpoints are live.
+   */
+  clientAiFix: true,
+  /**
+   * Usage and balance (NRC-44). The endpoints are a frontend proposal
+   * (api/usage.ts) until Firoz's NRC-42/NRC-43 exist. Set to false when they are live.
+   */
+  usage: true,
+  /**
+   * Dashboards (NRC-46). The analytics endpoint is a frontend proposal
+   * (api/analytics.ts) until Dinesh's NRC-45 exists. Set to false when it is live.
+   */
+  analytics: true,
+  /**
+   * Choosing the image model and "Text in image" (NRC-21): GET /generation-models
+   * (Firoz, NRC-10 #24) and image_text on the creative (Dinesh, NRC-2 #32/#35) are in API main.
+   */
+  modelChoice: false,
+  /**
+   * One "Validate version" button that checks the brief, caption and image
+   * together, with a tabbed results page (NRC-7): POST/GET /validations/text-sets
+   * are in API main (Firoz, #31).
+   */
+  oneClickValidation: false,
+  /**
+   * The words on the image saved with each version and checked with the brief
+   * and caption (Create post design, 2 Dec 2026). Saving them is in API main
+   * (Dinesh's NRC-2 image_text, #32 and #35), but checking them is not: main's
+   * ValidationInputKind is only brief, text and image (checked 4 Dec 2026). While
+   * true, real builds show neither; the simulation does. Set to false when the
+   * text sets check image_text.
+   */
+  imageTextValidation: true,
+  /**
+   * A draft goes into the reviewer queue by itself once every check of its current version
+   * passed (NRC-12's next action REVIEW, NRC-23's reviewer queue), and the draft shows where
+   * its review stands. Needs a backend list of the drafts ready for review, which Dinesh's
+   * NRC-12 does not have yet. While true, real builds keep "Draft for review"; the
+   * simulation runs the queue. Set to false when the list endpoint is live.
+   */
+  reviewQueue: true,
+  /**
+   * Meta ads (NRC-55): run an approved, published Facebook post as an ad, the
+   * second-person approval, the emergency stop and spend per campaign. The
+   * endpoints are a frontend proposal (api/ads.ts) until NRC-51/52/53/54 exist.
+   * While true, real builds show the in-development screen; the simulation
+   * shows the screens with sample data, labelled as the next release. Set to
+   * false when the endpoints are live.
+   */
+  ads: true,
 } as const;

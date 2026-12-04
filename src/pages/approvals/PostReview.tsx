@@ -1,0 +1,288 @@
+import { useRef, useState, type ReactElement } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Link } from '@astryxdesign/core/Link';
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
+import { Heading, Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { useAuth, useSession } from '@/auth/AuthProvider';
+import { approvalsApi, newApprovalKey, type ApprovalManifestRead, type ApprovalRead, type ChannelAccountRead } from '@/api/approvals';
+import { isApiError } from '@/api/errors';
+import type * as S from '@/api/schemas.gen';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { Icon } from '@/components/ui/Icon';
+import { Alert, EmptyState, PageHeader } from '@/components/ui/Misc';
+import { Selector } from '@/components/ui/Selector';
+import { useToast } from '@/components/ui/Toast';
+import { imageAltForBrief } from '@/components/media/imageAlt';
+import { fmtDateTime } from '@/lib/utils';
+import { PostPreview } from '@/pages/create/parts';
+import NoPermission from '@/pages/NoPermission';
+import { QueryState, ValidationBadge, accountWord } from '@/pages/shared/ui';
+import { DecisionBar } from './DecisionBar';
+import { answerKey, approveGate, buildDecision, decisionProblem, effectiveView, staleWord, type Answers } from './reviewRules';
+
+/**
+ * Review of one post, opened by its creative id (/marketing/approvals/post/:creativeId), because
+ * the backend has no list of posts waiting for review (NRC-12). The reviewer picks the channel
+ * account the post goes to (an approval covers that account only), reads exactly what would be
+ * published (the approval manifest), answers what needs a person, and records one decision bound
+ * to that manifest. The account is kept in the address (?account=) so the link can be shared.
+ */
+export default function PostReview(): ReactElement {
+  const { can } = useAuth();
+  if (!can('approval:decide')) return <NoPermission section="Approvals" />;
+  return <Review />;
+}
+
+const DECISION_WORD: Record<S.ApprovalDecision, [string, 'done' | 'blocked']> = {
+  APPROVE: ['Approved', 'done'], REJECT: ['Rejected', 'blocked'], REQUEST_CHANGES: ['Changes requested', 'blocked'],
+};
+const KIND_WORD = { brief: 'Brief', text: 'Caption', image: 'Image' } as const;
+const accountLabel = (a: ChannelAccountRead): string =>
+  `${a.channel === 'facebook' ? 'Facebook' : 'Instagram'} · ${a.name}${a.state === 'CONNECTED' ? '' : ` · ${accountWord(a.state)}`}`;
+
+function Review(): ReactElement {
+  const { creativeId = '' } = useParams();
+  const { can } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const accountId = params.get('account') ?? '';
+  const { context } = useSession();
+  const tenant = context.tenant.tenant_id;
+  const { toast } = useToast();
+  const client = useQueryClient();
+  const [answers, setAnswers] = useState<Answers>({});
+  const [problem, setProblem] = useState<string | null>(null);
+  const attempt = useRef<{ payload: string; key: string } | null>(null);
+
+  const accounts = useQuery({
+    queryKey: ['review', tenant, 'accounts'],
+    queryFn: ({ signal }) => approvalsApi.channelAccounts({ limit: 100 }, signal),
+  });
+  const manifestKey = ['review', tenant, 'manifest', creativeId, accountId];
+  const manifest = useQuery({
+    queryKey: manifestKey,
+    queryFn: ({ signal }) => approvalsApi.manifest(creativeId, { channelAccountId: accountId || undefined }, signal),
+  });
+  const historyKey = ['review', tenant, 'history', creativeId];
+  const history = useInfiniteQuery({
+    queryKey: historyKey,
+    queryFn: ({ pageParam, signal }) => approvalsApi.history(creativeId, { cursor: pageParam, limit: 20 }, signal),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  });
+  const reload = () => Promise.all([client.invalidateQueries({ queryKey: manifestKey }), client.invalidateQueries({ queryKey: historyKey })]);
+
+  const decide = useMutation({ mutationFn: (v: { body: S.ApprovalCreate; key: string }) => approvalsApi.decide(v.body, v.key) });
+
+  const m = manifest.data;
+  if (!m) {
+    const gone = manifest.isError && isApiError(manifest.error) && (manifest.error.kind === 'not_found' || manifest.error.kind === 'forbidden');
+    return (
+      <VStack gap={8}>
+        <PageHeader title="Review post" crumbs={[{ label: 'Approvals', to: '/marketing/approvals' }, { label: creativeId, mono: true }]} />
+        {gone
+          ? <EmptyState icon="search" title="Post not found" description="It does not exist, or it is not available to you in this organisation." />
+          : <QueryState query={manifest} what="the post">{() => null}</QueryState>}
+      </VStack>
+    );
+  }
+
+  const gate = approveGate(m, answers);
+  const effective = history.data?.pages[0]?.effective;
+  const decisions = history.data?.pages.flatMap((p) => p.items) ?? [];
+  const status = effective ? effectiveView(effective) : undefined;
+  const placement = m.manifest.placement;
+  const format = context.post_formats.find((f) => f.post_format === placement.post_format) ?? context.post_formats[0];
+  const assetId = m.manifest.asset?.asset_id;
+
+  const pick = (id: string | null) => {
+    setProblem(null);
+    setParams(id ? { account: id } : {}, { replace: true });
+  };
+
+  /** Records the decision. The same Idempotency-Key is kept while the same decision is retried. */
+  const record = async (d: S.ApprovalDecision, reason: string): Promise<void> => {
+    const body = buildDecision(m, d, reason, answers);
+    const payload = JSON.stringify(body);
+    if (attempt.current?.payload !== payload) attempt.current = { payload, key: newApprovalKey() };
+    setProblem(null);
+    try {
+      await decide.mutateAsync({ body, key: attempt.current.key });
+      attempt.current = null;
+      setAnswers({});
+      await reload();
+      toast(d === 'APPROVE' ? `Version ${m.creative_version} approved` : d === 'REJECT' ? 'Post rejected' : 'Changes requested', 'done',
+        d === 'APPROVE' ? 'A publisher can now schedule it. Approval is not publication.' : 'The creator sees your reason on the draft.');
+    } catch (err) {
+      const p = decisionProblem(err);
+      setProblem(p.message);
+      if (p.reload) { attempt.current = null; await reload(); }
+    }
+  };
+
+  return (
+    <VStack gap={6}>
+      <PageHeader title="Review post"
+        crumbs={[{ label: 'Approvals', to: '/marketing/approvals' }, { label: creativeId, mono: true }]}
+        badge={status && <Badge variant={status.tone}>{status.word}</Badge>}
+        description="You are deciding on exactly what is shown here. Any later edit makes the decision out of date." />
+
+      <section aria-label="Approval status">
+        <Card>
+          <HStack gap={3} vAlign="center" wrap="wrap">
+            <Heading level={3}>Approval status</Heading>
+            {status && <Badge variant={status.tone}>{status.word}</Badge>}
+          </HStack>
+          {status ? (
+            <VStack gap={2}>
+              {status.reasons.filter((r) => r !== status.word).map((r) => <Text key={r} type="body">{r}</Text>)}
+              <Text type="supporting" color="secondary">{status.next}</Text>
+              {effective?.state === 'APPROVED' && effective.fresh && can('publication:manage') && (
+                <div><Button variant="secondary" size="sm" icon="send" href={`/marketing/publications/publish/${encodeURIComponent(creativeId)}`}>Publish this post</Button></div>
+              )}
+              {effective?.blockers.map((b, i) => <Text key={i} type="supporting" color="secondary">{b.message}</Text>)}
+            </VStack>
+          ) : <Text type="supporting" color="secondary">{history.isError ? 'The decision history could not be loaded.' : 'Loading the decision history.'}</Text>}
+        </Card>
+      </section>
+
+      <Card aria-label="Where it goes">
+        <Heading level={3}>Where it goes</Heading>
+        <Selector label="Channel account" width="100%" placeholder="Choose the account this post goes to" hasClear
+          value={accountId || null} isDisabled={accounts.isPending}
+          options={(accounts.data?.items ?? []).map((a) => ({ value: a.id, label: accountLabel(a) }))}
+          onChange={(v) => pick(v ?? null)} />
+        {accounts.isError && <Text type="supporting" color="secondary">The accounts could not be loaded. Reload the page.</Text>}
+        <Text type="supporting" color="secondary">An approval covers the account you choose here, and no other.</Text>
+      </Card>
+
+      {m.blockers.length > 0 && (
+        <Alert tone="blocked" title="This post cannot be approved yet">
+          <VStack gap={1}>{m.blockers.map((b, i) => <Text key={i} type="body">{b.message}</Text>)}</VStack>
+        </Alert>
+      )}
+
+      <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={6}>
+        <section aria-label="Post preview">
+          <PostPreview tenantName={context.tenant.name} caption={m.manifest.content.caption ?? ''} format={format} full
+            image={assetId ? { assetId, alt: imageAltForBrief(m.manifest.content.prompt) } : undefined} />
+        </section>
+        <VStack gap={6}>
+          <Card aria-label="What you are approving">
+            <Heading level={3}>What you are approving</Heading>
+            <MetadataList>
+              <MetadataListItem label="Post">{`Version ${m.creative_version}`}</MetadataListItem>
+              <MetadataListItem label="Placement">{`${placement.channel === 'facebook' ? 'Facebook' : placement.channel} · ${placement.post_format.replace('_', ' ')}`}</MetadataListItem>
+              <MetadataListItem label="Study">{`Study snapshot version ${m.manifest.study.snapshot_version}`}</MetadataListItem>
+              <MetadataListItem label="Rules">{m.manifest.policy ? `Policy version ${m.manifest.policy.version}` : 'No policy recorded'}</MetadataListItem>
+              <MetadataListItem label="Written by">{m.manifest.creative.authors.join(', ') || '—'}</MetadataListItem>
+            </MetadataList>
+            <VStack gap={1}>
+              <Text type="supporting" color="secondary">Brief</Text>
+              <Text type="body" wordBreak="break-word">{m.manifest.content.prompt}</Text>
+            </VStack>
+          </Card>
+          <section aria-label="Checks">
+            <Card>
+              <Heading level={3}>Checks</Heading>
+              {m.manifest.validation_runs.length === 0 && <Text type="body" color="secondary">No checks have been run on this version.</Text>}
+              <VStack gap={3}>
+                {m.manifest.validation_runs.map((r) => (
+                  <HStack key={r.validation_run_id} gap={3} vAlign="center" wrap="wrap">
+                    <StackItem size="fill"><Text type="body">{KIND_WORD[r.input_kind]}</Text></StackItem>
+                    <ValidationBadge value={r.outcome ?? 'RUNNING'} />
+                    <Link href={`/marketing/validation/${encodeURIComponent(m.creative_id)}/${encodeURIComponent(r.validation_run_id)}`}>Evidence</Link>
+                  </HStack>
+                ))}
+              </VStack>
+            </Card>
+          </section>
+        </VStack>
+      </Grid>
+
+      {m.adjudications_required.length > 0 && <Adjudications manifest={m} answers={answers} onChange={setAnswers} />}
+
+      <Card aria-label="Your decision">
+        {problem && (
+          <Alert tone="blocked" title="The decision was not recorded">{problem}</Alert>
+        )}
+        <DecisionBar version={m.creative_version} canApprove={gate.canApprove} approveBlockedWhy={gate.why}
+          blocked={false} busy={decide.isPending} onSubmit={record} />
+      </Card>
+
+      <section aria-label="Decision history">
+        <Card>
+          <Heading level={3}>Decision history</Heading>
+          {history.isError && <Alert tone="blocked" title="Could not load the decision history">{isApiError(history.error) ? history.error.message : 'Try again in a moment.'}</Alert>}
+          {history.isSuccess && decisions.length === 0 && <Text type="body" color="secondary">No decisions yet.</Text>}
+          <VStack gap={4}>{decisions.map((d) => <DecisionRow key={d.approval_id} d={d} />)}</VStack>
+          {history.hasNextPage && (
+            <div><Button variant="secondary" size="sm" loading={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>Show older decisions</Button></div>
+          )}
+        </Card>
+      </section>
+    </VStack>
+  );
+}
+
+/** One reason (required) and one piece of evidence (optional) for each rule result a person must accept. */
+function Adjudications({ manifest, answers, onChange }: {
+  manifest: ApprovalManifestRead; answers: Answers; onChange: (a: Answers) => void;
+}): ReactElement {
+  const set = (k: string, patch: Partial<Answers[string]>) => onChange({ ...answers, [k]: { ...(answers[k] ?? { reason: '', evidence: '' }), ...patch } });
+  return (
+    <section aria-label="Results you must decide">
+      <Card>
+        <Heading level={3}>Results you must decide</Heading>
+        <Text type="body" color="secondary">Each result below did not pass cleanly. To approve, say why you accept it. Your reason is kept with the approval.</Text>
+        {manifest.adjudications_required.map((a) => {
+          const k = answerKey(a);
+          return (
+            <VStack key={k} gap={3}>
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                <Icon name="alert-circle" size={16} color="warning" />
+                <Text type="body" weight="semibold">{`${a.rule_id} · ${KIND_WORD[a.input_kind]} check`}</Text>
+                <Badge variant="waiting">{a.result === 'FAIL' ? 'Failed' : 'Needs review'}</Badge>
+              </HStack>
+              <TextInput label={`Why you accept ${a.rule_id}`} isRequired value={answers[k]?.reason ?? ''} width="100%"
+                onChange={(v) => set(k, { reason: v })} />
+              <TextInput label={`Evidence for ${a.rule_id}`} isOptional value={answers[k]?.evidence ?? ''} width="100%"
+                placeholder="A document, ticket or person that supports it" onChange={(v) => set(k, { evidence: v })} />
+            </VStack>
+          );
+        })}
+      </Card>
+    </section>
+  );
+}
+
+/** One recorded decision: what, who, when, why, and for an approval whether it still holds. */
+function DecisionRow({ d }: { d: ApprovalRead }): ReactElement {
+  const [word, tone] = DECISION_WORD[d.decision];
+  return (
+    <VStack gap={1}>
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Badge variant={tone}>{word}</Badge>
+        {d.decision === 'APPROVE' && (d.fresh
+          ? <Badge variant="done">Still valid</Badge>
+          : d.stale_reasons.map((r) => <Badge key={r} variant="waiting">{staleWord(r)}</Badge>))}
+        <Text type="supporting" color="secondary">{`Version ${d.creative_version}`}</Text>
+      </HStack>
+      <Text type="body">{d.approver_name ?? d.approver_sub}</Text>
+      <Text type="supporting" color="secondary">
+        {`${fmtDateTime(d.created_at)}${d.expires_at && d.decision === 'APPROVE' ? ` · valid until ${fmtDateTime(d.expires_at)}` : ''}`}
+      </Text>
+      {d.reason && <Text type="body" wordBreak="break-word">{d.reason}</Text>}
+      {d.adjudications.map((a) => (
+        <Text key={`${a.validation_run_id}:${a.rule_id}`} type="supporting" color="secondary" wordBreak="break-word">
+          {`${a.rule_id}: ${a.reason}${a.evidence ? ` (evidence: ${a.evidence})` : ''}`}
+        </Text>
+      ))}
+    </VStack>
+  );
+}

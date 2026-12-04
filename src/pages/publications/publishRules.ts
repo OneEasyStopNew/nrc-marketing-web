@@ -1,0 +1,171 @@
+import { isApiError } from '@/api/errors';
+import type { ApprovalRead } from '@/api/approvals';
+import type { PublicationCreate, PublicationReschedule, PublicationSummary } from '@/api/publications';
+import type * as S from '@/api/schemas.gen';
+import type { BadgeVariant } from '@/components/ui/Badge';
+import { staleWord } from '@/pages/approvals/reviewRules';
+
+/**
+ * The words and rules of publishing one approved post (NRC-14, NRC-49): what the publish form
+ * sends, how a publication's status reads, which actions its state allows and what each
+ * refusal says. Pure functions, so the pages stay thin.
+ */
+
+/** What a person reads when the approval ran out, for a refused request and for a BLOCKED publication alike. */
+export const BLOCKED_EXPIRED = 'Blocked: the approval has expired. Nothing was sent to Meta. Get a new approval.';
+
+type Shown = Pick<PublicationSummary, 'state' | 'state_code' | 'simulated'>;
+
+/** The status in a word; the colour (tone) never stands alone. */
+export function publicationStatus(p: Shown): { word: string; tone: BadgeVariant } {
+  if (p.state === 'PUBLISHED' && p.simulated) return { word: 'Published in the simulator', tone: 'waiting' };
+  const table: Record<S.PublicationState, { word: string; tone: BadgeVariant }> = {
+    QUEUED: { word: 'Queued', tone: 'waiting' },
+    SCHEDULED: { word: 'Scheduled', tone: 'brand' },
+    VALIDATING: { word: 'Checking', tone: 'brand' },
+    SUBMITTING: { word: 'Sending to Meta', tone: 'brand' },
+    PROCESSING: { word: 'Meta is processing it', tone: 'brand' },
+    PUBLISHED: { word: 'Published', tone: 'done' },
+    FAILED: { word: 'Failed', tone: 'blocked' },
+    CANCELLED: { word: 'Cancelled', tone: 'neutral' },
+    BLOCKED: { word: 'Blocked', tone: 'blocked' },
+    UNKNOWN: { word: 'Outcome unknown', tone: 'waiting' },
+  };
+  return table[p.state];
+}
+
+const sentence = (s: string): string => s.trim().replace(/\.+$/, '');
+
+/** Why a BLOCKED publication was not sent, in words; null for any other state. */
+export function publicationBlocked(p: Pick<PublicationSummary, 'state' | 'state_code' | 'state_message'>): string | null {
+  if (p.state !== 'BLOCKED') return null;
+  if (p.state_code === 'APPROVAL_NOT_FRESH') return BLOCKED_EXPIRED;
+  return `Blocked: ${sentence(p.state_message || 'a check refused to send it')}. Nothing was sent to Meta.`;
+}
+
+/** What a person can do with a publication in its state (the backend decides again). */
+export function actionsFor(p: Pick<PublicationSummary, 'state'>): { retry: boolean; reconcile: boolean; cancel: boolean; reschedule: boolean } {
+  const waiting = p.state === 'QUEUED' || p.state === 'SCHEDULED';
+  const stopped = p.state === 'FAILED' || p.state === 'BLOCKED';
+  // Nothing has been sent while it is still being checked, so it can be withdrawn too (the backend's CANCELLABLE).
+  const checking = p.state === 'VALIDATING';
+  return { retry: stopped, reconcile: p.state === 'UNKNOWN', cancel: waiting || stopped || checking, reschedule: waiting };
+}
+
+export type Publishable =
+  | { ok: true; approval: ApprovalRead }
+  | { ok: false; reason: 'EXPIRED' | 'NOT_APPROVED' }
+  | { ok: false; reason: 'CHANGED'; stale: S.StaleReason[] };
+
+/** The effective approval of a post, if it can be published now. It is the newest decision in the history. */
+export function publishableApproval(h: S.ApprovalHistory): Publishable {
+  const e = h.effective;
+  if (e.state === 'APPROVED' && e.fresh) {
+    const approval = h.items.find((a) => a.approval_id === e.approval_id);
+    if (approval?.decision === 'APPROVE') return { ok: true, approval };
+    return { ok: false, reason: 'NOT_APPROVED' };
+  }
+  if (e.state === 'STALE' || e.state === 'APPROVED') {
+    return e.stale_reasons.includes('EXPIRED') && e.stale_reasons.length === 1
+      ? { ok: false, reason: 'EXPIRED' }
+      : { ok: false, reason: 'CHANGED', stale: e.stale_reasons };
+  }
+  return { ok: false, reason: 'NOT_APPROVED' };
+}
+
+/** The time zones offered for a set time (IANA names, as the API takes them). */
+export const TIMEZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'Asia/Kolkata', 'UTC'];
+
+/** The person's own zone when it is one of those offered, else New York. */
+export function defaultZone(): string {
+  try {
+    const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return TIMEZONES.includes(own) ? own : 'America/New_York';
+  } catch {
+    return 'America/New_York';
+  }
+}
+
+/** When to send: now, or a wall-clock time in a time zone (the zone decides the real moment). */
+export type When = { when: 'now' } | { when: 'later'; localTime: string; timezone: string };
+
+/** "2026-12-10T09:30" from the date-time input becomes the wall-clock time the API takes, with seconds and no offset. */
+const wall = (t: string): string => (/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(t) ? `${t}:00` : t);
+
+export function scheduleProblem(w: When): string | null {
+  if (w.when === 'now') return null;
+  if (!w.localTime) return 'Choose the date and time.';
+  if (!w.timezone) return 'Choose the time zone.';
+  return null;
+}
+
+export function buildReschedule(w: When): PublicationReschedule {
+  return w.when === 'now' ? { publish_now: true } : { publish_now: false, scheduled_local_time: wall(w.localTime), timezone: w.timezone };
+}
+
+/**
+ * The request for one approved post. The approval covers one account, so that is the account it
+ * goes to. A post with an image is an image post; one without is text.
+ */
+export function buildCreate(a: ApprovalRead, w: When): PublicationCreate {
+  const asset = a.manifest.asset?.asset_id;
+  const accountId = a.manifest.placement.channel_account_id;
+  if (!accountId) throw new Error('The approval names no channel account.');
+  return {
+    ...buildReschedule(w),
+    creative_id: a.creative_id,
+    creative_version: a.creative_version,
+    approval_id: a.approval_id,
+    approval_manifest_hash: a.manifest_sha256,
+    channel_account_id: accountId,
+    content_type: asset ? 'image' : 'text',
+    ...(asset ? { asset_id: asset } : {}),
+  };
+}
+
+export interface PublishProblem {
+  message: string;
+  /** The request id to quote to the team. */
+  reference?: string;
+  /** The approval ran out: the post needs a new approval. */
+  expired: boolean;
+  /** The publication must be loaded again before trying anything else. */
+  reload: boolean;
+  /** A publication that already exists for this post (PUBLICATION_EXISTS). */
+  existing?: string;
+}
+
+/** What to tell the person when a publishing request is refused. A 403 is shown, never a sign-out. */
+export function publishProblem(e: unknown): PublishProblem {
+  if (!isApiError(e)) return { message: 'That did not work. Try again.', expired: false, reload: false };
+  const d = (e.details ?? {}) as { reason?: string; stale_reasons?: S.StaleReason[]; publication_id?: string; residual_risk?: string };
+  const base = { reference: e.requestId, expired: false, reload: false };
+  if (e.code === 'PUBLICATION_NOT_ALLOWED' && d.reason === 'APPROVAL_NOT_FRESH') {
+    const reasons = d.stale_reasons ?? [];
+    if (!reasons.length || reasons.includes('EXPIRED')) return { ...base, message: BLOCKED_EXPIRED, expired: true };
+    return { ...base, message: `Blocked: the approval no longer covers the post (${reasons.map(staleWord).join(', ')}). Nothing was sent to Meta. Get a new approval.` };
+  }
+  switch (e.code) {
+    case 'VERSION_CONFLICT':
+      return { ...base, reload: true, message: 'Someone changed this publication first, so nothing was done. It has been loaded again: check it, then decide if it still needs you.' };
+    case 'PRECONDITION_REQUIRED':
+      return { ...base, reload: true, message: 'The page did not have the version of this publication, so nothing was done. It has been loaded again: try once more.' };
+    case 'PUBLICATION_STATE_CONFLICT':
+      return { ...base, reload: true, message: `${e.message}${d.residual_risk ? ` ${d.residual_risk}` : ''}` };
+    case 'PUBLICATION_EXISTS':
+      return { ...base, existing: d.publication_id, message: `${e.message} This post already has a publication.` };
+    default:
+      if (e.status === 428) return { ...base, reload: true, message: 'The page did not have the version of this publication, so nothing was done. It has been loaded again: try once more.' };
+      if (e.status === 403) return { ...base, message: 'Your account cannot do this.' };
+      return { ...base, message: e.message };
+  }
+}
+
+/** Reconcile has its own refusal: no Meta id on record means a person must look at the Page. */
+export function reconcileProblem(e: unknown): string {
+  if (isApiError(e) && e.code === 'RECONCILE_NEEDS_REVIEW') {
+    return 'No Meta post id is on record, so it cannot be looked up. Check the Facebook Page yourself, then say what you found.';
+  }
+  return publishProblem(e).message;
+}
+

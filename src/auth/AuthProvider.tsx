@@ -7,6 +7,7 @@ import { isApiError } from '@/api/errors';
 import { SESSION_CODES, sessionApi, type Capability, type MarketingContext, type Me } from '@/api/session';
 import { SignInError, type CallbackFailure, type IdentityProvider, type SimulationControls } from './identity';
 import { HOME_PATH, safeReturnTo } from './returnTo';
+import { forgetListAddresses } from '@/lib/urlState';
 
 /**
  * The session, as one explicit state machine. Every state has its own screen;
@@ -100,6 +101,8 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     setTenant(null);
     await qc.cancelQueries();
     qc.clear();
+    // Lists remembered for the links back hold another organisation's ids.
+    forgetListAddresses();
   }, [qc]);
 
   const expire = useCallback(() => {
@@ -180,10 +183,10 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
           store.set(ACTIVE, '1');
           store.del(AUTO_AT);
           // Replace the callback URL so the code and state leave the address bar and history.
-          navigate(safeReturnTo(returnTo), { replace: true });
+          void navigate(safeReturnTo(returnTo), { replace: true });
           await loadSession();
         } catch (e) {
-          navigate(HOME_PATH, { replace: true });
+          void navigate(HOME_PATH, { replace: true });
           const reason = e instanceof SignInError ? e.reason : 'failed';
           // Accounts the identity provider refuses get their own screen, not a retry prompt.
           if (reason === 'disabled' || reason === 'mfa_required') setStatus({ kind: 'blocked', reason });
@@ -199,7 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
       const lastAuto = Number(store.get(AUTO_AT) ?? 0);
       if (p.mode === 'cognito' && store.get(ACTIVE) && Date.now() - lastAuto > 30_000) {
         store.set(AUTO_AT, String(Date.now()));
-        await p.startSignIn(safeReturnTo(path));
+        await p.startSignIn(safeReturnTo(path + window.location.search));
         return;
       }
       setStatus({ kind: 'signed_out', reason: 'none' });
@@ -226,8 +229,8 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     const p = provider.current;
     if (!p) return;
     const from = location.pathname === '/signed-out' ? HOME_PATH : location.pathname;
-    void p.startSignIn(safeReturnTo(from), opts);
-  }, [location.pathname]);
+    void p.startSignIn(safeReturnTo(from + location.search), opts);
+  }, [location.pathname, location.search]);
 
   const signOut = useCallback(() => {
     void dropTenantData();
@@ -249,7 +252,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     if (!me) return;
     void dropTenantData();
     store.del(TENANT);
-    navigate(HOME_PATH);
+    void navigate(HOME_PATH);
     setStatus({ kind: 'choose_tenant', me });
   }, [dropTenantData, navigate]);
 

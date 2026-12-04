@@ -1,17 +1,19 @@
-import { SIMULATION_BUILD } from '@/config/env';
 import { z } from 'zod';
 import { ChannelLabel } from '@/components/ui/PlatformLogo';
 import { Heading, Text } from '@astryxdesign/core/Text';
+import { Link as AxLink } from '@astryxdesign/core/Link';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack, VStack, StackItem } from '@astryxdesign/core/Layout';
 import { Grid } from '@astryxdesign/core/Grid';
 import { useEffect, useRef, useState, type ReactNode, type ReactElement } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import type { StudySnapshot } from '@/api/session';
-import { CAPTION_MAX, PROMPT_MAX, type DraftSetup, type FieldErrors, type GenerationEligibility, type Versioned } from '@/api/creatives';
+import { CAPTION_MAX, IMAGE_TEXT_MAX, PROMPT_MAX, type DraftSetup, type FieldErrors, type GenerationEligibility, type Versioned } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
 import { http } from '@/api/http';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardFoot, CardHead } from '@/components/ui/Card';
 import { Select, Textarea } from '@/components/ui/Form';
@@ -26,9 +28,50 @@ import {
 } from './parts';
 import { useDraftEditor } from './useDraftEditor';
 import { FindingsToFix, VersionHistory } from './revisions';
+import { applyAll, applyFix, FIELD_NAME, rangesIn, useTextFindings, type Flag, type FixField } from './flagged';
+import { ImageTextQuestion } from './ImageTextQuestion';
+import { TextFlags } from './TextFlags';
 import { GenerationStep } from './Generation';
+import { modelsFor, useGenerationModels } from './ModelChoice';
+import { useInDevelopment, useSimTools } from '@/pages/shared/ui';
+import { PostCost } from '@/pages/usage/PostCost';
 import { useDraftChecks, useGeneration } from './useDraftChecks';
 import { useStartValidation } from '@/pages/validation/useValidation';
+import { useStartChecks } from '@/pages/validation/useChecks';
+import { checksPath, lastCheckSet } from '@/pages/validation/knownRuns';
+import { TERMS } from '@/config/help';
+import { workspaceApi, type ApprovalRequest } from '@/api/workspace';
+import { useQuery } from '@tanstack/react-query';
+import type { ReviewView } from './parts';
+import { jobProgress } from '@/api/jobs';
+import { SavingPanel } from './Loading';
+import { panelCards, panelStage, textPassed, type PanelCard } from './panelStage';
+
+/** A rewrite the results page hands to the editor (NRC-7 suggestions), for one field of one version. */
+export interface HandedSuggestion { field: FixField; text: string; version: number }
+
+/**
+ * Where the review of this draft stands (NRC-23 reviewer queue, in the simulation): the newest
+ * request for the current version. There is no "submit": the version goes to review by itself
+ * once every check of it passed (NRC-12's next action REVIEW).
+ */
+function reviewView(creativeId: string, version: number, editing: boolean, all: ApprovalRequest[] | undefined): ReviewView | undefined {
+  if (!all) return undefined;
+  const mine = all.filter((a) => a.creative_id === creativeId).sort((x, y) => y.creative_version - x.creative_version);
+  const now = editing ? undefined : mine.find((a) => a.creative_version === version);
+  const href = now ? `/marketing/approvals/${encodeURIComponent(now.approval_id)}` : undefined;
+  if (now?.state === 'PENDING') return { word: 'Waiting for review', note: `Every check passed, so version ${version} is in the reviewer's queue.`, href };
+  if (now?.state === 'APPROVED') return { word: 'Approved', note: `Version ${version} is approved. A publisher schedules it; approval is not publication.`, href };
+  if (now?.state === 'CHANGES_REQUESTED') return { word: 'Changes requested', note: `The reviewer said: “${now.reason ?? 'see the review'}” Edit the draft, then validate the new version.`, href };
+  if (now?.state === 'REJECTED') return { word: 'Rejected', note: `The reviewer said: “${now.reason ?? 'see the review'}”`, href };
+  const earlier = mine.find((a) => a.creative_version < version);
+  return {
+    word: 'Draft for review',
+    note: earlier
+      ? `Version ${earlier.creative_version} went to review. This version goes too once all its checks pass.`
+      : 'It goes to the reviewer by itself once every check of this version passes.',
+  };
+}
 
 /** The Generation row: only what the server says about this exact version. */
 function generationView(editing: boolean, e: GenerationEligibility | undefined, notConnected: boolean): { variant: 'neutral' | 'done' | 'waiting'; text: string; note?: string } {
@@ -44,19 +87,29 @@ function generationView(editing: boolean, e: GenerationEligibility | undefined, 
  * until "Create draft"; an existing draft autosaves its brief and caption as
  * new versions. Language and format are chosen once, at creation.
  */
-export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker, studyId }: {
+/** How long the page takes to scroll to the top before the panel opens. */
+export const SCROLL_MS = 450;
+/** The saving effect plays at least this long, even when the save answers sooner (the prototype's 1.8s). */
+export const SAVING_MIN_MS = 1800;
+
+const reducedMotion = (): boolean => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker, studyId, studyNote }: {
   /** The study shown in step 1; null while none is chosen. */
   study: StudySnapshot | null;
   initial: Versioned | null;
   readOnly?: boolean;
   readOnlyReason?: string;
-  /** New briefs only: the study chooser for step 1. */
-  studyPicker?: ReactNode;
+  /** New briefs only: the study chooser for step 1, given the message to show on it when no study is chosen. */
+  studyPicker?: (error: string | undefined) => ReactNode;
   /** New briefs only: the chosen study ('' = not chosen yet). */
   studyId?: string;
+  /** New briefs only: a short note under the study facts, such as that closed studies are not listed. */
+  studyNote?: string;
 }): ReactElement {
   const { context } = useSession();
-  const { mode, can } = useAuth();
+  const { can } = useAuth();
+  const simTools = useSimTools();
   const validation = useStartValidation();
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -65,8 +118,125 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   const creative = ed.base?.creative;
   const editing = ed.dirty || ed.state.kind === 'saving';
   const gen = useGeneration(creative);
+  // Step 4's header: what a running job was started with, else whether this version may be generated.
+  const models = useGenerationModels(!useInDevelopment('modelChoice') && !!gen.startedWith);
+  const startedModel = gen.startedWith && (models.data?.find((m) => m.model === gen.startedWith?.model)?.label ?? gen.startedWith.model);
   const asset = gen.asset;
   const { checks, eligibility } = useDraftChecks(creative, editing, gen.assetId);
+  // The side panel opens step by step (the "Create post flow" prototype, 3 Dec 2026): the preview
+  // only once Generate image is clicked, or when the draft already has an image or a running job.
+  const [generateClicked, setGenerateClicked] = useState(false);
+  const previewOpen = generateClicked || !!gen.assetId || gen.active || gen.starting;
+  // A picture that arrives after a job this page watched is revealed: the glass slides away.
+  const [reveal, setReveal] = useState(false);
+  const wasGenerating = useRef(false);
+  useEffect(() => {
+    if (wasGenerating.current && !gen.active && !gen.starting && gen.assetId) setReveal(true);
+    wasGenerating.current = gen.active || gen.starting;
+  }, [gen.active, gen.starting, gen.assetId]);
+  // The panel slides in on the new-post page only; a draft opened by its address shows it in place.
+  const [slideIn] = useState(() => initial === null);
+  const justCreated = !!(useLocation().state as { justCreated?: boolean } | null)?.justCreated;
+  // The words the last brief and caption checks flagged, found again in the text as it is now.
+  const textFindings = useTextFindings(creative);
+  const flagRanges = (field: FixField) => rangesIn(ed.text[field], textFindings[field].flags)
+    .map((r) => ({ start: r.start, end: r.end, severity: r.flag.finding.severity, flag: r.flag }));
+  // Fix in place: "Use suggestion" on a marked word, or "Use all suggestions" under the box. Only
+  // the exact replacement words the check gave go in (NRC-22); the text saves as a new version.
+  const canFix = !!creative && ed.state.kind !== 'readonly';
+  const fixOne = (field: FixField) => (flag: Flag) => {
+    const next = applyFix(ed.text[field], flag);
+    if (next == null) return;
+    ed.setField(field, next);
+    toast(`Suggested wording put in the ${FIELD_NAME[field]}`, 'done', 'It saves as a new version. Validate that version before generating.');
+  };
+  const fixAll = (field: FixField) => () => {
+    const all = applyAll(ed.text[field], textFindings[field].flags);
+    if (!all.used.length) return;
+    ed.setField(field, all.text);
+    toast(`${all.used.length} suggestions put in the ${FIELD_NAME[field]}`, 'done', 'It saves as a new version. Validate that version before generating.');
+  };
+  const fixProps = (field: FixField) => (canFix ? { onUse: fixOne(field), onUseAll: fixAll(field) } : {});
+  // One "Validate version" for the brief, caption and image (NRC-7 one click) while it is in development.
+  const oneClickInDev = useInDevelopment('oneClickValidation');
+  const checksStart = useStartChecks();
+  const lastSet = creative ? lastCheckSet(context.tenant.tenant_id, creative.id) : null;
+  // The reviewer queue (simulation only until the backend lists drafts ready for review): asked
+  // again every few seconds, so the status changes when the checks finish or a reviewer decides.
+  const reviewOn = !useInDevelopment('reviewQueue');
+  const reviews = useQuery({
+    queryKey: ['ws', context.tenant.tenant_id, 'approvals'],
+    queryFn: ({ signal }) => workspaceApi.approvals(signal),
+    enabled: reviewOn && !!creative,
+    refetchInterval: 4000,
+  });
+
+  // The words on the image (the Create post design): saved with each version and checked with the
+  // brief and caption. Simulation only until the backend saves and checks them (inDevelopment.ts).
+  const wordsOn = !useInDevelopment('imageTextValidation');
+  const wordModels = useGenerationModels(wordsOn);
+  const canHaveWords = !wordModels.data || modelsFor(true, wordModels.data).length > 0;
+  const [wantsWords, setWantsWords] = useState(() => !!initial?.creative.image_text);
+  const withWords = wordsOn && (wantsWords || ed.text.imageText.trim() !== '');
+  const imageTextRef = useRef<HTMLTextAreaElement>(null);
+  /** What keeps the words from being validated: too long, or "With words" with none written. */
+  const wordsProblem = !withWords ? undefined
+    : charCount(ed.text.imageText) > IMAGE_TEXT_MAX ? `Shorten the text on the image to ${IMAGE_TEXT_MAX} characters.`
+      : !ed.text.imageText.trim() ? 'Write the words for the image, or choose No text.' : undefined;
+
+  // "Use this" on the results page hands a suggested rewrite here: it only fills the editor;
+  // the user reads it, the draft saves it as a new version, and that version is validated again.
+  const location = useLocation();
+  const handed = (location.state as { suggestion?: HandedSuggestion } | null)?.suggestion;
+  // The same handed suggestion is used once, even when the effect runs twice (React's development check).
+  const usedSuggestion = useRef<HandedSuggestion | null>(null);
+  useEffect(() => {
+    if (!handed || !creative || ed.state.kind === 'readonly' || usedSuggestion.current === handed) return;
+    usedSuggestion.current = handed;
+    void navigate(location.pathname, { replace: true, state: null });
+    if (handed.version !== creative.version) {
+      toast('The suggestion was not used', 'waiting', `It was made for version ${handed.version}, and the draft is now at version ${creative.version}. Validate again for a new one.`);
+      return;
+    }
+    ed.setField(handed.field, handed.text);
+    toast(`Suggested rewrite put in the ${FIELD_NAME[handed.field]}`, 'done', 'It saves as a new version. Validate that version before generating.');
+    // Once, when the draft has loaded with a handed suggestion.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see the line above
+  }, [handed, creative?.id]);
+  /** Characters the chosen model leaves for the brief; shown in the header once the draft has an image. */
+  const [charsLeft, setCharsLeft] = useState<number | null>(null);
+  // On phones the header has no room for these, so they go inside the running panel and the header keeps its height.
+  const narrow = useMediaQuery('(max-width: 640px)');
+  const startedWords = gen.active && gen.startedWith ? `${gen.startedWith.text ? 'With words' : 'No text'} · ${startedModel}` : undefined;
+  /** The Image step says which words it draws, from the saved version, with a way back to change them. */
+  const wordsLine = wordsOn && creative && !gen.active ? (
+    <HStack gap={1} vAlign="center" wrap="wrap">
+      <Text type="supporting" color="secondary">{creative.image_text ? `With words: “${creative.image_text}”` : 'No text'}</Text>
+      <Text type="supporting" color="secondary">·</Text>
+      <AxLink size="sm" onClick={() => {
+        // Focus scrolls the question into view: the words box when it is open, else the chosen answer.
+        if (imageTextRef.current) imageTextRef.current.focus();
+        else document.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Will the image show text?"] [aria-checked="true"]')?.focus();
+      }}>
+        Change
+      </AxLink>
+      {/* Once the draft has an image the model row is compact, so the count it leaves sits here. */}
+      {asset.data && charsLeft != null && charsLeft >= 0 && (
+        <Text type="supporting" color="secondary">· <Text type="code" color="primary">{charsLeft}</Text> characters left</Text>
+      )}
+    </HStack>
+  ) : undefined;
+  const imageStepAside = wordsLine ?? (gen.active && gen.startedWith && !narrow
+    ? (
+      <HStack gap={2} wrap="wrap">
+        <Badge>{gen.startedWith.text ? 'With words' : 'No text'}</Badge>
+        <Badge>{startedModel}</Badge>
+      </HStack>
+    )
+    : gen.active ? undefined
+    : asset.data && charsLeft != null && charsLeft >= 0
+      ? <Text type="supporting" color="secondary"><Text type="code" color="primary">{charsLeft}</Text> characters left</Text>
+      : creative && !editing && eligibility.data?.eligible ? <Badge variant="done" icon="check">Brief passed validation</Badge> : undefined);
 
   const firstFormat = context.post_formats[0];
   const [setup, setSetup] = useState<DraftSetup>(() => creative
@@ -77,17 +247,42 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
 
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [conflictOpen, setConflictOpen] = useState(true);
+  /** "Create draft" was pressed with no study chosen. */
+  const [studyMissing, setStudyMissing] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const captionRef = useRef<HTMLTextAreaElement>(null);
   const disabled = ed.state.kind === 'readonly';
 
-  // Move to the draft's own address once it exists (after the render that cleared "unsaved").
+  /**
+   * Create draft, as the prototype plays it: the page scrolls smoothly to the top, then the panel
+   * slides in with the saving effect, which plays to the end before the draft's cards appear.
+   * The save itself starts at once; only what is shown waits.
+   */
+  const [opening, setOpening] = useState<'no' | 'scrolling' | 'saving'>('no');
+  const openTimers = useRef<number[]>([]);
+  useEffect(() => () => openTimers.current.forEach((t) => window.clearTimeout(t)), []);
+  const playOpening = () => {
+    if (reducedMotion()) return;
+    document.querySelector<HTMLElement>('[data-page-scroll]')?.scrollTo({ top: 0, behavior: 'smooth' });
+    setOpening('scrolling');
+    openTimers.current.push(
+      window.setTimeout(() => setOpening('saving'), SCROLL_MS),
+      window.setTimeout(() => setOpening('no'), SCROLL_MS + SAVING_MIN_MS),
+    );
+  };
+  const stopOpening = () => {
+    openTimers.current.forEach((t) => window.clearTimeout(t));
+    openTimers.current = [];
+    setOpening('no');
+  };
+
+  // Move to the draft's own address once it exists and the saving effect has played.
   useEffect(() => {
-    if (!createdId || !ed.base) return;
-    navigate(`/marketing/create/${encodeURIComponent(createdId)}`, { state: { versioned: ed.base } });
+    if (!createdId || !ed.base || opening !== 'no') return;
+    void navigate(`/marketing/create/${encodeURIComponent(createdId)}`, { state: { versioned: ed.base, justCreated: true } });
     // Once, when the draft is created: later saves change ed.base and must not navigate again.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see the line above
-  }, [createdId]);
+  }, [createdId, opening]);
 
   // A new conflict opens its dialog. Adjusted during render, not in an effect (no extra render pass).
   const [seenKind, setSeenKind] = useState(ed.state.kind);
@@ -99,6 +294,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   // Focus the first field the server (or the local check) rejected.
   useEffect(() => {
     if (ed.errors.prompt) promptRef.current?.focus();
+    else if (ed.errors.imageText) imageTextRef.current?.focus();
     else if (ed.errors.caption) captionRef.current?.focus();
   }, [ed.errors]);
 
@@ -108,14 +304,18 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
     if (!ed.text.prompt.trim()) e.prompt = 'Describe the post you want.';
     else if (charCount(ed.text.prompt) > PROMPT_MAX) e.prompt = `Shorten the brief to ${PROMPT_MAX} characters.`;
     if (charCount(ed.text.caption) > CAPTION_MAX) e.caption = `Shorten the caption to ${CAPTION_MAX} characters.`;
+    if (wordsProblem) e.imageText = wordsProblem;
     return e;
   };
 
   const createDraft = async () => {
-    if (!studyId) { toast('Choose a study first', 'waiting'); return; }
+    if (!studyId) { setStudyMissing(true); return; }
     const e = localErrors();
     if (Object.keys(e).length) { ed.setErrors(e); return; }
+    playOpening();
     const created = await ed.create(studyId, setup);
+    // A refused save shows its message at once, not after the effect.
+    if (!created) stopOpening();
     if (created) {
       void qc.invalidateQueries({ queryKey: ['creatives'] });
       setCreatedId(created.creative.id);
@@ -137,130 +337,244 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   };
 
   const unsaved = !disabled && (ed.dirty || ed.state.kind === 'saving' || ed.state.kind === 'failed' || ed.state.kind === 'conflict');
+  // Saving on screen: while the request runs (with reduced motion), or while the opening effect plays.
+  const creating = opening !== 'no' || (!creative && ed.state.kind === 'saving');
+  const stage = opening === 'scrolling' ? 'none'
+    : panelStage({ hasDraft: !!creative && opening === 'no', creating, textPassed: !!creative && textPassed(checks, creative, editing), previewOpen });
 
-  return (
-    // The post and the preview/checks scroll separately on wide screens: on a new post the
-    // preview stays in view while the form scrolls.
-    <TwoColumn mainLabel="Post" sideLabel="Preview and checks">
-      <Card>
-        {(!!readOnly || ed.state.kind === 'failed' || (ed.state.kind === 'conflict' && !conflictOpen)) && (
-          <VStack gap={3}>
-            {readOnly && <Alert tone="waiting">{readOnlyReason}</Alert>}
-            {ed.state.kind === 'failed' && (
-              <Alert tone="blocked" title={ed.state.message}
-                action={creative && ed.state.retryable ? <Button variant="secondary" size="sm" icon="refresh" onClick={() => void ed.save()}>Try again</Button> : undefined}>
-                Your text is still here.{ed.state.requestId && <> Reference <Text type="code">{ed.state.requestId}</Text>.</>}
-              </Alert>
-            )}
-            {ed.state.kind === 'conflict' && !conflictOpen && (
-              <Alert tone="blocked" title="Someone saved a newer version"
-                action={<Button variant="secondary" size="sm" onClick={() => setConflictOpen(true)}>Resolve</Button>}>
-                Autosave is paused until you choose which text to keep.
-              </Alert>
-            )}
-          </VStack>
+  const form = (
+    <Card>
+      {readOnly && <Alert tone="waiting">{readOnlyReason}</Alert>}
+
+      <Step n={1} icon="study" title="Study">
+        <VStack gap={3} data-tour="create-study">
+          {studyPicker?.(studyMissing && !studyId ? 'Choose a study.' : undefined)}
+          {study ? <StudyFacts study={study} /> : <Text type="body" color="secondary">Choose a study to see its approved facts.</Text>}
+          {studyNote && <Text type="supporting" color="secondary">{studyNote}</Text>}
+        </VStack>
+      </Step>
+
+      <Step n={2} icon="mega" title="Where it goes" hint={creative ? 'Fixed after the draft is created' : undefined}>
+        {creative ? (
+          <ChannelLabel text={`${formatLabel({ ...setup, aspect_ratio: format?.aspect_ratio })} · ${languageLabel(setup.language)}`} />
+        ) : (
+          <Grid columns={{ minWidth: 220 }} gap={4} data-tour="create-format">
+            <Select label="Post format" value={formatKey(setup)} error={ed.errors.post_format}
+              onChange={(e) => {
+                const f = context.post_formats.find((x) => formatKey(x) === e.target.value);
+                if (f) setSetup((s) => ({ ...s, channel: f.channel, post_format: f.post_format }));
+              }}>
+              {context.post_formats.map((f) => <option key={formatKey(f)} value={formatKey(f)}>{formatLabel(f)}</option>)}
+            </Select>
+            <Select label="Language" value={setup.language} error={ed.errors.language}
+              onChange={(e) => { const l = context.languages.find((x) => x === e.target.value); if (l) setSetup((s) => ({ ...s, language: l })); }}>
+              {context.languages.map((l) => <option key={l} value={l}>{languageLabel(l)}</option>)}
+            </Select>
+          </Grid>
         )}
+      </Step>
 
-        <Step n={1} title="Study">
-          <VStack gap={3}>
-            {studyPicker}
-            {study ? <StudyFacts study={study} /> : <Text type="body" color="secondary">Choose a study to see its approved facts.</Text>}
-          </VStack>
-        </Step>
-
-        <Step n={2} title="Where it goes" hint={creative ? 'Fixed after the draft is created' : undefined}>
-          {creative ? (
-            <ChannelLabel text={`${formatLabel({ ...setup, aspect_ratio: format?.aspect_ratio })} · ${languageLabel(setup.language)}`} />
-          ) : (
-            <Grid columns={{ minWidth: 220 }} gap={4}>
-              <Select label="Post format" value={formatKey(setup)} error={ed.errors.post_format}
-                onChange={(e) => {
-                  const f = context.post_formats.find((x) => formatKey(x) === e.target.value);
-                  if (f) setSetup((s) => ({ ...s, channel: f.channel, post_format: f.post_format }));
-                }}>
-                {context.post_formats.map((f) => <option key={formatKey(f)} value={formatKey(f)}>{formatLabel(f)}</option>)}
-              </Select>
-              <Select label="Language" value={setup.language} error={ed.errors.language}
-                onChange={(e) => { const l = context.languages.find((x) => x === e.target.value); if (l) setSetup((s) => ({ ...s, language: l })); }}>
-                {context.languages.map((l) => <option key={l} value={l}>{languageLabel(l)}</option>)}
-              </Select>
-            </Grid>
-          )}
-        </Step>
-
-        <Step n={3} title="Write the post">
-          <VStack gap={4}>
-            <Textarea ref={promptRef} label="Brief" required rows={5} value={ed.text.prompt} disabled={disabled}
-              help="Describe the image and message you want. It is checked against the study facts and rules before anything is generated."
+      <Step n={3} icon="write" title="Write the post">
+        <VStack gap={4}>
+          {/* data-flag-host: the words the last check flagged are underlined inside the box (TextFlags, src/index.css). */}
+          <div data-flag-host="" data-tour="create-brief">
+            <Textarea ref={promptRef} label="Brief" required info={TERMS.create.brief.meaning} rows={5} value={ed.text.prompt} disabled={disabled}
               limit={PROMPT_MAX} error={ed.errors.prompt}
               onChange={(e) => ed.setField('prompt', e.target.value)} />
+            <TextFlags target={promptRef} text={ed.text.prompt} ranges={flagRanges('prompt')} {...fixProps('prompt')} />
+          </div>
+          {wordsOn && (
+            <ImageTextQuestion withWords={withWords} canHaveWords={canHaveWords} disabled={disabled}
+              onChoose={(w) => {
+                setWantsWords(w);
+                // No text clears the words (earlier versions keep theirs); With words opens the box ready to type.
+                if (!w) ed.setField('imageText', '');
+                else requestAnimationFrame(() => imageTextRef.current?.focus());
+              }}
+              words={ed.text.imageText} onWords={(v) => ed.setField('imageText', v)}
+              error={ed.errors.imageText ?? wordsProblem} square={format?.aspect_ratio === '1:1'}
+              textRef={imageTextRef} flags={flagRanges('imageText')} {...fixProps('imageText')} />
+          )}
+          <div data-flag-host="">
             <Textarea ref={captionRef} label="Caption" rows={4} value={ed.text.caption} disabled={disabled}
-              help="The text posted with the image. Optional until you validate."
+              info="The text posted with the image. Optional until you validate."
               limit={CAPTION_MAX} error={ed.errors.caption}
               onChange={(e) => ed.setField('caption', e.target.value)} />
-            {study && <RequiredWording texts={study.facts.required_disclosures} />}
-            {creative && !disabled && <FindingsToFix creative={creative} editing={ed.dirty} />}
-          </VStack>
-        </Step>
+            <TextFlags target={captionRef} text={ed.text.caption} ranges={flagRanges('caption')} {...fixProps('caption')} />
+          </div>
+          {study && <RequiredWording texts={study.facts.required_disclosures} />}
+          {creative && !disabled && <FindingsToFix creative={creative} />}
+        </VStack>
+      </Step>
 
-        <Step n={4} title="Image">
-          {creative
-            ? <GenerationStep creative={creative} editing={editing} canGenerate={can('generation:run') && !disabled}
-                eligibility={eligibility} job={gen.job} active={gen.active} unsettled={gen.unsettled}
-                pollingStopped={gen.pollingStopped} checking={gen.checking} onCheckAgain={gen.checkAgain}
-                starting={gen.starting} onGenerate={() => void gen.start()} image={asset.data} />
-            : <Text type="body" color="secondary">The image is generated from the brief after the draft is created and the brief passes validation.</Text>}
-        </Step>
+      <Step n={4} icon="img" title="Image"
+        aside={imageStepAside}>
+        {creative
+          ? <GenerationStep creative={creative} editing={editing} canGenerate={can('generation:run') && !disabled}
+              eligibility={eligibility} job={gen.job} active={gen.active} unsettled={gen.unsettled}
+              pollingStopped={gen.pollingStopped} checking={gen.checking} onCheckAgain={gen.checkAgain}
+              starting={gen.starting} onGenerate={(choice) => { setGenerateClicked(true); setReveal(false); void gen.start(choice); }} image={asset.data}
+              requestProblem={gen.requestProblem} onChoiceChange={gen.clearRequestProblem}
+              canStop={gen.canStop} stopping={gen.stopping} onStop={gen.stop}
+              imageCheck={checks.find((c) => c.kind === 'image')} onCharsLeft={setCharsLeft} startedWith={narrow ? startedWords : undefined}
+              words={wordsOn ? creative.image_text ?? null : null}
+              onValidateImage={can('validation:run') && !disabled && ed.state.kind === 'saved' && gen.assetId
+                ? () => void checksStart.start(creative, gen.assetId, 'image') : undefined}
+              validatingImage={checksStart.starting} />
+          : <Text type="body" color="secondary">The image is generated from the brief after the draft is created and the brief passes validation.</Text>}
+      </Step>
 
-        {!disabled && (
-          <CardFoot>
-            <Text type="supporting" color="secondary">
-              {creative
-                ? <>Version {creative.version} · saved {fmtDateTime(creative.updated_at)} · changes save automatically</>
-                : 'Nothing is saved until you create the draft.'}
-            </Text>
-            <StackItem size="fill">{null}</StackItem>
+      {!disabled && (
+        <CardFoot>
+          <Text type="supporting" color="secondary">
             {creative
-              ? <Button variant="secondary" size="sm" onClick={() => void ed.save()} disabled={!ed.dirty || ed.state.kind === 'saving' || ed.state.kind === 'conflict'}>Save now</Button>
-              : <Button variant="primary" loading={ed.state.kind === 'saving'} onClick={() => void createDraft()}>Create draft</Button>}
-          </CardFoot>
-        )}
-      </Card>
-
-      <VStack gap={4}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Heading level={2}>Preview</Heading>
+              ? <>Version {creative.version} · saved {fmtDateTime(creative.updated_at)} · changes save automatically</>
+              : creating ? <span className="live-text">Saving the draft…</span> : 'Nothing is saved until you create the draft.'}
+          </Text>
           <StackItem size="fill">{null}</StackItem>
-          <SaveStatus state={ed.state} version={creative?.version} />
-        </HStack>
-        <PostPreview tenantName={context.tenant.name} caption={ed.text.caption} format={format}
-          image={gen.assetId ? { assetId: gen.assetId, alt: imageAltForBrief(creative?.current_prompt) } : undefined} />
-        {creative && (
-          <Button variant="secondary" block href={`/marketing/create/${encodeURIComponent(creative.id)}/preview`}
-            onClick={(e) => { if (ed.dirty) { e.preventDefault(); toast('Save your changes first', 'waiting', 'The final preview shows saved versions only.'); } }}>
-            Open final preview
-          </Button>
-        )}
-        {creative && (
-          <ReadinessCard creative={creative} editing={editing} checks={checks}
+          {creative
+            ? <Button variant="secondary" size="sm" onClick={() => void ed.save()} disabled={!ed.dirty || ed.state.kind === 'saving' || ed.state.kind === 'conflict'}>Save now</Button>
+            : creating
+              ? <Button variant="primary" disabled>Creating draft…</Button>
+              : <Button variant="primary" data-tour="create-draft" tip="Saves the brief as a new draft. Nothing is saved before this; after it, changes save on their own." onClick={() => void createDraft()}>Create draft</Button>}
+        </CardFoot>
+      )}
+    </Card>
+  );
+
+  const saveAlerts = (
+    <>
+      {/* A save problem is shown here, under the save status, so the fields being typed in do not move. */}
+      {ed.state.kind === 'failed' && (
+        <Alert tone="blocked" title={ed.state.message}
+          action={creative && ed.state.retryable ? <Button variant="secondary" size="sm" icon="refresh" onClick={() => void ed.save()}>Try again</Button> : undefined}>
+          Your text is still here.{ed.state.requestId && <> Reference <Text type="code">{ed.state.requestId}</Text>.</>}
+        </Alert>
+      )}
+      {ed.state.kind === 'conflict' && !conflictOpen && (
+        <Alert tone="blocked" title="Someone saved a newer version"
+          action={<Button variant="secondary" size="sm" onClick={() => setConflictOpen(true)}>Resolve</Button>}>
+          Autosave is paused until you choose which text to keep.
+        </Alert>
+      )}
+    </>
+  );
+
+  // The final preview shows saved versions only.
+  const finalPreviewProps = creative ? {
+    href: `/marketing/create/${encodeURIComponent(creative.id)}/preview`,
+    onClick: (e: { preventDefault: () => void }) => { if (ed.dirty) { e.preventDefault(); toast('Save your changes first', 'waiting', 'The final preview shows saved versions only.'); } },
+  } : undefined;
+
+  const card = (c: PanelCard): ReactNode => {
+    if (!creative) return null;
+    switch (c) {
+      case 'preview':
+        return (
+          // Drops in when the first image is generated (src/index.css, data-panel-preview).
+          <VStack key="preview" gap={4} data-panel-preview="">
+            <HStack gap={2} vAlign="center" wrap="wrap" data-tour="create-preview">
+              <Heading level={2}>Preview</Heading>
+              <StackItem size="fill">{null}</StackItem>
+              <SaveStatus state={ed.state} version={creative.version} />
+            </HStack>
+            {saveAlerts}
+            <PostPreview tenantName={context.tenant.name} caption={ed.text.caption} format={format}
+              generating={gen.active || gen.starting} progress={gen.job ? jobProgress(gen.job) : undefined} reveal={reveal}
+              image={gen.assetId ? { assetId: gen.assetId, alt: imageAltForBrief(creative.current_prompt) } : undefined} />
+            <Button variant="secondary" block {...finalPreviewProps}>Open final preview</Button>
+          </VStack>
+        );
+      case 'cost':
+        return <PostCost key="cost" creativeId={creative.id} />;
+      case 'checks':
+        return (
+          <ReadinessCard key="checks" creative={creative} editing={editing} checks={checks}
             generation={generationView(editing, eligibility.data, isApiError(eligibility.error) && eligibility.error.kind === 'not_implemented')}
             actions={can('validation:run') && !disabled && ed.state.kind === 'saved' ? {
               brief: { onClick: () => void validation.start(creative, 'brief'), busy: validation.startingKind === 'brief' },
               text: { onClick: () => void validation.start(creative, 'text'), busy: validation.startingKind === 'text', disabled: !creative.caption?.trim() },
               image: { onClick: () => void validation.start(creative, 'image', gen.assetId), busy: validation.startingKind === 'image', disabled: !gen.assetId },
-            } : {}} />
-        )}
-        {creative && (
-          <VersionHistory creative={creative} current={ed.text} readOnly={disabled || ed.state.kind === 'conflict'}
+            } : {}}
+            review={reviewOn ? reviewView(creative.id, creative.version, editing, reviews.data) : undefined}
+            oneClick={oneClickInDev ? undefined : {
+              onClick: () => void checksStart.start(creative, gen.assetId),
+              busy: checksStart.starting,
+              disabled: !(can('validation:run') && !disabled && ed.state.kind === 'saved') || !!wordsProblem,
+              given: [
+                'brief', ...(wordsOn && creative.image_text?.trim() ? ['image_text' as const] : []),
+                ...(creative.caption?.trim() ? ['text' as const] : []), ...(gen.assetId ? ['image' as const] : []),
+              ],
+              resultsHref: lastSet?.version === creative.version ? checksPath(creative.id, lastSet) : undefined,
+            }} />
+        );
+      case 'versions':
+        return (
+          <VersionHistory key="versions" creative={creative} current={ed.text} readOnly={disabled || ed.state.kind === 'conflict'}
             onRestore={(v) => {
               ed.setField('prompt', v.current_prompt);
               ed.setField('caption', v.caption ?? '');
+              ed.setField('imageText', v.image_text ?? '');
+              setWantsWords(!!v.image_text);
               toast(`Version ${v.version} text is in the editor`, 'done', 'It saves as a new version; nothing earlier is changed.');
               // After the dialog has closed and returned focus to its trigger.
               requestAnimationFrame(() => promptRef.current?.focus());
             }} />
+        );
+    }
+  };
+
+  const cards = panelCards(stage);
+  const dialogs = (
+    <>
+      {ed.state.kind === 'conflict' && (
+        <ConflictDialog open={conflictOpen} server={ed.state.server} mine={ed.text}
+          onClose={() => setConflictOpen(false)}
+          onUseTheirs={ed.takeServerVersion}
+          onSaveMine={ed.saveMineOnTop}
+          onCopyMine={() => void copyMine()} />
+      )}
+      <UnsavedChangesPrompt when={unsaved}
+        message={creative ? 'Your latest changes are not saved yet. If you leave now they are lost.' : 'This brief is not saved. Create the draft first, or your text is lost.'} />
+    </>
+  );
+
+  if (stage === 'none') {
+    // No draft yet: the form stands alone in the middle until it is saved.
+    return (
+      <HStack hAlign="center">
+        <VStack gap={4} width="100%" maxWidth={880}>
+          {saveAlerts}
+          {form}
+        </VStack>
+        {dialogs}
+      </HStack>
+    );
+  }
+
+  return (
+    // The post and the panel scroll separately on wide screens.
+    <TwoColumn mainLabel="Post" sideLabel="Preview and checks" mainScrollbar>
+      {form}
+      {/* Slides in when the draft is created (src/index.css, data-create-panel). */}
+      <VStack gap={4} data-create-panel={slideIn ? 'slide' : justCreated ? 'fade' : 'still'}>
+        {stage === 'saving' ? <SavingPanel /> : (
+          <>
+            {!cards.includes('preview') && (
+              <>
+                {/* Before an image there is no Preview card; the final preview stays one click away. */}
+                <HStack gap={2} vAlign="center" wrap="wrap">
+                  {finalPreviewProps && <Button variant="link" size="sm" {...finalPreviewProps}>Open final preview</Button>}
+                  <StackItem size="fill">{null}</StackItem>
+                  <SaveStatus state={ed.state} version={creative?.version} />
+                </HStack>
+                {saveAlerts}
+              </>
+            )}
+            {cards.map(card)}
+          </>
         )}
-        {SIMULATION_BUILD && mode === 'simulation' && creative && !disabled && (
+        {simTools && creative && !disabled && (
           <Card>
             <CardHead title="Simulation tools" icon="warn" />
             <CardBody>
@@ -270,17 +584,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
           </Card>
         )}
       </VStack>
-
-      {ed.state.kind === 'conflict' && (
-        <ConflictDialog open={conflictOpen} server={ed.state.server} mine={ed.text}
-          onClose={() => setConflictOpen(false)}
-          onUseTheirs={ed.takeServerVersion}
-          onSaveMine={ed.saveMineOnTop}
-          onCopyMine={() => void copyMine()} />
-      )}
-
-      <UnsavedChangesPrompt when={unsaved}
-        message={creative ? 'Your latest changes are not saved yet. If you leave now they are lost.' : 'This brief is not saved. Create the draft first, or your text is lost.'} />
+      {dialogs}
     </TwoColumn>
   );
 }

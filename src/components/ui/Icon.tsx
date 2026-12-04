@@ -3,11 +3,16 @@ import { Icon as AxIcon, type IconType } from '@astryxdesign/core/Icon';
 import {
   ArrowDownTrayIcon, ArrowPathIcon, ArrowRightStartOnRectangleIcon, ArrowUpTrayIcon, ArrowsUpDownIcon, AdjustmentsHorizontalIcon,
   Bars3Icon, BellIcon, CalendarIcon, ChartBarIcon, ChatBubbleLeftIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon,
-  ClockIcon, CodeBracketIcon, Cog6ToothIcon, CurrencyDollarIcon, DocumentDuplicateIcon, DocumentTextIcon, EllipsisHorizontalIcon, EnvelopeIcon,
+  ClockIcon, CodeBracketIcon, Cog6ToothIcon, CurrencyDollarIcon, DocumentDuplicateIcon, DocumentTextIcon, EllipsisHorizontalCircleIcon, EllipsisHorizontalIcon, EnvelopeIcon, MinusCircleIcon,
   ExclamationTriangleIcon, EyeIcon, FlagIcon, FunnelIcon, GlobeAltIcon, HomeIcon, InformationCircleIcon, KeyIcon, LinkIcon, LockClosedIcon,
   MagnifyingGlassIcon, MapPinIcon, MegaphoneIcon, PaperAirplaneIcon, PaperClipIcon, PencilIcon, PhoneIcon, PhotoIcon, PlayIcon, PlusIcon,
-  ShieldCheckIcon, SparklesIcon, StarIcon, TrashIcon, UserIcon, UsersIcon, VideoCameraIcon, XMarkIcon,
+  CheckCircleIcon, ClipboardDocumentListIcon, ExclamationCircleIcon, PencilSquareIcon, XCircleIcon, ShieldCheckIcon, SparklesIcon, StarIcon, StopIcon, TrashIcon, UserIcon, UsersIcon, VideoCameraIcon, XMarkIcon,
 } from '@heroicons/react/24/outline';
+import {
+  ChartBarIcon as ChartBarSolid, CheckIcon as CheckSolid, CurrencyDollarIcon as CurrencyDollarSolid, DocumentTextIcon as DocumentTextSolid,
+  GlobeAltIcon as GlobeAltSolid, HomeIcon as HomeSolid, PaperAirplaneIcon as PaperAirplaneSolid, PencilIcon as PencilSolid, PhotoIcon as PhotoSolid,
+  ShieldCheckIcon as ShieldCheckSolid, UsersIcon as UsersSolid,
+} from '@heroicons/react/24/solid';
 
 /**
  * Icons: Heroicons (the set the Astryx templates use), drawn by the Astryx
@@ -21,10 +26,20 @@ const ICONS = {
   msg: ChatBubbleLeftIcon, eye: EyeIcon, edit: PencilIcon, trash: TrashIcon, clock: ClockIcon, spark: SparklesIcon, img: PhotoIcon, code: CodeBracketIcon,
   video: VideoCameraIcon, play: PlayIcon, pin: MapPinIcon, flag: FlagIcon, send: PaperAirplaneIcon, copy: DocumentDuplicateIcon, filter: FunnelIcon,
   sort: ArrowsUpDownIcon, refresh: ArrowPathIcon, globe: GlobeAltIcon, key: KeyIcon, sliders: AdjustmentsHorizontalIcon, wand: SparklesIcon,
-  doc: DocumentTextIcon, menu: Bars3Icon, star: StarIcon, link: LinkIcon, logout: ArrowRightStartOnRectangleIcon,
+  doc: DocumentTextIcon, menu: Bars3Icon, star: StarIcon, link: LinkIcon, logout: ArrowRightStartOnRectangleIcon, stop: StopIcon,
+  study: ClipboardDocumentListIcon, write: PencilSquareIcon,
+  'check-circle': CheckCircleIcon, 'x-circle': XCircleIcon, 'alert-circle': ExclamationCircleIcon,
+  // Not assessed, and a check that is running (the results page marks each state with a round icon).
+  'minus-circle': MinusCircleIcon, 'dots-circle': EllipsisHorizontalCircleIcon,
 } satisfies Record<string, IconType>;
 
 export type IconName = keyof typeof ICONS;
+
+/** Filled versions of the menu icons: the item you are on shows filled, the others outline (Astryx SideNav guidance). */
+const FILLED: Partial<Record<IconName, IconType>> = {
+  home: HomeSolid, edit: PencilSolid, shield: ShieldCheckSolid, img: PhotoSolid, doc: DocumentTextSolid, check: CheckSolid,
+  send: PaperAirplaneSolid, globe: GlobeAltSolid, chart: ChartBarSolid, dollar: CurrencyDollarSolid, users: UsersSolid,
+};
 export type IconColor = ComponentProps<typeof AxIcon>['color'];
 
 const SIZE = { 16: 'sm', 20: 'md', 22: 'md', 24: 'lg' } as const;
@@ -36,4 +51,12 @@ export function Icon({ name, size = 16, color, title }: { name: IconName; size?:
 /** The icon component itself, for Astryx slots that take one (SideNavItem, DropdownMenuItem). */
 export function iconComponent(name: IconName): IconType {
   return ICONS[name];
+}
+
+/**
+ * The icon for the selected menu item or tab: the filled version in the brand blue (accent),
+ * so it is clear which page you are on (agreed 3 Dec 2026). Falls back to the outline icon.
+ */
+export function selectedIcon(name: IconName): ReactElement {
+  return <AxIcon icon={FILLED[name] ?? ICONS[name]} size="sm" color="accent" />;
 }

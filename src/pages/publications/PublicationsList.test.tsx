@@ -1,0 +1,142 @@
+// @vitest-environment jsdom
+import type { ReactNode } from 'react';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Link as RouterLink, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { http as mock, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import { configureHttp } from '@/api/http';
+import type { PublicationSummary } from '@/api/publications';
+import samples from '@/api/__fixtures__/publications.nrc49.json';
+import accountSamples from '@/api/__fixtures__/channelAccounts.nrc13.json';
+import PublicationsList from './PublicationsList';
+
+/**
+ * The Publications list on GET /publications (API main e51d4a8), against the backend's own samples:
+ * what each row shows, the filters sent to the backend and kept in the address, and keyset pages.
+ */
+
+const BASE = 'http://api.test/v1/marketing';
+let canManage = true;
+vi.mock('@/auth/AuthProvider', () => ({
+  useSession: () => ({ context: { tenant: { tenant_id: 'tenant-1', name: 'Synthetic org' }, post_formats: [] } }),
+  useAuth: () => ({ can: (c: string) => c === 'creative:read' || canManage }),
+}));
+vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock('@/pages/shared/ui', async (orig) => ({ ...(await orig<typeof import('@/pages/shared/ui')>()), useIsSimulation: () => false }));
+
+const server = setupServer();
+beforeAll(() => { server.listen({ onUnhandledRequest: 'error' }); configureHttp({ baseUrl: BASE, fetch: (...a) => fetch(...a), tokens: null, tenantId: null }); });
+afterEach(() => { server.resetHandlers(); cleanup(); });
+afterAll(() => server.close());
+
+const one = samples.publication_scheduled.body as unknown as PublicationSummary;
+const ACCOUNTS = accountSamples.channel_accounts.body as { items: { id: string; name: string }[] };
+const PAGE_ID = ACCOUNTS.items[0].id;
+const row = (n: number, over: Partial<PublicationSummary> = {}): PublicationSummary => ({
+  ...one, publication_id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, creative_id: `post-${n}`, channel_account_id: PAGE_ID, ...over,
+});
+const asked: URL[] = [];
+
+beforeEach(() => {
+  asked.length = 0;
+  canManage = true;
+  server.use(
+    mock.get(`${BASE}/publications`, ({ request }) => {
+      const u = new URL(request.url);
+      asked.push(u);
+      // Page 1 points to page 2 with next_before; page 2 is the last.
+      if (u.searchParams.get('state') === 'CANCELLED') return HttpResponse.json({ items: [], next_before: null });
+      return u.searchParams.get('before')
+        ? HttpResponse.json({ items: [row(3, { state: 'BLOCKED', state_code: 'APPROVAL_NOT_FRESH' })], next_before: null })
+        : HttpResponse.json({ items: [row(1), row(2)], next_before: '2026-12-04T10:00:00Z' });
+    }),
+    mock.get(`${BASE}/channel-accounts`, () => HttpResponse.json(accountSamples.channel_accounts.body)),
+    mock.get(`${BASE}/publishing-controls`, () => HttpResponse.json({ ...samples.publishing_paused.body, tenant_paused: false, reason: null, publishing_mode: 'live' })),
+  );
+});
+
+/** The address's query, shown so a test can read it. */
+function Where() { return <output data-testid="where">{useLocation().search}</output>; }
+const where = () => screen.getByTestId('where').textContent;
+
+function show(path = '/marketing/publications') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        {children}<Where />
+        {/* Changes the address the way a filter does, without opening the selector. */}
+        <RouterLink to="/marketing/publications?state=FAILED">Only failed</RouterLink>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  return render(<Routes><Route path="/marketing/publications" element={<PublicationsList />} /></Routes>, { wrapper });
+}
+
+describe('PublicationsList', () => {
+  it('lists the newest page, each row with its Page name, status word and a link to the publication', async () => {
+    show();
+    const link = await screen.findByRole('link', { name: 'post-1 · version 3' });
+    expect(link.getAttribute('href')).toBe(`/marketing/publications/item/${row(1).publication_id}`);
+    expect(screen.getAllByText(ACCOUNTS.items[0].name).length).toBeGreaterThan(0);
+    expect(asked[0].searchParams.get('limit')).toBe('20');
+    expect(asked[0].searchParams.has('before')).toBe(false);
+  });
+
+  it('steps to the older page with next_before, and back to the newest', async () => {
+    show();
+    await screen.findByRole('link', { name: 'post-1 · version 3' });
+    fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+    await screen.findByRole('link', { name: 'post-3 · version 3' });
+    expect(asked.at(-1)?.searchParams.get('before')).toBe('2026-12-04T10:00:00Z');
+    // A blocked row says why, under its status word: the Monday demo's expired approval must read as blocked.
+    const results = within(screen.getByRole('region', { name: 'Publications' }));
+    expect(results.getByText('Blocked')).toBeTruthy();
+    expect(results.getByText('Blocked: the approval has expired. Nothing was sent to Meta. Get a new approval.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /previous page/i }));
+    await screen.findByRole('link', { name: 'post-1 · version 3' });
+  });
+
+  it('sends the filters from the address and keeps a valid one only', async () => {
+    show(`/marketing/publications?state=FAILED&account=${PAGE_ID}&post=post-1&junk=1`);
+    await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+    const u = asked[0];
+    expect(u.searchParams.get('state')).toBe('FAILED');
+    expect(u.searchParams.get('channel_account_id')).toBe(PAGE_ID);
+    expect(u.searchParams.get('creative_id')).toBe('post-1');
+  });
+
+  it('never sends a status the backend does not have', async () => {
+    show('/marketing/publications?state=DELETED');
+    await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+    expect(asked[0].searchParams.has('state')).toBe(false);
+  });
+
+  it('a filter that matches nothing says so and clears back to the full list', async () => {
+    show('/marketing/publications?state=CANCELLED');
+    await screen.findByText('No publications match');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
+    await screen.findByRole('link', { name: 'post-1 · version 3' });
+    expect(where()).toBe('');
+  });
+
+  it('a new filter starts again at the newest page, never asking with the old page cursor', async () => {
+    show();
+    await screen.findByRole('link', { name: 'post-1 · version 3' });
+    fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+    await screen.findByRole('link', { name: 'post-3 · version 3' });
+    fireEvent.click(screen.getByRole('link', { name: 'Only failed' }));
+    await waitFor(() => expect(asked.some((u) => u.searchParams.get('state') === 'FAILED')).toBe(true));
+    // The failed filter is asked for from its newest page only.
+    expect(asked.filter((u) => u.searchParams.get('state') === 'FAILED').map((u) => u.searchParams.get('before'))).toEqual([null]);
+  });
+
+  it('shows the pause control only to people who manage publishing', async () => {
+    canManage = false;
+    show();
+    await screen.findByRole('link', { name: 'post-1 · version 3' });
+    expect(screen.queryByRole('region', { name: 'Publishing controls' })).toBeNull();
+  });
+});

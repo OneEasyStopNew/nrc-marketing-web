@@ -1,5 +1,14 @@
 import type { Page, TestInfo } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { IN_DEVELOPMENT } from '../src/config/inDevelopment';
+
+/**
+ * The in-development flags as the e2e tests see them. The tests run in
+ * simulation, which shows every built feature (useInDevelopment in
+ * pages/shared/ui.tsx), so none is hidden there. Real builds still hide
+ * what config/inDevelopment.ts marks.
+ */
+export const IN_DEVELOPMENT_IN_SIM = Object.fromEntries(Object.keys(IN_DEVELOPMENT).map((k) => [k, false])) as Record<keyof typeof IN_DEVELOPMENT, boolean>;
 
 /**
  * Simulation sign-in: open a (deep) link while signed out, pick a fixture
@@ -16,11 +25,23 @@ export async function signInAt(page: Page, path: string, identity: string) {
   await settle(page);
 }
 
+/**
+ * Signs in again on the page the browser is on. Leaving the app (for the simulated Meta login)
+ * reloads it, and simulation tokens live in memory, so the Sign in page comes back first.
+ */
+export async function signInAgain(page: Page, identity: string) {
+  await page.getByRole('heading', { level: 1, name: 'Sign in' }).waitFor();
+  await page.locator('li button', { hasText: identityLabel(identity) }).click();
+  await page.getByRole('heading', { level: 1, name: 'Sign in' }).waitFor({ state: 'detached' });
+  await page.waitForURL((u) => !u.pathname.startsWith('/auth/callback'));
+  await settle(page);
+}
+
 const LABELS: Record<string, string> = {
   creator: 'Marketing creator', reviewer: 'Policy reviewer', admin: 'Marketing administrator',
   'no-access': 'No Marketing access', disabled: 'Disabled account', mfa: 'Two-step sign-in missing',
   'creator-no-studies': 'Creator, no studies set up', 'creator-closed': 'Creator, only closed studies',
-  publisher: 'Publisher', 'policy-admin': 'Policy administrator',
+  publisher: 'Publisher', 'policy-admin': 'Policy administrator', 'policy-approver': 'Policy owner (approver)',
 };
 const identityLabel = (id: string) => LABELS[id] ?? id;
 
@@ -39,6 +60,15 @@ export async function settle(page: Page) {
  * status changes) in screen-reader live regions (one on <body>, one per dialog); those are
  * not part of the page, so a plain getByText would match twice.
  */
+/**
+ * Opens the info icon with this name and gives back its tooltip, where short help now lives.
+ * A click (a tap on a phone) pins the Astryx InfoTip open on every screen, touch ones included.
+ */
+export async function infoTip(page: Page, name: string) {
+  await page.getByRole('button', { name, exact: true }).first().click();
+  return page.getByRole('tooltip');
+}
+
 export function seen(page: Page, text: string | RegExp, options?: { exact?: boolean }) {
   return page.getByText(text, options).and(page.locator(':not([data-astryx-live-region], [data-astryx-modal-live-region]):not([data-astryx-live-region] *, [data-astryx-modal-live-region] *)'));
 }
@@ -59,6 +89,11 @@ export async function openNav(page: Page) {
 export const navOf = (page: Page) => page.getByRole('navigation', { name: /^(Main|Navigation)$/ });
 
 /** Use the light theme unless a test sets another. */
+/** Shows the Simulation tools cards (hidden unless the tab was opened with ?simtools=1; lib/simTools). */
+export async function simTools(page: Page) {
+  await page.addInitScript(() => { try { sessionStorage.setItem('nrc.simTools', '1'); } catch { /* no storage here */ } });
+}
+
 export async function lightTheme(page: Page) {
   // try/catch: init scripts also run in opaque-origin frames, where storage access throws.
   await page.addInitScript(() => { try { if (!localStorage.getItem('theme')) localStorage.setItem('theme', 'light'); } catch { /* no storage here */ } });
@@ -111,6 +146,13 @@ export async function auditLayout(page: Page, testInfo: TestInfo, name: string):
       const b = boxes[i];
       if (b.width >= 24 && b.height >= 24) return;
       const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+      // A target scrolled out of its own scroll region (e.g. one column of a two-column page) is not
+      // on screen there, whatever sits at that point instead; it is judged once it is scrolled into view.
+      for (let a = t.parentElement; a; a = a.parentElement) {
+        if (getComputedStyle(a).overflowY === 'visible') continue;
+        const r = a.getBoundingClientRect();
+        if (cy < r.top || cy > r.bottom || cx < r.left || cx > r.right) return;
+      }
       // A target scrolled under a sticky footer or header cannot be hit there; it is judged once it is in view.
       const top = document.elementFromPoint(cx, cy);
       if (top && !t.contains(top) && !top.contains(t)) return;

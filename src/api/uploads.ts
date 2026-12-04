@@ -1,0 +1,80 @@
+import { http, requestWithMeta } from './http';
+import * as S from './schemas.gen';
+
+/**
+ * Picture uploads into the media library (NRC-18 on Firoz's NRC-3), per
+ * contracts/openapi.json:
+ *
+ *   GET  /assets/upload-limits          what this environment accepts
+ *   POST /assets/uploads                start: declare the file, get a one-time address
+ *   PUT  <upload.url>                   send the exact bytes (http.sendFile)
+ *   POST /assets/{id}/complete          say it was sent; inspection is queued
+ *   GET  /assets/uploads/{id}           follow it until READY or REJECTED
+ *   POST /assets/{id}/upload-url        a fresh address when the old one expired
+ *   GET  /assets/uploads                every upload of this organisation, with its status
+ *
+ * Only READY uploads become library files (GET /media). The upload address is
+ * secret and short-lived: it is used once and never stored or logged.
+ */
+
+export type Upload = S.UploadRead;
+export type UploadState = S.UploadState;
+export type UploadLimits = S.UploadLimits;
+export type UploadCreate = S.UploadCreate;
+export type IdentifiablePerson = S.IdentifiablePerson;
+export type AuthorizationStatus = S.AuthorizationStatus;
+
+/** Still moving by itself: waiting for the file, or being inspected. Worth following. */
+export const isUploadMoving = (state: UploadState): boolean => state === 'QUARANTINED' || state === 'SCANNING';
+
+/** The newest uploads shown under "Uploads in progress". READY ones are in the library instead. */
+const UPLOADS_PAGE = 20;
+
+const path = (assetId: string): string => encodeURIComponent(assetId);
+
+export const uploadsApi = {
+  limits: (signal?: AbortSignal): Promise<UploadLimits> => http.get('/assets/upload-limits', S.UploadLimits, { signal }),
+
+  /** Same Idempotency-Key and body on a retry returns the same upload, with a fresh address while it waits. */
+  start: async (body: UploadCreate, idempotencyKey: string): Promise<Upload> =>
+    (await requestWithMeta('POST', '/assets/uploads', S.UploadRead, { body, idempotencyKey })).data,
+
+  uploadUrl: (assetId: string): Promise<Upload> => http.post(`/assets/${path(assetId)}/upload-url`, S.UploadRead),
+
+  complete: (assetId: string): Promise<Upload> => http.post(`/assets/${path(assetId)}/complete`, S.UploadRead),
+
+  get: (assetId: string, signal?: AbortSignal): Promise<Upload> => http.get(`/assets/uploads/${path(assetId)}`, S.UploadRead, { signal }),
+
+  list: (signal?: AbortSignal): Promise<S.UploadPage> =>
+    http.get('/assets/uploads', S.UploadPage, { query: { limit: UPLOADS_PAGE }, signal }),
+};
+
+/** Query keys, tenant-scoped like the workspace lists so useWorkspaceMutation(…, ['uploads']) refreshes them. */
+export const uploadKeys = {
+  limits: (tenantId: string) => ['ws', tenantId, 'upload-limits'] as const,
+  list: (tenantId: string) => ['ws', tenantId, 'uploads'] as const,
+};
+
+/** Bytes as the limit is said on screen: whole megabytes. */
+const megabytes = (bytes: number): string => `${Math.floor(bytes / 1_048_576)} MB`;
+
+/** "PNG or JPEG" from the accepted types, for the file field's hint. */
+export const typeWords = (types: readonly string[]): string => {
+  const words = types.map((t) => (t.split('/')[1] ?? t).toUpperCase());
+  return words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}` : (words[0] ?? '');
+};
+
+/**
+ * Why this file cannot be uploaded here, or null. A helpful early check from
+ * the server's own limits; the server still inspects the real file.
+ */
+export function mediaFileProblem(file: { type: string; size: number }, limits: UploadLimits): string | null {
+  if (file.size === 0) return 'The file is empty.';
+  if (!limits.image_types.includes(file.type)) return `Choose a ${typeWords(limits.image_types)} image.`;
+  if (file.size > limits.image_max_bytes) return `The file is larger than ${megabytes(limits.image_max_bytes)}.`;
+  return null;
+}
+
+/** A release reference as the API accepts it: a record id, not the document. */
+export const RELEASE_REF = /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/;
+export const RELEASE_REF_MAX = 200;

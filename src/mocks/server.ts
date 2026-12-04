@@ -1,4 +1,6 @@
-import type { MockCreative, MockJob, MockValidationRun, MockWorkspace } from './types';
+import type { ApprovalRead } from '@/api/approvals';
+import type { PublicationRead, PublishingControlsRead } from '@/api/publications';
+import type { MockAiFix, MockClientCheck, MockClientMedia, MockClientPost, MockCreative, MockJob, MockTextSet, MockValidationRun, MockWorkspace } from './types';
 
 /**
  * In-memory state of the pretend authorization server and API, shared by the
@@ -14,7 +16,7 @@ const WORKSPACE_KEY = 'nrc.sim.workspace';
 const JOBS_KEY = 'nrc.sim.jobs';
 
 export const mockServer = {
-  /** Issued access token → dummy user id. */
+  /** Issued access token â†’ dummy user id. */
   tokens: new Map<string, string>(),
   /** False after "End session": the next refresh is refused. */
   refreshAllowed: true,
@@ -24,8 +26,16 @@ export const mockServer = {
   nextValidationFailure: null as null | 'timeout' | 'extraction',
   /** Set by the simulation tools: how the next image requests are answered, one entry per request. */
   nextImageLinks: [] as ('expired' | 'unavailable' | 'other-organisation')[],
-  /** Create requests already handled: `${tenant}:${Idempotency-Key}` → payload and the draft it made. */
+  /** Create requests already handled: `${tenant}:${Idempotency-Key}` â†’ payload and the draft it made. */
   idempotency: new Map<string, { payload: string; id: string }>(),
+  /** Post review decisions (NRC-12) by `${tenant}:${creative}`, oldest first; each keeps its Idempotency-Key and payload so a retry replays it. */
+  decisions: new Map<string, { key: string; payload: string; approval: ApprovalRead }[]>(),
+  /** Approvals seeded from PUBLISH_SIM, so each is made once per tenant and post. */
+  seededApprovals: new Set<string>(),
+  /** Publications (NRC-14) by tenant, newest first; each keeps the Idempotency-Key and payload that made it so a retry replays it. */
+  publications: new Map<string, { key: string | null; payload: string | null; pub: PublicationRead }[]>(),
+  /** The tenant's publishing pause by tenant. */
+  publishingPause: new Map<string, Pick<PublishingControlsRead, 'tenant_paused' | 'reason' | 'changed_by' | 'changed_at'>>(),
 
   issueToken(userId: string): string {
     const token = `sim.${crypto.randomUUID()}`;
@@ -69,6 +79,21 @@ export const mockServer = {
     try { sessionStorage.setItem(RUNS_KEY, JSON.stringify([...runs.values()])); } catch { /* storage blocked */ }
   },
 
+  /** One-click text checks by id (NRC-7 text sets), kept across reloads like runs. */
+  textSets(): Map<string, MockTextSet> {
+    if (!textSets) {
+      let stored: MockTextSet[] | null = null;
+      // Written only by saveTextSets() in this tab (simulation, development only).
+      try { stored = JSON.parse(sessionStorage.getItem(TEXT_SETS_KEY) ?? 'null') as MockTextSet[] | null; } catch { /* start empty */ }
+      textSets = new Map((stored ?? []).map((t) => [t.text_set_id, t]));
+    }
+    return textSets;
+  },
+  saveTextSets(): void {
+    if (!textSets) return;
+    try { sessionStorage.setItem(TEXT_SETS_KEY, JSON.stringify([...textSets.values()])); } catch { /* storage blocked */ }
+  },
+
   /** Generation jobs by id, kept across reloads so a reload follows the same job. */
   jobs(): Map<string, MockJob> {
     if (!jobs) {
@@ -83,7 +108,38 @@ export const mockServer = {
     if (!jobs) return;
     try { sessionStorage.setItem(JOBS_KEY, JSON.stringify([...jobs.values()])); } catch { /* storage blocked */ }
   },
+
+  /** Client posts, their uploaded files and their checks (NRC-41), kept across reloads. */
+  client(): ClientStore {
+    if (!client) {
+      let stored: SavedClientStore | null = null;
+      // Written only by saveClient() in this tab (simulation, development only).
+      try { stored = JSON.parse(sessionStorage.getItem(CLIENT_KEY) ?? 'null') as SavedClientStore | null; } catch { /* start empty */ }
+      client = {
+        posts: new Map((stored?.posts ?? []).map((p) => [p.id, p])),
+        media: new Map((stored?.media ?? []).map((m) => [m.asset_id, m])),
+        checks: new Map((stored?.checks ?? []).map((c) => [c.final.check_id, c])),
+        fixes: new Map((stored?.fixes ?? []).map((x) => [x.fix_id, x])),
+      };
+    }
+    return client;
+  },
+  saveClient(): void {
+    if (!client) return;
+    const saved: SavedClientStore = { posts: [...client.posts.values()], media: [...client.media.values()], checks: [...client.checks.values()], fixes: [...client.fixes.values()] };
+    try { sessionStorage.setItem(CLIENT_KEY, JSON.stringify(saved)); } catch { /* storage blocked */ }
+  },
 };
+
+const CLIENT_KEY = 'nrc.sim.client-posts';
+interface ClientStore {
+  posts: Map<string, MockClientPost>;
+  media: Map<string, MockClientMedia>;
+  checks: Map<string, MockClientCheck>;
+  fixes: Map<string, MockAiFix>;
+}
+interface SavedClientStore { posts: MockClientPost[]; media: MockClientMedia[]; checks: MockClientCheck[]; fixes?: MockAiFix[] }
+let client: ClientStore | null = null;
 
 /** Media, rules, approvals, accounts, publications and team per tenant, seeded from data.ts. */
 export function workspaceFor(tenantId: string, seed: Record<string, MockWorkspace>): MockWorkspace {
@@ -104,3 +160,5 @@ let workspaces: Record<string, MockWorkspace> | null = null;
 let creatives: Map<string, MockCreative> | null = null;
 let runs: Map<string, MockValidationRun> | null = null;
 let jobs: Map<string, MockJob> | null = null;
+let textSets: Map<string, MockTextSet> | null = null;
+const TEXT_SETS_KEY = 'nrc.sim.text-sets';

@@ -1,4 +1,9 @@
-import { useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, type ComponentProps, type ReactElement } from 'react';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
+import { DateInput } from '@astryxdesign/core/DateInput';
+import { Pagination } from '@astryxdesign/core/Pagination';
+import { Selector } from '@/components/ui/Selector';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { Link as AxLink } from '@astryxdesign/core/Link';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { Heading, Text } from '@astryxdesign/core/Text';
@@ -8,16 +13,19 @@ import { Divider } from '@astryxdesign/core/Divider';
 import { HStack, VStack, StackItem } from '@astryxdesign/core/Layout';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useSession } from '@/auth/AuthProvider';
-import { creativesApi, latestValidation, type BriefText, type Creative, type CreativeVersionPage } from '@/api/creatives';
+import { creativesApi, type BriefText, type Creative, type CreativeVersionPage } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
 import { isInProgress, unassessedMandatory } from '@/api/validations';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card, CardBody, CardFoot, CardHead } from '@/components/ui/Card';
+import { Card, CardBody } from '@/components/ui/Card';
 import { Alert, SkeletonRows } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { diffWords, isUnchanged } from '@/lib/diff';
+import { FIELD_NAME, useTextFindings, type FieldFindings, type FixField } from './flagged';
 import { fmtDateTime } from '@/lib/utils';
+import { Icon } from '@/components/ui/Icon';
+import { versionPage, type VersionFilter, type VersionFilterMode, VERSIONS_PER_PAGE } from './versionList';
 import { knownRuns } from '@/pages/validation/knownRuns';
 import { useValidationRun } from '@/pages/validation/useValidation';
 
@@ -25,10 +33,21 @@ type Version = CreativeVersionPage['items'][number];
 
 /* ---------- Version timeline (NRC-22) ---------- */
 
+type ISODate = NonNullable<ComponentProps<typeof DateInput>['value']>;
+
+const FILTER_TYPES: { value: VersionFilterMode; label: string }[] = [
+  { value: 'search', label: 'Search' },
+  { value: 'date', label: 'Date saved' },
+  { value: 'order', label: 'Order' },
+];
+/** Pages of the history loaded at most (50 a page): far more versions than one draft gets. */
+const MAX_PAGES = 20;
+
 /**
- * Every saved version, newest first, with who saved it and what validation
- * said about that exact version. Versions are never changed: "Use this text"
- * copies an older text into the editor, and saving it makes a new version.
+ * Every saved version with who saved it and what validation said about that exact version.
+ * Versions are never changed: "Use this text" copies an older text into the editor, and saving
+ * it makes a new version. Folded by default to the latest version (3 Dec 2026); opened, it shows
+ * 5 a page with one filter box whose kind is chosen beside it: search, the day saved, or the order.
  */
 export function VersionHistory({ creative, current, onRestore, readOnly }: {
   creative: Creative;
@@ -40,53 +59,107 @@ export function VersionHistory({ creative, current, onRestore, readOnly }: {
   const { context } = useSession();
   const q = useInfiniteQuery({
     queryKey: ['creative-versions', context.tenant.tenant_id, creative.id, creative.version],
-    queryFn: ({ pageParam, signal }) => creativesApi.versions(creative.id, { cursor: pageParam, limit: 10, signal }),
+    queryFn: ({ pageParam, signal }) => creativesApi.versions(creative.id, { cursor: pageParam, limit: 50, signal }),
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
+  // The API has no search, day or order of its own yet: the whole history is loaded, then filtered here.
+  const loaded = q.data?.pages.length ?? 0;
+  useEffect(() => {
+    if (q.hasNextPage && !q.isFetchingNextPage && loaded < MAX_PAGES) void q.fetchNextPage();
+  }, [q.hasNextPage, q.isFetchingNextPage, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   const [compare, setCompare] = useState<Version | null>(null);
-  const versions = q.data?.pages.flatMap((p) => p.items) ?? [];
+  const versions = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
+  const [filter, setFilter] = useState<VersionFilter>({ mode: 'search', query: '', date: undefined, order: 'newest' });
+  const [page, setPage] = useState(1);
+  const change = (patch: Partial<VersionFilter>) => { setFilter((f) => ({ ...f, ...patch })); setPage(1); };
+  const view = versionPage(versions, filter, page);
+  const filtered = (filter.mode === 'search' && !!filter.query.trim()) || (filter.mode === 'date' && !!filter.date);
+
+  const trigger = (
+    <HStack gap={2} vAlign="center" wrap="wrap">
+      <Icon name="clock" size={20} color="secondary" />
+      <Heading level={3}>Versions</Heading>
+      <Text type="body" color="secondary">Latest: Version {creative.version}</Text>
+      <Badge variant="brand">Current</Badge>
+      <ValidationOf creative={creative} version={creative.version} />
+    </HStack>
+  );
+
+  const box = filter.mode === 'search'
+    ? <TextInput label="Search versions" isLabelHidden type="search" placeholder="Version 3" value={filter.query} hasClear width="100%"
+        startIcon={<Icon name="search" />} onChange={(v) => change({ query: v })} />
+    : filter.mode === 'date'
+      ? <DateInput label="Day saved" isLabelHidden value={filter.date as ISODate | undefined} hasClear width="100%" presentation="adaptive-bottom-sheet"
+          onChange={(v) => change({ date: v ?? undefined })} />
+      : <Selector label="Order" isLabelHidden width="100%" value={filter.order}
+          options={[{ value: 'newest', label: 'Newest first' }, { value: 'oldest', label: 'Oldest first' }]}
+          onChange={(v) => change({ order: v === 'oldest' ? 'oldest' : 'newest' })} />;
 
   return (
     <Card>
-      <CardHead title="Versions" icon="clock" />
-      {q.isPending ? (
-        <CardBody><SkeletonRows rows={3} /></CardBody>
-      ) : q.isError ? (
-        <CardBody>
-          {isApiError(q.error) && q.error.kind === 'not_implemented'
-            ? <Text type="body" color="secondary">Version history is not available yet.</Text>
-            : <Alert tone="blocked" title="Versions could not be loaded" action={<Button size="sm" variant="secondary" icon="refresh" onClick={() => void q.refetch()}>Try again</Button>} />}
-        </CardBody>
-      ) : (
-        <>
-          <List hasDividers aria-label="Saved versions, newest first">
-            {versions.map((v) => (
-              <ListItem key={v.version} align="start"
-                label={(
-                  <HStack gap={2} vAlign="center" wrap="wrap">
-                    <Text type="body" weight="semibold">Version {v.version}</Text>
-                    {v.version === creative.version && <Badge variant="brand">Current</Badge>}
-                    {v.version === 1 && <Badge>First brief</Badge>}
-                  </HStack>
-                )}
-                description={(
-                  <VStack gap={1} hAlign="start">
-                    <Text type="supporting" color="secondary">Saved {fmtDateTime(v.created_at)} by {v.created_by_name ?? v.created_by}</Text>
-                    <Button size="sm" variant="ghost" icon="eye" onClick={() => setCompare(v)}
-                      aria-label={`Compare version ${v.version} with the text now`}>Compare with now</Button>
-                  </VStack>
-                )}
-                endContent={<ValidationOf creative={creative} version={v.version} />} />
-            ))}
-          </List>
-          {q.hasNextPage && (
-            <CardFoot>
-              <Button size="sm" variant="secondary" loading={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>Show older versions</Button>
-            </CardFoot>
+      <CardBody>
+        <Collapsible trigger={trigger} defaultIsOpen={false}>
+          {q.isPending ? (
+            <SkeletonRows rows={3} />
+          ) : q.isError ? (
+            isApiError(q.error) && q.error.kind === 'not_implemented'
+              ? <Text type="body" color="secondary">Version history is not available yet.</Text>
+              : <Alert tone="blocked" title="Versions could not be loaded" action={<Button size="sm" variant="secondary" icon="refresh" onClick={() => void q.refetch()}>Try again</Button>} />
+          ) : (
+            <VStack gap={3} paddingBlockStart={3}>
+              <HStack gap={2} vAlign="end" data-tour="version-filter">
+                <VStack width={140}>
+                  <Selector label="Filter by" isLabelHidden width="100%" value={filter.mode} options={FILTER_TYPES}
+                    onChange={(v) => change({ mode: (v as VersionFilterMode | null) ?? 'search' })} />
+                </VStack>
+                <StackItem size="fill">{box}</StackItem>
+              </HStack>
+              {view.items.length === 0 ? (
+                <VStack gap={2} hAlign="start">
+                  <Text type="body" color="secondary">
+                    {filter.mode === 'date' ? 'No version was saved on that day.' : 'No version matches this search.'}
+                  </Text>
+                  <Button size="sm" variant="secondary" onClick={() => change({ query: '', date: undefined })}>Clear the filter</Button>
+                </VStack>
+              ) : (
+                <List hasDividers aria-label={`Saved versions, ${filter.mode === 'order' && filter.order === 'oldest' ? 'oldest' : 'newest'} first`}>
+                  {view.items.map((v) => (
+                    <ListItem key={v.version} align="start"
+                      label={(
+                        <HStack gap={2} vAlign="center" wrap="wrap">
+                          <Text type="body" weight="semibold">Version {v.version}</Text>
+                          {v.version === creative.version && <Badge variant="brand">Current</Badge>}
+                          {v.version === 1 && <Badge>First brief</Badge>}
+                        </HStack>
+                      )}
+                      description={(
+                        <VStack gap={1} hAlign="start">
+                          <Text type="supporting" color="secondary">Saved {fmtDateTime(v.created_at)} by {v.created_by_name ?? v.created_by}</Text>
+                          <Button size="sm" variant="ghost" icon="eye" onClick={() => setCompare(v)}
+                            aria-label={`Compare version ${v.version} with the text now`}>Compare with now</Button>
+                        </VStack>
+                      )}
+                      endContent={<ValidationOf creative={creative} version={v.version} />} />
+                  ))}
+                </List>
+              )}
+              {view.total > 0 && (
+                <VStack gap={2} hAlign="center">
+                  {view.total > VERSIONS_PER_PAGE && (
+                    <Pagination page={view.page} onChange={setPage} totalItems={view.total} pageSize={VERSIONS_PER_PAGE}
+                      size="sm" variant="pages" label="Pages of versions" />
+                  )}
+                  <Text type="supporting" color="secondary" hasTabularNumbers>
+                    {`${(view.page - 1) * VERSIONS_PER_PAGE + 1}–${(view.page - 1) * VERSIONS_PER_PAGE + view.items.length} of ${view.total} ${filtered ? 'matching ' : ''}${view.total === 1 ? 'version' : 'versions'}`}
+                    {q.hasNextPage && ' · loading older versions…'}
+                  </Text>
+                </VStack>
+              )}
+            </VStack>
           )}
-        </>
-      )}
+        </Collapsible>
+      </CardBody>
       {compare && (
         <CompareDialog version={compare} current={current} readOnly={readOnly}
           onClose={() => setCompare(null)}
@@ -125,8 +198,8 @@ function CompareDialog({ version, current, readOnly, onClose, onRestore }: {
   onClose: () => void;
   onRestore: () => void;
 }) {
-  const old: BriefText = { prompt: version.current_prompt, caption: version.caption ?? '' };
-  const same = old.prompt === current.prompt && old.caption === current.caption;
+  const old: BriefText = { prompt: version.current_prompt, caption: version.caption ?? '', imageText: version.image_text ?? '' };
+  const same = old.prompt === current.prompt && old.caption === current.caption && old.imageText === current.imageText;
   return (
     <Modal open onClose={onClose} size="xl" icon="eye" title={`Version ${version.version} compared with the text now`}
       footer={(
@@ -144,6 +217,7 @@ function CompareDialog({ version, current, readOnly, onClose, onRestore }: {
         </Text>
         <DiffBlock label="Brief" before={old.prompt} after={current.prompt} />
         <DiffBlock label="Caption" before={old.caption} after={current.caption} />
+        {(old.imageText || current.imageText) && <DiffBlock label="Text on the image" before={old.imageText} after={current.imageText} />}
         {!readOnly && !same && (
           <Text type="supporting" color="secondary">Using an older text puts it in the editor. It saves as a new version; version {version.version} itself stays as it was.</Text>
         )}
@@ -152,7 +226,8 @@ function CompareDialog({ version, current, readOnly, onClose, onRestore }: {
   );
 }
 
-function DiffBlock({ label, before, after }: { label: string; before: string; after: string }) {
+/** Word differences between two texts, under a heading. */
+export function DiffBlock({ label, before, after }: { label: string; before: string; after: string }): ReactElement {
   const parts = useMemo(() => diffWords(before, after), [before, after]);
   return (
     <section aria-label={`${label} differences`}><VStack gap={2}>
@@ -174,58 +249,77 @@ function DiffBlock({ label, before, after }: { label: string; before: string; af
 
 /* ---------- Findings to fix ---------- */
 
+/** Where an applied suggestion goes: the brief, the caption or the words on the image. */
+export type { FixField } from './flagged';
+
 /**
- * The findings from the latest validation, beside the editor, so a creator can
- * fix them in place. They describe the version that was checked; after an
- * edit they are a to-do list, not a result.
+ * "To fix from the last validation", beside the editor: what the last brief check and
+ * the last caption check found, in one group each, because one click checks both
+ * (NRC-7). Each fix with exact replacement words can be used on its own, one after
+ * another: it finds its words in the text as it is now, so using one never hides the
+ * others. A fix whose words are no longer there says so.
  */
-export function FindingsToFix({ creative, editing }: { creative: Creative; editing: boolean }): ReactElement | null {
-  const { context } = useSession();
-  const latest = latestValidation(creative);
-  if (latest) {
-    if (isInProgress(latest.state) || latest.state === 'FAILED' || latest.state === 'CANCELLED' || latest.outcome === 'PASS') return null;
-    return <FindingsToFixList creative={creative} runId={latest.validation_run_id} editing={editing} />;
-  }
-  // The API does not list this draft's runs: use the newest text check started in this tab.
-  const known = knownRuns(context.tenant.tenant_id, creative.id).find((r) => r.kind !== 'image');
-  return known ? <FindingsToFixList creative={creative} runId={known.id} editing={editing} /> : null;
+/**
+ * What the last validation found that cannot be fixed in the box itself ("Fix in place A",
+ * 3 Dec 2026): findings that point at no words, and mandatory rules that could not be checked.
+ * Findings that point at words are marked in the box and fixed there (TextFlags), so they are
+ * not repeated here; once their words are gone they are gone from here too.
+ */
+export function FindingsToFix({ creative }: {
+  creative: Creative;
+  /** The text in the boxes now, saved or not. Kept for callers; the list no longer needs it. */
+  current?: Record<FixField, string>;
+}): ReactElement | null {
+  const found = useTextFindings(creative);
+  const groups = (['prompt', 'imageText', 'caption'] as const).map((f) => found[f]);
+  const shown = groups.filter((g) => g.query.isError
+    || (g.run && (unplaced(g).length > 0 || unassessedMandatory(g.run).length > 0)));
+  if (!shown.length) return null;
+  return (
+    <section aria-label="Findings to fix"><VStack gap={3}><Divider />
+      <Text type="body" weight="semibold">To fix from the last validation</Text>
+      {shown.map((g) => <FixGroup key={g.field} group={g} creative={creative} />)}
+    </VStack></section>
+  );
 }
 
-function FindingsToFixList({ creative, runId, editing }: { creative: Creative; runId: string; editing: boolean }) {
-  const q = useValidationRun(runId);
-  const run = q.data;
+/** The findings of a field's last check that point at no words, so they have no mark in the box. */
+const unplaced = (g: FieldFindings) => (g.run?.findings ?? []).filter((f) => !g.flags.some((x) => x.finding === f));
+
+const FIELD_WORD: Record<FixField, string> = { prompt: 'Brief', caption: 'Caption', imageText: 'Text on the image' };
+
+function FixGroup({ group, creative }: {
+  group: FieldFindings;
+  creative: Creative;
+}): ReactElement {
+  const { run, query, field } = group;
   // A run that can't be read must not look like "nothing to fix" (e.g. a response that fails the contract).
-  if (q.isError) {
+  if (query.isError || !run) {
     return (
-      <section aria-label="Findings to fix"><VStack gap={2}><Divider />
-        <Alert tone="blocked" title="The findings to fix could not be loaded"
-          action={<Button size="sm" variant="secondary" icon="refresh" onClick={() => void q.refetch()}>Try again</Button>}>
-          The last validation may still have findings for this draft. Try again before you rely on this list.
-        </Alert>
-      </VStack></section>
+      <Alert tone="blocked" title="The findings to fix could not be loaded"
+        action={<Button size="sm" variant="secondary" icon="refresh" onClick={() => void query.refetch()}>Try again</Button>}>
+        The last {FIELD_NAME[field]} check may still have findings for this draft. Try again before you rely on this list.
+      </Alert>
     );
   }
-  if (!run || isInProgress(run.state) || run.state === 'FAILED' || run.state === 'CANCELLED') return null;
   const unassessed = unassessedMandatory(run);
-  if (!run.findings.length && !unassessed.length) return null;
-  const older = editing || run.creative_version !== creative.version;
+  const older = run.creative_version !== creative.version;
   return (
-    <section aria-label="Findings to fix"><VStack gap={2}><Divider />
+    <VStack gap={1}>
       <HStack gap={2} vAlign="center" wrap="wrap">
-        <Text type="body" weight="semibold">To fix from the last validation</Text>
-        <Text type="supporting" color="secondary">version {run.creative_version}</Text>
+        <Text type="body" weight="semibold">{FIELD_WORD[field]}</Text>
+        <Text type="supporting" color="secondary">checked in version {run.creative_version}</Text>
         <StackItem size="fill">{null}</StackItem>
-        <AxLink href={`/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(runId)}`}>Evidence</AxLink>
+        <AxLink href={`/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(run.validation_run_id)}`}>Evidence</AxLink>
       </HStack>
-      {older && <Text type="body" color="secondary">These are for version {run.creative_version}. After your changes, validate again to see what is still open.</Text>}
+      {older && <Text type="supporting" color="secondary">These are for version {run.creative_version}. After your changes, validate again to see what is still open.</Text>}
       <List listStyle="disc" density="compact">
         {unassessed.map((r) => <ListItem key={r.rule_id} label={r.reason ?? `${r.rule_id} could not be assessed.`} />)}
-        {run.findings.map((f, i) => (
-          <ListItem key={i}
-            label={<>{f.offending_excerpt && <><q>{f.offending_excerpt}</q>: </>}{f.explanation}</>}
-            description={f.suggested_correction ? `Suggested: ${f.suggested_correction}` : undefined} />
+        {unplaced(group).map((f, i) => (
+          <ListItem key={i} label={f.explanation}
+            description={f.suggested_correction ? <Text type="supporting" color="secondary">Suggested: {f.suggested_correction}</Text> : undefined} />
         ))}
       </List>
-    </VStack></section>
+    </VStack>
   );
 }

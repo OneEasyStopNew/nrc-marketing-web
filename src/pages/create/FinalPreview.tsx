@@ -8,7 +8,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { useAuth, useSession } from '@/auth/AuthProvider';
+import { useSession } from '@/auth/AuthProvider';
 import { assetDenied, assetKeys, assetsApi, manifestForDownload, useAsset, useDraftExport } from '@/api/assets';
 import { creativesApi, latestValidation } from '@/api/creatives';
 import { http } from '@/api/http';
@@ -22,9 +22,9 @@ import { useToast } from '@/components/ui/Toast';
 import { AssetProvenance } from '@/components/media/GeneratedImagePreview';
 import { imageAltForBrief } from '@/components/media/imageAlt';
 import { runImageSimulation } from './imageSimulation';
-import { SIMULATION_BUILD } from '@/config/env';
 import { saveFile } from '@/lib/download';
 import { fmtDateTime } from '@/lib/utils';
+import { useSimTools } from '@/pages/shared/ui';
 import { knownRuns } from '@/pages/validation/knownRuns';
 import { useValidationRun } from '@/pages/validation/useValidation';
 import { formatLabel, languageLabel, PostPreview } from './parts';
@@ -41,7 +41,7 @@ const SIM_ACK = z.object({ ok: z.literal(true) });
 export default function FinalPreview(): ReactElement {
   const { creativeId = '' } = useParams();
   const { context } = useSession();
-  const { mode } = useAuth();
+  const simTools = useSimTools();
   const qc = useQueryClient();
   const { toast } = useToast();
   const q = useQuery({
@@ -209,7 +209,7 @@ export default function FinalPreview(): ReactElement {
             </Card>
           )}
 
-          {SIMULATION_BUILD && mode === 'simulation' && assetId && (
+          {simTools && assetId && (
             <Card>
               <CardHead title="Simulation tools" icon="warn" />
               <CardBody>

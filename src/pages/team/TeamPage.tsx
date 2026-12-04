@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList';
-import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
+import { Table, pixel, proportional, useTableSortable, type TableColumn } from '@astryxdesign/core/Table';
+import { Selector } from '@/components/ui/Selector';
 import { Text } from '@astryxdesign/core/Text';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
@@ -12,16 +13,21 @@ import { fieldMessagesOf, isApiError } from '@/api/errors';
 import { workspaceApi, type Member } from '@/api/workspace';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { InfoTip } from '@/components/ui/InfoTip';
+import { TERMS } from '@/config/help';
 import { Icon } from '@/components/ui/Icon';
-import { EmptyState, PageHeader, Tabs } from '@/components/ui/Misc';
+import { EmptyState, ListPager, PageHeader, Tabs } from '@/components/ui/Misc';
+import { ListFilters, useListSearch } from '@/components/ui/ListFilters';
+import { useUrlList, type SortEntry } from '@/lib/listState';
 import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
 import { useMembers, useWorkspaceMutation } from '@/pages/shared/queries';
-import { IN_DEVELOPMENT } from '@/config/inDevelopment';
-import { InDevelopment, QueryState, ROLE_LABEL, useIsSimulation } from '@/pages/shared/ui';
+import { InDevelopment, QueryState, ROLE_LABEL, useInDevelopment } from '@/pages/shared/ui';
 
-type Role = Member['roles'][number];
-type Filter = 'ACTIVE' | 'INVITED' | 'SUSPENDED';
+import {
+  isRole, isTeamStatus, teamCounts, teamPage, TEAM_DEFAULT_SORT, TEAM_FILTER_KEYS, TEAM_ROLES, TEAM_SORTS,
+  type Role, type TeamSort, type TeamStatus,
+} from './teamList';
 
 const ROLES: { value: Role; description: string }[] = [
   { value: 'creator', description: 'Writes posts, validates them and generates images.' },
@@ -43,20 +49,26 @@ const STATUS_BADGE: Record<Member['status'], { label: string; tone: 'done' | 'wa
  * manages roles inside the tenant.
  */
 export default function TeamPage(): ReactElement {
+  const teamInDev = useInDevelopment('team');
   // Not fetched while team management is in development: the backend has no /members yet.
-  const members = useMembers(!IN_DEVELOPMENT.team);
-  const [filter, setFilter] = useState<Filter>('ACTIVE');
-  const [search, setSearch] = useState('');
+  const members = useMembers(!teamInDev);
+  // The tab, role, sort and page live in the address; the typed search stays on the page.
+  const list = useUrlList({ filters: TEAM_FILTER_KEYS, sorts: TEAM_SORTS, defaultSort: TEAM_DEFAULT_SORT });
+  const { setPage, setSort, setFilters } = list;
+  const filter: TeamStatus = isTeamStatus(list.filters.status) ? list.filters.status : 'ACTIVE';
+  const role = isRole(list.filters.role) ? list.filters.role : undefined;
+  const { search, setSearch, settled } = useListSearch(setPage);
   const [dialog, setDialog] = useState<Member | 'new' | null>(null);
   const all = useMemo(() => members.data ?? [], [members.data]);
-  const count = (s: Filter) => all.filter((m) => m.status === s).length;
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return all.filter((m) => m.status === filter && (!q || `${m.name} ${m.email}`.toLowerCase().includes(q)));
-  }, [all, filter, search]);
+  const counts = useMemo(() => teamCounts(all, { role, search: settled }), [all, role, settled]);
+  const page = useMemo(() => teamPage(all, { status: filter, role, search: settled, sort: list.sort, page: list.page, pageSize: list.pageSize }),
+    [all, filter, role, settled, list.sort, list.page, list.pageSize]);
+  const sortPlugin = useTableSortable<Member>({ sort: [list.sort], onSortChange: (st) => setSort(asTeamSort(st[0])), allowUnsortedState: false });
+  const plugins = useMemo(() => ({ sort: sortPlugin }), [sortPlugin]);
+  const filtered = !!role || !!search;
 
   // Team management is in no ticket yet (config/inDevelopment.ts).
-  if (IN_DEVELOPMENT.team) {
+  if (teamInDev) {
     return (
       <VStack gap={8}>
         <PageHeader title="Team" description="Who works in Marketing for this organisation, and what each person may do." />
@@ -68,21 +80,30 @@ export default function TeamPage(): ReactElement {
   return (
     <VStack gap={8}>
       <PageHeader title="Team" description="Who works in Marketing for this organisation, and what each person may do."
-        actions={<Button variant="primary" icon="plus" onClick={() => setDialog('new')}>Invite someone</Button>} />
+        actions={<Button variant="primary" icon="plus" data-tour="invite-person" tip="Add a person and choose their roles. They get an email with a sign-in link." onClick={() => setDialog('new')}>Invite someone</Button>} />
       <VStack gap={4}>
-        <Tabs<Filter> value={filter} onChange={setFilter} tabs={[
-          { id: 'ACTIVE', label: 'Active', count: count('ACTIVE') },
-          { id: 'INVITED', label: 'Invited', count: count('INVITED') },
-          { id: 'SUSPENDED', label: 'Suspended', count: count('SUSPENDED') },
+        <Tabs<TeamStatus> data-tour="team-tabs" value={filter} onChange={(v) => setFilters({ status: v === 'ACTIVE' ? undefined : v })} tabs={[
+          { id: 'ACTIVE', label: 'Active', count: counts.ACTIVE },
+          { id: 'INVITED', label: 'Invited', count: counts.INVITED },
+          { id: 'SUSPENDED', label: 'Suspended', count: counts.SUSPENDED },
         ]} />
-        <VStack width={320} maxWidth="100%">
-          <TextInput label="Search people" isLabelHidden type="search" placeholder="Search by name or email" value={search} onChange={setSearch} hasClear
-            startIcon={<Icon name="search" />} />
-        </VStack>
+        <ListFilters data-tour="team-search" active={role ? 1 : 0}
+          onClear={filtered ? () => { setSearch(''); setFilters({ role: undefined }); } : undefined}
+          search={<TextInput label="Search people" type="search" placeholder="Name or email" value={search} onChange={setSearch} hasClear
+            startIcon={<Icon name="search" />} />}>
+          <Selector label="Role" width="100%" value={role ?? null} hasClear placeholder="Any role"
+            onChange={(v) => setFilters({ role: isRole(v ?? undefined) ? (v ?? undefined) : undefined })}
+            options={TEAM_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} />
+        </ListFilters>
         <QueryState query={members} what="the team">
-          {() => rows.length
-            ? <Table<Member> data={rows} columns={columns((m) => setDialog(m))} idKey="user_id" density="balanced" dividers="rows" hasHover />
-            : <EmptyState icon="users" title="Nobody here" description={search ? 'Try another search.' : undefined} />}
+          {() => page.items.length
+            ? (
+              <VStack gap={4}>
+                <Table<Member> data-tour="team-list" data={page.items} columns={columns((m) => setDialog(m))} idKey="user_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
+                <ListPager page={page.page} pageSize={page.page_size} total={page.total} what="people" onPage={setPage} onPageSize={list.setPageSize} />
+              </VStack>
+            )
+            : <EmptyState icon="users" data-tour="team-list" title="Nobody here" description={filtered ? 'Try another search or role.' : undefined} />}
         </QueryState>
       </VStack>
       {dialog && <MemberDialog member={dialog === 'new' ? null : dialog} onClose={() => setDialog(null)} />}
@@ -90,10 +111,13 @@ export default function TeamPage(): ReactElement {
   );
 }
 
+const asTeamSort = (e: { sortKey: string; direction: SortEntry['direction'] } | undefined): SortEntry<TeamSort> | undefined =>
+  e && (TEAM_SORTS as readonly string[]).includes(e.sortKey) ? { sortKey: e.sortKey as TeamSort, direction: e.direction } : undefined;
+
 function columns(onEdit: (m: Member) => void): TableColumn<Member>[] {
   return [
     {
-      key: 'name', header: 'Person', width: proportional(2, { minWidth: 220 }),
+      key: 'name', header: 'Person', width: proportional(2, { minWidth: 220 }), sortable: true,
       renderCell: (m) => (
         <HStack gap={3} vAlign="center">
           <Avatar name={m.name} size="sm" />
@@ -105,15 +129,15 @@ function columns(onEdit: (m: Member) => void): TableColumn<Member>[] {
       ),
     },
     {
-      key: 'roles', header: 'Roles', width: proportional(2, { minWidth: 200 }),
+      key: 'roles', header: <HStack gap={1} vAlign="center">Roles<InfoTip text={TERMS.team.roles.meaning} label={`What "Roles" means`} /></HStack>, width: proportional(2, { minWidth: 200 }),
       renderCell: (m) => <HStack gap={1} wrap="wrap">{m.roles.map((r) => <Badge key={r} variant={r === 'admin' ? 'brand' : 'neutral'}>{ROLE_LABEL[r]}</Badge>)}</HStack>,
     },
     { key: 'status', header: 'Status', width: pixel(110), renderCell: (m) => <Badge variant={STATUS_BADGE[m.status].tone}>{STATUS_BADGE[m.status].label}</Badge> },
-    { key: 'mfa', header: 'Two-step sign-in', width: pixel(140), renderCell: (m) => <Text type="body" color={m.mfa ? 'primary' : 'secondary'}>{m.mfa ? 'On' : 'Off'}</Text> },
-    { key: 'last_active_at', header: 'Last active', width: pixel(120), renderCell: (m) => (m.last_active_at ? <Timestamp value={m.last_active_at} format="relative" type="supporting" color="secondary" /> : <Text type="supporting" color="secondary">Never</Text>) },
+    { key: 'mfa', header: <HStack gap={1} vAlign="center">Two-step sign-in<InfoTip text={TERMS.team.twoStep.meaning} label={`What "Two-step sign-in" means`} /></HStack>, width: pixel(140), renderCell: (m) => <Text type="body" color={m.mfa ? 'primary' : 'secondary'}>{m.mfa ? 'On' : 'Off'}</Text> },
+    { key: 'last_active_at', header: 'Last active', width: pixel(130), sortable: true, renderCell: (m) => (m.last_active_at ? <Timestamp value={m.last_active_at} format="relative" type="supporting" color="secondary" /> : <Text type="supporting" color="secondary">Never</Text>) },
     {
       key: 'actions', header: <VisuallyHidden>Actions</VisuallyHidden>, width: pixel(110), align: 'end',
-      renderCell: (m) => <Button variant="ghost" size="sm" aria-label={`Change roles for ${m.name}`} onClick={() => onEdit(m)}>Roles</Button>,
+      renderCell: (m) => <Button variant="ghost" size="sm" data-tour="change-roles" tip="Change what this person may do" aria-label={`Change roles for ${m.name}`} onClick={() => onEdit(m)}>Roles</Button>,
     },
   ];
 }
@@ -121,7 +145,6 @@ function columns(onEdit: (m: Member) => void): TableColumn<Member>[] {
 function MemberDialog({ member, onClose }: { member: Member | null; onClose: () => void }) {
   const { toast } = useToast();
   const { context } = useSession();
-  const sim = useIsSimulation();
   const [name, setName] = useState(member?.name ?? '');
   const [email, setEmail] = useState(member?.email ?? '');
   const [roles, setRoles] = useState<Role[]>(member?.roles ?? ['creator']);
@@ -143,7 +166,7 @@ function MemberDialog({ member, onClose }: { member: Member | null; onClose: () 
         toast(`Roles updated for ${member.name}`, 'done', 'The change applies the next time they load a page.');
       } else {
         const m = await invite.mutateAsync([{ name: name.trim(), email: email.trim(), roles }]);
-        toast(`${m.name} invited`, 'done', sim ? 'Simulation: no email was sent.' : 'They get an email with a sign-in link.');
+        toast(`${m.name} invited`, 'done', 'They get an email with a sign-in link.');
       }
       onClose();
     } catch (e) {

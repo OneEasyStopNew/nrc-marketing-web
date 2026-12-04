@@ -32,7 +32,7 @@
     "oidc-client-ts": "^3.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^6.28.0",
+    "react-router-dom": "^7.18.7",
     "simple-icons": "^16.37.0",
     "tailwind-merge": "^2.5.5",
     "zod": "^4.6.7"

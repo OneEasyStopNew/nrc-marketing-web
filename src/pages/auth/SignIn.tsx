@@ -9,7 +9,10 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { Icon } from '@/components/ui/Icon';
 import { AuthFrame } from './AuthFrame';
 
-interface SimIdentity { id: string; label: string; sub: string }
+interface SimIdentity { id: string; label: string; sub: string; hidden?: boolean }
+
+/** An automated browser (Playwright tests, guide shots) sees every identity; a person sees only the everyday ones. */
+const showHidden = typeof navigator !== 'undefined' && navigator.webdriver;
 
 /**
  * Dummy identities from the local, git-ignored src/mocks/data.ts, loaded only
@@ -21,7 +24,7 @@ function useSimIdentities(on: boolean) {
     if (!on || !SIMULATION_BUILD) return;
     void import('@/mocks/load').then(async (m) => {
       const data = await m.loadMockData();
-      setState(data ? { list: data.USERS, missing: false } : { list: [], missing: true });
+      setState(data ? { list: data.USERS.filter((u) => showHidden || !u.hidden), missing: false } : { list: [], missing: true });
     });
   }, [on]);
   return state;
