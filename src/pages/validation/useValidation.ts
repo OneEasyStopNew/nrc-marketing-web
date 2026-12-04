@@ -86,7 +86,7 @@ export function useStartValidation(): StartValidation {
       rememberRun(context.tenant.tenant_id, creative.id, {
         id: accepted.validation_run_id, kind: inputKind, version: creative.version, asset_id: assetId ?? null,
       });
-      navigate(`/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(accepted.validation_run_id)}`);
+      void navigate(`/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(accepted.validation_run_id)}`);
     } catch (e) {
       if (!isApiError(e)) throw e;
       const failure = startFailure(e);

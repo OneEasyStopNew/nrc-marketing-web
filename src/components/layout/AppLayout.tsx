@@ -143,7 +143,7 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
               <SideNavSection title="Marketing">
                 {items.map((item) => (
                   <SideNavItem key={item.href} label={item.name} icon={iconComponent(item.icon)} selectedIcon={selectedIcon(item.icon)} href={item.href} isSelected={isActive(item.href)}
-                    onClick={(e) => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); navigate(item.href); } }} />
+                    onClick={(e) => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); void navigate(item.href); } }} />
                 ))}
               </SideNavSection>
             )}

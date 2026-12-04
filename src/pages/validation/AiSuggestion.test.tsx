@@ -17,13 +17,13 @@ const items = [
 const base: AiSuggestionProps = {
   label: 'Brief', noun: 'brief', version: 2,
   text: 'A guaranteed cure for everyone.',
-  checking: false, outcome: 'FAIL', items, canUse: true, onUse: () => {},
+  checking: false, outcome: 'FAIL', items, canUse: true, onUse: vi.fn(),
 };
 
 let reduced = false;
 beforeEach(() => {
   reduced = false;
-  window.matchMedia = ((q: string) => ({ matches: q.includes('reduce') && reduced, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  window.matchMedia = ((q: string) => ({ matches: q.includes('reduce') && reduced, media: q, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
 });
 
 describe('AiSuggestion', () => {

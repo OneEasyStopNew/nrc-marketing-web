@@ -62,7 +62,7 @@ function statusOf(f: Picked): ReactElement {
  * after them. A click opens the file large (Astryx Lightbox); dragging a tile,
  * or Alt and an arrow key, moves it; Delete removes it.
  */
-export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes, disabled, onAdd, onRemove, onMove }: {
+export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes, disabled = false, onAdd, onRemove, onMove }: {
   files: Picked[];
   /** How many files the post holds (fileLimit); 1 shows the one file large and centred. */
   limit?: number;
@@ -92,7 +92,7 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
     refocus.current = null;
   }, [files]);
   // The large view closes when its file goes away.
-  useEffect(() => { if (viewing !== null && viewing >= files.length) setViewing(files.length ? files.length - 1 : null); }, [files.length, viewing]);
+  if (viewing !== null && viewing >= files.length) setViewing(files.length ? files.length - 1 : null);
 
   const keys = (e: KeyboardEvent, i: number, f: Picked) => {
     if (disabled) return;

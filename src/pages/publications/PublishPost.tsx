@@ -96,7 +96,7 @@ function Publish(): ReactElement {
       const pub = await create.mutateAsync({ body, key: attempt.current.key });
       attempt.current = null;
       toast(when === 'now' ? 'Publication queued' : 'Publication scheduled', 'done', 'Follow it on the next page. Approval is checked again before anything is sent.');
-      navigate(`/marketing/publications/item/${encodeURIComponent(pub.publication_id)}`);
+      void navigate(`/marketing/publications/item/${encodeURIComponent(pub.publication_id)}`);
     } catch (e) {
       setProblem(publishProblem(e));
       if (isApiError(e) && e.status !== 0 && e.status < 500 && e.status !== 429) attempt.current = null;

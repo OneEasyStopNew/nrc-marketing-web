@@ -96,7 +96,7 @@ export function useStartChecks(): StartChecks {
 
       const ref = { text: accepted.text_set_id, image: imageRunId, version: creative.version };
       rememberCheckSet(tenantId, creative.id, ref);
-      navigate(`${checksPath(creative.id, ref)}${tab ? `?tab=${tab}` : ''}`);
+      void navigate(`${checksPath(creative.id, ref)}${tab ? `?tab=${tab}` : ''}`);
     } finally {
       inFlight.current = false;
       setStarting(false);

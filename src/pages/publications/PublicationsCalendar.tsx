@@ -187,6 +187,7 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
                   const count = counts[d] ?? 0;
                   const { shown, more } = dayChips(count, byDay.get(d) ?? []);
                   return (
+                    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- a mouse shortcut; the day's own buttons do the same by keyboard
                     <div key={d} role="listitem" className="pc-day" data-out={!sameMonth(d, cursor) || undefined} data-today={d === today || undefined}
                       data-selected={d === selected || undefined} data-past={past(d) || undefined} data-drop={dropDay === d || undefined}
                       data-last-row={i >= days.length - 7 || undefined}
@@ -334,6 +335,7 @@ function WeekGrid({ days, today, nowMin, selected, byDay, dropDay, past, dragSou
           const posts = byDay.get(d) ?? [];
           const cols = weekColumns(posts.map((p) => ({ id: p.publication_id, publish_at: p.publish_at! })));
           return (
+            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- a mouse shortcut; "Schedule a post" does the same by keyboard
             <div key={d} className="pc-wcol" role="group" aria-label={longDay(d)} data-past={past(d) || undefined} data-drop={dropDay === d || undefined}
               style={{ height: (LAST_HOUR - FIRST_HOUR) * HOUR_PX }}
               onClick={(e) => onSlot(d, slotMinute(yIn(e)))}

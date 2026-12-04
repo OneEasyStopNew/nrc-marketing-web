@@ -62,7 +62,7 @@ function show() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}><MemoryRouter>{children}</MemoryRouter></QueryClientProvider>
   );
-  render(<VersionHistory creative={creative} current={{ prompt: 'x', caption: '', imageText: '' }} readOnly={false} onRestore={() => {}} />, { wrapper });
+  render(<VersionHistory creative={creative} current={{ prompt: 'x', caption: '', imageText: '' }} readOnly={false} onRestore={vi.fn()} />, { wrapper });
 }
 const rows = () => within(screen.getByRole('list', { name: /^Saved versions/ })).getAllByRole('listitem')
   .map((li) => li.textContent?.match(/Version (\d+)/)?.[1]);

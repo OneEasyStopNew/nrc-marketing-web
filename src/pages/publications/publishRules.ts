@@ -62,7 +62,7 @@ export function publishableApproval(h: S.ApprovalHistory): Publishable {
   const e = h.effective;
   if (e.state === 'APPROVED' && e.fresh) {
     const approval = h.items.find((a) => a.approval_id === e.approval_id);
-    if (approval && approval.decision === 'APPROVE') return { ok: true, approval };
+    if (approval?.decision === 'APPROVE') return { ok: true, approval };
     return { ok: false, reason: 'NOT_APPROVED' };
   }
   if (e.state === 'STALE' || e.state === 'APPROVED') {

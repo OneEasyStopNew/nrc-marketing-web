@@ -193,7 +193,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   useEffect(() => {
     if (!handed || !creative || ed.state.kind === 'readonly' || usedSuggestion.current === handed) return;
     usedSuggestion.current = handed;
-    navigate(location.pathname, { replace: true, state: null });
+    void navigate(location.pathname, { replace: true, state: null });
     if (handed.version !== creative.version) {
       toast('The suggestion was not used', 'waiting', `It was made for version ${handed.version}, and the draft is now at version ${creative.version}. Validate again for a new one.`);
       return;
@@ -279,7 +279,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   // Move to the draft's own address once it exists and the saving effect has played.
   useEffect(() => {
     if (!createdId || !ed.base || opening !== 'no') return;
-    navigate(`/marketing/create/${encodeURIComponent(createdId)}`, { state: { versioned: ed.base, justCreated: true } });
+    void navigate(`/marketing/create/${encodeURIComponent(createdId)}`, { state: { versioned: ed.base, justCreated: true } });
     // Once, when the draft is created: later saves change ed.base and must not navigate again.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see the line above
   }, [createdId, opening]);

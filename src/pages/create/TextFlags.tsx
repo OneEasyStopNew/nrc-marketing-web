@@ -110,12 +110,12 @@ export function TextFlags({ target, text, ranges, onUse, onUseAll }: {
   // Typing that moves or removes the words closes the pop-up instead of leaving it on the wrong place.
   const openRange = open ? ranges[open.index] : undefined;
   const openKey = openRange?.flag?.key;
-  useEffect(() => { setOpen(null); }, [text]);
+  const [openFor, setOpenFor] = useState(text);
+  if (openFor !== text) { setOpenFor(text); setOpen(null); }
 
   if (!ranges.length) return null;
   const parts: ReactElement[] = [];
   let at = 0;
-  marks.current = [];
   ranges.forEach((r, i) => {
     if (r.start > at) parts.push(<span key={`t${i}`}>{text.slice(at, r.start)}</span>);
     parts.push(

@@ -16,7 +16,7 @@ export function EntryChoice({ value }: { value: Entry }): ReactElement | null {
   if (!available) return null;
   return (
     <Seg<Entry> data-tour="create-entry" label="How do you want to start?" value={value}
-      onChange={(v) => navigate(v === 'check' ? '/marketing/create/check' : '/marketing/create')}
+      onChange={(v) => void navigate(v === 'check' ? '/marketing/create/check' : '/marketing/create')}
       options={[{ id: 'create', label: 'Create with AI' }, { id: 'check', label: 'Check an existing post' }]} />
   );
 }

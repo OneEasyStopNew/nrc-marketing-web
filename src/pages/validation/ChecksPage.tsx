@@ -104,7 +104,8 @@ export function ChecksWorkspace(): ReactElement {
   const { toast } = useToast();
   const [chosen, setChosen] = useState<Partial<Record<TextKind, { text: string; what: string }>>>({});
   const [saving, setSaving] = useState(false);
-  useEffect(() => { setChosen({}); }, [textId]);
+  const [chosenFor, setChosenFor] = useState(textId);
+  if (chosenFor !== textId) { setChosenFor(textId); setChosen({}); }
   const saveAndValidate = async () => {
     if (!creative || !draft.data || saving) return;
     const texts = Object.fromEntries(Object.entries(chosen).map(([k, c]) => [k, c.text])) as Partial<Record<TextKind, string>>;
@@ -205,7 +206,7 @@ export function ChecksWorkspace(): ReactElement {
             <SuggestionCard set={set.data} kind={tab} run={current.run} creative={creative} canEdit={can('creative:write')}
               chosen={chosen[tab] ?? null} validate={validateChosen}
               onChoose={(c) => setChosen((all) => ({ ...all, [tab]: c }))}
-              onClear={() => setChosen((all) => { const next = { ...all }; delete next[tab as TextKind]; return next; })} />
+              onClear={() => setChosen((all) => { const next = { ...all }; delete next[tab]; return next; })} />
           )}
           <RunBody run={current.run} creative={creative} canValidate={canValidate} oneScroll />
         </VStack>

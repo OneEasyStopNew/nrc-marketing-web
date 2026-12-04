@@ -18,7 +18,7 @@ import PostReview from './PostReview';
 
 const BASE = 'http://api.test/v1/marketing';
 const CREATIVE = '4d2f8b6a-1c3e-4a75-9b08-5e7f1a3c9d02';
-const ACCOUNT = samples.manifest_ready.body.manifest.placement.channel_account_id!;
+const ACCOUNT = samples.manifest_ready.body.manifest.placement.channel_account_id;
 const toast = vi.fn();
 vi.mock('@/auth/AuthProvider', () => ({
   useSession: () => ({ context: { tenant: { tenant_id: 'tenant-1', name: 'Synthetic org' }, post_formats: [] } }),

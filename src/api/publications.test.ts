@@ -19,12 +19,12 @@ const calls: Call[] = [];
 const reply = (status: number, body: unknown) => {
   const fetchStub = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     calls.push({
-      url: input.toString(), method: init?.method ?? 'GET', headers: init?.headers as Record<string, string>,
+      url: typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, method: init?.method ?? 'GET', headers: init?.headers as Record<string, string>,
       body: init?.body ? JSON.parse(init.body as string) : undefined,
     });
     return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
   });
-  configureHttp({ fetch: fetchStub as unknown as typeof fetch, tokens: null, tenantId: null, baseUrl: 'https://api.test/v1/marketing' });
+  configureHttp({ fetch: fetchStub, tokens: null, tenantId: null, baseUrl: 'https://api.test/v1/marketing' });
 };
 beforeEach(() => { calls.length = 0; });
 

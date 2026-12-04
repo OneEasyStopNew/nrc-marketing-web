@@ -13,7 +13,7 @@ function area(clientHeight: number, scrollHeight: number): HTMLElement {
 describe('trackScrollEdges', () => {
   // jsdom has no ResizeObserver; these tests move by scroll events only.
   beforeAll(() => {
-    globalThis.ResizeObserver ??= class { observe(): void {} unobserve(): void {} disconnect(): void {} } as unknown as typeof ResizeObserver;
+    globalThis.ResizeObserver ??= class { observe(): void { /* jsdom has no layout */ } unobserve(): void { /* nothing observed */ } disconnect(): void { /* nothing observed */ } } as unknown as typeof ResizeObserver;
   });
 
   it('marks only the bottom at the top of a long area, both in the middle, only the top at the end', () => {

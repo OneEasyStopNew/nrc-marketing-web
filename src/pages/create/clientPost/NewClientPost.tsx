@@ -145,7 +145,7 @@ export function NewClientPost(): ReactElement {
       // The check starts from the saved version. If it cannot start now, the post's
       // page says "Not checked yet" and offers the check again.
       await clientPostsApi.startCheck(created.post.id, created.post.version, newClientKey('check')).catch(() => undefined);
-      navigate(`/marketing/create/check/${encodeURIComponent(created.post.id)}`);
+      void navigate(`/marketing/create/check/${encodeURIComponent(created.post.id)}`);
     } catch (err) {
       if (!isApiError(err)) throw err;
       const fields = fieldErrorsOf(err) as Errors;

@@ -24,5 +24,5 @@ function withLogo(o: Option): Option {
  * - An option that names a social network shows that network's logo before its name.
  */
 export function Selector({ options, ...props }: Props): ReactElement {
-  return <AxSelector placement="below" {...props} options={options?.map(withLogo) as Props['options']} />;
+  return <AxSelector placement="below" {...props} options={options?.map<Option>(withLogo)} />;
 }

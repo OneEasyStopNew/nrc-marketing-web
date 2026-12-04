@@ -49,7 +49,7 @@ export default function AccountsPage(): ReactElement {
   // The outcome is read once, then taken out of the address so a reload does not repeat it.
   const [returned, setReturned] = useState<ReturnedFromMeta | null>(() => outcomeFromUrl(location.search));
   useEffect(() => {
-    if (outcomeFromUrl(location.search)) navigate(location.pathname, { replace: true });
+    if (outcomeFromUrl(location.search)) void navigate(location.pathname, { replace: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, on arrival
 
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
@@ -127,7 +127,7 @@ function Returned({ returned, manage, onDone, onBound }: { returned: ReturnedFro
   const asked = manage && returned.outcome !== 'reconnected' && !!returned.connectionId;
   const connection = useQuery({
     queryKey: ['accounts', 'connection', returned.connectionId],
-    queryFn: ({ signal }) => channelAccountsApi.connection(returned.connectionId as string, signal),
+    queryFn: ({ signal }) => channelAccountsApi.connection(returned.connectionId!, signal),
     enabled: asked, retry: false,
   });
   const dismiss = <Button size="sm" variant="secondary" onClick={onDone}>Dismiss</Button>;

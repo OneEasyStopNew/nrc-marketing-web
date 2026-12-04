@@ -14,7 +14,7 @@ import { Composer, SAVING_MIN_MS, SCROLL_MS } from './Composer';
  * there until a study is chosen; it is not a toast, and no draft is created.
  */
 
-const h = vi.hoisted(() => ({ toast: vi.fn(), create: vi.fn(), state: { kind: 'unsaved' } as { kind: string } }));
+const h = vi.hoisted(() => ({ toast: vi.fn(), create: vi.fn(), state: { kind: 'unsaved' } }));
 
 vi.mock('@/auth/AuthProvider', () => ({
   useSession: () => ({

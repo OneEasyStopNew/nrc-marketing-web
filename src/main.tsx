@@ -47,8 +47,11 @@ const router = createBrowserRouter([{ path: '*', element: <Root />, errorElement
 installChunkReload(window, sessionStorageOrNull(), () => window.location.reload());
 rememberSimTools(window.location.search, sessionStorageOrNull());
 
+// useTransitions={false}: show the new page as soon as the address changes (React Router 6's
+// behaviour). By default React Router 7 renders page changes as React transitions, which keeps
+// the old page on screen, still editable, after the address moves; text typed there was lost.
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <RouterProvider router={router} useTransitions={false} />
   </StrictMode>,
 );

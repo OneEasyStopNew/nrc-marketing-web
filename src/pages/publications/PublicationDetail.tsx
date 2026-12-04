@@ -211,7 +211,7 @@ function Detail(): ReactElement {
           footer={(
             <>
               <Button variant="ghost" onClick={() => setDialog(null)}>Keep it</Button>
-              <Button variant="danger" onClick={async () => { if (await run('cancel', (k) => publicationsApi.cancel(p.publication_id, p.version, k), 'Publication cancelled', 'Nothing was sent to Meta.')) setDialog(null); }}>Cancel publication</Button>
+              <Button variant="danger" onClick={() => { void run('cancel', (k) => publicationsApi.cancel(p.publication_id, p.version, k), 'Publication cancelled', 'Nothing was sent to Meta.').then((ok) => { if (ok) setDialog(null); }); }}>Cancel publication</Button>
             </>
           )}>
           <VStack gap={3}>

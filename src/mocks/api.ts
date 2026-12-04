@@ -1038,7 +1038,7 @@ const ROUTES: Record<string, Handler> = {
     }
     const b = (req.body ?? {}) as Partial<Schemas['ApprovalCreate']>;
     const c = b.creative_id ? store(req).get(b.creative_id) : undefined;
-    if (!c || c.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
+    if (c?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
     const earlier = reviewDecisions(req, c).find((d) => d.key === key);
     if (earlier) {
       return earlier.payload === JSON.stringify(b)
@@ -1068,7 +1068,7 @@ const ROUTES: Record<string, Handler> = {
     const now = Date.now();
     const approval: ApprovalRead = {
       approval_id: `sim-approval-${crypto.randomUUID().slice(0, 8)}`, creative_id: c.id, creative_version: c.version, sequence: m.latest_sequence + 1,
-      decision: b.decision as Schemas['ApprovalDecision'], manifest_sha256: m.manifest_sha256, manifest: m.manifest,
+      decision: b.decision!, manifest_sha256: m.manifest_sha256, manifest: m.manifest,
       approver_sub: req.user.user_id, approver_name: displayName(req, req.user.user_id), approver_roles: req.user.grants[req.tenantId ?? '']?.roles ?? [],
       reason: b.reason?.trim() || null,
       adjudications: (b.adjudications ?? []).map((g) => {
@@ -2248,7 +2248,7 @@ function reviewEffective(req: MockRequest, c: MockCreative): Schemas['EffectiveA
 
 /* ---------- Publishing helpers (NRC-14, NRC-49) ---------- */
 
-type FakePublication = { key: string | null; payload: string | null; pub: PublicationRead };
+interface FakePublication { key: string | null; payload: string | null; pub: PublicationRead }
 
 const RESIDUAL_RISK = 'Meta may already show this post. It cannot be withdrawn from this app (removal is not built yet); remove it on the Facebook Page if needed.';
 
@@ -2349,7 +2349,7 @@ function settlePublication(req: MockRequest, rec: FakePublication): PublicationR
 function approvalRefusal(req: MockRequest, creativeId: string, approvalId: string): Response | null {
   const c = store(req).get(creativeId);
   const approval = c && reviewDecisions(req, c).find((d) => d.approval.approval_id === approvalId)?.approval;
-  if (!c || !approval || approval.decision !== 'APPROVE') {
+  if (!c || approval?.decision !== 'APPROVE') {
     return problem(409, 'PUBLICATION_NOT_ALLOWED', 'There is no approval with that id for this post. Get an approval.', false, { reason: 'APPROVAL_NOT_FOUND', approval_id: approvalId });
   }
   const stale = reviewStale(req, c, approval);
@@ -2402,7 +2402,7 @@ function publicationCreate(req: MockRequest): Response {
   }
   const b = (req.body ?? {}) as Partial<Schemas['PublicationCreate']>;
   const c = b.creative_id ? store(req).get(b.creative_id) : undefined;
-  if (!c || c.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'Creative or account not found or not visible.');
+  if (c?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'Creative or account not found or not visible.');
   const earlier = publications(req).find((r) => r.key === key);
   if (earlier) {
     return earlier.payload === JSON.stringify(b) ? json(202, settlePublication(req, earlier)) : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This key was used for a different request.');

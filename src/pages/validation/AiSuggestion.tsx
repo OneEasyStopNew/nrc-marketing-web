@@ -86,10 +86,11 @@ export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
     wasChecking.current = checking;
   }, [checking, hasItems]);
 
+  // A new phase starts its steps from the beginning.
+  const [stepsOf, setStepsOf] = useState(phase);
+  if (stepsOf !== phase) { setStepsOf(phase); setStep(0); setElapsed(0); }
   // Each phase moves on by itself, on the prototype's timings.
   useEffect(() => {
-    setStep(0);
-    setElapsed(0);
     const timers: number[] = [];
     const at = (ms: number, f: () => void) => timers.push(window.setTimeout(f, ms));
     if (phase === 'checking') TIMING.checkSteps.forEach((ms, i) => at(ms, () => setStep(i + 1)));
@@ -101,7 +102,7 @@ export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
     if (phase === 'writing') tick = window.setInterval(() => setElapsed((e) => e + TIMING.perWord), TIMING.perWord);
     return () => { timers.forEach((t) => window.clearTimeout(t)); if (tick) window.clearInterval(tick); };
   }, [phase]);
-  useEffect(() => { if (phase === 'writing' && elapsed >= plan.done) setPhase('ready'); }, [phase, elapsed, plan.done]);
+  if (phase === 'writing' && elapsed >= plan.done) setPhase('ready');
 
   // A passed field: its text, and that it passed.
   if (!checking && !hasItems) {

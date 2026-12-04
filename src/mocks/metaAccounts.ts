@@ -149,7 +149,7 @@ function bind(req: MetaRequest): Response {
   const meta = metaOf(ws);
   const payload = JSON.stringify(req.body);
   const list = (ids: string[]) => json(200, { items: ids.map((id) => toRead(ws.accounts.find((a) => a.account_id === id)!, meta)) });
-  if (c.bound && c.bound.key === req.idempotencyKey) {
+  if (c.bound?.key === req.idempotencyKey) {
     return c.bound.payload === payload ? list(c.bound.account_ids) : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request.');
   }
   if (c.status !== 'AWAITING_SELECTION') return problem(409, 'CONNECT_SESSION_CLOSED', 'This Meta login can no longer bind accounts; start a new one.', { status: c.status });

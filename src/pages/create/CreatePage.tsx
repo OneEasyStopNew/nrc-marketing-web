@@ -19,7 +19,7 @@ import { Alert, EmptyState, List, ListItem, ListPager, PageHeader, SkeletonRows 
 import { fmtDateTime } from '@/lib/utils';
 import { InDevelopment, QueryState, useInDevelopment, ValidationBadge, validationWord } from '@/pages/shared/ui';
 import { useDraftSearch } from '@/pages/shared/queries';
-import { DRAFT_ORDERS, DRAFTS_PER_PAGE, draftsOnPage, draftsQuery, type DraftOrder, type DraftsChoice } from './draftsList';
+import { DRAFT_ORDERS, DRAFTS_PER_PAGE, draftsOnPage, draftsQuery, type DraftsChoice } from './draftsList';
 import { Composer } from './Composer';
 import FinalPreview from './FinalPreview';
 import { ClientPostPage } from './clientPost/ClientPostPage';
@@ -234,7 +234,7 @@ function DraftList() {
             onChange={(r) => choose({ updatedFrom: r?.start, updatedTo: r?.end })} />
           <Selector label="Order" width="100%" value={choice.order}
             options={DRAFT_ORDERS.map((o) => ({ value: o.value, label: o.label }))}
-            onChange={(v) => choose({ order: (DRAFT_ORDERS.find((o) => o.value === v)?.value ?? 'updated-desc') as DraftOrder })} />
+            onChange={(v) => choose({ order: (DRAFT_ORDERS.find((o) => o.value === v)?.value ?? 'updated-desc') })} />
         </ListFilters>
         <QueryState query={drafts} what="your drafts">
           {(data) => {

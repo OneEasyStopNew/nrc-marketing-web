@@ -170,7 +170,7 @@ function AdForm({ post, onBack }: { post: EligiblePost; onBack: () => void }) {
   const submit = () => create.mutate([draft, idempotencyKey.current], {
     onSuccess: (c) => {
       toast('Campaign created, paused', 'done', 'A second person must activate it before it spends anything.');
-      navigate(campaignHref(c.campaign_id));
+      void navigate(campaignHref(c.campaign_id));
     },
     onError: (e) => {
       const v = violationsOf(e);

@@ -44,7 +44,7 @@ const DECISION_WORD: Record<S.ApprovalDecision, [string, 'done' | 'blocked']> = 
 };
 const KIND_WORD = { brief: 'Brief', text: 'Caption', image: 'Image' } as const;
 const accountLabel = (a: ChannelAccountRead): string =>
-  `${a.channel === 'facebook' ? 'Facebook' : 'Instagram'} · ${a.name}${a.state === 'CONNECTED' ? '' : ` · ${accountWord(a.state as never)}`}`;
+  `${a.channel === 'facebook' ? 'Facebook' : 'Instagram'} · ${a.name}${a.state === 'CONNECTED' ? '' : ` · ${accountWord(a.state)}`}`;
 
 function Review(): ReactElement {
   const { creativeId = '' } = useParams();

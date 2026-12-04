@@ -183,10 +183,10 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
           store.set(ACTIVE, '1');
           store.del(AUTO_AT);
           // Replace the callback URL so the code and state leave the address bar and history.
-          navigate(safeReturnTo(returnTo), { replace: true });
+          void navigate(safeReturnTo(returnTo), { replace: true });
           await loadSession();
         } catch (e) {
-          navigate(HOME_PATH, { replace: true });
+          void navigate(HOME_PATH, { replace: true });
           const reason = e instanceof SignInError ? e.reason : 'failed';
           // Accounts the identity provider refuses get their own screen, not a retry prompt.
           if (reason === 'disabled' || reason === 'mfa_required') setStatus({ kind: 'blocked', reason });
@@ -252,7 +252,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     if (!me) return;
     void dropTenantData();
     store.del(TENANT);
-    navigate(HOME_PATH);
+    void navigate(HOME_PATH);
     setStatus({ kind: 'choose_tenant', me });
   }, [dropTenantData, navigate]);
 
