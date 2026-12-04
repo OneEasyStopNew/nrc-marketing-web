@@ -311,12 +311,12 @@ function PublisherDashboard() {
               <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={3}>
                 <Panel title="Coming up">
                   {soon.length
-                    ? <VStack gap={3}><PublicationList rows={soon.slice(0, 5)} /><ViewAll shown={Math.min(5, soon.length)} total={upcoming.data?.total ?? 0} what="scheduled posts" href="/marketing/publications" /></VStack>
+                    ? <VStack gap={3}><PublicationList rows={soon.slice(0, 5)} /><ViewAll shown={Math.min(5, soon.length)} total={upcoming.data?.total ?? 0} what="scheduled posts" href="/marketing/publications/planner" /></VStack>
                     : <EmptyState icon="cal" title="Nothing scheduled" />}
                 </Panel>
                 <Panel title="Needs attention">
                   {fix.length
-                    ? <VStack gap={3}><PublicationList rows={fix.slice(0, 5)} /><ViewAll shown={Math.min(5, fix.length)} total={attention.data?.total ?? 0} what="posts" href="/marketing/publications?view=attention" /></VStack>
+                    ? <VStack gap={3}><PublicationList rows={fix.slice(0, 5)} /><ViewAll shown={Math.min(5, fix.length)} total={attention.data?.total ?? 0} what="posts" href="/marketing/publications/planner?view=attention" /></VStack>
                     : <EmptyState icon="check" title="All results confirmed" />}
                 </Panel>
               </Grid>

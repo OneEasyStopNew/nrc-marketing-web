@@ -42,6 +42,8 @@ import { FIELD_LABEL } from '@/pages/accounts/accountRules';
 import { PublicationsCalendar } from './PublicationsCalendar';
 import { ChosenPost } from './ChosenPost';
 
+const PLANNER_CRUMBS = [{ label: 'Publications', to: '/marketing/publications' }, { label: 'Publishing planner' }];
+
 const VIEWS = ['upcoming', 'calendar', 'attention', 'history'] as const;
 type View = (typeof VIEWS)[number];
 
@@ -53,13 +55,14 @@ const defaultZone = () => (TIMEZONES.includes(localZone()) ? localZone() : 'Amer
 const wallTime = (p: Pick<Publication, 'publish_at' | 'timezone'>) => (p.publish_at ? `${p.publish_at.replace('T', ' ')} (${p.timezone})` : 'As soon as possible');
 
 /**
- * Publications (NRC-24, eight networks NRC-39): what is scheduled, a calendar
- * of it, what needs attention and what was sent, with each account's own
- * result. Simulation never marks anything as live, and an account without a
- * publishing API is handed off to post by hand, never shown as published.
+ * The publishing planner (NRC-24, eight networks NRC-39), the next release: what is scheduled, a
+ * calendar of it, what needs attention and what was sent, with each account's own result, on the
+ * sample data of the simulation. The live list at /marketing/publications runs on the backend's
+ * GET /publications (PublicationsList.tsx). Simulation never marks anything as live, and an account
+ * without a publishing API is handed off to post by hand, never shown as published.
  */
-export default function PublicationsPage(): ReactElement {
-  const publicationsInDev = useInDevelopment('publications');
+export default function PublicationsPlanner(): ReactElement {
+  const publicationsInDev = useInDevelopment('publishingPlanner');
   const { can } = useAuth();
   // The view decides the usual order (upcoming: soonest first; the others: newest first), so it is read first.
   const [view] = useUrlChoice<View>('view', 'upcoming', VIEWS);
@@ -94,16 +97,19 @@ export default function PublicationsPage(): ReactElement {
   if (publicationsInDev) {
     return (
       <VStack gap={8}>
-        <PageHeader title="Publications" description="Schedule approved posts and follow each channel's result." />
-        <InDevelopment feature="Publishing" description="Scheduling approved posts and following each channel's result is being built and will be available soon." />
+        <PageHeader crumbs={PLANNER_CRUMBS} title="Publishing planner" description="Schedule approved posts to several networks and follow each one's result." />
+        <InDevelopment feature="The publishing planner" description="The calendar and scheduling to several networks are being built. The Publications page lists what was sent to Facebook Pages." />
       </VStack>
     );
   }
 
   return (
     <VStack gap={8}>
-      <PageHeader title="Publications" description="Schedule approved posts and follow each account's result." info={TERMS.publications.scheduledVsPublished.meaning}
+      <PageHeader crumbs={PLANNER_CRUMBS} title="Publishing planner" description="Schedule approved posts and follow each account's result." info={TERMS.publications.scheduledVsPublished.meaning}
         actions={can('publication:manage') ? <Button variant="primary" icon="cal" data-tour="schedule-post" tip="Pick an approved version and the accounts to post it to" onClick={() => setScheduling('')}>Schedule a post</Button> : undefined} />
+      <Alert tone="info" icon="clock" title="Next release · preview">
+        The calendar and scheduling to several networks come in the next release. This page shows sample data. Posts sent to Facebook Pages are on the Publications page.
+      </Alert>
       <VStack gap={4}>
         <Tabs<View> data-tour="publication-tabs" value={view}
           onChange={(v) => setFilters({ view: v === 'upcoming' ? undefined : v, state: undefined }, { resetSort: true })} tabs={[

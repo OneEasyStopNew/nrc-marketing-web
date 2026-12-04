@@ -1,21 +1,23 @@
 import type { ReactElement } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import PublicationDetail from './PublicationDetail';
-import PublicationsPage from './PublicationsPage';
+import PublicationsList from './PublicationsList';
+import PublicationsPlanner from './PublicationsPlanner';
 import PublishPost from './PublishPost';
 
 /**
- * /marketing/publications/publish/:creativeId (publish one approved post) and
- * /marketing/publications/item/:publicationId (one publication and its attempts) run on the real
- * API (NRC-14, NRC-49). The list and calendar at /marketing/publications stay on dummy data behind
- * the "publications" flag until the backend's list is wired into them.
+ * Publications on the real API (NRC-14, NRC-49): the list at /marketing/publications (GET
+ * /publications), publishing one approved post at publish/:creativeId, and one publication with its
+ * attempts at item/:publicationId. The publishing planner (calendar, several networks) at planner
+ * is the next release: on sample data in the simulation, behind the "publishingPlanner" flag.
  */
 export default function PublicationsRoutes(): ReactElement {
   return (
     <Routes>
       <Route path="publish/:creativeId" element={<PublishPost />} />
       <Route path="item/:publicationId" element={<PublicationDetail />} />
-      <Route path="*" element={<PublicationsPage />} />
+      <Route path="planner/*" element={<PublicationsPlanner />} />
+      <Route path="*" element={<PublicationsList />} />
     </Routes>
   );
 }

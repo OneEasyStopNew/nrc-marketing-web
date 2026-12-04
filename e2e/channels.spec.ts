@@ -22,7 +22,7 @@ const choose = async (page: Page, box: RegExp, option: RegExp) => {
 };
 
 test('each account shows what it receives, and one that cannot take the post says why', async ({ page }) => {
-  await signInAt(page, '/marketing/publications', 'publisher');
+  await signInAt(page, '/marketing/publications/planner', 'publisher');
   await page.getByRole('button', { name: 'Schedule a post' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a post' });
   await choose(page, /Approved version/, /sim-cr-0001 · version 3/);
@@ -54,7 +54,7 @@ test('each account shows what it receives, and one that cannot take the post say
 });
 
 test('an account with no publishing API is handed off to post by hand, never published', async ({ page }) => {
-  await signInAt(page, '/marketing/publications', 'publisher');
+  await signInAt(page, '/marketing/publications/planner', 'publisher');
   await page.getByRole('button', { name: 'Schedule a post' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a post' });
   await choose(page, /Approved version/, /sim-cr-0005 · version 3/);
@@ -75,7 +75,7 @@ test('an account with no publishing API is handed off to post by hand, never pub
 });
 
 test('the calendar shows a day\'s posts, and a scheduled post can be moved', async ({ page }) => {
-  await signInAt(page, '/marketing/publications', 'publisher');
+  await signInAt(page, '/marketing/publications/planner', 'publisher');
   await page.getByRole('tab', { name: /Calendar/ }).click();
   // The calendar opens on today's month; the fixture post is in November 2026.
   for (let i = 0; i < 36 && (await page.getByRole('region', { name: 'November 2026' }).count()) === 0; i++) {
@@ -97,7 +97,7 @@ test('the calendar shows a day\'s posts, and a scheduled post can be moved', asy
 
 test('the calendar month holds the posts in its days; a scheduled post is dragged to another day', async ({ page }, info) => {
   test.skip(info.project.name === 'mobile', 'Dragging needs a mouse; phones show the day panel instead.');
-  await signInAt(page, '/marketing/publications', 'publisher');
+  await signInAt(page, '/marketing/publications/planner', 'publisher');
   await page.getByRole('tab', { name: /Calendar/ }).click();
   const month = page.getByRole('list', { name: /^Days of / });
   await expect(month.getByRole('listitem')).toHaveCount(35);
@@ -119,7 +119,7 @@ test('the calendar month holds the posts in its days; a scheduled post is dragge
 });
 
 test('the calendar week shows the hours, and a free day opens Schedule a post with its date filled in', async ({ page }) => {
-  await signInAt(page, '/marketing/publications', 'publisher');
+  await signInAt(page, '/marketing/publications/planner', 'publisher');
   await page.getByRole('tab', { name: /Calendar/ }).click();
   await page.getByRole('radio', { name: 'Week' }).click();
   await expect(page.getByRole('button', { name: 'Next week' })).toBeVisible();

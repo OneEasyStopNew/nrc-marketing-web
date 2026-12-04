@@ -85,9 +85,9 @@ test('approve is not offered when validation did not pass', async ({ page }) => 
 });
 
 test('a publisher queues an approved post; it is never shown as published', async ({ page }) => {
-  test.skip(IN_DEVELOPMENT.publications, 'publishing is in development (config/inDevelopment.ts)');
-  await signInAt(page, '/marketing/publications', 'publisher');
-  await expect(h1(page)).toHaveText('Publications');
+  test.skip(IN_DEVELOPMENT.publishingPlanner, 'the publishing planner is in development (config/inDevelopment.ts)');
+  await signInAt(page, '/marketing/publications/planner', 'publisher');
+  await expect(h1(page)).toHaveText('Publishing planner');
   await page.getByRole('button', { name: 'Schedule a post' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a post' });
 
@@ -166,7 +166,7 @@ test('features that are not planned yet show the in-development screen, not dumm
   for (const [path, title, feature, on] of [
     ['/marketing/team', 'Team', 'Team management', IN_DEVELOPMENT.team],
     ['/marketing/approvals', 'Approvals', 'Approvals', IN_DEVELOPMENT.approvals],
-    ['/marketing/publications', 'Publications', 'Publishing', IN_DEVELOPMENT.publications],
+    ['/marketing/publications/planner', 'Publishing planner', 'The publishing planner', IN_DEVELOPMENT.publishingPlanner],
     ['/marketing/integrations', 'Connected accounts', 'Connected accounts', IN_DEVELOPMENT.accounts],
   ] as const) {
     if (!on) continue;

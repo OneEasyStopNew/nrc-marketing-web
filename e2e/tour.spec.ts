@@ -51,10 +51,10 @@ const PEOPLE: { id: string; roles: Role[]; pages: string[]; org?: string }[] = [
   { id: 'creator', roles: ['creator'], pages: ['/marketing', '/marketing/create', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/insights', '/marketing/usage'] },
   // The reviewer belongs to two organisations and picks one after sign-in.
   { id: 'reviewer', roles: ['reviewer'], org: 'NRC (simulation)', pages: ['/marketing', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/approvals', '/marketing/insights', '/marketing/usage'] },
-  { id: 'publisher', roles: ['publisher'], pages: ['/marketing', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/publications', '/marketing/integrations', '/marketing/insights', '/marketing/usage'] },
+  { id: 'publisher', roles: ['publisher'], pages: ['/marketing', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/publications', '/marketing/publications/planner', '/marketing/integrations', '/marketing/insights', '/marketing/usage'] },
   { id: 'policy-admin', roles: ['policy_admin'], pages: ['/marketing', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/insights', '/marketing/usage'] },
   { id: 'policy-approver', roles: ['policy_approver'], pages: ['/marketing', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/insights', '/marketing/usage'] },
-  { id: 'admin', roles: ['creator', 'reviewer', 'policy_admin', 'publisher', 'admin'], pages: ['/marketing', '/marketing/create', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/approvals', '/marketing/publications', '/marketing/integrations', '/marketing/insights', '/marketing/usage', '/marketing/team'] },
+  { id: 'admin', roles: ['creator', 'reviewer', 'policy_admin', 'publisher', 'admin'], pages: ['/marketing', '/marketing/create', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/approvals', '/marketing/publications', '/marketing/publications/planner', '/marketing/integrations', '/marketing/insights', '/marketing/usage', '/marketing/team'] },
 ];
 
 const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>

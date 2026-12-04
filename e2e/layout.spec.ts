@@ -126,9 +126,10 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   { name: 'publication-blocked', open: (page) => signInAt(page, '/marketing/publications/item/sim-pub-n-blocked', 'publisher') },
   { name: 'publication-unknown', open: (page) => signInAt(page, '/marketing/publications/item/sim-pub-n-unknown', 'publisher') },
   { name: 'publications', open: (page) => signInAt(page, '/marketing/publications', 'publisher') },
-  // The schedule dialog is not reachable while publishing is in development.
-  ...(IN_DEVELOPMENT.publications ? [] : [{ name: 'publications-schedule', open: async (page: Page) => {
-    await signInAt(page, '/marketing/publications', 'publisher');
+  { name: 'publications-planner', open: (page) => signInAt(page, '/marketing/publications/planner', 'publisher') },
+  // The schedule dialog is on the publishing planner, not reachable while the planner is in development.
+  ...(IN_DEVELOPMENT.publishingPlanner ? [] : [{ name: 'publications-schedule', open: async (page: Page) => {
+    await signInAt(page, '/marketing/publications/planner', 'publisher');
     await page.getByRole('button', { name: 'Schedule a post' }).click();
     await page.getByRole('dialog').waitFor();
     await page.waitForTimeout(400);
@@ -148,19 +149,19 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await page.waitForTimeout(400);
   } },
   { name: 'publications-calendar', open: async (page) => {
-    await signInAt(page, '/marketing/publications', 'publisher');
+    await signInAt(page, '/marketing/publications/planner', 'publisher');
     await page.getByRole('tab', { name: /Calendar/ }).click();
     await page.getByRole('list', { name: /^Days of / }).waitFor();
     await page.getByRole('complementary', { name: 'Chosen day' }).getByText(/posts? · times in each post's own zone$/).waitFor();
   } },
   { name: 'publications-calendar-week', open: async (page) => {
-    await signInAt(page, '/marketing/publications', 'publisher');
+    await signInAt(page, '/marketing/publications/planner', 'publisher');
     await page.getByRole('tab', { name: /Calendar/ }).click();
     await page.getByRole('radio', { name: 'Week' }).click();
     await page.getByRole('group', { name: /^\w+day, \w{3} \d+$/ }).first().waitFor();
   } },
   { name: 'publications-multichannel', open: async (page) => {
-    await signInAt(page, '/marketing/publications', 'publisher');
+    await signInAt(page, '/marketing/publications/planner', 'publisher');
     await page.getByRole('button', { name: 'Schedule a post' }).click();
     const d = page.getByRole('dialog');
     await d.getByRole('combobox', { name: /Approved version/ }).click();

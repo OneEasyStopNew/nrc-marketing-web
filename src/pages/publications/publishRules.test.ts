@@ -74,6 +74,8 @@ describe('actionsFor', () => {
     ['SUBMITTING', { retry: false, reconcile: false, cancel: false, reschedule: false }],
     ['PROCESSING', { retry: false, reconcile: false, cancel: false, reschedule: false }],
     ['CANCELLED', { retry: false, reconcile: false, cancel: false, reschedule: false }],
+    // Still being checked, nothing sent: the backend's CANCELLABLE includes VALIDATING (API main e51d4a8).
+    ['VALIDATING', { retry: false, reconcile: false, cancel: true, reschedule: false }],
   ] as const)('%s', (state, want) => {
     expect(actionsFor(pub({ state }))).toEqual(want);
   });

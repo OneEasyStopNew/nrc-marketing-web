@@ -89,7 +89,7 @@ test('another person approves an activation, and the emergency stop pauses every
 });
 
 test('"Run as ad" on a published Facebook post opens the form with that post chosen', async ({ page }) => {
-  await signInAt(page, '/marketing/publications', 'admin');
+  await signInAt(page, '/marketing/publications/planner', 'admin');
   await page.getByRole('tab', { name: /^History/ }).click();
   // History holds many posts; search for this one.
   await page.getByRole('searchbox', { name: 'Search posts' }).fill('sim-cr-0001');
@@ -109,7 +109,7 @@ test('"Run as ad" on a published Facebook post opens the form with that post cho
 test('a linked post that may not run as an ad says so and offers the list', async ({ page }) => {
   // sim-pub-0004 went out on Facebook but is not in the ads list of approved posts (a partly failed post).
   // Tokens live in memory, so the page is reached through the app, not page.goto().
-  await signInAt(page, '/marketing/publications', 'admin');
+  await signInAt(page, '/marketing/publications/planner', 'admin');
   await page.getByRole('tab', { name: /^Needs attention/ }).click();
   await page.getByRole('button', { name: 'sim-cr-0001 · version 2' }).first().click();
   await page.getByRole('link', { name: 'Run as ad' }).click();

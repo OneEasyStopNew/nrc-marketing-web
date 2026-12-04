@@ -1256,7 +1256,7 @@ const ROUTES: Record<string, Handler> = {
     };
     ws(req).publications.unshift(pub);
     mockServer.idempotency.set(key, { payload: JSON.stringify(b), id: pub.publication_id });
-    logActivity(req, b.publish_at ? 'scheduled' : 'queued', `${pub.creative_id} v${pub.creative_version}`, '/marketing/publications');
+    logActivity(req, b.publish_at ? 'scheduled' : 'queued', `${pub.creative_id} v${pub.creative_version}`, '/marketing/publications/planner');
     return json(201, pub);
   },
 
@@ -1271,7 +1271,7 @@ const ROUTES: Record<string, Handler> = {
     pub.state = 'CANCELLED';
     pub.state_reason = 'Cancelled before sending.';
     pub.channels.forEach((c) => { c.state = 'CANCELLED'; });
-    logActivity(req, 'cancelled', pub.publication_id, '/marketing/publications');
+    logActivity(req, 'cancelled', pub.publication_id, '/marketing/publications/planner');
     return json(200, pub);
   },
 
@@ -1288,7 +1288,7 @@ const ROUTES: Record<string, Handler> = {
     if (Date.parse(b.publish_at) < Date.now() - 60_000) return fieldsProblem([{ loc: ['body', 'publish_at'], msg: 'Choose a time in the future.', type: 'value_error' }]);
     pub.publish_at = b.publish_at;
     pub.timezone = b.timezone ?? pub.timezone;
-    logActivity(req, 'rescheduled', pub.publication_id, '/marketing/publications');
+    logActivity(req, 'rescheduled', pub.publication_id, '/marketing/publications/planner');
     saveWorkspaces();
     return json(200, pub);
   },

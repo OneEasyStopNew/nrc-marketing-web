@@ -47,7 +47,9 @@ export function publicationBlocked(p: Pick<PublicationSummary, 'state' | 'state_
 export function actionsFor(p: Pick<PublicationSummary, 'state'>): { retry: boolean; reconcile: boolean; cancel: boolean; reschedule: boolean } {
   const waiting = p.state === 'QUEUED' || p.state === 'SCHEDULED';
   const stopped = p.state === 'FAILED' || p.state === 'BLOCKED';
-  return { retry: stopped, reconcile: p.state === 'UNKNOWN', cancel: waiting || stopped, reschedule: waiting };
+  // Nothing has been sent while it is still being checked, so it can be withdrawn too (the backend's CANCELLABLE).
+  const checking = p.state === 'VALIDATING';
+  return { retry: stopped, reconcile: p.state === 'UNKNOWN', cancel: waiting || stopped || checking, reschedule: waiting };
 }
 
 export type Publishable =

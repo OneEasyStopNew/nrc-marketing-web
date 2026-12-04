@@ -4,7 +4,7 @@ import { CREATE_TERMS, CREATE_TOUR } from './create';
 import { DASHBOARDS_TERMS, DASHBOARDS_TOUR } from './dashboards';
 import { HOME_TERMS, HOME_TOUR } from './home';
 import { MEDIA_TERMS, MEDIA_TOUR } from './media';
-import { PUBLICATIONS_TERMS, PUBLICATIONS_TOUR } from './publications';
+import { PLANNER_TOUR, PUBLICATIONS_TERMS, PUBLICATIONS_TOUR } from './publications';
 import { RULES_TERMS, RULES_TOUR } from './rules';
 import { TEAM_TERMS, TEAM_TOUR } from './team';
 import type { Role, TourStep } from './types';
@@ -39,6 +39,7 @@ export const TOURS: Record<string, TourStep[]> = {
   '/marketing/rules': RULES_TOUR,
   '/marketing/approvals': APPROVALS_TOUR,
   '/marketing/publications': PUBLICATIONS_TOUR,
+  '/marketing/publications/planner': PLANNER_TOUR,
   '/marketing/integrations': ACCOUNTS_TOUR,
   '/marketing/insights': DASHBOARDS_TOUR,
   '/marketing/usage': USAGE_TOUR,
@@ -51,7 +52,10 @@ export const AGAIN: TourStep = { target: 'guide', title: 'Take this tour again',
 function tourFor(pathname: string): TourStep[] {
   // Home is only its own address: every other page is under it.
   if (pathname === '/marketing' || pathname === '/marketing/') return HOME_TOUR;
-  const key = Object.keys(TOURS).find((p) => pathname === p || pathname.startsWith(p + '/'));
+  // The longest matching address wins, so a page under a list (the publishing planner) can have its own tour.
+  const key = Object.keys(TOURS)
+    .filter((p) => pathname === p || pathname.startsWith(p + '/'))
+    .sort((a, b) => b.length - a.length)[0];
   return key ? TOURS[key] : [];
 }
 

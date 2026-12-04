@@ -15,8 +15,13 @@ export const IN_DEVELOPMENT = {
    * endpoints yet.
    */
   approvals: true,
-  /** Publications (NRC-24): outside the demo. */
-  publications: true,
+  /**
+   * The publishing planner at /marketing/publications/planner (NRC-24, NRC-39): the calendar and
+   * scheduling to several networks, on sample data. Outside the demo; the next release. The
+   * Publications list itself runs on the backend's GET /publications (API main e51d4a8) and is
+   * not behind this flag.
+   */
+  publishingPlanner: true,
   /** Connected accounts (NRC-13, in API main): the Meta connect flow is live. */
   accounts: false,
   /**
