@@ -11,14 +11,15 @@ import * as S from './schemas.gen';
  * or approval of the image it produced.
  */
 
-export type Job = S.JobRead;
+/** JobRead as this app reads it (see JobReadChecked below): `stage` stays open text. */
+export type Job = z.infer<typeof JobReadChecked>;
 export type JobAccepted = S.JobAccepted;
 export type JobState = Job['state'];
 
 /**
  * Where a job is inside its state, in pipeline order. Mirrors the backend's
- * JobStage (app/models/enums.py); the contract types `stage` as a plain
- * string, so an unknown stage must never break the page.
+ * JobStage (app/models/enums.py). The contract lists them, but a stage this
+ * build does not know must never break the page, so `stage` is read as text.
  */
 export const JOB_STAGES = [
   'submitting',
@@ -69,23 +70,36 @@ export const isUuid = (s: string): boolean => UUID.test(s);
 
 // Checks the generated schemas can't express: the contract's `format: uuid` is
 // not in schemas.gen.ts, and a state this build doesn't know must read as
-// UNKNOWN ("being confirmed") instead of failing the whole answer.
+// UNKNOWN ("being confirmed") instead of failing the whole answer. A stage this
+// build doesn't know is kept as sent: jobProgress() falls back to the state's step.
 const JobId = z.string().refine(isUuid, { message: 'Expected a UUID' });
 const State = S.ExecutionState.catch('UNKNOWN');
-const JobReadChecked = S.JobRead.extend({ job_id: JobId, state: State });
+const JobReadChecked = S.JobRead.extend({ job_id: JobId, state: State, stage: z.string().nullable() });
 const JobAcceptedChecked = S.JobAccepted.extend({ job_id: JobId, state: State });
+
+/** The model and, for a text-in-image model, the exact text (proposed; NRC-21). */
+export interface ImageChoice {
+  model?: string;
+  /** One line per line. Only for a text-in-image model; never an empty string. */
+  image_text?: string;
+}
 
 export const jobsApi = {
   /**
    * Only from an explicit "Generate image" action, for a version whose brief
    * passed. `signal` lets the page drop the answer once the user has left.
    */
-  startImage: async (creativeId: string, creativeVersion: number, idempotencyKey: string, signal?: AbortSignal): Promise<JobAccepted> =>
+  startImage: async (creativeId: string, creativeVersion: number, idempotencyKey: string, signal?: AbortSignal, choice?: ImageChoice): Promise<JobAccepted> =>
     (
       await requestWithMeta('POST', '/creative-jobs', JobAcceptedChecked, {
         idempotencyKey,
         signal: withTimeout(JOB_START_TIMEOUT_MS, signal),
-        body: { creative_id: creativeId, creative_version: creativeVersion, kind: 'image_generation' },
+        // `model` and `image_text` are left out entirely when not chosen: omitted means the default model and no text.
+        body: {
+          creative_id: creativeId, creative_version: creativeVersion, kind: 'image_generation',
+          ...(choice?.model ? { model: choice.model } : {}),
+          ...(choice?.image_text != null ? { image_text: choice.image_text } : {}),
+        },
       })
     ).data,
 
@@ -94,34 +108,65 @@ export const jobsApi = {
     if (!isUuid(jobId)) throw new ApiError(404);
     return http.get(`/jobs/${encodeURIComponent(jobId)}`, JobReadChecked, { signal: withTimeout(JOB_READ_TIMEOUT_MS, signal) });
   },
+
+  /**
+   * Asks the backend to stop a job (NRC-6). It answers with the job, usually
+   * CANCEL_REQUESTED: the worker stops it and settles credits, so the job is
+   * polled until CANCELLED. Repeating it is harmless. Stopping the spinner is
+   * not cancelling: only this call is.
+   */
+  cancel: async (jobId: string, signal?: AbortSignal): Promise<Job> => {
+    if (!isUuid(jobId)) throw new ApiError(404);
+    return http.post(`/jobs/${encodeURIComponent(jobId)}/cancel`, JobReadChecked, undefined, { signal: withTimeout(JOB_READ_TIMEOUT_MS, signal) });
+  },
 };
+
+/** Still working and not yet asked to stop: the only states a Stop button is offered for. */
+export const isJobStoppable = (state: JobState): boolean => state === 'QUEUED' || state === 'RUNNING' || state === 'WAITING_PROVIDER';
+
+/** Why a stop request was not accepted, in plain words. */
+export function cancelProblem(e: ApiError): { title: string; detail?: string } {
+  if (e.code === 'JOB_NOT_CANCELLABLE') return { title: 'It finished before it could be stopped', detail: 'The result is shown on the page.' };
+  if (e.kind === 'not_implemented') return { title: 'Stopping is not available here', detail: 'This environment cannot stop a generation. It will finish by itself.' };
+  if (e.retryable) return { title: 'Could not stop it yet', detail: 'The job is busy. Try again in a moment.' };
+  return { title: 'Could not stop the generation', detail: e.message };
+}
 
 /** The steps a job goes through, as the backend reports them. Progress counts known steps only: no time estimate. */
 export const JOB_STEPS = ['Queued', 'Sending to the image service', 'Image service working', 'Saving the image', 'Image saved'] as const;
+/** The same steps in one or two words, for the labels under the step bar. */
+export const JOB_STEP_SHORT = ['Queued', 'Sending', 'Generating', 'Saving', 'Saved'] as const;
 
 export interface JobProgress {
   /** Index into JOB_STEPS of the step in progress (or reached, when done). */
   step: number;
   /** What is happening now, in plain words. */
   label: string;
+  /**
+   * What the server is doing in this step, in one sentence. It follows the
+   * stage the backend reports (NRC-6 JobStage) and never guesses a time.
+   */
+  detail: string;
 }
 
 function stageProgress(stage: JobStage): JobProgress {
   switch (stage) {
     case 'submitting':
-      return { step: 1, label: 'Sending the brief to the image service' };
+      return { step: 1, label: 'Sending the brief to the image service', detail: 'The server is turning your validated brief into the image prompt and sending it, with the chosen model, to the image service.' };
     case 'retry_wait':
-      return { step: 1, label: 'The image service was busy; trying again with the same request' };
+      return { step: 1, label: 'The image service was busy; trying again with the same request', detail: 'The server will send the same request again shortly, so you are not charged twice.' };
     case 'reconcile':
-      return { step: 2, label: 'Confirming with the image service' };
+      return { step: 2, label: 'Confirming with the image service', detail: 'The answer was unclear, so the server is asking the image service whether the picture was made, using the same request.' };
     case 'waiting_provider':
-      return { step: 2, label: 'The image is being generated' };
+      return { step: 2, label: 'The image is being generated', detail: 'The image service has the prompt and is drawing the picture. The server checks on it until it is done.' };
     case 'output_ready':
+      return { step: 3, label: 'Saving the image', detail: 'The image service has finished. The server is about to collect the picture.' };
     case 'fetching_output':
+      return { step: 3, label: 'Saving the image', detail: 'The server is downloading the picture from the image service and storing it with this draft version.' };
     case 'stored':
-      return { step: 3, label: 'Saving the image' };
+      return { step: 3, label: 'Saving the image', detail: 'The picture is stored. The server is finishing the job.' };
     default:
-      return exhaustive(stage, { step: 1, label: 'Working on the image' });
+      return exhaustive(stage, { step: 1, label: 'Working on the image', detail: 'The server is working on the image.' });
   }
 }
 
@@ -130,25 +175,25 @@ export function jobProgress(job: Pick<Job, 'state' | 'stage'>): JobProgress {
   const running = (fallback: JobProgress): JobProgress => (isJobStage(job.stage) ? stageProgress(job.stage) : fallback);
   switch (job.state) {
     case 'QUEUED':
-      return { step: 0, label: 'Waiting to start' };
+      return { step: 0, label: 'Waiting to start', detail: 'Your validated brief is in the queue. The server starts it as soon as a generation slot is free.' };
     case 'RUNNING':
-      return running({ step: 1, label: 'Sending the brief to the image service' });
+      return running(stageProgress('submitting'));
     case 'WAITING_PROVIDER':
-      return running({ step: 2, label: 'The image is being generated' });
+      return running(stageProgress('waiting_provider'));
     case 'SUCCEEDED':
-      return { step: 4, label: 'The image is saved' };
+      return { step: 4, label: 'The image is saved', detail: 'The picture is saved with this draft version. It still needs its final validation.' };
     case 'UNKNOWN':
-      return { step: 2, label: 'Confirming with the image service' };
+      return { step: 2, label: 'Confirming with the image service', detail: 'The server is checking with the image service whether the picture was made.' };
     case 'NEEDS_REVIEW':
-      return { step: 2, label: 'A person is reviewing this generation' };
+      return { step: 2, label: 'A person is reviewing this generation', detail: 'The answer from the image service could not be settled automatically.' };
     case 'CANCEL_REQUESTED':
-      return { step: 0, label: 'Stopping' };
+      return { step: 0, label: 'Stop requested, waiting for confirmation', detail: 'The server has asked the image service to stop and is waiting for it to confirm. If the picture was already finished, it is shown instead.' };
     case 'CANCELLED':
-      return { step: 0, label: 'Cancelled' };
+      return { step: 0, label: 'Stopped', detail: 'The generation was stopped and no image was saved.' };
     case 'FAILED':
-      return { step: 0, label: 'Not made' };
+      return { step: 0, label: 'Not made', detail: 'The image could not be generated.' };
     default:
-      return exhaustive(job.state, { step: 0, label: 'Being confirmed' });
+      return exhaustive(job.state, { step: 0, label: 'Being confirmed', detail: 'The server is confirming where the job is.' });
   }
 }
 

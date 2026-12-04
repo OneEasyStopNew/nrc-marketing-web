@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { lightTheme, seen, signInAt } from './helpers';
+import { lightTheme, simTools, seen, signInAt } from './helpers';
 
 /**
  * NRC-19 demo slice in simulation mode: text validation results with rule
@@ -14,6 +14,7 @@ test.beforeEach(async ({ page }) => {
   pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   await lightTheme(page);
+  await simTools(page);
 });
 test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 
@@ -29,15 +30,17 @@ async function validateBrief(page: Page, text: string) {
   // The status was just asserted to read "Saved · version N".
   const version = /version (\d+)/.exec((await saveStatus(page).textContent())!)![1];
   await page.getByRole('button', { name: `Validate version ${version}` }).click();
-  await expect(page).toHaveURL(/\/marketing\/validation\/sim-cr-0001\/sim-run-/);
-  await expect(seen(page, 'Checking the brief', { exact: true }).first()).toBeVisible();
+  // One click checks the whole version (NRC-7) and opens its results on the Brief tab.
+  await expect(page).toHaveURL(/\/marketing\/validation\/sim-cr-0001\/checks\/[^/]+/);
+  // The run may already be done when the results page has loaded, so either state is fine here.
+  await expect(seen(page, 'Checking the brief against the rules…', { exact: true }).or(seen(page, 'Finished', { exact: true })).first()).toBeVisible();
   await expect(seen(page, 'Finished', { exact: true }).or(seen(page, 'Could not finish', { exact: true }))).toBeVisible({ timeout: 15_000 });
   return Number(version);
 }
 
 test('the seeded PASS opens from the draft and keeps approval separate', async ({ page }) => {
   await signInAt(page, SEEDED, 'creator');
-  await page.getByRole('link', { name: 'View results for version 3' }).click();
+  await page.getByRole('link', { name: 'View results', exact: true }).click();
   await expect(page).toHaveURL(/\/marketing\/validation\/sim-cr-0001\/sim-run-0003$/);
   await expect(page.getByRole('heading', { name: 'Validation results' })).toBeVisible();
   await expect(seen(page, 'Passed the assessed checks').first()).toBeVisible();
@@ -45,7 +48,8 @@ test('the seeded PASS opens from the draft and keeps approval separate', async (
   // The run reported no media gate: shown as not assessed, never green.
   await expect(checks.getByRole('listitem').filter({ hasText: 'Image and media' })).toContainText('Not assessed');
   await expect(checks.getByRole('listitem').filter({ hasText: 'Human approval' })).toContainText('Separate step');
-  await expect(seen(page, 'This is not approval; a reviewer still decides.')).toBeVisible();
+  // The result is one line under the title, and it says a pass is not an approval.
+  await expect(seen(page, '· Version 3 · Not an approval; a reviewer still decides.')).toBeVisible();
   await expect(seen(page, 'Placeholder rules (simulation)')).toBeVisible();
 });
 
@@ -106,19 +110,20 @@ test('editing the brief makes the result out of date, and the run survives a rel
   await page.waitForURL((u) => u.pathname === runUrl);
   await expect(seen(page, 'Passed the assessed checks').first()).toBeVisible();
 
-  await page.getByRole('link', { name: 'Revise the brief' }).click();
+  await page.getByRole('link', { name: 'Back to the draft' }).click();
   await brief(page).press('Control+End');
   await brief(page).pressSequentially(' Edited.');
   await expect(saveStatus(page)).toHaveText(`Saved · version ${version + 1}`, { timeout: 10_000 });
-  await expect(seen(page, 'Out of date')).toBeVisible();
+  await expect(seen(page, 'Out of date').first()).toBeVisible();
 
   await page.goBack();
   await page.waitForURL((u) => u.pathname === runUrl);
   await expect(seen(page, 'This result is out of date')).toBeVisible();
   await expect(seen(page, 'Passed the assessed checks')).toHaveCount(0);
   await expect(page.getByRole('button', { name: `Validate version ${version + 1}` })).toBeEnabled();
-  // The historical text is the version that was checked, not the edited one.
-  await expect(seen(page, 'A calm clinic waiting room for a research study post.', { exact: true })).toBeVisible();
+  // The historical text is the version that was checked, not the edited one (in the suggestion card and in "Checked brief").
+  await expect(seen(page, 'A calm clinic waiting room for a research study post.', { exact: true })).toHaveCount(2);
+  await expect(seen(page, 'A calm clinic waiting room for a research study post.', { exact: true }).first()).toBeVisible();
 });
 
 test('a timeout and an unreadable text are shown as failures to run, not as results', async ({ page }) => {
@@ -126,7 +131,7 @@ test('a timeout and an unreadable text are shown as failures to run, not as resu
   await validateBrief(page, 'A calm clinic waiting room for a research study post.');
 
   await page.getByRole('button', { name: 'Make the next validation time out' }).click();
-  await page.getByRole('link', { name: 'Revise the brief' }).click();
+  await page.getByRole('link', { name: 'Back to the draft' }).click();
   await validateBrief(page, 'A bright clinic waiting room for a research study post.');
   await expect(seen(page, 'Validation could not finish')).toBeVisible();
   await expect(seen(page, /did not answer in time/)).toBeVisible();
@@ -140,4 +145,35 @@ test('a timeout and an unreadable text are shown as failures to run, not as resu
 test('an unknown run id shows "not found", not another tenant\'s results', async ({ page }) => {
   await signInAt(page, '/marketing/validation/sim-cr-0001/sim-run-nope', 'creator');
   await expect(seen(page, 'Validation run not found')).toBeVisible();
+});
+
+// NRC-5 evidence: GET /validations/{id}/context on the results page.
+test('the results show the rules the run was checked against, with their source text', async ({ page }) => {
+  await signInAt(page, '/marketing/validation/sim-cr-0001/sim-run-0003', 'creator');
+  await expect(page.getByRole('heading', { name: 'Policy evidence' })).toBeVisible();
+  const rules = page.getByRole('list', { name: 'Rules this run was checked against' }).getByRole('listitem');
+  await expect(rules).toHaveCount(3);
+  // Required rules first, then the optional one.
+  await expect(rules.nth(0)).toContainText('SIM-COMPLETE-1 v1');
+  await expect(rules.nth(0)).toContainText('Required');
+  await expect(rules.nth(2)).toContainText('SIM-POLICY-4 v1');
+  await expect(rules.nth(2)).toContainText('Optional');
+  await expect(seen(page, 'Synthetic rules')).toBeVisible();
+  // The simulation searches by words only: said as a gap, never as a pass.
+  await expect(seen(page, 'The policy context is not complete')).toBeVisible();
+  await rules.nth(1).getByRole('button', { name: 'Source text (1)' }).click();
+  await expect(rules.nth(1).getByText(/^Clause Sim /)).toBeVisible();
+});
+
+test('a run that stored no policy context says so, without an error', async ({ page }) => {
+  await signInAt(page, SEEDED, 'creator');
+  await validateBrief(page, 'A calm clinic waiting room for a research study post.');
+  await page.getByRole('button', { name: 'Make the next validation time out' }).click();
+  await page.getByRole('link', { name: 'Back to the draft' }).click();
+  // A run that could not finish checked nothing, so it stored no context.
+  await validateBrief(page, 'A bright clinic waiting room for a research study post.');
+  await expect(seen(page, 'Validation could not finish')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Policy evidence' })).toBeVisible();
+  await expect(seen(page, 'No policy evidence was stored for this run.')).toBeVisible();
+  await expect(seen(page, 'The policy evidence could not be loaded')).toHaveCount(0);
 });

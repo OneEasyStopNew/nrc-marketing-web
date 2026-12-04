@@ -1,19 +1,23 @@
 import { useMemo, type ReactElement } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useAuth, useSession } from '@/auth/AuthProvider';
+import { useSession } from '@/auth/AuthProvider';
 import { Blockquote } from '@astryxdesign/core/Blockquote';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { Selector } from '@astryxdesign/core/Selector';
-import { Text } from '@astryxdesign/core/Text';
+import { Selector } from '@/components/ui/Selector';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useActivePolicy, type ActiveRule, type PolicyBundle } from '@/api/policy';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card, CardHead } from '@/components/ui/Card';
+import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
-import { Alert, EmptyState, PageHeader, SkeletonRows } from '@/components/ui/Misc';
+import { InfoTip } from '@/components/ui/InfoTip';
+import { EmptyState, ListPager, PageHeader, SkeletonRows } from '@/components/ui/Misc';
+import { TERMS } from '@/config/help';
+import { PAGE_SIZES, pageOf, readPage, readPageSize } from '@/lib/listState';
 import { fmtDateTime, stagingLabel } from '@/lib/utils';
 import { GATE_LABEL, QueryState, SectionTitle, SeverityBadge } from '@/pages/shared/ui';
 import {
@@ -28,35 +32,32 @@ import {
   paramsWithFilter,
   POLICY_STATUS_TEXT,
   policyLoadState,
-  RULE_ADMIN_PATH,
   type PolicyFilter,
 } from './activePolicy';
+import { RULEBOOKS_PATH } from './admin/paths';
+import { useCanReadRulebooks } from './admin/useRulebooks';
 
 /**
  * Rules (NRC-20 demo slice): the tenant's active policy, read-only. Shows the
  * bundle version and every rule with its severity, mandatory status and the
  * clause it comes from, worded exactly as the API supplies it. No editing,
- * upload or activation here; rule administration comes later.
+ * upload or activation here; policy roles manage rulebooks under Rulebooks.
  */
 export default function ActivePolicyPage(): ReactElement {
   const policy = useActivePolicy();
-  const { can } = useAuth();
+  const rulebooks = useCanReadRulebooks();
   const { context } = useSession();
   const state = policyLoadState(policy, !!context.active_policy);
 
   return (
     <VStack gap={8}>
-      <PageHeader
-        title="Rules"
-        description="The active policy that every brief, caption and image is checked against. Read-only."
-        actions={
-          can('policy:manage') ? (
-            <Button variant="secondary" href={RULE_ADMIN_PATH}>
-              Manage rules
-            </Button>
-          ) : undefined
-        }
-      />
+      <section aria-label="About this page" data-tour="rules-intro">
+        <PageHeader
+          title="Rules"
+          description="The active policy that every brief, caption and image is checked against. Read-only."
+          actions={rulebooks ? <Button variant="secondary" href={RULEBOOKS_PATH} data-tour="rulebooks-link" tip="Open every version of the rulebook, including drafts and history">Rulebooks</Button> : undefined}
+        />
+      </section>
       {state === 'loading' ? (
         <Loading />
       ) : state === 'setup_required' ? (
@@ -102,36 +103,48 @@ function SetupRequired(): ReactElement {
   );
 }
 
-function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElement {
-  // Filters live in the URL: a filtered view can be shared and survives Manage rules and back.
+export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElement {
+  // Filters live in the URL: a filtered view can be shared and survives going to Rulebooks and back.
   const [params, setParams] = useSearchParams();
   const filter = useMemo(() => filterFromParams(params), [params]);
   const rows = useMemo(() => filterRules(p.rules, filter), [p.rules, filter]);
+  // The whole policy comes in one answer, so it is cut into pages here; the page and size live in the address too.
+  const pageSize = readPageSize(params.get('size'));
+  const shown = pageOf(rows, readPage(params.get('page')), pageSize);
+  const setPaging = (page: number, size: number): void => setParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (page > 1) next.set('page', String(page)); else next.delete('page');
+    if (size === PAGE_SIZES[0]) next.delete('size'); else next.set('size', String(size));
+    return next;
+  }, { replace: true });
   const setFilter = (f: PolicyFilter): void => setParams((prev) => paramsWithFilter(prev, f), { replace: true });
   const set = <K extends keyof PolicyFilter>(k: K, v: PolicyFilter[K]): void => setFilter({ ...filter, [k]: v });
   const mandatoryCount = p.rules.filter((r) => r.mandatory).length;
 
   return (
     <>
-      <VStack gap={4}>
-        <SectionTitle title="Active policy" description="New validation runs use this version." />
-        <Card aria-label="Active policy">
-          <CardHead
-            title={stagingLabel(p.name)}
-            icon="shield"
-            badge={
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Badge variant="done">Active</Badge>
-                {p.is_synthetic && <Badge variant="waiting">Synthetic</Badge>}
+      <Card aria-label="Active policy" data-tour="active-policy">
+          <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
+            <HStack gap={3} vAlign="center" wrap="wrap">
+              <HStack gap={1} vAlign="center">
+                <Text type="label" color="secondary">Active policy</Text>
+                <InfoTip text={TERMS.rules.activePolicy.meaning} label={`What "${TERMS.rules.activePolicy.term}" means`} />
               </HStack>
-            }
-          />
-          {p.is_synthetic && (
-            <Alert tone="waiting" title="Synthetic staging rules">
-              These are not the approved IPB rules. Do not rely on them for real content.
-            </Alert>
-          )}
-          <MetadataList columns="multi">
+              <Heading level={2}>{stagingLabel(p.name)}</Heading>
+              <HStack gap={1.5} vAlign="center">
+                <StatusDot variant="success" label="Active" />
+                <Text type="body" weight="medium">Active</Text>
+              </HStack>
+              {p.is_synthetic && (
+                <HStack gap={1} vAlign="center">
+                  <Badge variant="waiting">Synthetic</Badge>
+                  <InfoTip text={TERMS.rules.synthetic.meaning} label={`What "${TERMS.rules.synthetic.term}" means`} />
+                </HStack>
+              )}
+            </HStack>
+            <Text type="supporting" color="secondary">New validation runs use this version.</Text>
+          </HStack>
+          <MetadataList orientation="horizontal">
             <MetadataListItem label="Version">
               <Text type="body">Version {p.version}</Text>
             </MetadataListItem>
@@ -149,16 +162,23 @@ function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElement {
               <Text type="body">{p.source_ref}</Text>
             </MetadataListItem>
           </MetadataList>
-        </Card>
-      </VStack>
+          {p.is_synthetic && (
+            <HStack gap={2} vAlign="center">
+              <Icon name="alert-circle" color="warning" />
+              <Text type="body">
+                <Text type="body" weight="semibold">Synthetic staging rules.</Text> Not the approved IPB rules. Do not rely on them for real content.
+              </Text>
+            </HStack>
+          )}
+      </Card>
 
       <VStack gap={4}>
         <SectionTitle
           title="Rules in this policy"
           description="A failed mandatory rule fails validation. A failed optional rule needs a person to decide."
         />
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <VStack width={320} maxWidth="100%">
+        <HStack gap={3} vAlign="center" wrap="wrap" data-tour="rule-filters">
+          <StackItem size="fill">
             <TextInput
               label="Search rules"
               isLabelHidden
@@ -169,7 +189,7 @@ function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElement {
               hasClear
               startIcon={<Icon name="search" />}
             />
-          </VStack>
+          </StackItem>
           <Selector
             label="Severity"
             isLabelHidden
@@ -182,6 +202,7 @@ function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElement {
               { value: 'minor', label: 'Minor' },
             ]}
           />
+          <InfoTip text={TERMS.rules.severity.meaning} label={`What "${TERMS.rules.severity.term}" means`} />
           <Selector
             label="Mandatory"
             isLabelHidden
@@ -193,17 +214,22 @@ function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElement {
               { value: 'optional', label: 'Optional only' },
             ]}
           />
+          <InfoTip text={TERMS.rules.mandatory.meaning} label={`What "${TERMS.rules.mandatory.term}" means`} />
+          <Text type="supporting" color="secondary">
+            <span role="status">
+              Showing {rows.length} of {p.rules.length} rules
+            </span>
+          </Text>
         </HStack>
-        <Text type="supporting" color="secondary">
-          <span role="status">
-            Showing {rows.length} of {p.rules.length} rules
-          </span>
-        </Text>
         {rows.length ? (
           <VStack gap={4}>
-            {rows.map((r) => (
-              <RuleCard key={r.rule_id} rule={r} />
+            {shown.items.map((r, i) => (
+              <RuleCard key={r.rule_id} rule={r} first={i === 0} />
             ))}
+            {rows.length > pageSize && (
+              <ListPager page={shown.page} pageSize={pageSize} total={rows.length} what="rules"
+                onPage={(n) => setPaging(n, pageSize)} onPageSize={(n) => setPaging(1, n)} />
+            )}
           </VStack>
         ) : (
           <EmptyState
@@ -226,30 +252,27 @@ function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElement {
 }
 
 /** One rule. Title, requirement, clause and excerpt are rendered exactly as supplied. */
-function RuleCard({ rule: r }: { rule: ActiveRule }): ReactElement {
+function RuleCard({ rule: r, first }: { rule: ActiveRule; first: boolean }): ReactElement {
   return (
-    <Card aria-label={`Rule ${r.rule_id}`}>
-      <VStack gap={1}>
-        <Text type="label" color="secondary">
+    <Card aria-label={`Rule ${r.rule_id}`} data-tour={first ? 'rule-card' : undefined}>
+      <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
+        <Text type="code" color="secondary">
           {r.rule_id} · rule version {r.rule_version}
         </Text>
-        <CardHead
-          title={r.title}
-          badge={
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <SeverityBadge value={r.severity} />
-              {r.mandatory ? <Badge variant="regulatory">Mandatory</Badge> : <Badge variant="neutral">Optional</Badge>}
-            </HStack>
-          }
-        />
-      </VStack>
-      <Text type="body">{r.requirement}</Text>
-      <MetadataList columns="multi">
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <SeverityBadge value={r.severity} />
+          {r.mandatory ? <Badge variant="regulatory">Mandatory</Badge> : <Badge variant="neutral">Optional</Badge>}
+        </HStack>
+      </HStack>
+      <Heading level={3}>{r.title}</Heading>
+      {/* Shown only when it says more than the title; the wording itself is never changed. */}
+      {r.requirement.trim() !== r.title.trim() && <Text type="body">{r.requirement}</Text>}
+      <MetadataList orientation="horizontal">
         <MetadataListItem label="Clause">
           <Text type="body">{r.source.clause}</Text>
         </MetadataListItem>
         <MetadataListItem label="Source document">
-          <Text type="body">{r.source.source_id}</Text>
+          <Text type="code">{r.source.source_id}</Text>
         </MetadataListItem>
         <MetadataListItem label="Applies to">
           <Text type="body">{inputsLabel(r.applies_to)}</Text>

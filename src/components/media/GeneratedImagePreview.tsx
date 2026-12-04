@@ -27,6 +27,7 @@ export function GeneratedImagePreview({
   alt,
   ratio = 1,
   provenance = true,
+  thumbnail = false,
 }: {
   assetId: string;
   /** What the image shows, e.g. from `imageAltForBrief`; never where it came from. */
@@ -35,9 +36,11 @@ export function GeneratedImagePreview({
   ratio?: number;
   /** Show origin, provider, size, time and checksum under the image. Off where the page shows them already. */
   provenance?: boolean;
+  /** Only the picture, with no "Open full size" bar (a small thumbnail beside other content). */
+  thumbnail?: boolean;
 }): ReactElement {
   // A new asset starts from scratch: no error or renewal state carries over.
-  return <ImagePreview key={assetId} assetId={assetId} alt={alt} ratio={ratio} provenance={provenance} />;
+  return <ImagePreview key={assetId} assetId={assetId} alt={alt} ratio={ratio} provenance={provenance} thumbnail={thumbnail} />;
 }
 
 function ImagePreview({
@@ -45,11 +48,13 @@ function ImagePreview({
   alt,
   ratio,
   provenance,
+  thumbnail,
 }: {
   assetId: string;
   alt: string;
   ratio: number;
   provenance: boolean;
+  thumbnail: boolean;
 }): ReactElement {
   const asset = useAsset(assetId);
   const [renewal, dispatch] = useReducer(renewalStep, initialRenewal);
@@ -144,7 +149,7 @@ function ImagePreview({
       <AspectRatio ratio={ratio} fit={drawing ? 'cover' : undefined}>
         {frame}
       </AspectRatio>
-      {data && drawing && renewal.phase === 'shown' && (
+      {data && drawing && renewal.phase === 'shown' && !thumbnail && (
         <Section variant="transparent" padding={4}>
           <HStack gap={3} vAlign="center" wrap="wrap">
             <StackItem size="fill">{provenance ? <AssetProvenance asset={data} /> : null}</StackItem>

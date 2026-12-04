@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { lightTheme, seen, signInAt } from './helpers';
+import { lightTheme, simTools, seen, signInAt } from './helpers';
 
 /**
  * NRC-18 demo slice in simulation mode: the generated-image preview with its
@@ -14,6 +14,7 @@ test.beforeEach(async ({ page }) => {
   pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   await lightTheme(page);
+  await simTools(page);
 });
 test.afterEach(() => {
   expect(pageErrors, 'page errors').toEqual([]);

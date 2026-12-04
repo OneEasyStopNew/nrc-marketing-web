@@ -1,5 +1,5 @@
 import { Children, isValidElement, type ChangeEvent, type ReactNode, type ReactElement } from 'react';
-import { Selector } from '@astryxdesign/core/Selector';
+import { Selector } from './Selector';
 
 /**
  * Select on Astryx Selector. Accepts <option> children and a DOM-style

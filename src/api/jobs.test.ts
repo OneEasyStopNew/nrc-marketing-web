@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './errors';
 import { configureHttp } from './http';
 import {
+  cancelProblem,
   failureText,
   isJobDone,
   isJobStage,
+  isJobStoppable,
   isJobUnsettled,
   isUuid,
   JOB_STAGES,
@@ -81,9 +83,36 @@ describe('jobProgress', () => {
   });
 
   it('names stopping, review and confirmation apart from progress', () => {
-    expect(jobProgress({ state: 'CANCEL_REQUESTED', stage: null }).label).toBe('Stopping');
+    expect(jobProgress({ state: 'CANCEL_REQUESTED', stage: null }).label).toBe('Stop requested, waiting for confirmation');
+    expect(jobProgress({ state: 'CANCELLED', stage: null }).label).toBe('Stopped');
     expect(jobProgress({ state: 'NEEDS_REVIEW', stage: null }).label).toMatch(/person is reviewing/);
     expect(jobProgress({ state: 'UNKNOWN', stage: 'reconcile' }).label).toMatch(/Confirming/);
+  });
+});
+
+describe('stopping a job', () => {
+  it('offers Stop only while a job is working and not yet asked to stop', () => {
+    const stoppable: JobState[] = ['QUEUED', 'RUNNING', 'WAITING_PROVIDER'];
+    const not: JobState[] = ['CANCEL_REQUESTED', 'CANCELLED', 'SUCCEEDED', 'FAILED', 'UNKNOWN', 'NEEDS_REVIEW'];
+    stoppable.forEach((s) => expect(isJobStoppable(s)).toBe(true));
+    not.forEach((s) => expect(isJobStoppable(s)).toBe(false));
+  });
+
+  it('explains why a stop was refused', () => {
+    expect(cancelProblem(new ApiError(409, { code: 'JOB_NOT_CANCELLABLE', message: 'This job has already finished.' })).title).toBe('It finished before it could be stopped');
+    expect(cancelProblem(new ApiError(501, { code: 'NOT_IMPLEMENTED', message: 'x' })).title).toBe('Stopping is not available here');
+    expect(cancelProblem(new ApiError(503, { code: 'DEPENDENCY_UNAVAILABLE', message: 'x', retryable: true })).title).toBe('Could not stop it yet');
+  });
+});
+
+describe('step details', () => {
+  it('says what the server does in every stage and state, without a time estimate', () => {
+    const states: JobState[] = ['QUEUED', 'RUNNING', 'WAITING_PROVIDER', 'SUCCEEDED', 'FAILED', 'CANCEL_REQUESTED', 'CANCELLED', 'UNKNOWN', 'NEEDS_REVIEW'];
+    const all = [...JOB_STAGES.map((stage) => jobProgress({ state: 'RUNNING', stage })), ...states.map((state) => jobProgress({ state, stage: null }))];
+    for (const p of all) {
+      expect(p.detail.trim()).not.toBe('');
+      expect(p.detail).not.toMatch(/\d+\s*(s|sec|second|minute)/i);
+    }
   });
 });
 
@@ -154,6 +183,13 @@ describe('jobsApi', () => {
     expect((await jobsApi.get(JOB_ID)).state).toBe('UNKNOWN');
   });
 
+  it('keeps a job whose stage this build does not know instead of failing', async () => {
+    configureHttp({ fetch: fakeFetch(() => json(200, jobBody({ stage: 'upscaling' }))) });
+    const job = await jobsApi.get(JOB_ID);
+    expect(job.stage).toBe('upscaling');
+    expect(jobProgress(job).step).toBe(1);
+  });
+
   it('refuses a job body whose id is not a UUID', async () => {
     configureHttp({ fetch: fakeFetch(() => json(200, jobBody({ job_id: '../admin' }))) });
     await expect(jobsApi.get(JOB_ID)).rejects.toMatchObject({ kind: 'contract' });
@@ -188,6 +224,23 @@ describe('jobsApi', () => {
     configureHttp({ fetch: fakeFetch(() => json(202, { job_id: JOB_ID, state: 'QUEUED' })) });
     await start();
     expect(timeout).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks to stop a job with POST /jobs/{id}/cancel and reads the job it answers with', async () => {
+    const fetchSpy = fakeFetch(() => json(202, jobBody({ state: 'CANCEL_REQUESTED', stage: null })));
+    configureHttp({ fetch: fetchSpy });
+    expect((await jobsApi.cancel(JOB_ID)).state).toBe('CANCEL_REQUESTED');
+    const [url, init] = fetchSpy.mock.calls[0];
+    // http.ts always passes the address as a string.
+    expect(url).toEqual(expect.stringMatching(new RegExp(`/jobs/${JOB_ID}/cancel$`)));
+    expect(init?.method).toBe('POST');
+  });
+
+  it('never sends a stop for a job id that is not a UUID', async () => {
+    const fetchSpy = fakeFetch(() => json(202, jobBody()));
+    configureHttp({ fetch: fetchSpy });
+    await expect(jobsApi.cancel('../admin')).rejects.toMatchObject({ kind: 'not_found' });
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('stops a start when the caller aborts, without turning it into a lost answer', async () => {

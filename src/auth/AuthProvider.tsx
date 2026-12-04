@@ -7,6 +7,7 @@ import { isApiError } from '@/api/errors';
 import { SESSION_CODES, sessionApi, type Capability, type MarketingContext, type Me } from '@/api/session';
 import { SignInError, type CallbackFailure, type IdentityProvider, type SimulationControls } from './identity';
 import { HOME_PATH, safeReturnTo } from './returnTo';
+import { forgetListAddresses } from '@/lib/urlState';
 
 /**
  * The session, as one explicit state machine. Every state has its own screen;
@@ -100,6 +101,8 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     setTenant(null);
     await qc.cancelQueries();
     qc.clear();
+    // Lists remembered for the links back hold another organisation's ids.
+    forgetListAddresses();
   }, [qc]);
 
   const expire = useCallback(() => {

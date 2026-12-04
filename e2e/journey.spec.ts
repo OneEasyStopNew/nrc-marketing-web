@@ -33,7 +33,7 @@ test('demo journey: brief, failed check, fix, passed check, final preview, sign 
   await brief(page).fill('A guaranteed result for adults who join this research study near them.');
   await caption(page).fill('Placeholder caption for the journey test.');
   await page.getByRole('button', { name: 'Create draft' }).click();
-  await expect(saveStatus(page)).toHaveText('Saved · version 1');
+  await expect(saveStatus(page)).toHaveText('Saved · version 1', { timeout: 15_000 });
 
   // 2. Validate: fails with evidence.
   await page.getByRole('button', { name: 'Validate version 1' }).click();
@@ -41,9 +41,10 @@ test('demo journey: brief, failed check, fix, passed check, final preview, sign 
   await expect(seen(page, 'Failed', { exact: true }).first()).toBeVisible();
   await expect(page.locator('mark')).toHaveText('guaranteed');
 
-  // 3. Fix it in the draft, with the findings beside the editor.
-  await page.getByRole('link', { name: 'Revise the brief' }).click();
-  await expect(page.getByRole('region', { name: 'Findings to fix' })).toContainText('guaranteed');
+  // 3. Fix it in the draft: the flagged word is marked inside the brief box, with a count of what to fix.
+  await page.getByRole('link', { name: 'Back to the draft' }).click();
+  await expect(page.locator('[data-flag-layer] mark')).toHaveText(['guaranteed']);
+  await expect(seen(page, '1 to fix', { exact: true })).toBeVisible();
   await brief(page).fill('An optional research study for adults, explained by the study team near them.');
   await expect(saveStatus(page)).toHaveText('Saved · version 2', { timeout: 10_000 });
 
@@ -53,7 +54,7 @@ test('demo journey: brief, failed check, fix, passed check, final preview, sign 
   await expect(seen(page, 'This is not approval; a reviewer still decides.')).toBeVisible();
 
   // 5. Final preview of the exact version.
-  await page.getByRole('link', { name: 'Revise the brief' }).click();
+  await page.getByRole('link', { name: 'Back to the draft' }).click();
   await page.getByRole('link', { name: 'Open final preview' }).click();
   await expect(page.getByRole('heading', { name: 'Final preview' })).toBeVisible();
   await expect(seen(page, /^2 · saved/)).toBeVisible();

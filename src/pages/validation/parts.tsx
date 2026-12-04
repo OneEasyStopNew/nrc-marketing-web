@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, type ReactNode, type ReactElement } from 'react';
 import { exhaustive } from '@/lib/exhaustive';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Heading, Text } from '@astryxdesign/core/Text';
@@ -14,6 +14,8 @@ import type { ActiveRule } from '@/api/policy';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { InfoTip } from '@/components/ui/InfoTip';
+import { TERMS } from '@/config/help';
 import { Select } from '@/components/ui/Form';
 import { Alert } from '@/components/ui/Misc';
 import { cn, fmtDateTime } from '@/lib/utils';
@@ -35,23 +37,30 @@ const SEVERITY: Record<Severity, { label: string; variant: BadgeVariant; mark: s
 };
 const SEVERITY_ORDER: Severity[] = ['critical', 'major', 'minor'];
 
-/** Execution state: is the run still working, did it finish, did it break. Never the policy result. */
+/** A rule's or finding's severity, as a word plus a colour. */
+export function SeverityBadge({ severity }: { severity: Severity }): ReactElement {
+  return <Badge variant={SEVERITY[severity].variant}>{SEVERITY[severity].label}</Badge>;
+}
+
+/** Execution state in a word, with its tone: is the run still working, did it finish, did it break. Never the policy result. */
+export function executionWord(state: ExecutionState): [BadgeVariant, string] {
+  switch (state) {
+    case 'QUEUED': return ['neutral', 'Queued'];
+    case 'RUNNING': return ['brand', 'Checking'];
+    case 'WAITING_PROVIDER': return ['brand', 'Waiting for the checking service'];
+    case 'SUCCEEDED': return ['done', 'Finished'];
+    case 'NEEDS_REVIEW': return ['waiting', 'Finished, needs a person'];
+    case 'FAILED': return ['blocked', 'Could not finish'];
+    case 'CANCEL_REQUESTED': return ['waiting', 'Cancelling'];
+    case 'CANCELLED': return ['neutral', 'Cancelled'];
+    // The service could not confirm what happened: never shown as finished.
+    case 'UNKNOWN': return ['waiting', 'Status not confirmed'];
+    default: return exhaustive(state, ['waiting', 'Status unknown']);
+  }
+}
+
 export function ExecutionBadge({ state }: { state: ExecutionState }): ReactElement {
-  const [variant, text]: [BadgeVariant, string] = (() => {
-    switch (state) {
-      case 'QUEUED': return ['neutral', 'Queued'];
-      case 'RUNNING': return ['brand', 'Checking'];
-      case 'WAITING_PROVIDER': return ['brand', 'Waiting for the checking service'];
-      case 'SUCCEEDED': return ['done', 'Finished'];
-      case 'NEEDS_REVIEW': return ['waiting', 'Finished, needs a person'];
-      case 'FAILED': return ['blocked', 'Could not finish'];
-      case 'CANCEL_REQUESTED': return ['waiting', 'Cancelling'];
-      case 'CANCELLED': return ['neutral', 'Cancelled'];
-      // The service could not confirm what happened: never shown as finished.
-      case 'UNKNOWN': return ['waiting', 'Status not confirmed'];
-      default: return exhaustive(state, ['waiting', 'Status unknown']);
-    }
-  })();
+  const [variant, text] = executionWord(state);
   return <Badge variant={variant}>{text}</Badge>;
 }
 
@@ -70,6 +79,24 @@ function GateBadge({ outcome }: { outcome: Outcome | undefined }) {
   return <Badge variant="waiting">Needs review</Badge>;
 }
 
+/**
+ * The result of each area the contract defines. An area the run did not
+ * report shows "Not assessed", never green. `children` adds rows after them.
+ */
+export function GateChecks({ run, stale, children }: { run: ValidationRun; stale: boolean; children?: ReactNode }): ReactElement {
+  const done = !isInProgress(run.state);
+  const gateOutcome = (g: Gate) => run.gates.find((x) => x.gate === g)?.outcome;
+  return (
+    <List hasDividers density="compact" aria-label="Checks by area">
+      {GATES.map((g) => (
+        <ListItem key={g} label={GATE_LABEL[g]}
+          endContent={!done ? <Badge>Waiting</Badge> : stale ? <Badge variant="waiting">Out of date</Badge> : <GateBadge outcome={gateOutcome(g)} />} />
+      ))}
+      {children}
+    </List>
+  );
+}
+
 /* ---------- Summary ---------- */
 
 /**
@@ -84,7 +111,6 @@ export function RunSummary({ run, currentVersion, stale, policyName }: {
   /** Name of the tenant's active policy, shown when the run used that version. */
   policyName?: string;
 }): ReactElement {
-  const gateOutcome = (g: Gate) => run.gates.find((x) => x.gate === g)?.outcome;
   const done = !isInProgress(run.state);
   return (
     <VStack gap={4}>
@@ -96,7 +122,7 @@ export function RunSummary({ run, currentVersion, stale, policyName }: {
               : <OutcomeBadge outcome={run.outcome} />}
         </Pair>
         <Pair k="Checked">
-          {run.input_kind === 'brief' ? 'Brief' : run.input_kind === 'text' ? 'Caption' : 'Image'}, version {run.creative_version}
+          {CHECKED_LABEL[run.input_kind]}, version {run.creative_version}
           {currentVersion != null && currentVersion !== run.creative_version && <Text type="body" color="secondary"> (the draft is now version {currentVersion})</Text>}
         </Pair>
         <Pair k="Study snapshot">version {run.study_snapshot_version}</Pair>
@@ -109,15 +135,14 @@ export function RunSummary({ run, currentVersion, stale, policyName }: {
       </MetadataList>
 
       <VStack gap={2}>
-        <Heading level={3}>Checks</Heading>
-        <List hasDividers density="compact" aria-label="Checks by area">
-          {GATES.map((g) => (
-            <ListItem key={g} label={GATE_LABEL[g]}
-              endContent={!done ? <Badge>Waiting</Badge> : stale ? <Badge variant="waiting">Out of date</Badge> : <GateBadge outcome={gateOutcome(g)} />} />
-          ))}
+        <HStack gap={1} vAlign="center">
+          <Heading level={3}>Checks</Heading>
+          <InfoTip text={TERMS.validation.areas.meaning} label={`What "${TERMS.validation.areas.term}" means`} />
+        </HStack>
+        <GateChecks run={run} stale={stale}>
           <ListItem label="Human approval" endContent={<Badge>Separate step</Badge>} />
           <ListItem label="Ready to publish" endContent={<Badge>Not decided here</Badge>} />
-        </List>
+        </GateChecks>
         <Text type="supporting" color="secondary">Validation is an automated check, not an approval. A reviewer approves separately.</Text>
       </VStack>
     </VStack>
@@ -127,6 +152,41 @@ export function RunSummary({ run, currentVersion, stale, policyName }: {
 function Pair({ k, children }: { k: string; children: ReactNode }) {
   return (
     <MetadataListItem label={k}>{children}</MetadataListItem>
+  );
+}
+
+/**
+ * What needs explaining about a finished run, as banners: it could not
+ * finish, it is for an earlier version, or a required check was not
+ * assessed. Nothing for a run that is going or that simply has a result; the
+ * result itself is one line (VerdictLine on the results page, Verdict in the
+ * side panel).
+ */
+export function VerdictWarnings({ run, stale }: { run: ValidationRun; stale: boolean }): ReactElement | null {
+  const unassessed = unassessedMandatory(run);
+  const what = KIND_WORD[run.input_kind];
+  if (isInProgress(run.state)) return null;
+  if (run.state === 'FAILED' || run.state === 'CANCELLED') {
+    return (
+      <Alert tone="blocked" title="Validation could not finish">
+        {run.coverage_gaps[0]?.reason ?? 'Nothing was assessed.'} Run validation again; this is not a result about the {what}.
+      </Alert>
+    );
+  }
+  if (!stale && unassessed.length === 0) return null;
+  return (
+    <VStack gap={3}>
+      {stale && (
+        <Alert tone="waiting" title="This result is out of date">
+          It is for version {run.creative_version}. The draft changed afterwards, so this result no longer applies. Validate the current version.
+        </Alert>
+      )}
+      {unassessed.length > 0 && (
+        <Alert tone="blocked" title="A required check could not be assessed">
+          {unassessed.map((r) => r.reason ?? `${r.rule_id} could not be assessed.`).join(' ')} The {what} cannot move on until it is.
+        </Alert>
+      )}
+    </VStack>
   );
 }
 
@@ -141,25 +201,10 @@ export function Verdict({ run, stale }: { run: ValidationRun; stale: boolean }):
   if (isInProgress(run.state)) {
     return <Alert tone="info" icon="clock" title={`Checking the ${what}`}>Results appear here when the run finishes. You can leave this page; the run continues.</Alert>;
   }
-  if (run.state === 'FAILED' || run.state === 'CANCELLED') {
-    return (
-      <Alert tone="blocked" title="Validation could not finish">
-        {run.coverage_gaps[0]?.reason ?? 'Nothing was assessed.'} Run validation again; this is not a result about the {what}.
-      </Alert>
-    );
-  }
+  if (run.state === 'FAILED' || run.state === 'CANCELLED') return <VerdictWarnings run={run} stale={stale} />;
   return (
     <VStack gap={3}>
-      {stale && (
-        <Alert tone="waiting" title="This result is out of date">
-          It is for version {run.creative_version}. The draft changed afterwards, so this result no longer applies. Validate the current version.
-        </Alert>
-      )}
-      {unassessed.length > 0 && (
-        <Alert tone="blocked" title="A required check could not be assessed">
-          {unassessed.map((r) => r.reason ?? `${r.rule_id} could not be assessed.`).join(' ')} The {what} cannot move on until it is.
-        </Alert>
-      )}
+      <VerdictWarnings run={run} stale={stale} />
       {!stale && passedAssessedChecks(run) && (
         <Alert tone="done" title="Passed the assessed checks">
           For version {run.creative_version}. This is not approval; a reviewer still decides.
@@ -176,7 +221,8 @@ export function Verdict({ run, stale }: { run: ValidationRun; stale: boolean }):
 /* ---------- Findings ---------- */
 
 /** What a run checked, as a word for sentences. */
-export const KIND_WORD: Record<ValidationRun['input_kind'], string> = { brief: 'brief', text: 'caption', image: 'image' };
+export const KIND_WORD: Record<ValidationRun['input_kind'], string> = { brief: 'brief', image_text: 'text on the image', text: 'caption', image: 'image' };
+const CHECKED_LABEL: Record<ValidationRun['input_kind'], string> = { brief: 'Brief', image_text: 'Text on the image', text: 'Caption', image: 'Image' };
 
 type Region = NonNullable<Finding['image_region']>;
 const pct = (n: number) => `${Math.round(n * 100)}%`;
@@ -196,6 +242,21 @@ export function regionWords(r: Region): string {
 type Filter = 'all' | 'blocking' | 'minor' | 'decision';
 
 export const findingKey = (i: number): string => `finding-${i}`;
+
+/**
+ * The finding chosen with "Show in text". Choosing one scrolls to its marked
+ * words and moves keyboard and screen-reader focus there.
+ */
+export function useSelectedFinding(): [number | null, (i: number) => void] {
+  const [selected, setSelected] = useState<number | null>(null);
+  useEffect(() => {
+    if (selected == null) return;
+    const el = document.getElementById(findingKey(selected));
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el?.focus({ preventScroll: true });
+  }, [selected]);
+  return [selected, setSelected];
+}
 
 /**
  * Findings as in the ComplianceCheck pattern: severity, the rule and its

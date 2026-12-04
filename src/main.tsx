@@ -9,6 +9,7 @@ import { AstryxProvider } from '@/theme/AstryxProvider';
 import { AuthProvider } from '@/auth/AuthProvider';
 import { ToastProvider } from '@/components/ui/Toast';
 import { installChunkReload, sessionStorageOrNull } from '@/lib/chunkReload';
+import { rememberSimTools } from '@/lib/simTools';
 import App from './App';
 import './index.css';
 
@@ -44,6 +45,7 @@ function Root() {
 const router = createBrowserRouter([{ path: '*', element: <Root />, errorElement: <AppCrash /> }]);
 
 installChunkReload(window, sessionStorageOrNull(), () => window.location.reload());
+rememberSimTools(window.location.search, sessionStorageOrNull());
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

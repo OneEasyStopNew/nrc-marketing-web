@@ -1,4 +1,4 @@
-import { Children, useLayoutEffect, useRef, useState, type ReactNode, type ReactElement, type RefObject } from 'react';
+import { Children, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type ReactElement, type RefObject } from 'react';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { Layout, LayoutContent, LayoutPanel } from '@astryxdesign/core/Layout';
 import { Avatar as AxAvatar } from '@astryxdesign/core/Avatar';
@@ -16,8 +16,12 @@ import { Skeleton as AxSkeleton } from '@astryxdesign/core/Skeleton';
 import { Spinner as AxSpinner } from '@astryxdesign/core/Spinner';
 import { Tab as AxTab, TabList } from '@astryxdesign/core/TabList';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { Icon, type IconName } from './Icon';
+import { Icon, selectedIcon, type IconName } from './Icon';
 import { InfoTip } from './InfoTip';
+import { trackScrollEdges } from './scrollFade';
+import { listHref } from '@/lib/urlState';
+import { PAGE_SIZES } from '@/lib/listState';
+import { UI_LOCALE } from '@/lib/utils';
 
 /**
  * Shared page pieces. Each one is a thin composition of Astryx components,
@@ -37,12 +41,12 @@ export interface Tab<T extends string> {
 }
 
 /** Tabs that switch content on the page. A count shows as a Badge after the label. */
-export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: Tab<T>[]; value: T; onChange: (v: T) => void; pill?: boolean; className?: string }): ReactElement {
+export function Tabs<T extends string>({ tabs, value, onChange, 'data-tour': tour }: { tabs: Tab<T>[]; value: T; onChange: (v: T) => void; pill?: boolean; className?: string; 'data-tour'?: string }): ReactElement {
   return (
-    <TabList value={value} onChange={(v) => onChange(v as T)} role="tablist" hasDivider>
+    <TabList value={value} onChange={(v) => onChange(v as T)} role="tablist" hasDivider data-tour={tour}>
       {tabs.map((t) => (
         <AxTab key={t.id} value={t.id} label={t.label}
-          icon={t.icon ? <Icon name={t.icon} /> : undefined}
+          icon={t.icon ? <Icon name={t.icon} /> : undefined} selectedIcon={t.icon ? selectedIcon(t.icon) : undefined}
           endContent={t.count !== undefined ? <AxBadge variant={t.attention ? 'blue' : 'neutral'} label={t.count} /> : undefined} />
       ))}
     </TabList>
@@ -50,9 +54,9 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: Tab<T>
 }
 
 /** Segmented control for a view switch. */
-export function Seg<T extends string>({ options, value, onChange, label = 'View' }: { options: { id: T; label: string }[]; value: T; onChange: (v: T) => void; className?: string; label?: string }): ReactElement {
+export function Seg<T extends string>({ options, value, onChange, label = 'View', 'data-tour': tour }: { options: { id: T; label: string }[]; value: T; onChange: (v: T) => void; className?: string; label?: string; 'data-tour'?: string }): ReactElement {
   return (
-    <SegmentedControl label={label} value={value} onChange={(v) => onChange(v as T)}>
+    <SegmentedControl label={label} value={value} onChange={(v) => onChange(v as T)} data-tour={tour}>
       {options.map((o) => <SegmentedControlItem key={o.id} value={o.id} label={o.label} />)}
     </SegmentedControl>
   );
@@ -65,7 +69,8 @@ export function Breadcrumbs({ items, badge }: { items: { label: ReactNode; to?: 
     <HStack gap={2} vAlign="center">
       <AxBreadcrumbs variant="supporting">
         {items.map((it, i) => (
-          <BreadcrumbItem key={i} href={i < items.length - 1 ? it.to : undefined} isCurrent={i === items.length - 1}>{it.label}</BreadcrumbItem>
+          // A step back to a list returns to it as the person left it (tab and filters), not to its default.
+          <BreadcrumbItem key={i} href={i < items.length - 1 && it.to ? listHref(it.to) : undefined} isCurrent={i === items.length - 1}>{it.label}</BreadcrumbItem>
         ))}
       </AxBreadcrumbs>
       {badge}
@@ -73,21 +78,59 @@ export function Breadcrumbs({ items, badge }: { items: { label: ReactNode; to?: 
   );
 }
 
-export function Pager({ page, pages, onChange }: { page: number; pages: number; onChange: (p: number) => void; className?: string }): ReactElement | null {
-  if (pages <= 1) return null;
-  return <Pagination page={page} totalPages={pages} onChange={onChange} />;
+/**
+ * The foot of every long list: which rows are shown out of how many, the page
+ * numbers, and how many rows a page holds. On a phone the page numbers become
+ * "Page 2 of 64" so the row fits. Nothing shows for an empty list.
+ */
+export function ListPager({ page, pageSize, total, shown, hasMore, sizes = PAGE_SIZES, what, onPage, onPageSize }: {
+  page: number; pageSize: number;
+  /** How many rows match in all. Left out for a list the API pages with a cursor: then `shown` and `hasMore` say where it is. */
+  total?: number;
+  /** Rows on this page, for a list without a total. */
+  shown?: number;
+  /** Another page follows, for a list without a total. */
+  hasMore?: boolean;
+  /** The page sizes to offer. */
+  sizes?: readonly number[];
+  /** The rows, in the plural: "drafts", "posts". */
+  what: string;
+  onPage: (page: number) => void; onPageSize: (size: number) => void;
+}): ReactElement | null {
+  const narrow = useMediaQuery('(max-width: 640px)');
+  const counted = total !== undefined;
+  if (counted ? total === 0 : !shown && page === 1) return null;
+  const first = (page - 1) * pageSize + 1;
+  const last = counted ? Math.min(page * pageSize, total) : first + (shown ?? 0) - 1;
+  const n = (v: number) => v.toLocaleString(UI_LOCALE);
+  return (
+    <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap" data-tour="list-pager">
+      <Text type="supporting" color="secondary" hasTabularNumbers>
+        {counted ? `Showing ${n(first)}–${n(last)} of ${n(total)} ${what}` : `Showing ${n(first)}–${n(last)} ${what} · page ${n(page)}`}
+      </Text>
+      {counted
+        ? <Pagination page={page} onChange={onPage} totalItems={total} pageSize={pageSize}
+            pageSizeOptions={[...sizes]} onPageSizeChange={onPageSize}
+            variant={narrow ? 'compact' : 'pages'} label={`Pages of ${what}`} />
+        // Without a total the API can only step: back, or on to the next page.
+        : <Pagination page={page} onChange={onPage} hasMore={!!hasMore} pageSize={pageSize}
+            pageSizeOptions={[...sizes]} onPageSizeChange={onPageSize}
+            variant="none" label={`Pages of ${what}`} />}
+    </HStack>
+  );
 }
 
 /* ---------- Empty state, loading ---------- */
 
 /** Says what happened and what to do next; one action. */
-export function EmptyState({ icon = 'info', title, description, action, kind = 'first' }: {
-  icon?: IconName; title: string; description?: ReactNode; action?: ReactNode; kind?: 'first' | 'none' | 'locked'; className?: string;
+export function EmptyState({ icon = 'info', title, description, action, kind = 'first', 'data-tour': tour }: {
+  icon?: IconName; title: string; description?: ReactNode; action?: ReactNode; kind?: 'first' | 'none' | 'locked'; className?: string; 'data-tour'?: string;
 }): ReactElement {
   const text = typeof description === 'string';
   const rich = !!description && !text;
   return (
     <AxEmptyState
+      data-tour={tour}
       title={title}
       description={text ? description : undefined}
       icon={<Icon name={kind === 'locked' ? 'lock' : icon} size={24} color="secondary" />}
@@ -136,9 +179,9 @@ const TONE_STATUS: Record<Tone, 'info' | 'success' | 'warning' | 'error'> = {
  * An inline message that stays until the condition clears (Astryx Banner).
  * Blocked messages are announced (role="alert").
  */
-export function Alert({ tone = 'info', icon, title, children, action }: { tone?: Tone; icon?: IconName; title?: ReactNode; children?: ReactNode; action?: ReactNode; className?: string }): ReactElement {
+export function Alert({ tone = 'info', icon, title, children, action, 'data-tour': tour }: { tone?: Tone; icon?: IconName; title?: ReactNode; children?: ReactNode; action?: ReactNode; className?: string; 'data-tour'?: string }): ReactElement {
   return (
-    <div role={tone === 'blocked' ? 'alert' : undefined}>
+    <div role={tone === 'blocked' ? 'alert' : undefined} data-tour={tour}>
       <Banner
         status={TONE_STATUS[tone]}
         title={title ?? children}
@@ -206,9 +249,11 @@ export function ListItem({ lead, title, sub, right, onClick, href, chevron, sele
 /* ---------- Page header ---------- */
 
 /** Breadcrumbs above the page title, one sentence under it, actions at the end. */
-export function PageHeader({ crumbs, title, description, actions, badge, info }: {
+export function PageHeader({ crumbs, title, description, status, actions, badge, info }: {
   crumbs?: { label: ReactNode; to?: string; mono?: boolean }[]; title: ReactNode; description?: ReactNode; actions?: ReactNode; badge?: ReactNode; className?: string;
   info?: string;
+  /** A line of its own under the title, for a result or a running state (an icon, a word, a note). */
+  status?: ReactNode;
 }): ReactElement {
   return (
     <VStack gap={2}>
@@ -222,6 +267,7 @@ export function PageHeader({ crumbs, title, description, actions, badge, info }:
               {badge}
             </HStack>
             {description && <Text type="body" color="secondary">{description}</Text>}
+            {status}
           </VStack>
         </StackItem>
         {actions && <HStack gap={2} vAlign="center" wrap="wrap">{actions}</HStack>}
@@ -237,7 +283,7 @@ export function PageHeader({ crumbs, title, description, actions, badge, info }:
  * stacked on narrow ones. The first child is the main column, the second the
  * side column; anything after (dialogs) renders as is.
  */
-export function TwoColumn({ children, scrollSeparately = true, mainLabel, sideLabel }: {
+export function TwoColumn({ children, scrollSeparately = true, mainLabel, sideLabel, mainScrollbar = false }: {
   children: ReactNode;
   /**
    * Wide screens only: the two columns scroll on their own (Astryx Layout with
@@ -249,21 +295,26 @@ export function TwoColumn({ children, scrollSeparately = true, mainLabel, sideLa
   /** Names of the two scroll regions for screen readers. */
   mainLabel?: string;
   sideLabel?: string;
+  /** A thin scrollbar on the main column, in the gap before the side column (Create post). */
+  mainScrollbar?: boolean;
 }): ReactElement {
   const narrow = useMediaQuery('(max-width: 1100px)');
   const [main, side, ...rest] = Children.toArray(children);
   const split = scrollSeparately && !narrow;
   const { ref, height } = useFillHeight(split);
+  useColumnFades(ref, split);
+  // data-plain-scroll: no visible scrollbar boxes; data-thin-scroll: a slim one (both in src/index.css).
+  const mainBar = mainScrollbar ? { 'data-thin-scroll': '' } : { 'data-plain-scroll': '' };
   if (split) {
     return (
       <>
         <VStack ref={ref} height={height ?? undefined}>
           <Layout height="fill" padding={0}
-            // data-plain-scroll: no visible scrollbar boxes (the one rule in src/index.css).
+            // data-scroll-fade: the column fades at an edge while there is more to scroll that way.
             // tabIndex 0: each column scrolls on its own, so keyboard users can focus it and scroll
             // with the arrow keys even when it holds no button or link (axe scrollable-region-focusable).
-            content={<LayoutContent padding={0} label={mainLabel} data-plain-scroll="" tabIndex={0}>{main}</LayoutContent>}
-            end={<LayoutPanel width={424} padding={0} label={sideLabel} data-plain-scroll="" tabIndex={0}><VStack paddingInlineStart={6}>{side}</VStack></LayoutPanel>} />
+            content={<LayoutContent padding={0} label={mainLabel} {...mainBar} data-scroll-fade="" data-column="main" tabIndex={0}>{main}</LayoutContent>}
+            end={<LayoutPanel width={424} padding={0} label={sideLabel} data-plain-scroll="" data-scroll-fade="" data-column="side" tabIndex={0}><VStack paddingInlineStart={6}>{side}</VStack></LayoutPanel>} />
         </VStack>
         {rest}
       </>
@@ -276,12 +327,23 @@ export function TwoColumn({ children, scrollSeparately = true, mainLabel, sideLa
         : (
           <HStack gap={6} vAlign="start">
             <StackItem size="fill">{main}</StackItem>
-            <VStack width={400}>{side}</VStack>
+            {/* A static item keeps the side column at its width; a wide table in the main column cannot squeeze it. */}
+            <StackItem><VStack width={400}>{side}</VStack></StackItem>
           </HStack>
         )}
       {rest}
     </>
   );
+}
+
+/** The two columns of a split TwoColumn fade at an edge while there is more to scroll that way. */
+function useColumnFades(wrapper: RefObject<HTMLElement | null>, on: boolean): void {
+  useEffect(() => {
+    const box = wrapper.current;
+    if (!on || !box) return;
+    const stops = Array.from(box.querySelectorAll<HTMLElement>('[data-column]'), trackScrollEdges);
+    return () => stops.forEach((stop) => stop());
+  }, [wrapper, on]);
 }
 
 /** Space under the page content's bottom padding (the page stack's padding step 6). */

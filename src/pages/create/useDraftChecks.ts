@@ -5,7 +5,8 @@ import { useSession } from '@/auth/AuthProvider';
 import { useAsset, useDraftExport, type Asset } from '@/api/assets';
 import { creativesApi, currentValidation, latestValidation, type Creative, type GenerationEligibility, type ValidationKind, type ValidationRunSummary } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
-import { isJobDone, isJobUnsettled, isUuid, jobKeys, jobsApi, newJobKey, type Job } from '@/api/jobs';
+import { cancelProblem, isJobDone, isJobStoppable, isJobUnsettled, isUuid, jobKeys, jobsApi, newJobKey, type ImageChoice, type Job } from '@/api/jobs';
+import { requestProblemOf, type RequestProblem } from '@/api/generationModels';
 import { isInProgress } from '@/api/validations';
 import { useToast } from '@/components/ui/Toast';
 import { knownRuns } from '@/pages/validation/knownRuns';
@@ -34,7 +35,7 @@ export interface CheckView {
   inProgress: boolean;
 }
 
-const LABEL: Record<ValidationKind, string> = { brief: 'Brief', text: 'Caption', image: 'Image' };
+const LABEL: Record<ValidationKind, string> = { brief: 'Brief', image_text: 'Text on the image', text: 'Caption', image: 'Image' };
 
 function view(kind: ValidationKind, current: ValidationRunSummary | undefined, older: ValidationRunSummary | undefined, editing: boolean, eligibility?: GenerationEligibility): CheckView {
   const base = { kind, label: LABEL[kind] };
@@ -83,6 +84,7 @@ export function useDraftChecks(creative: Creative | undefined, editing: boolean,
 
   const brief = useValidationRun(refFor('brief')?.id);
   const text = useValidationRun(refFor('text')?.id);
+  const imageText = useValidationRun(refFor('image_text')?.id);
   const image = useValidationRun(refFor('image')?.id);
 
   const eligibility = useQuery({
@@ -100,9 +102,10 @@ export function useDraftChecks(creative: Creative | undefined, editing: boolean,
   }, [briefState]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const checks: CheckView[] = creative
-    ? (['brief', 'text', 'image'] as const).map((kind) => {
+    // In the order the checklist shows them; the words on the image are listed only when the version has them.
+    ? (['brief', 'image_text', 'text', 'image'] as const).filter((kind) => kind !== 'image_text' || !!creative.image_text?.trim()).map((kind) => {
         const fromApi = currentValidation(creative, kind);
-        const fetched = { brief, text, image }[kind].data;
+        const fetched = { brief, image_text: imageText, text, image }[kind].data;
         const older = fromApi ? undefined : latestValidation(creative, kind) ?? (() => {
           const o = olderRef(kind);
           return o ? { validation_run_id: o.id, input_kind: kind, creative_version: o.version, state: 'SUCCEEDED' as const, outcome: null, is_current: false, evaluated_at: null } : undefined;
@@ -118,7 +121,14 @@ export function useDraftChecks(creative: Creative | undefined, editing: boolean,
 
 const jobKey = (tenantId: string, creativeId: string) => `nrc.job.${tenantId}.${creativeId}`;
 // The stored id goes into a path, so it must be a UUID like the API issues (JS-58).
-const JobRefSchema = z.object({ job_id: z.string().refine(isUuid), version: z.number().int() });
+// Also what the job was started with, for the step header: the model id and whether words go in the
+// picture. Never the words themselves: they stay out of browser storage.
+const JobRefSchema = z.object({
+  job_id: z.string().refine(isUuid),
+  version: z.number().int(),
+  model: z.string().max(100).optional(),
+  text: z.boolean().optional(),
+});
 type JobRef = z.infer<typeof JobRefSchema>;
 
 /** The job this tab started for a draft, if a valid one is stored (JS-14, JS-59). */
@@ -135,6 +145,8 @@ const readJob = (k: string): JobRef | null => {
 export interface Generation {
   /** The job for the current version, if this tab started one. */
   job: Job | undefined;
+  /** What that job was started with, when model choice was used: the model id and whether words go in the picture. */
+  startedWith: { model: string; text: boolean } | null;
   /** The job is still working (queued, running, waiting on the provider, stopping). */
   active: boolean;
   /** The job waits on reconciliation or a person (UNKNOWN, NEEDS_REVIEW): Generate stays off. */
@@ -146,7 +158,16 @@ export interface Generation {
   /** A read of the job is in flight. */
   checking: boolean;
   starting: boolean;
-  start: () => Promise<void>;
+  /** Starts a job; choice is the model and image text (NRC-21), left out when not chosen. */
+  start: (choice?: ImageChoice) => Promise<void>;
+  /** Why the last start was refused, tied to the field it is about (422 GENERATION_REQUEST_INVALID). */
+  requestProblem: RequestProblem | null;
+  clearRequestProblem: () => void;
+  /** Asks the backend to stop the running job (NRC-21). Only offered while `canStop`. */
+  stop: () => Promise<void>;
+  stopping: boolean;
+  /** The job is still working and has not been asked to stop yet. */
+  canStop: boolean;
   assetId: string | null;
   asset: UseQueryResult<Asset>;
   /** True until it is known whether the current version has an image. */
@@ -170,6 +191,8 @@ export function useGeneration(creative: Creative | undefined): Generation {
   const storeKey = creative ? jobKey(tenantId, creative.id) : '';
   const [ref, setRef] = useState<JobRef | null>(() => (storeKey ? readJob(storeKey) : null));
   const [starting, setStarting] = useState(false);
+  const [requestProblem, setRequestProblem] = useState<RequestProblem | null>(null);
+  const [stopping, setStopping] = useState(false);
   /** Same key while the same request is retried; a new one for a new generation. */
   const pending = useRef<PendingCommand | null>(null);
   // Set synchronously, so a second click in the same frame is ignored before React re-renders.
@@ -219,19 +242,21 @@ export function useGeneration(creative: Creative | undefined): Generation {
    * Generate resends the same key, so the backend answers with the job it may
    * already have made instead of starting (and charging for) a second one.
    */
-  const start = async () => {
+  const start = async (choice?: ImageChoice) => {
     if (!creative || inFlight.current || active || unsettled) return;
+    setRequestProblem(null);
     inFlight.current = true;
     const ctrl = new AbortController();
     request.current = ctrl;
-    const command = commandFor(pending.current, `${creative.id}:${creative.version}`, newJobKey);
+    // A different model or image text is a different request, so it gets its own key.
+    const command = commandFor(pending.current, `${creative.id}:${creative.version}:${choice?.model ?? ''}:${choice?.image_text ?? ''}`, newJobKey);
     pending.current = command;
     setStarting(true);
     try {
-      const accepted = await jobsApi.startImage(creative.id, creative.version, command.key, ctrl.signal);
+      const accepted = await jobsApi.startImage(creative.id, creative.version, command.key, ctrl.signal, choice);
       if (ctrl.signal.aborted) return;
       pending.current = null;
-      const next = { job_id: accepted.job_id, version: creative.version };
+      const next: JobRef = { job_id: accepted.job_id, version: creative.version, ...(choice?.model ? { model: choice.model, text: choice.image_text != null } : {}) };
       try {
         sessionStorage.setItem(storeKey, JSON.stringify(next));
       } catch {
@@ -240,6 +265,9 @@ export function useGeneration(creative: Creative | undefined): Generation {
       setRef(next);
     } catch (e: unknown) {
       if (ctrl.signal.aborted) return; // The user left; nothing to show.
+      // A refused model, image text or brief length is shown next to its field, not as a toast.
+      const field = requestProblemOf(e);
+      if (field) { pending.current = null; setRequestProblem(field); return; }
       const p = isApiError(e) ? startProblem(e) : UNEXPECTED_PROBLEM;
       pending.current = commandAfterProblem(command, p);
       toast(p.title, p.sameCommand ? 'waiting' : 'blocked', p.detail);
@@ -250,9 +278,30 @@ export function useGeneration(creative: Creative | undefined): Generation {
     }
   };
 
+  /**
+   * Asks the backend to stop the job. The answer (usually CANCEL_REQUESTED)
+   * replaces the cached job, and polling carries on until the backend confirms
+   * CANCELLED. A job that finished first is read again so its result shows.
+   */
+  const canStop = active && isJobStoppable(job.state);
+  const stop = async () => {
+    if (!jobId || !canStop || stopping) return;
+    setStopping(true);
+    try {
+      qc.setQueryData(jobKeys.detail(tenantId, jobId), await jobsApi.cancel(jobId));
+    } catch (e: unknown) {
+      const p = isApiError(e) ? cancelProblem(e) : { title: 'Could not stop the generation', detail: 'Try again in a moment.' };
+      toast(p.title, isApiError(e) && e.code === 'JOB_NOT_CANCELLABLE' ? 'info' : 'blocked', p.detail);
+      void jobQ.refetch();
+    } finally {
+      setStopping(false);
+    }
+  };
+
   return {
     /** The job for the current version, if this tab started one. */
     job: forCurrent ? job : undefined,
+    startedWith: forCurrent && ref?.model ? { model: ref.model, text: !!ref.text } : null,
     active,
     unsettled,
     pollingStopped,
@@ -260,6 +309,11 @@ export function useGeneration(creative: Creative | undefined): Generation {
     checking: jobQ.isFetching,
     starting,
     start,
+    requestProblem,
+    clearRequestProblem: () => setRequestProblem(null),
+    stop,
+    stopping,
+    canStop,
     assetId,
     asset,
     /** True until it is known whether the current version has an image. */

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { z } from 'zod';
-import { lightTheme, seen, signInAt } from './helpers';
+import { lightTheme, simTools, seen, signInAt } from './helpers';
 
 /** The fields of a downloaded review draft this test reads. */
 const DownloadedManifest = z.object({
@@ -21,6 +21,7 @@ test.beforeEach(async ({ page }) => {
   pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   await lightTheme(page);
+  await simTools(page);
 });
 test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 
@@ -83,7 +84,7 @@ test('a draft without an image cannot be exported yet', async ({ page }) => {
   await signInAt(page, '/marketing/create', 'creator');
   await brief(page).fill('A calm clinic waiting room for a research study post.');
   await page.getByRole('button', { name: 'Create draft' }).click();
-  await expect(page).toHaveURL(/\/marketing\/create\/sim-cr-/);
+  await expect(page).toHaveURL(/\/marketing\/create\/sim-cr-/, { timeout: 15_000 });
   await page.getByRole('link', { name: 'Open final preview' }).click();
   await expect(seen(page, 'No image yet', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download review draft' })).toBeDisabled();
@@ -150,7 +151,7 @@ test('a draft that was never validated has no validation report to download', as
   await signInAt(page, '/marketing/create', 'creator');
   await brief(page).fill('A calm clinic waiting room for a research study post.');
   await page.getByRole('button', { name: 'Create draft' }).click();
-  await expect(page).toHaveURL(/\/marketing\/create\/sim-cr-/);
+  await expect(page).toHaveURL(/\/marketing\/create\/sim-cr-/, { timeout: 15_000 });
   await page.getByRole('link', { name: 'Open final preview' }).click();
   await expect(seen(page, 'Not validated', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download validation report' })).toBeDisabled();

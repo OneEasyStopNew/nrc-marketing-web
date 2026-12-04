@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { lightTheme, navOf, openNav, seen, settle, signInAt } from './helpers';
+import { lightTheme, simTools, navOf, openNav, seen, settle, signInAt } from './helpers';
 
 /**
  * NRC-17 acceptance in simulation mode (fixtures from the local src/mocks/data.ts).
@@ -11,6 +11,7 @@ test.beforeEach(async ({ page }) => {
   pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   await lightTheme(page);
+  await simTools(page);
 });
 test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 
@@ -35,7 +36,8 @@ test('opening and leaving an untouched composer creates no draft', async ({ page
   // Still the empty composer: no draft id in the address and nothing saved.
   await expect(page).toHaveURL(/\/marketing\/create$/);
   await expect(seen(page, 'Nothing is saved until you create the draft.')).toBeVisible();
-  await expect(status(page)).not.toHaveText(/Saved · version/);
+  // The new post has no side panel yet, so there is no save status at all.
+  await expect(status(page)).toHaveCount(0);
 });
 
 test('a draft is created only on "Create draft", and a reload restores it', async ({ page }) => {
@@ -45,8 +47,8 @@ test('a draft is created only on "Create draft", and a reload restores it', asyn
   await brief(page).fill('A bright, empty clinic reception for a recruitment post.');
   await caption(page).fill('Placeholder caption for the test.');
   await page.getByRole('button', { name: 'Create draft' }).click();
-  await expect(page).toHaveURL(/\/marketing\/create\/sim-cr-[0-9a-f]{8}$/);
-  await expect(status(page)).toHaveText('Saved · version 1');
+  await expect(page).toHaveURL(/\/marketing\/create\/sim-cr-[0-9a-f]{8}$/, { timeout: 15_000 });
+  await expect(status(page)).toHaveText('Saved · version 1', { timeout: 15_000 });
   const url = new URL(page.url()).pathname;
 
   await page.reload();
@@ -56,6 +58,36 @@ test('a draft is created only on "Create draft", and a reload restores it', asyn
   await expect(brief(page)).toHaveValue('A bright, empty clinic reception for a recruitment post.');
   await expect(caption(page)).toHaveValue('Placeholder caption for the test.');
   await expect(status(page)).toHaveText('Saved · version 1');
+});
+
+test('the panel opens with the draft, the cost after the text passes, the preview on generate', async ({ page }) => {
+  // The "Create post flow" prototype (3 Dec 2026): the form alone, then checks and versions, then the cost, then the preview.
+  const panel = page.getByRole('region', { name: 'Preview and checks' });
+  const cost = page.getByRole('heading', { name: 'Generation cost' });
+  const previewHeading = page.getByRole('heading', { name: 'Preview', exact: true });
+  await signInAt(page, '/marketing/create', 'creator');
+  await expect(panel).toHaveCount(0);
+  await expect(previewHeading).toHaveCount(0);
+
+  await brief(page).fill('A calm, bright clinic waiting room with soft morning light and empty chairs, no people in the picture.');
+  await caption(page).fill('[TEST] We are looking for volunteers for a research study. Taking part is voluntary.');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await expect(page).toHaveURL(/\/marketing\/create\/sim-cr-[0-9a-f]{8}$/, { timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Validation and generation' })).toBeVisible();
+  await expect(cost).toHaveCount(0);
+  await expect(previewHeading).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Validate version 1' }).click();
+  await expect(seen(page, 'Finished', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('link', { name: 'Back to the draft' }).click();
+  await expect(cost).toBeVisible();
+  await expect(previewHeading).toHaveCount(0);
+
+  await page.getByRole('radio', { name: 'No text', exact: true }).check();
+  await page.getByRole('button', { name: 'Generate image' }).click();
+  await expect(previewHeading).toBeVisible();
+  await expect(page.locator('[data-glass-slot][data-gen="loading"]').getByRole('status')).toContainText('…');
+  await expect(page.getByRole('img', { name: /^Generated image for the brief/ }).first()).toBeVisible({ timeout: 20_000 });
 });
 
 test('a missing brief gives an accessible error and focus; caption is optional', async ({ page }) => {
@@ -74,17 +106,21 @@ test('an edit autosaves a new version and makes the old validation out of date a
   // AC: an edit clears stale validation/approval indicators immediately and refreshes backend readiness.
   await signInAt(page, SEEDED, 'creator');
   await expect(status(page)).toHaveText('Saved · version 3');
-  await expect(seen(page, 'Passed the assessed checks')).toBeVisible();
+  // The checklist under "Validate version 3" (NRC-7 one click): the brief of this version passed.
+  await expect(page.getByRole('region', { name: /^Checks for version/ }).getByText('Brief', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: /^Checks for version/ }).getByText('Passed', { exact: true })).toBeVisible();
   // The brief of this version passed, so the server allows generation (the draft already has an image).
-  await expect(page.getByRole('button', { name: 'Generate a new image' })).toBeEnabled();
+  // NRC-21: the text question is answered first.
+  await page.getByRole('radio', { name: 'No text', exact: true }).check();
+  await expect(page.getByRole('button', { name: 'Generate again' })).toBeEnabled();
 
   await caption(page).press('Control+End');
   await caption(page).pressSequentially(' More.');
-  await expect(seen(page, 'Out of date')).toBeVisible();
+  await expect(seen(page, 'Out of date').first()).toBeVisible();
   await expect(seen(page, 'The brief changed after the last validation.')).toBeVisible();
 
   await expect(status(page)).toHaveText('Saved · version 4', { timeout: 10_000 });
-  await expect(seen(page, 'Out of date')).toBeVisible();
+  await expect(seen(page, 'Out of date').first()).toBeVisible();
   await expect(seen(page, 'Last validated version 3.')).toBeVisible();
 });
 
@@ -99,6 +135,26 @@ test('a failed save keeps the text and retries safely', async ({ page }) => {
   await expect(brief(page)).toHaveValue(/Edited\.$/);
   // One automatic retry, then saved.
   await expect(status(page)).toHaveText('Saved · version 4', { timeout: 10_000 });
+});
+
+test('a failed save shows its message under the save status and does not move the form', async ({ page }) => {
+  await signInAt(page, SEEDED, 'creator');
+  await page.getByRole('button', { name: 'Make the next save fail' }).click();
+  await brief(page).press('Control+End');
+  const briefTop = async () => (await brief(page).boundingBox())?.y;
+  const before = await briefTop();
+  await brief(page).pressSequentially(' Edited.');
+  await expect(status(page)).toHaveText('Save failed', { timeout: 10_000 });
+  const message = seen(page, 'Your text is still here.');
+  await expect(message).toBeVisible();
+  // The field being typed in stays where it was while the message is on screen.
+  expect(await briefTop()).toBe(before);
+  // The message belongs with the save status: it comes after it on the page, not above the form.
+  const followsStatus = await message.evaluate((el) => {
+    const badge = [...document.querySelectorAll('[role="status"]')].find((s) => s.textContent?.trim() === 'Save failed');
+    return !!badge && (badge.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  });
+  expect(followsStatus).toBe(true);
 });
 
 test('a concurrent edit shows a conflict; "save mine" keeps my text as the next version', async ({ page }) => {
@@ -170,7 +226,7 @@ test('Spanish and other scripts are counted as characters and saved intact', asy
   await expect(seen(page, `${[...text].length} / 4000`)).toBeVisible();
   await caption(page).fill('Texto de prueba en español.');
   await page.getByRole('button', { name: 'Create draft' }).click();
-  await expect(status(page)).toHaveText('Saved · version 1');
+  await expect(status(page)).toHaveText('Saved · version 1', { timeout: 15_000 });
   await expect(brief(page)).toHaveValue(text);
 });
 

@@ -3,24 +3,37 @@ import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { VStack } from '@astryxdesign/core/Layout';
 import { Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
+import { Selector } from '@/components/ui/Selector';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { useSession } from '@/auth/AuthProvider';
 import { creativesApi, type Versioned } from '@/api/creatives';
+import { DraftValidation } from '@/api/workspace';
+import { Icon } from '@/components/ui/Icon';
+import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
 import { isApiError } from '@/api/errors';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHead } from '@/components/ui/Card';
 import { Select } from '@/components/ui/Form';
-import { Alert, EmptyState, List, ListItem, PageHeader, SkeletonRows } from '@/components/ui/Misc';
+import { Alert, EmptyState, List, ListItem, ListPager, PageHeader, SkeletonRows } from '@/components/ui/Misc';
 import { fmtDateTime } from '@/lib/utils';
-import { IN_DEVELOPMENT } from '@/config/inDevelopment';
-import { InDevelopment } from '@/pages/shared/ui';
+import { InDevelopment, QueryState, useInDevelopment, ValidationBadge, validationWord } from '@/pages/shared/ui';
+import { useDraftSearch } from '@/pages/shared/queries';
+import { DRAFT_ORDERS, DRAFTS_PER_PAGE, draftsOnPage, draftsQuery, type DraftOrder, type DraftsChoice } from './draftsList';
 import { Composer } from './Composer';
 import FinalPreview from './FinalPreview';
+import { ClientPostPage } from './clientPost/ClientPostPage';
+import { EntryChoice } from './clientPost/EntryChoice';
+import { NewClientPost } from './clientPost/NewClientPost';
+import { useValidationOnlyAvailable } from './clientPost/useClientPost';
 
 /** /marketing/create (new brief), /marketing/create/:creativeId (existing draft) and .../preview (final preview). */
 export default function CreatePage(): ReactElement {
   return (
     <Routes>
       <Route index element={<NewBrief />} />
+      <Route path="check" element={<NewCheck />} />
+      <Route path="check/:postId" element={<CheckedPost />} />
       <Route path=":creativeId" element={<ExistingDraft />} />
       <Route path=":creativeId/preview" element={<FinalPreview />} />
     </Routes>
@@ -61,9 +74,9 @@ function NewBrief() {
 
   // Always a chooser, so it is clear the study is a choice. The first recruiting
   // study is selected to start with and can be changed until the draft is created.
-  const picker = (
-    <Select label="Study" required value={studyId} onChange={(e) => setStudyId(e.target.value)}
-      help={closedCount ? 'Closed studies are not listed; they cannot be used for new posts.' : 'The post is checked against this study\'s approved facts.'}>
+  const picker = (error: string | undefined) => (
+    // The step heading already says "Study", so the label is read out but not shown.
+    <Select label="Study" labelHidden required value={studyId} error={error} onChange={(e) => setStudyId(e.target.value)}>
       <option value="" disabled>Choose a study</option>
       {recruiting.map((s) => <option key={s.study_id} value={s.study_id}>{s.study_title}</option>)}
     </Select>
@@ -71,10 +84,32 @@ function NewBrief() {
 
   return (
     <Page>
-      <Composer study={study} initial={null} studyId={studyId} studyPicker={picker} />
+      <EntryChoice value="create" />
+      <Composer study={study} initial={null} studyId={studyId} studyPicker={picker}
+        studyNote={closedCount ? 'Closed studies are not listed.' : 'The post is checked against this study\'s approved facts.'} />
       <DraftList />
     </Page>
   );
+}
+
+/* ---------- Check an existing post (NRC-41) ---------- */
+
+const CHECK_GATED = 'Checking a post the client already made, without generating anything, is being built and will be available soon.';
+
+function NewCheck() {
+  const available = useValidationOnlyAvailable();
+  return (
+    <Page>
+      <EntryChoice value="check" />
+      {available ? <NewClientPost /> : <Card><InDevelopment feature="Check an existing post" description={CHECK_GATED} /></Card>}
+    </Page>
+  );
+}
+
+function CheckedPost() {
+  const available = useValidationOnlyAvailable();
+  if (!available) return <Page><Card><InDevelopment feature="Check an existing post" description={CHECK_GATED} /></Card></Page>;
+  return <ClientPostPage />;
 }
 
 /* ---------- Existing draft ---------- */
@@ -145,17 +180,27 @@ function Page({ children, crumbs }: { children: React.ReactNode; crumbs?: boolea
   );
 }
 
+/**
+ * "Your drafts": 10 a page with page numbers, a search, filters (check result, study, last
+ * changed) and an order (3 Dec 2026), all answered by the drafts search, so the list stays
+ * short however many drafts there are.
+ */
 function DraftList() {
+  const draftListInDev = useInDevelopment('draftList');
   const { context } = useSession();
-  const q = useQuery({
-    queryKey: ['creatives', context.tenant.tenant_id],
-    queryFn: ({ signal }) => creativesApi.list(signal),
-    // The backend has no draft list yet (config/inDevelopment.ts): do not call it.
-    enabled: !IN_DEVELOPMENT.draftList,
+  const [choice, setChoice] = useState<Omit<DraftsChoice, 'search' | 'page'>>({
+    check: undefined, study: undefined, updatedFrom: undefined, updatedTo: undefined, order: 'updated-desc',
   });
-  const studyName = (id: string) => context.studies.find((s) => s.study_id === id)?.study_title ?? 'Study not available';
+  const [page, setPage] = useState(1);
+  const { search, setSearch, settled } = useListSearch(setPage);
+  const choose = (patch: Partial<typeof choice>) => { setChoice((c) => ({ ...c, ...patch })); setPage(1); };
+  // The backend has no draft list yet (config/inDevelopment.ts): do not call it.
+  const drafts = useDraftSearch(draftsQuery({ ...choice, search: settled, page }), !draftListInDev);
+  const active = [choice.check, choice.study, choice.updatedFrom].filter(Boolean).length;
+  const filtered = !!settled.trim() || active > 0;
+  const clearFilters = () => { setSearch(''); choose({ check: undefined, study: undefined, updatedFrom: undefined, updatedTo: undefined }); };
 
-  if (IN_DEVELOPMENT.draftList) {
+  if (draftListInDev) {
     return (
       <Card>
         <CardHead title="Your drafts" />
@@ -167,29 +212,51 @@ function DraftList() {
   return (
     <Card>
       <CardHead title="Your drafts" />
-      {q.isPending && <><SkeletonRows rows={3} /></>}
-      {q.isError && isApiError(q.error) && q.error.kind === 'not_implemented' && (
-        <EmptyState icon="clock" title="Draft list not available yet"
-          description="Open a draft from its link for now. The list arrives with the next backend update." />
-      )}
-      {q.isError && !(isApiError(q.error) && q.error.kind === 'not_implemented') && (
-        <>
-          <Alert tone="blocked" title="Drafts could not be loaded"
-            action={<Button variant="secondary" size="sm" icon="refresh" onClick={() => void q.refetch()}>Try again</Button>}>
-            {isApiError(q.error) ? q.error.message : 'Try again in a moment.'}
-          </Alert>
-        </>
-      )}
-      {q.data?.length === 0 && <EmptyState icon="edit" title="No drafts yet" description="Drafts you create appear here." />}
-      {q.data && q.data.length > 0 && (
-        <List>
-          {q.data.map((d) => (
-            <ListItem key={d.id} chevron href={`/marketing/create/${encodeURIComponent(d.id)}`}
-              title={d.prompt_preview || 'Empty brief'}
-              sub={`${studyName(d.study_id)} · version ${d.version} · ${fmtDateTime(d.updated_at)}`} />
-          ))}
-        </List>
-      )}
+      <VStack gap={4}>
+        <ListFilters data-tour="draft-filters" active={active} onClear={filtered ? clearFilters : undefined}
+          search={<TextInput label="Search drafts" type="search" placeholder="Brief, study or person" value={search} onChange={setSearch} hasClear
+            startIcon={<Icon name="search" />} />}>
+          <Selector label="Check result" width="100%" hasClear placeholder="Any result" value={choice.check ?? null}
+            options={DraftValidation.options.map((v) => ({ value: v, label: validationWord(v) }))}
+            onChange={(v) => choose({ check: DraftValidation.safeParse(v).data })} />
+          {context.studies.length > 1 && (
+            <Selector label="Study" width="100%" hasClear placeholder="Every study" value={choice.study ?? null}
+              options={context.studies.map((st) => ({ value: st.study_id, label: st.study_title }))}
+              onChange={(v) => choose({ study: v ?? undefined })} />
+          )}
+          <DateRangeInput label="Last changed" width="100%" placeholder="Any date" presets={DATE_PRESETS}
+            value={rangeOf(choice.updatedFrom, choice.updatedTo)}
+            onChange={(r) => choose({ updatedFrom: r?.start, updatedTo: r?.end })} />
+          <Selector label="Order" width="100%" value={choice.order}
+            options={DRAFT_ORDERS.map((o) => ({ value: o.value, label: o.label }))}
+            onChange={(v) => choose({ order: (DRAFT_ORDERS.find((o) => o.value === v)?.value ?? 'updated-desc') as DraftOrder })} />
+        </ListFilters>
+        <QueryState query={drafts} what="your drafts">
+          {(data) => {
+            const rows = draftsOnPage(data.items, page);
+            if (!rows.length) {
+              return filtered
+                ? <EmptyState icon="search" title="No drafts match" description="Change or clear the search and filters."
+                    action={<Button variant="secondary" onClick={clearFilters}>Clear filters</Button>} />
+                : <EmptyState icon="edit" title="No drafts yet" description="Drafts you create appear here." />;
+            }
+            return (
+              <VStack gap={3}>
+                <List>
+                  {rows.map((d) => (
+                    <ListItem key={d.id} chevron href={`/marketing/create/${encodeURIComponent(d.id)}`}
+                      title={d.prompt_preview || 'Empty brief'}
+                      sub={`${d.study_title} · version ${d.version} · ${fmtDateTime(d.updated_at)}`}
+                      right={<ValidationBadge value={d.validation} />} />
+                  ))}
+                </List>
+                <ListPager page={page} pageSize={DRAFTS_PER_PAGE} total={data.total} sizes={[DRAFTS_PER_PAGE]} what="drafts"
+                  onPage={setPage} onPageSize={() => setPage(1)} />
+              </VStack>
+            );
+          }}
+        </QueryState>
+      </VStack>
     </Card>
   );
 }

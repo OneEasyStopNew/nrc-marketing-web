@@ -20,19 +20,148 @@ Common to every endpoint:
   "not available with your role" state.
 - `POST` that creates something takes an `Idempotency-Key`. A repeat with the
   same key returns the first result.
-- Lists are returned whole for now. Add `limit`/`cursor` when a tenant has
-  more than about 200 rows. The UI pages client-side until then.
+- Every list is paged, filtered and sorted **on the server** (see the next
+  section). A tenant will have thousands of drafts, posts, checks, approvals
+  and files; the browser never loads a whole list.
+
+## Paging, filters and sort (every list)
+
+The screens show page numbers ("Showing 21–40 of 1,284", pages 1 2 3 … 65),
+so each list returns its **total**, not only a next-page cursor.
+
+Request fields (in the body of a `POST …/search`, see below):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `page` | integer ≥ 1 | Which page. A page past the end returns the last page. |
+| `page_size` | 20, 50 or 100 | Rows a page. Anything else is 422. |
+| `sort` | column name | Each list names the columns it can sort by. |
+| `direction` | `asc` or `desc` | |
+| `q` | string, optional | Search words. Case does not matter. |
+| list filters | see each list | Arrays mean "any of these". Dates are `YYYY-MM-DD`, both ends included, in the tenant's time zone. |
+
+Response:
+
+```json
+{ "items": [ … ], "total": 1284, "page": 2, "page_size": 20, "counts": { … } }
+```
+
+- `total` is the number of rows that match every filter.
+- `page` is the page actually returned (it may be lower than asked).
+- `counts` is optional per list, for the tab and summary numbers (below).
+- Ties in the sort are broken by `id`, so a row never shows on two pages.
+
+**Why `POST …/search` and not `GET` with query parameters:** the search
+words can hold words of a prompt, and a `GET` puts them in the web address,
+in proxy logs and in server access logs. OR-102 forbids prompts in URLs.
+`POST …/search` is read-only and needs no `Idempotency-Key`.
+
+### Drafts: `POST /creatives/search` (`creative:read`)
+
+| Filter | Type |
+|---|---|
+| `validation` | array of `NOT_RUN`, `RUNNING`, `PASS`, `FAIL`, `NEEDS_REVIEW`, `STALE` |
+| `review` | array of `NOT_SUBMITTED`, `PENDING`, `APPROVED`, `CHANGES_REQUESTED`, `REJECTED`, `STALE` |
+| `study_id` | string |
+| `created_by` | string (user id) |
+| `updated_from`, `updated_to`, `created_from`, `created_to` | `YYYY-MM-DD` |
+| `q` | words in the brief, the study title or the person's name |
+
+Sort by `updated_at` (default, `desc`), `created_at` or `prompt_preview`.
+
+`counts` holds how many drafts match **every filter except `validation`**,
+per check result, for example `{ "PASS": 900, "FAIL": 120, "NOT_RUN": 450 }`.
+The Validation page builds its tab numbers (Needs attention, Passed, All
+drafts) and its summary tiles from it, so it needs one call, not four.
+
+Each item is a `DraftSummary` (below), now with `created_at` as well.
+
+### Approvals: `POST /approvals/search` (`approval:decide` or `creative:read`)
+
+| Filter | Type |
+|---|---|
+| `state` | array of `PENDING`, `APPROVED`, `CHANGES_REQUESTED`, `REJECTED`, `STALE` |
+| `validation` | array of `PASS`, `FAIL`, `NEEDS_REVIEW`, `STALE` (the check of the version under review; `STALE` when it is for an older version) |
+| `submitted_from`, `submitted_to` | `YYYY-MM-DD` |
+| `exclude_own` | boolean: leave out requests the caller submitted (Home, "Waiting for you") |
+| `due_before` | ISO date and time: only requests due before it (Home, "Past due") |
+| `decided_from` | `YYYY-MM-DD`: only requests decided on or after it (Home, "Decided this week") |
+| `q` | words in the post id, the caption, the study title or the submitter |
+
+Sort by `submitted_at`, `due_at` (default for Waiting, `asc`) or `creative_id`.
+`counts` holds how many requests match every filter except `state`, per
+state: the tab numbers (Waiting, Decided, Out of date). Each item keeps
+`is_own`.
+
+### Publications: `POST /publications/search` (`publication:manage`)
+
+| Filter | Type |
+|---|---|
+| `view` | `upcoming` (`SCHEDULED`, `QUEUED`, `PROCESSING`), `attention` (`FAILED`, `PARTIAL`, `UNKNOWN`, `BLOCKED`, `MANUAL`, or any account handed off to post by hand) or `history` (`PUBLISHED`, `CANCELLED`); left out: every view. A hand-off post is in `attention` as well as its own view, so the counts can add up to more than the total. |
+| `state` | array of publication states |
+| `channel` | array of networks: posts that go to at least one account on one of them |
+| `publish_from`, `publish_to` | `YYYY-MM-DD` of the local wall time |
+| `q` | words in the post id, the caption, the study title or an account name |
+
+Sort by `publish_at` (default: `asc` for upcoming, `desc` otherwise),
+`created_at` or `creative_id`. A post sent as soon as possible has no
+`publish_at`: it sorts as the moment it was queued. Two extra response fields:
+
+- `counts`: how many posts match every filter except `view`, per view (the tab numbers).
+- `by_day`: `{ "2026-12-04": 3, … }`, how many matching posts fall on each day. The calendar marks a month with one call (`page_size` 20, `publish_from`/`publish_to` = the month) and lists one day a page at a time.
+
+The schedule dialog finds an approved version with `POST /approvals/search`
+(`state: ["APPROVED"]`, `q`), so it never loads every approval.
+
+### Activity: `POST /activity/search` (`creative:read`)
+
+Proposed 3 Dec 2026, so Home's Recent activity lists the history in pages instead of the last 50.
+
+| Filter | Type |
+|---|---|
+| `from`, `to` | `YYYY-MM-DD`: when the change happened |
+| `q` | words in the person, the action or the item |
+
+Sort by `at` (default `desc`). No `counts`. Each item is an `ActivityItem`
+(`id`, `at`, `actor`, `action`, `target`, `href`).
+
+### Lists that page with a cursor today
+
+These endpoints exist and page with `next_cursor`, without a total. The
+screens step a page at a time ("Showing 21–40 files · page 2", Previous and
+Next) and cannot jump to page 9 or say "of 1,284". Each needs `total` (or a
+`page` and `page_size` mode) for numbered pages, and the filters listed:
+
+| Endpoint | Screen | Needed |
+|---|---|---|
+| `GET /media` | Media | `total`; server search (`q`: file name, draft, person) and filters (kind, status, created dates). The page search only searches the page on screen today. |
+| `GET /policy-bundles` | Rules › Rulebooks | `total` and counts per status. The status filter already goes to the server. |
+| `GET /policy-sources` | Rules › Policy files | `total`; search on the file name. |
+| `GET /usage/attempts` | Usage | a `limit` the client chooses (20, 50, 100). `totals.attempts` already gives the count. |
+
+### Lists the client still cuts into pages
+
+These are small today and come back whole, so the screen filters, sorts and
+pages them itself. Each needs the search contract above before a tenant has
+thousands of rows:
+
+| Endpoint | Screen | Filters the screen offers |
+|---|---|---|
+| `GET /members` | Team | status tab, role, search name or email; sort by name or last active |
+| `GET /accounts`, `GET /social-sets` | Connected accounts | social set, network, status, search name or handle; pages of 5 sets |
+| `GET /policies/active` | Rules | severity, mandatory, search; the rules of one policy, 20 a page |
 
 ## Dashboards
 
 | Method | Path | Capability | Returns |
 |---|---|---|---|
 | GET | `/creatives` | `creative:read` | `DraftSummary[]`, newest first |
-| GET | `/activity` | `creative:read` | `ActivityItem[]`, newest first, last 50 |
+| GET | `/activity` | `creative:read` | `ActivityItem[]`, newest first, last 50 (Home now uses `POST /activity/search`) |
 
 `DraftSummary` extends today's `CreativeSummary` (id, study_id, version,
-prompt_preview, updated_at) with `study_title`, `created_by`, `validation`,
-`review` and `has_image`. Existing callers keep working.
+prompt_preview, updated_at) with `study_title`, `created_at`, `created_by`,
+`validation`, `review` and `has_image`. Existing callers keep working.
+`GET /creatives` stays for small pickers; lists use `POST /creatives/search`.
 
 - `validation` is one of `NOT_RUN | RUNNING | PASS | FAIL | NEEDS_REVIEW | STALE`.
 - `STALE` means the latest run is for an older version.

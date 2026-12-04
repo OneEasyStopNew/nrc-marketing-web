@@ -1,4 +1,4 @@
-import { queryOptions, useInfiniteQuery, useQuery, type InfiniteData, type UseInfiniteQueryResult, type UseQueryOptions, type UseQueryResult } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, useQuery, type UseQueryOptions, type UseQueryResult } from '@tanstack/react-query';
 import { z } from 'zod';
 import { useSession } from '@/auth/AuthProvider';
 import { LOCAL_HTTP_IMAGES, SIMULATION_BUILD } from '@/config/env';
@@ -18,7 +18,8 @@ export type ExportManifest = S.ExportManifest;
 export type MediaItem = S.MediaItem;
 export type MediaPage = S.MediaPage;
 
-const MEDIA_PAGE_SIZE = 50;
+/** The page sizes GET /media allows (limit is at most 50). */
+export const MEDIA_PAGE_SIZES = [20, 50] as const;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 // What the contract cannot say but the screens rely on: the link becomes an <img src>, the size a frame ratio.
@@ -48,8 +49,8 @@ export const assetsApi = {
   get: (assetId: string, signal?: AbortSignal): Promise<Asset> =>
     http.get(`/assets/${encodeURIComponent(assetId)}`, AssetReadChecked, { signal }),
   /** Finished generated images in this tenant, newest first. Uploads are not supported yet. */
-  media: (cursor: string | null, signal?: AbortSignal): Promise<MediaPage> => {
-    const q = new URLSearchParams({ limit: String(MEDIA_PAGE_SIZE) });
+  media: (cursor: string | null, limit: number, signal?: AbortSignal): Promise<MediaPage> => {
+    const q = new URLSearchParams({ limit: String(limit) });
     if (cursor) q.set('cursor', cursor);
     return http.get(`/media?${q.toString()}`, MediaPageChecked, { signal });
   },
@@ -100,20 +101,18 @@ export function useAsset(assetId: string | null | undefined): UseQueryResult<Ass
 }
 
 /**
- * The media library, a page at a time (GET /media). The links in it are
- * short-lived, so the loaded pages are fetched again shortly before the first
- * one expires.
+ * One page of the media library (GET /media), from `cursor` (null: the newest).
+ * The links in it are short-lived, so the page is fetched again shortly before
+ * the first one expires. While the next page loads, this one stays on screen.
  */
-export function useMediaLibrary(): UseInfiniteQueryResult<InfiniteData<MediaPage, string | null>> {
+export function useMediaPage(cursor: string | null, limit: number): UseQueryResult<MediaPage> {
   const { context } = useSession();
-  return useInfiniteQuery({
-    queryKey: assetKeys.mediaLibrary(context.tenant.tenant_id),
-    queryFn: ({ pageParam, signal }) => assetsApi.media(pageParam, signal),
-    // Widens the literal null to the cursor type for TanStack's generics; not server data.
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  return useQuery({
+    queryKey: [...assetKeys.mediaLibrary(context.tenant.tenant_id), cursor, limit],
+    queryFn: ({ signal }) => assetsApi.media(cursor, limit, signal),
+    placeholderData: keepPreviousData,
     staleTime: MEDIA_STALE_MS,
-    refetchInterval: (q) => refreshBefore((q.state.data?.pages ?? []).flatMap((p) => p.items.map((m) => m.download_url_expires_at))),
+    refetchInterval: (q) => refreshBefore((q.state.data?.items ?? []).map((m) => m.download_url_expires_at)),
   });
 }
 

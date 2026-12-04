@@ -17,8 +17,314 @@ body { margin: 0; background: var(--color-background-body); color: var(--color-t
 .diff-del { background: var(--color-error-muted); color: var(--color-on-error-muted); text-decoration: line-through; border-radius: var(--radius-inner); padding: 0 2px; }
 .diff-ins { background: var(--color-success-muted); color: var(--color-on-success-muted); text-decoration: underline; border-radius: var(--radius-inner); padding: 0 2px; }
 
+/* A third exception: things that are still happening (the "Generating 3" and "Results loading" designs).
+   Astryx has no shimmer text and no stepped bar whose current part moves. .live-text is
+   a line that is still happening; .job-part is one of the five parts of the step bar.
+   Colours are Astryx theme tokens, so both themes work; with reduced motion nothing moves. */
+@keyframes live-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.live-text {
+  font-style: italic; font-weight: 500; color: var(--color-text-secondary);
+  background: linear-gradient(100deg, var(--color-text-secondary) 35%, var(--color-border-emphasized) 50%, var(--color-text-secondary) 65%) 0 0 / 200% 100%;
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  animation: live-shimmer 1.8s linear infinite;
+}
+.job-part { display: block; height: 6px; border-radius: var(--radius-full); background: var(--color-border); }
+.job-part[data-part='done'] { background: var(--color-accent); }
+.job-part[data-part='current'] {
+  background: linear-gradient(100deg, var(--color-accent) 35%, var(--color-accent-muted) 50%, var(--color-accent) 65%) 0 0 / 200% 100%;
+  animation: live-shimmer 1.8s linear infinite;
+}
+/* The slim line under the check cards on the validation results page: a piece that slides from
+   left to right while a check is going. Astryx's moving bar has one height, which is too tall there. */
+@keyframes live-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.live-line { display: block; height: 3px; border-radius: var(--radius-full); background: var(--color-border); overflow: hidden; }
+.live-line::after { content: ''; display: block; height: 100%; width: 30%; border-radius: inherit; background: var(--color-accent); animation: live-slide 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .live-text, .job-part[data-part='current'], .live-line::after { animation: none; }
+  .live-text { -webkit-text-fill-color: currentColor; }
+}
+
 /* The other exception: two-column pages (TwoColumn) scroll each column separately (Astryx
    LayoutContent and LayoutPanel) without visible scrollbar boxes. Wheel, touchpad
    and keyboard scrolling still work. Astryx has no option to hide scrollbars. */
 [data-plain-scroll] { scrollbar-width: none; }
+
+/* A fourth exception: the page's scroll area (AppLayout) keeps the space of its scrollbar even
+   when the page fits. Otherwise a page that grows past the screen, such as the Image tab of the
+   validation results, gets a scrollbar and everything slides about 10px sideways.
+   Astryx has no option for this; its own gutter handling is internal to its dialogs. */
+[data-page-scroll] { scrollbar-gutter: stable; }
+
+/* A sixth exception (agreed 3 Dec 2026): a scroll area (the page, and each TwoColumn column)
+   fades softly at an edge while there is more to scroll that way, so a cut-off line reads as
+   "there is more". src/components/ui/scrollFade.ts sets data-more-above and data-more-below.
+   Astryx has no scroll shadow, fade or scrollbar style. Pop-ups and tooltips sit in the
+   browser's top layer, so the fade never touches them. */
+[data-scroll-fade] {
+  --fade-top: 0px; --fade-bottom: 0px;
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent);
+}
+[data-scroll-fade][data-more-above] { --fade-top: 28px; }
+[data-scroll-fade][data-more-below] { --fade-bottom: 28px; }
+/* A slim scrollbar on the page's scroll area (AppLayout) and on the Post column on Create post
+   (TwoColumn mainScrollbar, in the gap before the preview), so it is clear the area scrolls and
+   how far down you are. Its space is kept, so nothing shifts when the bar comes and goes. */
+[data-thin-scroll] { scrollbar-width: thin; scrollbar-color: var(--color-border-emphasized) transparent; scrollbar-gutter: stable; }
+
+/* A fifth exception: words the last check flagged, tinted inside the brief and caption
+   boxes (TextFlags.tsx). A text box cannot style single words, so a see-through copy of the
+   text lies exactly over the box; only the marks show. It takes no clicks and is hidden from
+   screen readers (the findings list names the words). Astryx has no way to mark words in a
+   text box. Colours are Astryx theme tokens, so both themes work. */
+[data-flag-host] { position: relative; }
+[data-flag-layer] {
+  position: absolute; box-sizing: border-box; overflow: hidden; pointer-events: none;
+  white-space: pre-wrap; overflow-wrap: break-word; color: transparent;
+}
+/* A solid tint, not a wavy underline: a wavy line reads as a spelling mistake. */
+[data-flag-layer] mark {
+  color: transparent; background: color-mix(in srgb, var(--color-error) 28%, transparent); border-radius: 3px;
+}
+[data-flag-layer] mark[data-tone='warn'] { background: color-mix(in srgb, var(--color-warning) 34%, transparent); }
+/* The word whose fix pop-up is open (TextFlags.tsx): a stronger tint, so it is clear which word the pop-up is about. */
+[data-flag-layer] mark[data-active] { background: color-mix(in srgb, var(--color-error) 45%, transparent); }
+[data-flag-layer] mark[data-tone='warn'][data-active] { background: color-mix(in srgb, var(--color-warning) 52%, transparent); }
 [data-plain-scroll]::-webkit-scrollbar { display: none; }
+
+/* A sixth exception: the active rulebook on the Rulebooks page ("Active version first, others
+   below" design) has a green frame and a thick green stripe on its left side. An Astryx Card
+   cannot draw a coloured border. The colour is the theme's success token, so both themes work. */
+[data-active-rulebook] { border: 1px solid var(--color-success); box-shadow: inset 4px 0 0 var(--color-success); }
+
+/* A seventh exception: the page tour behind the Guide button (components/layout/PageTour.tsx).
+   It dims the page with the theme's dialog backdrop colour, leaves the current item lit, and
+   places the step card next to it. Astryx has no tour or spotlight. The script sets only the
+   positions (--tour-*); the card itself is an Astryx Card. */
+[data-tour-layer] { position: fixed; inset: 0; z-index: 2147483000; }
+[data-tour-spotlight] {
+  position: fixed; left: var(--tour-x); top: var(--tour-y); width: var(--tour-w); height: var(--tour-h);
+  border-radius: var(--radius-container); box-shadow: 0 0 0 200vmax var(--color-overlay); pointer-events: none;
+  transition: left 0.2s ease, top 0.2s ease, width 0.2s ease, height 0.2s ease;
+}
+/* A tall item scrolled to the top stays clear of the sticky top bar. */
+[data-tour] { scroll-margin-top: 72px; }
+[data-tour-card] { position: fixed; left: var(--tour-card-x); top: var(--tour-card-y); width: min(360px, calc(100vw - 32px)); }
+@media (prefers-reduced-motion: reduce) { [data-tour-spotlight] { transition: none; } }
+
+/* An eighth exception (agreed 3 Dec 2026): the Create post side panel and its loading, copied
+   from the "Create post flow" prototype. Astryx has no sliding panel, shimmering skeleton bar or
+   glassy image loading. data-create-panel slides in when the draft is created; data-panel-preview
+   drops in when an image is first generated; data-sheen is a skeleton bar; data-glass-slot is the
+   image area while generating (blurred blobs under frosted glass, a sweeping shine, a frosted pill
+   with the step and a bar), and with data-gen='done' it slides away to reveal the new picture.
+   Colours are theme tokens, so both themes work; with reduced motion nothing moves. */
+@keyframes panel-in { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: none; } }
+@keyframes preview-open { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
+[data-create-panel='slide'] { animation: panel-in .35s ease-out both; }
+/* The draft's cards right after Create draft: they fade in where the saving effect was. */
+@keyframes panel-fade { from { opacity: 0; } to { opacity: 1; } }
+[data-create-panel='fade'] { animation: panel-fade .35s ease-out both; }
+[data-panel-preview] { animation: preview-open .35s ease-out both; }
+[data-sheen] {
+  border-radius: 4px;
+  background: linear-gradient(100deg, var(--color-background-muted) 30%, var(--color-background-surface) 50%, var(--color-background-muted) 70%) 0 0 / 200% 100%;
+  animation: live-shimmer 1.8s linear infinite;
+}
+[data-glass-slot] { position: absolute; inset: 0; overflow: hidden; background: var(--color-background-muted); }
+[data-glass-slot] [data-blob] { position: absolute; width: 62%; aspect-ratio: 1; border-radius: 50%; filter: blur(38px); opacity: .9; }
+[data-glass-slot] [data-blob='1'] { left: -12%; top: -18%; background: color-mix(in srgb, var(--color-accent) 45%, transparent); animation: glass-drift1 6s ease-in-out infinite alternate; }
+[data-glass-slot] [data-blob='2'] { right: -14%; top: 10%; background: var(--color-background-purple); animation: glass-drift2 7s ease-in-out infinite alternate; }
+[data-glass-slot] [data-blob='3'] { left: 18%; bottom: -34%; background: color-mix(in srgb, var(--color-success) 30%, transparent); animation: glass-drift3 8s ease-in-out infinite alternate; }
+[data-glass-slot] [data-frost] {
+  position: absolute; inset: 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-background-surface) 34%, transparent), color-mix(in srgb, var(--color-background-surface) 14%, transparent));
+  -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-background-surface) 55%, transparent);
+}
+[data-glass-slot] [data-shine] {
+  position: absolute; left: -20%; right: -20%; top: 0; height: 46%;
+  background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--color-background-surface) 55%, transparent) 48%, color-mix(in srgb, var(--color-background-surface) 8%, transparent) 62%, transparent 100%);
+  transform: translateY(-120%) skewY(-6deg); animation: glass-sweep 2.2s cubic-bezier(.4, 0, .2, 1) infinite;
+}
+[data-glass-pill] {
+  position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 8px 12px; border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-background-surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  border: 1px solid color-mix(in srgb, var(--color-background-surface) 80%, transparent);
+}
+[data-genbar] { display: block; flex: 0 0 96px; height: 4px; border-radius: var(--radius-full); background: var(--color-border); overflow: hidden; }
+[data-genbar-fill] { border-radius: var(--radius-full); background: var(--color-accent); transition: width .5s ease-out; }
+[data-reveal-host] { position: relative; }
+[data-glass-slot][data-gen='done'] { animation: glass-reveal .9s cubic-bezier(.4, 0, .2, 1) both; pointer-events: none; }
+@keyframes glass-drift1 { to { transform: translate(38%, 46%) scale(1.15); } }
+@keyframes glass-drift2 { to { transform: translate(-44%, 38%) scale(.9); } }
+@keyframes glass-drift3 { to { transform: translate(22%, -58%) scale(1.2); } }
+@keyframes glass-sweep { 0% { transform: translateY(-120%) skewY(-6deg); } 100% { transform: translateY(260%) skewY(-6deg); } }
+@keyframes glass-reveal { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(100% 0 0 0); } }
+@media (prefers-reduced-motion: reduce) {
+  [data-create-panel], [data-panel-preview], [data-sheen], [data-glass-slot] [data-blob] { animation: none; }
+  [data-glass-slot] [data-shine] { display: none; }
+  [data-genbar-fill] { transition: none; }
+  [data-glass-slot][data-gen='done'] { animation: none; display: none; }
+}
+
+/* A ninth exception (agreed 3 Dec 2026): the "Suggested rewrite" card of the validation results,
+   copied from the "Create post and validation flow" prototype. Astryx has no scanning light, crossed
+   word that marks itself, typed text with a caret or popping chip. data-ai-scan is the "Your brief"
+   box while it is checked (a light passes over it and data-ai-scan-text shimmers); data-ai-flag is a
+   flagged word (crossed with a soft red line; 'marking' plays the red wash first, one word after
+   another by data-ai-flag-index); data-ai-swap is a picked word; data-ai-chg a changed part of a
+   rewrite; data-ai-tok and data-ai-caret are the typing; data-ai-pop a chip that pops in; data-ai-sk
+   a blue skeleton line; data-ai-spark the sparkle while writing; data-ai-wait the dashed "written
+   after the check" row; data-ai-line keeps a paragraph to one line. Theme tokens only; with reduced
+   motion nothing moves. */
+@keyframes ai-scan { to { transform: translateX(100%); } }
+@keyframes ai-flag-in {
+  0% { color: var(--color-text-primary); text-decoration-color: transparent; background: transparent; }
+  25%, 55% { color: var(--color-error); text-decoration-color: transparent; background: var(--color-error-muted); }
+  100% { color: var(--color-text-secondary); text-decoration-color: color-mix(in srgb, var(--color-error) 60%, transparent); background: transparent; }
+}
+@keyframes ai-pop { from { opacity: 0; transform: translateY(4px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes ai-blink { 50% { opacity: 0; } }
+@keyframes ai-tok { from { opacity: 0; filter: blur(3px); } to { opacity: 1; filter: none; } }
+@keyframes ai-sparkle { 0%, 100% { transform: scale(1) rotate(0); opacity: 1; } 50% { transform: scale(.82) rotate(18deg); opacity: .55; } }
+[data-ai-scan] { position: relative; overflow: hidden; }
+[data-ai-scan]::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 35%, color-mix(in srgb, var(--color-accent) 14%, transparent) 50%, transparent 65%);
+  transform: translateX(-100%); animation: ai-scan 1.3s ease-in-out infinite;
+}
+[data-ai-scan-text] {
+  background: linear-gradient(100deg, var(--color-text-primary) 40%, var(--color-border-emphasized) 50%, var(--color-text-primary) 60%) 0 0 / 200% 100%;
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  animation: live-shimmer 1.6s linear infinite;
+}
+[data-ai-line] { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-ai-line='open'] { white-space: normal; overflow-wrap: anywhere; }
+[data-ai-flag] {
+  color: var(--color-text-secondary); text-decoration: line-through; text-decoration-thickness: 1.5px;
+  text-decoration-color: color-mix(in srgb, var(--color-error) 60%, transparent); border-radius: 3px;
+}
+[data-ai-flag='marking'] { animation: ai-flag-in 1s ease-out both; }
+[data-ai-flag-index='1'] { animation-delay: .8s; }
+[data-ai-flag-index='2'] { animation-delay: 1.6s; }
+[data-ai-flag-index='3'] { animation-delay: 2.4s; }
+[data-ai-flag-index='4'] { animation-delay: 3.2s; }
+[data-ai-flag-index='5'] { animation-delay: 4s; }
+[data-ai-swap] {
+  margin-left: 5px; padding: 1px 5px; border-radius: 4px; font-weight: 500;
+  background: var(--color-success-muted); color: var(--color-on-success-muted); animation: ai-pop .22s ease-out both;
+}
+[data-ai-chg] { border-radius: 3px; background: var(--color-success-muted); color: var(--color-on-success-muted); box-shadow: 0 0 0 2px var(--color-success-muted); }
+[data-ai-tok] { animation: ai-tok .18s ease-out both; }
+[data-ai-caret] { display: inline-block; width: 2px; height: 16px; margin-left: 2px; vertical-align: -3px; background: var(--color-accent); animation: ai-blink .8s steps(1) infinite; }
+[data-ai-pop] { display: inline-flex; animation: ai-pop .22s ease-out both; }
+[data-ai-sk] {
+  border-radius: 6px;
+  background: linear-gradient(100deg, var(--color-accent-muted) 30%, var(--color-background-surface) 50%, var(--color-accent-muted) 70%) 0 0 / 200% 100%;
+  animation: live-shimmer 1.5s linear infinite;
+}
+[data-ai-sk='chip'] { border-radius: var(--radius-full); }
+[data-ai-chip] { border-radius: var(--radius-full); }
+[data-ai-chip][aria-pressed='true'] { background: var(--color-success-muted); border-color: var(--color-success); color: var(--color-on-success-muted); }
+/* "Read more" / "Show less": an underlined text link right after the "…", not a padded button (agreed 3 Dec 2026). */
+[data-ai-more] { height: auto; min-height: 0; padding: 0; font-size: var(--text-body-size); text-decoration: underline; text-underline-offset: 2px; }
+[data-ai-spark] { display: inline-flex; }
+[data-ai-spark='busy'] { animation: ai-sparkle 1.2s ease-in-out infinite; }
+[data-ai-wait] { border: 1px dashed var(--color-border-emphasized); border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) {
+  [data-ai-scan]::after, [data-ai-scan-text], [data-ai-flag], [data-ai-swap], [data-ai-tok], [data-ai-caret], [data-ai-pop], [data-ai-sk], [data-ai-spark] { animation: none; }
+  [data-ai-scan]::after { display: none; }
+  [data-ai-scan-text] { -webkit-text-fill-color: currentColor; }
+}
+
+/* A tenth exception (agreed 3 Dec 2026): the Calendar tab of Publications, copied from the
+   "Publications calendar · day panel" prototype (src/pages/publications/PublicationsCalendar.tsx).
+   Astryx has no calendar that holds content inside its days, no hour grid and no drop target.
+   pc-wrap is the grid beside the chosen day's panel; pc-day a month day (data-out, -today, -selected,
+   -past, -drop); pc-chip a post in a day, coloured by data-tone (scheduled, published, attention,
+   failed) with the status word in its label, details and the key; pc-week the 6 AM to 10 PM week
+   (48px an hour) with pc-block posts and the pc-now line. Theme tokens only, so both themes work;
+   on narrow screens the panel goes under the grid and the chips become bars. */
+.pc-root { container-type: inline-size; }
+.pc-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.pc-grow { flex: 1 1 0; }
+.pc-period { min-width: 190px; margin: 0 8px; }
+.pc-net { width: 36px; height: 32px; padding: 0; border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-full); background: var(--color-background-surface); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; line-height: 0; }
+.pc-net:hover { background: var(--color-background-muted); }
+.pc-net[aria-pressed='true'] { background: var(--color-accent-muted); border-color: var(--color-accent); }
+.pc-net[aria-pressed='false'] { opacity: .55; }
+.pc-net:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.pc-net > * { display: block; margin: auto; }
+.pc-mono, .pc-item-time, .pc-chip-time { font-family: var(--font-family-mono, ui-monospace, Menlo, Consolas, monospace); font-variant-numeric: tabular-nums; }
+.pc-mono { font-size: 12px; color: var(--color-text-secondary); }
+.pc-item-time { display: block; min-width: 72px; font-size: 12px; color: var(--color-text-secondary); padding-top: 2px; }
+.pc-cal { background: var(--color-background-surface); border: 1px solid var(--color-border); border-radius: 10px; overflow: hidden; min-width: 0; }
+.pc-cal[aria-busy] { opacity: .85; }
+.pc-dow { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-bottom: 1px solid var(--color-border); }
+.pc-dow div { padding: 8px 10px; font-size: 12px; font-weight: 600; color: var(--color-text-secondary); text-transform: uppercase; letter-spacing: .4px; }
+.pc-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.pc-day { min-height: 124px; min-width: 0; padding: 6px 6px 8px; border-right: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); display: flex; flex-direction: column; gap: 3px; cursor: pointer; position: relative; }
+.pc-day:nth-child(7n) { border-right: 0; }
+.pc-day[data-last-row] { border-bottom: 0; }
+.pc-day:hover { background: color-mix(in srgb, var(--color-background-muted) 40%, transparent); }
+.pc-day[data-out] { background: var(--color-background-muted); }
+.pc-day[data-out] .pc-num { color: var(--color-text-secondary); }
+.pc-day[data-selected] { box-shadow: inset 0 0 0 2px var(--color-accent); background: color-mix(in srgb, var(--color-accent-muted) 35%, transparent); }
+.pc-day[data-drop], .pc-wcol[data-drop] { background: var(--color-accent-muted); box-shadow: inset 0 0 0 2px var(--color-accent); }
+.pc-num { width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent; color: var(--color-text-primary); font: inherit; font-size: 13px; font-weight: 500; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; margin-bottom: 1px; }
+.pc-day[data-today] .pc-num { background: var(--color-accent); color: var(--color-on-accent); font-weight: 600; }
+.pc-add { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--color-accent-muted); color: var(--color-text-accent); display: none; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.pc-day:hover .pc-add, .pc-add:focus-visible { display: flex; }
+.pc-num:focus-visible, .pc-add:focus-visible, .pc-chip:focus-visible, .pc-more:focus-visible, .pc-block:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+[data-tone='scheduled'] { --pc-bg: var(--color-accent-muted); --pc-fg: var(--color-text-accent); --pc-bar: var(--color-accent); }
+[data-tone='published'] { --pc-bg: var(--color-success-muted); --pc-fg: var(--color-on-success-muted); --pc-bar: var(--color-success); }
+[data-tone='attention'] { --pc-bg: var(--color-warning-muted); --pc-fg: var(--color-on-warning-muted); --pc-bar: var(--color-warning); }
+[data-tone='failed'] { --pc-bg: var(--color-error-muted); --pc-fg: var(--color-on-error-muted); --pc-bar: var(--color-error); }
+.pc-chip { height: 22px; width: 100%; min-width: 0; border: 0; border-radius: 4px; padding: 0 6px 0 0; display: flex; align-items: center; gap: 6px; overflow: hidden; font: inherit; font-size: 12px; line-height: 16px; text-align: left; cursor: pointer; background: var(--pc-bg); color: var(--pc-fg); }
+.pc-chip::before { content: ''; align-self: stretch; width: 3px; flex: none; background: var(--pc-bar); }
+.pc-chip:hover, .pc-block:hover { filter: brightness(.96); }
+.pc-chip[draggable='true'], .pc-block[draggable='true'] { cursor: grab; }
+.pc-chip[data-dragging] { opacity: .4; }
+.pc-chip-time { flex: none; font-size: 11px; }
+.pc-chip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.pc-more { height: 20px; border: 0; border-radius: 4px; background: none; padding: 0 6px; font: inherit; font-size: 12px; font-weight: 500; color: var(--color-text-secondary); text-align: left; cursor: pointer; }
+.pc-dots { display: none; }
+.pc-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--pc-bar); }
+.pc-dots b { font-size: 11px; font-weight: 500; color: var(--color-text-secondary); }
+.pc-more:hover { background: var(--color-background-muted); color: var(--color-text-primary); }
+.pc-whead { display: grid; grid-template-columns: 64px repeat(7, minmax(0, 1fr)); border-bottom: 1px solid var(--color-border); }
+.pc-tz { display: flex; align-items: flex-end; justify-content: center; padding-bottom: 8px; font-size: 11px; color: var(--color-text-secondary); text-align: center; }
+.pc-wd { padding: 8px 0 10px; text-align: center; border-left: 1px solid var(--color-border); }
+.pc-wd span { display: block; font-size: 12px; font-weight: 600; color: var(--color-text-secondary); text-transform: uppercase; letter-spacing: .4px; }
+.pc-wd b { margin: 4px auto 0; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 500; }
+.pc-wd[data-today] b { background: var(--color-accent); color: var(--color-on-accent); }
+.pc-wd[data-selected]:not([data-today]) b { background: var(--color-accent-muted); color: var(--color-text-accent); }
+.pc-wbody { display: grid; grid-template-columns: 64px repeat(7, minmax(0, 1fr)); position: relative; max-height: 620px; overflow-y: auto; }
+.pc-hours div { height: 48px; font-size: 11px; color: var(--color-text-secondary); text-align: right; padding-right: 8px; transform: translateY(-7px); }
+.pc-wcol { position: relative; border-left: 1px solid var(--color-border); cursor: pointer; background: repeating-linear-gradient(var(--color-background-surface) 0 47px, var(--color-border) 47px 48px); }
+.pc-wcol[data-past] { background: repeating-linear-gradient(var(--color-background-muted) 0 47px, var(--color-border) 47px 48px); }
+.pc-block { position: absolute; border: 0; border-radius: 6px; padding: 4px 6px 4px 9px; overflow: hidden; text-align: left; cursor: pointer; font: inherit; font-size: 12px; line-height: 16px; background: var(--pc-bg); color: var(--pc-fg); box-shadow: 0 0 0 1px var(--color-background-surface); }
+.pc-block::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--pc-bar); }
+.pc-block b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-block span { display: block; white-space: nowrap; overflow: hidden; font-size: 11px; }
+.pc-now { position: absolute; left: 0; right: 0; height: 2px; background: var(--color-error); z-index: 2; pointer-events: none; }
+.pc-now::before { content: ''; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--color-error); }
+.pc-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.pc-keys { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.pc-key { display: flex; align-items: center; gap: 10px; height: 28px; color: var(--color-text-secondary); }
+.pc-key i { width: 10px; height: 10px; border-radius: 3px; flex: none; background: var(--pc-bar); }
+.pc-acts { display: block; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--color-border); }
+@container (max-width: 900px) {
+  .pc-wrap { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .pc-day { min-height: 64px; padding: 4px 3px; }
+  .pc-chip, .pc-more, .pc-add { display: none !important; }
+  .pc-dots { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; padding: 0 2px; }
+  .pc-num { width: 32px; height: 32px; }
+  .pc-dow div { padding: 6px 2px; text-align: center; }
+  .pc-week { overflow-x: auto; }
+  .pc-whead, .pc-wbody { min-width: 720px; }
+  .pc-period { min-width: 0; }
+}

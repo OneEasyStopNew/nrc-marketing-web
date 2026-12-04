@@ -1,8 +1,13 @@
 import type { Capability, Language, PostFormat, StudySnapshot, TenantMembership } from '@/api/session';
 import type { CreativeVersion } from '@/api/creatives';
 import type { Schemas } from '@/api/schemas.gen';
+import type { ValidationRun } from '@/api/validations';
 import type { Creative } from '@/api/creatives';
-import type { ActivityItem, ApprovalRequest, MediaAsset, Member, PolicyRule, Publication, SocialAccount } from '@/api/workspace';
+import type { ClientCheck, ClientMedia, ClientPost } from '@/api/clientPosts';
+import type { Attempt, Balance, PriceList } from '@/api/usage';
+import type { AdAccount, CampaignDetail, EligiblePost, PendingChange, SitePreset } from '@/api/ads';
+import type { GenerationModel } from '@/api/generationModels';
+import type { ActivityItem, ApprovalRequest, MediaAsset, Member, Publication, SocialAccount, SocialChannel, SocialSet } from '@/api/workspace';
 
 /**
  * Shape of the local dummy data file `src/mocks/data.ts`.
@@ -30,6 +35,8 @@ export interface DummyUser {
   grants: Record<string, Grant>;
   /** The identity provider refuses this account at sign-in (it never reaches the API). */
   signInError?: 'disabled' | 'mfa_required';
+  /** Left off the sign-in list for people; automated browsers (tests, guide shots) still see it. */
+  hidden?: boolean;
 }
 
 /** A stored draft plus the tenant that owns it (the API never returns tenant_id in the body). */
@@ -72,7 +79,25 @@ export interface MockValidationRun {
   /** Epoch ms the run started; the fake API moves it from QUEUED to RUNNING to done over a few seconds. */
   started_ms: number;
   /** The run as it reads once finished. */
-  final: Schemas['ValidationRunRead'];
+  final: ValidationRun;
+}
+
+/**
+ * A one-click text check (NRC-7 text sets, Firoz's unmerged branch): the brief
+ * and caption runs of one version, read together. The runs themselves are
+ * ordinary MockValidationRuns.
+ */
+/** The texts a one-click check reads: the brief, the caption (`text`) and the words on the image. */
+export type MockTextKind = 'brief' | 'text' | 'image_text';
+
+export interface MockTextSet {
+  text_set_id: string;
+  tenant_id: string;
+  creative_id: string;
+  creative_version: number;
+  /** The run for each field the version has text for. */
+  runs: { input_kind: MockTextKind; validation_run_id: string }[];
+  not_provided: MockTextKind[];
 }
 
 /** A pretend generation job. The fake API walks it from queued to done over a few seconds. */
@@ -85,6 +110,50 @@ export interface MockJob {
   started_ms: number;
   /** The placeholder picture it ends with. */
   asset: MockAsset;
+  /** Epoch ms a stop was asked for (POST /jobs/{id}/cancel); the job then never finishes its picture. */
+  cancel_requested_ms?: number;
+}
+
+/** A client's own post (NRC-41, proposed contract in api/clientPosts.ts) plus what the API keeps internally. */
+export interface MockClientPost extends Omit<ClientPost, 'media' | 'generation_requests'> {
+  tenant_id: string;
+  /** Paid AI fix requests made for this post; missing in posts saved before AI fixes existed. */
+  generation_requests?: number;
+  /** Asset ids in posting order; the files themselves are in the uploads store. */
+  asset_ids: string[];
+  /** Who saved the current version (the creator for version 1). */
+  updated_by?: string;
+  /** Earlier versions, oldest first. */
+  history: { version: number; caption: string | null; asset_ids: string[]; change_note: string | null; created_by?: string; created_at?: string }[];
+}
+
+/** An uploaded client file, or the new picture from an AI fix. */
+export interface MockClientMedia extends Omit<ClientMedia, 'preview_url'> {
+  tenant_id: string;
+  origin?: 'ai_fix';
+}
+
+/** A combined check of one client post version. */
+export interface MockClientCheck {
+  tenant_id: string;
+  post_id: string;
+  started_ms: number;
+  /** The check as it reads once finished. */
+  final: ClientCheck;
+}
+
+/** A paid AI fix of one client image. */
+export interface MockAiFix {
+  tenant_id: string;
+  fix_id: string;
+  post_id: string;
+  post_version: number;
+  asset_id: string;
+  instructions: string | null;
+  started_ms: number;
+  created_by: string;
+  /** The new picture, filed in the uploads store when the fix finishes. */
+  result: MockClientMedia;
 }
 
 /** What data.ts must export. Later tickets add their collections here. */
@@ -117,6 +186,49 @@ export interface MockData {
    * 404 NOT_FOUND. Optional so data.ts files without it still compile.
    */
   NO_ACTIVE_POLICY_TENANTS?: readonly string[];
+  /**
+   * Generation usage per tenant id (NRC-44, proposed contract in api/usage.ts).
+   * Missing tenant = balance unavailable and no attempts. Optional so data.ts
+   * files without it still compile.
+   */
+  USAGE?: Record<string, MockUsage>;
+  /** The provider price list (NRC-44). */
+  PRICES?: PriceList;
+  /**
+   * What a newly connected account of each network can do in simulation
+   * (NRC-39). The real capabilities come from the backend per account.
+   */
+  /** Image models offered for generation (NRC-21). Missing = no model choice: the default is used. */
+  GENERATION_MODELS?: GenerationModel[];
+  /** Figures each network reported per account (NRC-46); a missing account reports none. */
+  SOCIAL_METRICS?: Record<string, { impressions: number | null; engagements: number | null; video_views: number | null }>;
+  CHANNEL_CAPABILITIES?: Record<SocialChannel, Pick<SocialAccount, 'formats' | 'caption_max' | 'publish_mode' | 'required_fields' | 'permissions'>>;
+  /**
+   * Meta ads per tenant id (NRC-55, proposed contract in api/ads.ts). Missing
+   * tenant = no ad account connected. Optional so data.ts files without it still compile.
+   */
+  ADS?: Record<string, MockAds>;
+}
+
+/** One organisation's Meta ads. Every name and amount is visibly fake. */
+export interface MockAds {
+  account: AdAccount;
+  site_presets: SitePreset[];
+  eligible_posts: OmitKnown<EligiblePost, never>[];
+  /** Monthly ad cap per study id. */
+  monthly_caps: Record<string, string>;
+  campaigns: MockCampaign[];
+}
+
+/** A campaign as stored: the pending change keeps who asked, and is_own is worked out per request. */
+export type MockCampaign = Omit<OmitKnown<CampaignDetail, never>, 'pending_change'> & {
+  pending_change: (Omit<PendingChange, 'is_own'> & { requested_by_id: string }) | null;
+};
+
+/** One organisation's generation usage. Amounts are visibly fake simulation values. */
+export interface MockUsage {
+  balance: Balance;
+  attempts: OmitKnown<Attempt, never>[];
 }
 
 /**
@@ -128,10 +240,45 @@ type OmitKnown<T, K extends PropertyKey> = { [P in keyof T as string extends P ?
 /** One organisation's dummy workspace. Every name is visibly fake. */
 export interface MockWorkspace {
   media: OmitKnown<MediaAsset, 'preview_url'>[];
-  rules: PolicyRule[];
+  /** No longer read (the old /rules screen is gone). Optional so older data.ts files still compile. */
+  rules?: unknown[];
   approvals: OmitKnown<ApprovalRequest, 'is_own'>[];
+  /** Brand or region groups of accounts (NRC-31/NRC-39). */
+  social_sets: SocialSet[];
   accounts: SocialAccount[];
   publications: Publication[];
   members: Member[];
   activity: ActivityItem[];
+  /**
+   * Rulebook versions for policy administration (NRC-20 on the NRC-4 contract,
+   * api/policyAdmin.ts). Optional so data.ts files without it still compile.
+   */
+  policy_bundles?: MockPolicyBundle[];
+  /** Policy source files and the clauses read from them (NRC-20 on NRC-4). Optional. */
+  policy_sources?: MockPolicySource[];
+  /** Policy file uploads in progress or done. Filled by the fake API; not seeded. */
+  policy_uploads?: Schemas['PolicyUploadRead'][];
+  /** Picture uploads (NRC-18 on NRC-3). Filled by the fake API; not seeded. */
+  media_uploads?: MockMediaUpload[];
+}
+
+/** A picture upload as the fake API keeps it: the upload address is made fresh on each answer. */
+export type MockMediaUpload = Omit<Schemas['UploadRead'], 'upload'>;
+
+export interface MockPolicySource {
+  source: Schemas['PolicySourceRead'];
+  clauses: Schemas['PolicyClauseRead'][];
+}
+
+/** One rulebook version with everything its detail screens read. */
+export interface MockPolicyBundle {
+  detail: Schemas['PolicyBundleDetail'];
+  rules: Schemas['PolicyRuleRead'][];
+  /** Nodes that are not a rule's own node (exceptions, disclosures, clauses…). */
+  nodes: Schemas['PolicyNodeRead'][];
+  edges: Schemas['PolicyEdgeRead'][];
+  /** What GET /checks answers: problems that block approval or activation. */
+  issues: Schemas['PolicyIssueRead'][];
+  /** Newest first. */
+  audit: Schemas['PolicyAuditRead'][];
 }

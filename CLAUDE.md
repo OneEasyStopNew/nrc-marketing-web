@@ -6,8 +6,8 @@ React 19 + TypeScript + Vite. See README.md for commands and layout.
 
 Every screen is composed from Astryx components (`@astryxdesign/core`, neutral theme) and laid out the way the Astryx page templates do it. Read a component before using it: `npx astryx component <Name>`; start a new screen from a template: `npx astryx template` lists them.
 
-- No custom CSS, no utility classes and no `className` in `src/`. Layout is `VStack`, `HStack`, `Grid`, `Layout`; spacing, colour, radius and type come from Astryx props and theme tokens. The only exceptions are the evidence and diff marks in `src/index.css`.
-- The theme (`src/theme/nrcTheme.ts`) is Astryx neutral with the NRC brand blue as the accent. Do not add other overrides.
+- No custom CSS, no utility classes and no `className` in `src/`. Layout is `VStack`, `HStack`, `Grid`, `Layout`; spacing, colour, radius and type come from Astryx props and theme tokens. The only exceptions are the evidence and diff marks in `src/index.css`, and the other rules documented there (such as the soft fade at the edge of a scroll area and the thin scrollbar of the page area and the Create post Post column, agreed 3 Dec 2026; and the Create post side panel slide-in, skeleton sheen and glassy image loading from the "Create post flow" prototype, agreed 3 Dec 2026; and the validation results "Suggested rewrite" animations (scan, crossed words, typing, word chips) from the "Create post and validation flow" prototype, agreed 3 Dec 2026).
+- The theme (`src/theme/nrcTheme.ts`) is Astryx neutral with the NRC brand blue as the accent, and a smaller tooltip bubble (supporting text size, 240px wide; agreed 3 Dec 2026), and a bolder selected menu item, tab and switch with the others at normal weight (agreed 3 Dec 2026). Do not add other overrides.
 - Icons are Heroicons through `src/components/ui/Icon.tsx`.
 - `src/components/ui` holds thin wrappers that keep the app's prop names; they render Astryx components only.
 - One primary button per view. Status is a word plus a colour, never colour alone.

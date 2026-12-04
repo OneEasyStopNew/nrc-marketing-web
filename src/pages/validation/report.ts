@@ -93,6 +93,7 @@ const RULE_RESULT_LABEL: Record<RuleResultValue, string> = {
   FAIL: 'Fail',
   NOT_APPLICABLE: 'Not applicable',
   UNABLE_TO_ASSESS: 'Unable to assess',
+  NEEDS_REVIEW: 'Needs review',
 };
 
 const SEVERITY_LABEL: Record<Severity, string> = {
@@ -122,6 +123,7 @@ const STATE_LABEL: Record<ExecutionState, string> = {
 
 const INPUT_KIND_LABEL: Record<ValidationInputKind, string> = {
   brief: 'Brief',
+  image_text: 'Text on the image',
   text: 'Text',
   image: 'Image',
 };
