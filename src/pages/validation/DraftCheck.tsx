@@ -1,0 +1,90 @@
+import type { ReactElement } from 'react';
+import { VStack } from '@astryxdesign/core/Layout';
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { Heading, Text } from '@astryxdesign/core/Text';
+import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import type { ActiveRule } from '@/api/policy';
+import { isInProgress, type ValidationRun } from '@/api/validations';
+import type { DraftSummary } from '@/api/workspace';
+import { Button } from '@/components/ui/Button';
+import { Alert, SkeletonRows } from '@/components/ui/Misc';
+import { ReviewBadge, relTime } from '@/pages/shared/ui';
+import { EvidenceText, FindingsList, GateChecks, useSelectedFinding, Verdict } from './parts';
+
+/** What is known about a draft's latest check when its panel is open. */
+export type DraftCheck =
+  | { kind: 'loading' }
+  | { kind: 'failed'; message: string }
+  /** The draft was never checked. */
+  | { kind: 'none' }
+  /** `text` is the exact text the run checked; null for an image run, or when it could not be read. */
+  | { kind: 'ready'; run: ValidationRun; stale: boolean; text: string | null };
+
+const findingCount = (n: number): string => (n === 0 ? 'Findings' : `${n} finding${n === 1 ? '' : 's'}`);
+
+/**
+ * One draft's latest check, for the side panel of the Validation list: the
+ * verdict, the checked text with the flagged words, the result per area and
+ * the findings. It shows what the run reported and nothing more.
+ */
+export function DraftCheckBody({ draft, check, now, ruleOf, onRetry }: {
+  draft: DraftSummary;
+  check: DraftCheck;
+  /** The current time, for "checked 18 days ago". */
+  now: number;
+  /** The rule a finding cites, from the active policy, when it is still that version. */
+  ruleOf?: (ruleId: string, ruleVersion: number) => ActiveRule | undefined;
+  onRetry?: () => void;
+}): ReactElement {
+  const [selected, setSelected] = useSelectedFinding();
+  const run = check.kind === 'ready' ? check.run : null;
+  const finished = !!run && !isInProgress(run.state);
+
+  return (
+    <VStack gap={5}>
+      <VStack gap={1}>
+        <Heading level={3}>{draft.prompt_preview}</Heading>
+        <Text type="supporting" color="secondary">
+          {draft.study_title} · version {draft.version} · {draft.created_by}
+          {run?.evaluated_at && ` · checked ${relTime(run.evaluated_at, now)}`}
+        </Text>
+      </VStack>
+
+      {check.kind === 'loading' && (
+        <><SkeletonRows rows={4} /><VisuallyHidden><span role="status">Loading the check</span></VisuallyHidden></>
+      )}
+      {check.kind === 'failed' && (
+        <Alert tone="blocked" title="The check could not be loaded"
+          action={onRetry ? <Button variant="secondary" size="sm" icon="refresh" onClick={onRetry}>Try again</Button> : undefined}>
+          {check.message} This is not a result about the draft.
+        </Alert>
+      )}
+      {check.kind === 'none' && (
+        <Alert tone="info" title="Not checked yet">This version has no check. Run one to see its findings.</Alert>
+      )}
+
+      {check.kind === 'ready' && (
+        <>
+          <Verdict run={check.run} stale={check.stale} />
+          {check.run.input_kind === 'image'
+            ? <Text type="body" color="secondary">This check was of the image. Open the full results to see the picture.</Text>
+            : check.text == null
+              ? <Alert tone="waiting" title="The checked text could not be loaded">Findings are listed without highlights.</Alert>
+              : <EvidenceText text={check.text} findings={check.run.findings} selected={selected} />}
+          <GateChecks run={check.run} stale={check.stale} />
+          {finished && (
+            <VStack gap={2}>
+              <Heading level={3}>{findingCount(check.run.findings.length)}</Heading>
+              <FindingsList findings={check.run.findings} selected={selected} onSelect={setSelected}
+                canShowInText={check.text != null} ruleOf={ruleOf} />
+            </VStack>
+          )}
+        </>
+      )}
+
+      <MetadataList>
+        <MetadataListItem label="Review"><ReviewBadge value={draft.review} /></MetadataListItem>
+      </MetadataList>
+    </VStack>
+  );
+}

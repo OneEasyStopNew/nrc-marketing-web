@@ -1,5 +1,5 @@
 import { useId, type ChangeEvent, type ReactNode, type Ref, type ReactElement } from 'react';
-import { VStack } from '@astryxdesign/core/Layout';
+import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { TextArea as AxTextArea } from '@astryxdesign/core/TextArea';
@@ -54,11 +54,13 @@ export interface TextareaProps extends FieldProps {
   disabled?: boolean;
   /** Character limit shown as a counter, in code points (the backend's count). */
   limit?: number;
+  /** A short tip on the counter's line, before the counter. */
+  note?: string;
   className?: string;
   ref?: Ref<HTMLTextAreaElement>;
 }
 
-export function Textarea({ label, help, error, required, info, value, onChange, rows, placeholder, disabled, limit, ref }: TextareaProps): ReactElement {
+export function Textarea({ label, help, error, required, info, value, onChange, rows, placeholder, disabled, limit, note, ref }: TextareaProps): ReactElement {
   const countId = `${useId()}-count`;
   const len = charCount(value);
   const over = limit !== undefined && len > limit;
@@ -70,13 +72,14 @@ export function Textarea({ label, help, error, required, info, value, onChange, 
         aria-describedby={limit !== undefined ? countId : undefined}
         onChange={(_v, e) => onChange?.(e)} />
       {limit !== undefined && (
-        <VStack hAlign="end">
+        <HStack gap={3} vAlign="center">
+          <StackItem size="fill">{note && <Text type="supporting" color="secondary">{note}</Text>}</StackItem>
           <span id={countId}>
             <Text type="supporting" color="secondary" hasTabularNumbers>
               {len} / {limit}<VisuallyHidden> characters{over ? ', over the limit' : ''}</VisuallyHidden>
             </Text>
           </span>
-        </VStack>
+        </HStack>
       )}
     </VStack>
   );

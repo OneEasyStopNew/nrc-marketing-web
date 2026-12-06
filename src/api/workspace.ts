@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { stagingLabel } from '@/lib/utils';
 import { http, requestWithMeta } from './http';
+import * as S from './schemas.gen';
 
 /**
  * Media, rules, approvals, publications, social accounts and team members.
@@ -24,6 +25,8 @@ type Row<S extends z.ZodType> = z.infer<S> & Record<string, unknown>;
 
 /* ---------- Drafts list (dashboard and pickers) ---------- */
 
+export const DraftValidation = z.enum(['NOT_RUN', 'PASS', 'FAIL', 'NEEDS_REVIEW', 'STALE', 'RUNNING']);
+export type DraftValidation = z.infer<typeof DraftValidation>;
 export const ReviewState = z.enum(['NOT_SUBMITTED', 'PENDING', 'APPROVED', 'CHANGES_REQUESTED', 'REJECTED', 'STALE']);
 export type ReviewState = z.infer<typeof ReviewState>;
 
@@ -34,96 +37,82 @@ const DraftSummarySchema = z.object({
   version: z.number().int(),
   prompt_preview: z.string(),
   updated_at: isoDateTime,
+  // Optional until the backend sends it: the list then shows no created date and cannot sort by it.
+  created_at: isoDateTime.optional(),
   created_by: z.string(),
-  validation: z.enum(['NOT_RUN', 'PASS', 'FAIL', 'NEEDS_REVIEW', 'STALE', 'RUNNING']),
+  validation: DraftValidation,
   review: ReviewState,
   has_image: z.boolean(),
 });
 export type DraftSummary = Row<typeof DraftSummarySchema>;
+
+/**
+ * A search of the drafts, one page at a time (POST /creatives/search).
+ * A POST, not a GET: the search text can hold words of a prompt, and a GET
+ * would put it in the web address and in server logs (OR-102).
+ */
+export const DRAFT_SORTS = ['updated_at', 'created_at', 'prompt_preview'] as const;
+export type DraftSort = (typeof DRAFT_SORTS)[number];
+export interface DraftQuery {
+  /** Only drafts whose latest check is one of these. Empty or left out: any. */
+  validation?: DraftValidation[];
+  review?: ReviewState[];
+  study_id?: string;
+  created_by?: string;
+  /** YYYY-MM-DD, both ends included, in the organisation's time zone. */
+  updated_from?: string;
+  updated_to?: string;
+  created_from?: string;
+  created_to?: string;
+  /** Words in the brief, the study name or the person who made it. */
+  q?: string;
+  sort: DraftSort;
+  direction: 'asc' | 'desc';
+  /** From 1. */
+  page: number;
+  /** 10, 20, 30 or 50. */
+  page_size: number;
+}
+const DraftPageSchema = z.object({
+  items: z.array(DraftSummarySchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  page_size: z.number().int().positive(),
+  /** How many drafts match every filter except `validation`, per check result: the tab and summary counts. */
+  counts: z.partialRecord(DraftValidation, z.number().int().nonnegative()),
+});
+export type DraftPage = z.infer<typeof DraftPageSchema>;
 
 /* ---------- Media library (NRC-18) ---------- */
 
 export const MediaStatus = z.enum(['AVAILABLE', 'PENDING_CHECK', 'BLOCKED', 'EXPIRED']);
 export type MediaStatus = z.infer<typeof MediaStatus>;
 
-const MediaAssetSchema = z.object({
-  asset_id: z.string(),
-  name: z.string(),
-  kind: z.enum(['image', 'video']),
-  origin: z.enum(['generated', 'uploaded', 'stock']),
-  mime_type: z.string(),
-  width_px: z.number().int(),
-  height_px: z.number().int(),
-  size_bytes: z.number().int(),
-  duration_s: z.number().nullable(),
-  created_at: isoDateTime,
-  created_by: z.string(),
-  status: MediaStatus,
-  /** Why it is blocked or pending, for the person who must act. */
-  status_reason: z.string().nullable(),
-  rights: z.object({
-    source: z.string(),
-    licence: z.string(),
-    expires_at: isoDateTime.nullable(),
-    people_shown: z.boolean(),
-    consent_on_file: z.boolean(),
-  }),
-  tags: z.array(z.string()),
-  used_in: z.number().int(),
-  /** Short-lived link to show the file; never stored. */
-  preview_url: z.string().nullable(),
-});
-export type MediaAsset = Row<typeof MediaAssetSchema>;
-
-export interface MediaUpload {
+/**
+ * A file in the simulation's own media list, kept only so the sim-only
+ * "Remove from library" route and seeded data still work. The real library is
+ * MediaItem from GET /media (api/assets.ts); uploads are in api/uploads.ts.
+ */
+export interface MediaAsset {
+  asset_id: string;
   name: string;
   kind: 'image' | 'video';
+  origin: 'generated' | 'uploaded' | 'stock';
   mime_type: string;
+  width_px: number;
+  height_px: number;
   size_bytes: number;
-  source: string;
-  licence: string;
-  expires_at: string | null;
-  people_shown: boolean;
-  consent_on_file: boolean;
+  duration_s: number | null;
+  created_at: string;
+  created_by: string;
+  status: MediaStatus;
+  /** Why it is blocked or pending, for the person who must act. */
+  status_reason: string | null;
+  rights: { source: string; licence: string; expires_at: string | null; people_shown: boolean; consent_on_file: boolean };
   tags: string[];
-}
-
-/* ---------- Policy rules (NRC-20) ---------- */
-
-export const RuleStatus = z.enum(['ACTIVE', 'DRAFT', 'RETIRED']);
-export type RuleStatus = z.infer<typeof RuleStatus>;
-export const RuleGate = z.enum(['completeness', 'study_facts', 'policy', 'media']);
-export type RuleGate = z.infer<typeof RuleGate>;
-
-const PolicyRuleSchema = z.object({
-  rule_id: z.string(),
-  version: z.number().int(),
-  title: z.string(),
-  description: z.string(),
-  gate: RuleGate,
-  severity: z.enum(['critical', 'major', 'minor']),
-  mandatory: z.boolean(),
-  status: RuleStatus,
-  applies_to: z.array(z.enum(['brief', 'caption', 'image', 'video'])),
-  source: z.object({ document: z.string(), clause: z.string(), excerpt: z.string() }),
-  suggested_correction: z.string().nullable(),
-  updated_by: z.string(),
-  updated_at: isoDateTime,
-  /** Validation runs in the last 30 days where this rule failed. */
-  fail_count_30d: z.number().int(),
-  unable_count_30d: z.number().int(),
-});
-export type PolicyRule = Row<typeof PolicyRuleSchema>;
-
-export interface RuleDraft {
-  title: string;
-  description: string;
-  gate: RuleGate;
-  severity: PolicyRule['severity'];
-  mandatory: boolean;
-  applies_to: PolicyRule['applies_to'];
-  source: PolicyRule['source'];
-  suggested_correction: string | null;
+  used_in: number;
+  /** Short-lived link to show the file; never stored. */
+  preview_url: string | null;
 }
 
 /* ---------- Approvals (NRC-12 / NRC-23 full scope) ---------- */
@@ -154,16 +143,69 @@ const ApprovalRequestSchema = z.object({
 });
 export type ApprovalRequest = Row<typeof ApprovalRequestSchema>;
 
+/** The review queue, one page at a time (POST /approvals/search; why POST: see DraftQuery). */
+export const APPROVAL_SORTS = ['submitted_at', 'due_at', 'creative_id'] as const;
+export type ApprovalSort = (typeof APPROVAL_SORTS)[number];
+/** A request's check: its outcome, or STALE when it was made for an older version. */
+export const ApprovalCheck = z.enum(['PASS', 'FAIL', 'NEEDS_REVIEW', 'STALE']);
+export type ApprovalCheck = z.infer<typeof ApprovalCheck>;
+export interface ApprovalQuery {
+  /** Only requests in one of these states. Empty or left out: any. */
+  state?: ReviewState[];
+  validation?: ApprovalCheck[];
+  /** YYYY-MM-DD, both ends included. */
+  submitted_from?: string;
+  submitted_to?: string;
+  /** Leave out requests the signed-in person submitted (they cannot decide on them). */
+  exclude_own?: boolean;
+  /** Only requests due before this moment (ISO date and time): the past-due count. */
+  due_before?: string;
+  /** Only requests decided on or after this day (YYYY-MM-DD). */
+  decided_from?: string;
+  /** Words in the post id, the caption, the study or the person who submitted it. */
+  q?: string;
+  sort: ApprovalSort;
+  direction: 'asc' | 'desc';
+  page: number;
+  page_size: number;
+}
+const ApprovalPageSchema = z.object({
+  items: z.array(ApprovalRequestSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  page_size: z.number().int().positive(),
+  /** How many requests match every filter except `state`, per state: the tab numbers. */
+  counts: z.partialRecord(ReviewState, z.number().int().nonnegative()),
+});
+export type ApprovalPage = z.infer<typeof ApprovalPageSchema>;
+
 export type Decision = 'APPROVE' | 'REQUEST_CHANGES' | 'REJECT';
 
-/* ---------- Social accounts (NRC-13) ---------- */
+/* ---------- Social sets and accounts (NRC-13, NRC-31; eight channels NRC-39) ---------- */
 
-export const AccountState = z.enum(['CONNECTED', 'PERMISSION_MISSING', 'PENDING_APP_REVIEW', 'EXPIRED', 'REVOKED', 'TEST_ONLY']);
+export const AccountState = z.enum(['CONNECTED', 'PERMISSION_MISSING', 'PENDING_APP_REVIEW', 'EXPIRED', 'REVOKED', 'TEST_ONLY', 'DISCONNECTED']);
 export type AccountState = z.infer<typeof AccountState>;
-const SocialChannel = z.enum(['facebook', 'instagram']);
+/** The eight networks NRC-39 covers. What each account can do comes from the backend, never from this list. */
+export const SocialChannel = z.enum(['facebook', 'instagram', 'threads', 'tiktok', 'linkedin', 'youtube', 'pinterest', 'snapchat']);
+export type SocialChannel = z.infer<typeof SocialChannel>;
+/** Details a network needs before it accepts a post (proposed). */
+export const RequiredField = z.enum(['title', 'privacy', 'ai_disclosure']);
+export type RequiredField = z.infer<typeof RequiredField>;
+
+/** A brand or region group of accounts, with who may use it and how many accounts it may hold (proposed, NRC-31). */
+const SocialSetSchema = z.object({
+  social_set_id: z.string(),
+  name: z.string(),
+  region: z.string(),
+  account_limit: z.number().int(),
+  account_count: z.number().int(),
+  access_groups: z.array(z.string()),
+});
+export type SocialSet = Row<typeof SocialSetSchema>;
 
 const SocialAccountSchema = z.object({
   account_id: z.string(),
+  social_set_id: z.string(),
   channel: SocialChannel,
   name: z.string(),
   handle: z.string(),
@@ -173,13 +215,21 @@ const SocialAccountSchema = z.object({
   connected_by: z.string(),
   connected_at: isoDateTime,
   expires_at: isoDateTime.nullable(),
+  /** Formats this account can post now, e.g. "Feed image", "Reel", "Short", "Pin". */
   formats: z.array(z.string()),
+  /** Longest caption the network accepts, in characters; null when it has no caption. */
+  caption_max: z.number().int().nullable(),
+  /** API: the backend posts it. MANUAL: no publishing API, so the post is handed off to post by hand. */
+  publish_mode: z.enum(['API', 'MANUAL']),
+  /** Details this network needs with each post. */
+  required_fields: z.array(RequiredField),
 });
 export type SocialAccount = Row<typeof SocialAccountSchema>;
 
 /* ---------- Publications (NRC-14 / NRC-15) ---------- */
 
-export const PublicationState = z.enum(['SCHEDULED', 'QUEUED', 'PROCESSING', 'PUBLISHED', 'PARTIAL', 'FAILED', 'BLOCKED', 'CANCELLED', 'UNKNOWN']);
+/** MANUAL: handed off to post by hand; never shown as published. */
+export const PublicationState = z.enum(['SCHEDULED', 'QUEUED', 'PROCESSING', 'PUBLISHED', 'PARTIAL', 'FAILED', 'BLOCKED', 'CANCELLED', 'UNKNOWN', 'MANUAL']);
 export type PublicationState = z.infer<typeof PublicationState>;
 
 const PublicationSchema = z.object({
@@ -188,7 +238,8 @@ const PublicationSchema = z.object({
   creative_version: z.number().int(),
   study_title: z.string().transform(stagingLabel),
   caption: z.string(),
-  publish_at: isoDateTime.nullable(),
+  /** Wall time in `timezone` ("2026-11-12T09:00"), no offset: the backend resolves it, so daylight-saving changes stay right. */
+  publish_at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/).nullable(),
   timezone: z.string(),
   state: PublicationState,
   state_reason: z.string().nullable(),
@@ -198,6 +249,8 @@ const PublicationSchema = z.object({
     account_id: z.string(),
     channel: SocialChannel,
     account_name: z.string(),
+    /** The format this account receives. */
+    format: z.string(),
     state: PublicationState,
     permalink: z.string().nullable(),
     error: z.string().nullable(),
@@ -205,10 +258,57 @@ const PublicationSchema = z.object({
 });
 export type Publication = Row<typeof PublicationSchema>;
 
+/**
+ * The publications, one page at a time (POST /publications/search; why POST: see DraftQuery).
+ * The server puts each post in one view: upcoming (scheduled, queued or sending),
+ * attention (failed, partly published, blocked, not confirmed, or any account to
+ * post by hand) or history (published or cancelled).
+ */
+export const PUBLICATION_VIEWS = ['upcoming', 'attention', 'history'] as const;
+export type PublicationView = (typeof PUBLICATION_VIEWS)[number];
+export const PUBLICATION_SORTS = ['publish_at', 'created_at', 'creative_id'] as const;
+export type PublicationSort = (typeof PUBLICATION_SORTS)[number];
+export interface PublicationQuery {
+  /** Only posts in this view. Left out: every view (the calendar). */
+  view?: PublicationView;
+  state?: PublicationState[];
+  /** Posts that go to at least one account on one of these networks. */
+  channel?: SocialChannel[];
+  /** YYYY-MM-DD of the wall time, both ends included. */
+  publish_from?: string;
+  publish_to?: string;
+  /** Words in the post id, the caption, the study or an account name. */
+  q?: string;
+  sort: PublicationSort;
+  direction: 'asc' | 'desc';
+  page: number;
+  page_size: number;
+}
+const PublicationPageSchema = z.object({
+  items: z.array(PublicationSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  page_size: z.number().int().positive(),
+  /** How many posts match every filter except `view`, per view: the tab numbers. */
+  counts: z.partialRecord(z.enum(PUBLICATION_VIEWS), z.number().int().nonnegative()),
+  /** How many matching posts fall on each day (YYYY-MM-DD): the calendar marks. */
+  by_day: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.number().int().nonnegative()),
+});
+export type PublicationPage = z.infer<typeof PublicationPageSchema>;
+
+/** What one account receives, with the details its network needs. */
+export interface PublicationTarget {
+  account_id: string;
+  format: string;
+  title?: string;
+  privacy?: 'public' | 'followers' | 'private';
+  ai_disclosure?: boolean;
+}
+
 export interface PublicationRequest {
   creative_id: string;
   creative_version: number;
-  account_ids: string[];
+  targets: PublicationTarget[];
   /** null = publish now. Local wall time; the backend resolves it in `timezone`. */
   publish_at: string | null;
   timezone: string;
@@ -239,31 +339,60 @@ const ActivityItemSchema = z.object({
 });
 export type ActivityItem = Row<typeof ActivityItemSchema>;
 
+/**
+ * A search of the activity, one page at a time (POST /activity/search; why POST: see DraftQuery).
+ * Proposed 3 Dec 2026 (docs/contracts/workspace.md), so Home lists it in pages, not the last 50.
+ */
+export interface ActivityQuery {
+  /** Words in the person, the action or the item. */
+  q?: string;
+  /** YYYY-MM-DD, both ends included, in the organisation's time zone. */
+  from?: string;
+  to?: string;
+  sort: 'at';
+  direction: 'asc' | 'desc';
+  page: number;
+  /** 10, 20, 30 or 50. */
+  page_size: number;
+}
+const ActivityPageSchema = z.object({
+  items: z.array(ActivityItemSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  page_size: z.number().int().positive(),
+});
+export type ActivityPage = z.infer<typeof ActivityPageSchema>;
+
 /* ---------- Calls ---------- */
 
 /** A 204 No Content answer. */
-const NoContent = z.undefined();
 
 /** The proposed workspace endpoints. Every response is checked against its schema. */
 export interface WorkspaceApi {
   drafts(signal?: AbortSignal): Promise<DraftSummary[]>;
+  searchDrafts(query: DraftQuery, signal?: AbortSignal): Promise<DraftPage>;
   activity(signal?: AbortSignal): Promise<ActivityItem[]>;
-  // The media list is GET /media in api/assets.ts (in the OpenAPI); upload and remove are still proposals.
-  uploadMedia(body: MediaUpload): Promise<MediaAsset>;
-  archiveMedia(id: string): Promise<void>;
-  rules(signal?: AbortSignal): Promise<PolicyRule[]>;
-  createRule(body: RuleDraft): Promise<PolicyRule>;
-  updateRule(id: string, version: number, body: Partial<RuleDraft> & { status?: RuleStatus }): Promise<PolicyRule>;
+  searchActivity(query: ActivityQuery, signal?: AbortSignal): Promise<ActivityPage>;
+  // The media list is GET /media in api/assets.ts and uploads are in api/uploads.ts (both in the OpenAPI); remove is still a proposal.
+  /**
+   * Remove a file from the library: a soft delete (API main, POST /assets/{id}/archive). Hidden
+   * from GET /media, nothing is deleted, and restoreMedia brings it back. Needs media:archive;
+   * a creator may remove only files they added. 409 ASSET_IN_USE while a draft shows it.
+   */
+  archiveMedia(id: string, reason?: string | null): Promise<S.ArchiveState>;
+  /** Put a removed file back in the library (POST /assets/{id}/restore). Safe to repeat. */
+  restoreMedia(id: string): Promise<S.ArchiveState>;
   approvals(signal?: AbortSignal): Promise<ApprovalRequest[]>;
+  searchApprovals(query: ApprovalQuery, signal?: AbortSignal): Promise<ApprovalPage>;
   approval(id: string, signal?: AbortSignal): Promise<ApprovalRequest>;
   decide(id: string, version: number, decision: Decision, reason: string): Promise<ApprovalRequest>;
   accounts(signal?: AbortSignal): Promise<SocialAccount[]>;
-  connectAccount(channel: SocialAccount['channel'], name: string): Promise<SocialAccount>;
-  reconnectAccount(id: string): Promise<SocialAccount>;
-  disconnectAccount(id: string): Promise<void>;
+  socialSets(signal?: AbortSignal): Promise<SocialSet[]>;
   publications(signal?: AbortSignal): Promise<Publication[]>;
+  searchPublications(query: PublicationQuery, signal?: AbortSignal): Promise<PublicationPage>;
   schedule(body: PublicationRequest): Promise<Publication>;
   cancelPublication(id: string): Promise<Publication>;
+  reschedule(id: string, publishAt: string, timezone: string): Promise<Publication>;
   members(signal?: AbortSignal): Promise<Member[]>;
   invite(body: { name: string; email: string; roles: Member['roles'] }): Promise<Member>;
   updateRoles(id: string, roles: Member['roles']): Promise<Member>;
@@ -273,17 +402,16 @@ const id = encodeURIComponent;
 
 export const workspaceApi: WorkspaceApi = {
   drafts: (signal) => http.get('/creatives', z.array(DraftSummarySchema), { signal }),
+  searchDrafts: (query, signal) => http.post('/creatives/search', DraftPageSchema, query, { signal }),
   activity: (signal) => http.get('/activity', z.array(ActivityItemSchema), { signal }),
+  searchActivity: (query, signal) => http.post('/activity/search', ActivityPageSchema, query, { signal }),
 
-  uploadMedia: async (body) => (await requestWithMeta('POST', '/media', MediaAssetSchema, { body, idempotencyKey: newKey('media') })).data,
-  archiveMedia: async (assetId) => { await http.del(`/media/${id(assetId)}`, NoContent); },
+  archiveMedia: (assetId, reason) => http.post(`/assets/${id(assetId)}/archive`, S.ArchiveState, reason?.trim() ? { reason: reason.trim() } : null),
+  restoreMedia: (assetId) => http.post(`/assets/${id(assetId)}/restore`, S.ArchiveState),
 
-  rules: (signal) => http.get('/rules', z.array(PolicyRuleSchema), { signal }),
-  createRule: async (body) => (await requestWithMeta('POST', '/rules', PolicyRuleSchema, { body, idempotencyKey: newKey('rule') })).data,
-  updateRule: async (ruleId, version, body) =>
-    (await requestWithMeta('PATCH', `/rules/${id(ruleId)}`, PolicyRuleSchema, { body, etag: `"${version}"` })).data,
 
   approvals: (signal) => http.get('/approvals', z.array(ApprovalRequestSchema), { signal }),
+  searchApprovals: (query, signal) => http.post('/approvals/search', ApprovalPageSchema, query, { signal }),
   approval: (approvalId, signal) => http.get(`/approvals/${id(approvalId)}`, ApprovalRequestSchema, { signal }),
   decide: async (approvalId, version, decision, reason) =>
     (await requestWithMeta('POST', `/approvals/${id(approvalId)}/decision`, ApprovalRequestSchema, {
@@ -291,14 +419,14 @@ export const workspaceApi: WorkspaceApi = {
     })).data,
 
   accounts: (signal) => http.get('/accounts', z.array(SocialAccountSchema), { signal }),
-  connectAccount: async (channel, name) =>
-    (await requestWithMeta('POST', '/accounts', SocialAccountSchema, { body: { channel, name }, idempotencyKey: newKey('account') })).data,
-  reconnectAccount: (accountId) => http.post(`/accounts/${id(accountId)}/reconnect`, SocialAccountSchema),
-  disconnectAccount: async (accountId) => { await http.del(`/accounts/${id(accountId)}`, NoContent); },
+  socialSets: (signal) => http.get('/social-sets', z.array(SocialSetSchema), { signal }),
 
   publications: (signal) => http.get('/publications', z.array(PublicationSchema), { signal }),
+  searchPublications: (query, signal) => http.post('/publications/search', PublicationPageSchema, query, { signal }),
   schedule: async (body) => (await requestWithMeta('POST', '/publications', PublicationSchema, { body, idempotencyKey: newKey('publish') })).data,
   cancelPublication: (publicationId) => http.post(`/publications/${id(publicationId)}/cancel`, PublicationSchema),
+  reschedule: (publicationId, publishAt, timezone) =>
+    http.post(`/publications/${id(publicationId)}/reschedule`, PublicationSchema, { publish_at: publishAt, timezone }),
 
   members: (signal) => http.get('/members', z.array(MemberSchema), { signal }),
   invite: async (body) => (await requestWithMeta('POST', '/members', MemberSchema, { body, idempotencyKey: newKey('invite') })).data,

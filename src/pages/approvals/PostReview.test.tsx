@@ -1,0 +1,203 @@
+// @vitest-environment jsdom
+import type { ReactNode } from 'react';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { http as mock, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import { configureHttp } from '@/api/http';
+import samples from '@/api/__fixtures__/approvals.nrc12.json';
+import accounts from '@/api/__fixtures__/channelAccounts.nrc13.json';
+import PostReview from './PostReview';
+
+/**
+ * The review page of one post (NRC-12), against the backend's own sample responses: what the
+ * reviewer sees, when Approve is allowed, what is sent, and what each refusal says.
+ */
+
+const BASE = 'http://api.test/v1/marketing';
+const CREATIVE = '4d2f8b6a-1c3e-4a75-9b08-5e7f1a3c9d02';
+const ACCOUNT = samples.manifest_ready.body.manifest.placement.channel_account_id;
+const toast = vi.fn();
+vi.mock('@/auth/AuthProvider', () => ({
+  useSession: () => ({ context: { tenant: { tenant_id: 'tenant-1', name: 'Synthetic org' }, post_formats: [] } }),
+  useAuth: () => ({ can: () => true }),
+}));
+vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast }) }));
+// The picture is drawn through the assets API; the page's own words are what is tested here.
+vi.mock('@/pages/create/parts', () => ({ PostPreview: ({ caption }: { caption: string }) => <p>{`Preview: ${caption}`}</p> }));
+
+const server = setupServer();
+beforeAll(() => { server.listen({ onUnhandledRequest: 'error' }); configureHttp({ baseUrl: BASE, fetch: (...a) => fetch(...a), tokens: null, tenantId: null }); });
+afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); });
+afterAll(() => server.close());
+
+type Body = Record<string, unknown>;
+const posts: { body: Body; key: string | null }[] = [];
+const manifestCalls: string[] = [];
+let manifest: unknown = samples.manifest_ready.body;
+const NEVER_REVIEWED = { items: [], next_cursor: null, effective: { state: 'NOT_REVIEWED', approval_id: null, decision_version: null, current_version: 1, fresh: false, stale_reasons: [], next_action: 'REVIEW', blockers: [] } };
+let history: unknown = NEVER_REVIEWED;
+let decision: { status: number; body: unknown } = { status: 201, body: samples.approved.body };
+beforeEach(() => {
+  posts.length = 0; manifestCalls.length = 0;
+  manifest = samples.manifest_ready.body;
+  history = NEVER_REVIEWED;
+  decision = { status: 201, body: samples.approved.body };
+  server.use(
+    mock.get(`${BASE}/channel-accounts`, () => HttpResponse.json(accounts.channel_accounts.body)),
+    mock.get(`${BASE}/creatives/:id/approval-manifest`, ({ request }) => { manifestCalls.push(new URL(request.url).search); return HttpResponse.json(manifest as Body); }),
+    mock.get(`${BASE}/creatives/:id/approvals`, () => HttpResponse.json(history as Body)),
+    mock.post(`${BASE}/approvals`, async ({ request }) => {
+      posts.push({ body: await request.json() as Body, key: request.headers.get('Idempotency-Key') });
+      return HttpResponse.json(decision.body as Body, { status: decision.status });
+    }),
+  );
+});
+
+function show(search = `?account=${ACCOUNT}`) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}><MemoryRouter initialEntries={[`/marketing/approvals/post/${CREATIVE}${search}`]}>
+      <Routes><Route path="/marketing/approvals/post/:creativeId" element={children} /></Routes>
+    </MemoryRouter></QueryClientProvider>
+  );
+  render(<PostReview />, { wrapper });
+}
+const isOff = (el: HTMLElement) => (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true';
+const approve = () => screen.getByRole('button', { name: 'Approve' });
+const record = () => screen.getByRole('button', { name: /Record decision|Reject post|Send back for changes/ });
+
+describe('PostReview', () => {
+  it('shows what would be published: caption, placement, study, policy and each check with its result in words', async () => {
+    show();
+    expect(await screen.findByText(/Preview: This is a research study/)).toBeTruthy();
+    expect(screen.getByText(/Invite adults with high blood pressure/)).toBeTruthy();
+    expect(screen.getByText('Version 1')).toBeTruthy();
+    expect(screen.getByText(/Policy version 1/)).toBeTruthy();
+    expect(screen.getByText(/Study snapshot version 1/)).toBeTruthy();
+    const checks = screen.getByRole('region', { name: 'Checks' });
+    expect(within(checks).getAllByText('Passed checks')).toHaveLength(3);
+    expect(manifestCalls[0]).toBe(`?channel_account_id=${ACCOUNT}`);
+  });
+
+  it('shows a blocker as the API sent it, and keeps Approve off with the reason', async () => {
+    manifest = samples.manifest_no_account.body;
+    show('');
+    const message = samples.manifest_no_account.body.blockers[0].message;
+    expect(await screen.findAllByText(message)).not.toHaveLength(0);
+    await waitFor(() => expect(isOff(approve())).toBe(true));
+    expect(screen.getByText(/Approve is not available/)).toBeTruthy();
+    expect(manifestCalls[0]).toBe('');
+  });
+
+  it('records an approval bound to the manifest the reviewer saw, with an Idempotency-Key', async () => {
+    show();
+    await screen.findByText(/Preview:/);
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toMatchObject({
+      creative_id: CREATIVE, creative_version: 1, channel_account_id: ACCOUNT, decision: 'APPROVE', expected_sequence: 0,
+      manifest_sha256: samples.manifest_ready.body.manifest_sha256, adjudications: [],
+    });
+    expect(posts[0].key).toMatch(/^approval_/);
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything()));
+  });
+
+  it('asks for a reason for each rule that needs a person, and sends it with the decision', async () => {
+    manifest = samples.manifest_needs_adjudication.body;
+    show();
+    const reason = await screen.findByRole('textbox', { name: /Why you accept REC-06/ });
+    await waitFor(() => expect(isOff(approve())).toBe(true));
+    fireEvent.change(reason, { target: { value: 'Checked with the study team.' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /Evidence for REC-06/ }), { target: { value: 'Email of 3 Dec' } });
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body.adjudications).toEqual([
+      { validation_run_id: samples.manifest_needs_adjudication.body.adjudications_required[0].validation_run_id, rule_id: 'REC-06', reason: 'Checked with the study team.', evidence: 'Email of 3 Dec' },
+    ]);
+  });
+
+  it('says why a self-approval is refused, with the reference', async () => {
+    decision = { status: 403, body: samples.self_approval.body };
+    show();
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    expect(await screen.findByText(/You made this post, so someone else must approve it/)).toBeTruthy();
+    expect(screen.getByText(/Reference 0f3a5c7e/)).toBeTruthy();
+  });
+
+  it('loads the post again and says it changed when the manifest no longer matches', async () => {
+    decision = { status: 409, body: samples.manifest_mismatch.body };
+    show();
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    const before = manifestCalls.length;
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    expect(await screen.findByText(/The post changed after you opened it/)).toBeTruthy();
+    await waitFor(() => expect(manifestCalls.length).toBeGreaterThan(before));
+  });
+
+  it('says someone else decided first on a decision conflict', async () => {
+    decision = { status: 409, body: samples.decision_conflict.body };
+    show();
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    expect(await screen.findByText(/Someone else decided first/)).toBeTruthy();
+  });
+
+  it('shows an approval that has run out as expired, in words, with what to do next', async () => {
+    history = {
+      items: [{ ...samples.history_after_edit.body.items[0], fresh: false, stale_reasons: ['EXPIRED'] }],
+      next_cursor: null,
+      effective: { ...samples.history_after_edit.body.effective, current_version: 1, stale_reasons: ['EXPIRED'], next_action: 'REVIEW', blockers: [] },
+    };
+    show();
+    const status = await screen.findByRole('region', { name: 'Approval status' });
+    expect(within(status).getByText('Approval expired')).toBeTruthy();
+    expect(within(status).getByText(/A reviewer needs to review this version/)).toBeTruthy();
+    const list = screen.getByRole('region', { name: 'Decision history' });
+    expect(within(list).getByText('Approved')).toBeTruthy();
+    expect(within(list).getByText('Anand Rao')).toBeTruthy();
+    expect(within(list).getByText('Approval expired')).toBeTruthy();
+    expect(within(list).getByText('Matches the approved study materials.')).toBeTruthy();
+  });
+
+  it('shows a post that was never reviewed as not reviewed yet', async () => {
+    show();
+    const status = await screen.findByRole('region', { name: 'Approval status' });
+    expect(within(status).getByText('Not reviewed yet')).toBeTruthy();
+    expect(screen.getByText('No decisions yet.')).toBeTruthy();
+  });
+
+  it('offers the publish page for a post whose approval is fresh, and not for one that has run out', async () => {
+    history = {
+      items: [{ ...samples.history_after_edit.body.items[0], fresh: true, stale_reasons: [] }],
+      next_cursor: null,
+      effective: { ...samples.history_after_edit.body.effective, state: 'APPROVED', fresh: true, current_version: 1, stale_reasons: [], next_action: 'DISPATCH', blockers: [] },
+    };
+    show();
+    const status = await screen.findByRole('region', { name: 'Approval status' });
+    const link = await within(status).findByRole('link', { name: 'Publish this post' });
+    expect(link.getAttribute('href')).toBe(`/marketing/publications/publish/${CREATIVE}`);
+  });
+
+  it('does not offer the publish page when the approval has run out', async () => {
+    history = {
+      items: [{ ...samples.history_after_edit.body.items[0], fresh: false, stale_reasons: ['EXPIRED'] }],
+      next_cursor: null,
+      effective: { ...samples.history_after_edit.body.effective, current_version: 1, stale_reasons: ['EXPIRED'], next_action: 'REVIEW', blockers: [] },
+    };
+    show();
+    const status = await screen.findByRole('region', { name: 'Approval status' });
+    await within(status).findByText('Approval expired');
+    expect(screen.queryByRole('link', { name: 'Publish this post' })).toBeNull();
+  });
+});

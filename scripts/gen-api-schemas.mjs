@@ -8,6 +8,8 @@
 //   not in `required`        → .optional()
 //   integer / minimum / max  → z.number().int().min().max()
 //   format: date-time        → z.iso.datetime({ offset: true })
+//                            …but a wall-clock time the contract says is "without offset" (scheduled_local_time)
+//                              also accepts no offset: z.iso.datetime({ offset: true, local: true })
 //   format: uuid             → z.string()               ids are opaque here; the server owns their format
 //   additionalProperties     → z.record(z.string(), …)  when there are no named properties
 //   objects                  → z.object (unknown extra fields are dropped, so additive API changes do not break the app)
@@ -29,19 +31,19 @@ function deps(s, out = new Set()) {
   return out;
 }
 
-function zod(s) {
+function zod(s, outerDescription = '') {
   if (s.$ref) return refName(s.$ref);
   if (s.anyOf || s.oneOf) {
     const parts = s.anyOf ?? s.oneOf;
     const nonNull = parts.filter((p) => !isNull(p));
-    const inner = nonNull.length === 1 ? zod(nonNull[0]) : `z.union([${nonNull.map(zod).join(', ')}])`;
+    const inner = nonNull.length === 1 ? zod(nonNull[0], s.description ?? outerDescription) : `z.union([${nonNull.map(zod).join(', ')}])`;
     return nonNull.length < parts.length ? `${inner}.nullable()` : inner;
   }
   if (s.enum) return `z.enum([${s.enum.map((v) => JSON.stringify(v)).join(', ')}])`;
   if (s.const !== undefined) return `z.literal(${JSON.stringify(s.const)})`;
   switch (s.type) {
     case 'string': {
-      if (s.format === 'date-time') return 'z.iso.datetime({ offset: true })';
+      if (s.format === 'date-time') return /without offset/i.test(s.description ?? outerDescription) ? 'z.iso.datetime({ offset: true, local: true })' : 'z.iso.datetime({ offset: true })';
       let z = 'z.string()';
       if (s.minLength != null) z += `.min(${s.minLength})`;
       if (s.maxLength != null) z += `.max(${s.maxLength})`;

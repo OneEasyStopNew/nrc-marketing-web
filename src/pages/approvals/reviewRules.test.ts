@@ -1,0 +1,159 @@
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '@/api/errors';
+import * as S from '@/api/schemas.gen';
+import samples from '@/api/__fixtures__/approvals.nrc12.json';
+import { adjudicationBody, approveGate, buildDecision, decisionProblem, effectiveView, staleWord, type Answers } from './reviewRules';
+
+const ready = S.ApprovalManifestRead.parse(samples.manifest_ready.body);
+const noAccount = S.ApprovalManifestRead.parse(samples.manifest_no_account.body);
+const needsAdj = S.ApprovalManifestRead.parse(samples.manifest_needs_adjudication.body);
+const blocked = S.ApprovalManifestRead.parse(samples.manifest_blocked.body);
+const RUN = needsAdj.adjudications_required[0].validation_run_id;
+const key = (r: { validation_run_id: string; rule_id: string }) => `${r.validation_run_id}:${r.rule_id}`;
+
+describe('staleWord', () => {
+  it.each([
+    ['EXPIRED', 'Approval expired'],
+    ['CONTENT_CHANGED', 'Content changed since approval'],
+    ['ASSET_CHANGED', 'Image changed since approval'],
+    ['VALIDATION_CHANGED', 'Checks changed since approval'],
+    ['POLICY_CHANGED', 'Rules changed since approval'],
+    ['STUDY_CHANGED', 'Study facts changed since approval'],
+    ['STUDY_CLOSED', 'Study closed since approval'],
+    ['MEDIA_AUTHORIZATION_EXPIRED', 'Media permission expired'],
+    ['SUPERSEDED', 'A newer version exists'],
+  ] as const)('says %s in words', (reason, words) => {
+    expect(staleWord(reason)).toBe(words);
+  });
+});
+
+describe('effectiveView', () => {
+  const base: S.EffectiveApproval = { state: 'NOT_REVIEWED', approval_id: null, decision_version: null, current_version: 1, fresh: false, stale_reasons: [], next_action: 'REVIEW', blockers: [] };
+
+  it('says an expired approval is expired, in words and a waiting colour', () => {
+    const v = effectiveView({ ...base, state: 'STALE', approval_id: 'a', decision_version: 1, stale_reasons: ['EXPIRED'], next_action: 'REVIEW' });
+    expect(v.word).toBe('Approval expired');
+    expect(v.tone).toBe('waiting');
+    expect(v.reasons).toEqual(['Approval expired']);
+    expect(v.next).toMatch(/review/i);
+  });
+
+  it('reads an approved state that is no longer fresh as out of date, never as approved', () => {
+    const v = effectiveView({ ...base, state: 'APPROVED', approval_id: 'a', decision_version: 1, fresh: false, stale_reasons: ['CONTENT_CHANGED'] });
+    expect(v.word).toBe('Approval out of date');
+    expect(v.reasons).toEqual(['Content changed since approval']);
+  });
+
+  it('says approved only when fresh', () => {
+    const v = effectiveView({ ...base, state: 'APPROVED', approval_id: 'a', decision_version: 1, fresh: true, next_action: 'DISPATCH' });
+    expect(v).toMatchObject({ word: 'Approved', tone: 'done' });
+    expect(v.next).toMatch(/publish/i);
+  });
+
+  it.each([
+    ['REJECTED', 'Rejected', 'blocked'],
+    ['CHANGES_REQUESTED', 'Changes requested', 'blocked'],
+    ['NOT_REVIEWED', 'Not reviewed yet', 'neutral'],
+  ] as const)('shows %s as %s', (state, word, tone) => {
+    expect(effectiveView({ ...base, state })).toMatchObject({ word, tone });
+  });
+
+  it('says what to do next for each next action', () => {
+    expect(effectiveView({ ...base, state: 'NOT_REVIEWED', next_action: 'RESOLVE_BLOCKERS' }).next).toMatch(/blocker/i);
+    expect(effectiveView({ ...base, state: 'CHANGES_REQUESTED', next_action: 'REVISE' }).next).toMatch(/creator/i);
+  });
+});
+
+describe('approveGate', () => {
+  it('lets a reviewer approve a ready manifest', () => {
+    expect(approveGate(ready, {})).toEqual({ canApprove: true });
+  });
+
+  it('keeps Approve off while blockers remain, and says so with the first blocker as sent', () => {
+    const g = approveGate(noAccount, {});
+    expect(g.canApprove).toBe(false);
+    expect(g.why).toContain(noAccount.blockers[0].message);
+    const b = approveGate(blocked, {});
+    expect(b.canApprove).toBe(false);
+    expect(b.why).toContain(blocked.blockers[0].message);
+  });
+
+  it('keeps Approve off until every required adjudication has a reason', () => {
+    const g = approveGate(needsAdj, {});
+    expect(g.canApprove).toBe(false);
+    expect(g.why).toMatch(/REC-06/);
+    const spaces: Answers = { [key(needsAdj.adjudications_required[0])]: { reason: '   ', evidence: '' } };
+    expect(approveGate(needsAdj, spaces).canApprove).toBe(false);
+    const answered: Answers = { [key(needsAdj.adjudications_required[0])]: { reason: 'Reviewed with the study team.', evidence: '' } };
+    expect(approveGate(needsAdj, answered)).toEqual({ canApprove: true });
+  });
+
+  it('keeps Approve off when there is no manifest yet', () => {
+    expect(approveGate(undefined, {}).canApprove).toBe(false);
+  });
+});
+
+describe('adjudicationBody', () => {
+  it('sends one entry per required adjudication; evidence only when written', () => {
+    const answers: Answers = { [key(needsAdj.adjudications_required[0])]: { reason: ' Looked at it. ', evidence: '' } };
+    expect(adjudicationBody(needsAdj, answers)).toEqual([{ validation_run_id: RUN, rule_id: 'REC-06', reason: 'Looked at it.' }]);
+    answers[key(needsAdj.adjudications_required[0])].evidence = 'Ticket 12';
+    expect(adjudicationBody(needsAdj, answers)[0].evidence).toBe('Ticket 12');
+  });
+});
+
+describe('buildDecision', () => {
+  it('binds the decision to the manifest the reviewer saw and its latest sequence', () => {
+    const b = buildDecision(ready, 'APPROVE', '', {});
+    expect(b).toMatchObject({
+      creative_id: ready.creative_id, creative_version: 1, channel_account_id: ready.manifest.placement.channel_account_id,
+      manifest_sha256: ready.manifest_sha256, decision: 'APPROVE', expected_sequence: ready.latest_sequence, adjudications: [],
+    });
+    expect(S.ApprovalCreate.safeParse(b).success).toBe(true);
+  });
+
+  it('sends the reason only when written, and adjudications only with Approve', () => {
+    expect(buildDecision(needsAdj, 'REJECT', ' Not suitable ', {}).reason).toBe('Not suitable');
+    expect(buildDecision(needsAdj, 'REJECT', 'x', {}).adjudications).toEqual([]);
+    expect(buildDecision(ready, 'APPROVE', '  ', {}).reason).toBeNull();
+  });
+});
+
+describe('decisionProblem', () => {
+  const err = (status: number, name: keyof typeof samples) => {
+    const b = (samples[name] as { body: { code: string; message: string; request_id: string; details: unknown } }).body;
+    return new ApiError(status, b);
+  };
+
+  it('tells the reviewer the post changed and asks for a reload on a manifest mismatch', () => {
+    const p = decisionProblem(err(409, 'manifest_mismatch'));
+    expect(p.reload).toBe(true);
+    expect(p.message).toMatch(/post changed/i);
+    expect(p.message).toMatch(/Reference 0f3a5c7e/);
+  });
+
+  it('says someone else decided first on a decision conflict, and reloads', () => {
+    const p = decisionProblem(err(409, 'decision_conflict'));
+    expect(p.reload).toBe(true);
+    expect(p.message).toMatch(/someone else decided first/i);
+  });
+
+  it('shows the not-allowed message as sent, with the missing adjudications named', () => {
+    const p = decisionProblem(err(409, 'not_allowed'));
+    expect(p.reload).toBe(false);
+    expect(p.message).toContain('This creative version cannot be approved yet.');
+    expect(p.message).toContain('REC-06');
+  });
+
+  it('says why a self-approval is refused, in plain words', () => {
+    const p = decisionProblem(err(403, 'self_approval'));
+    expect(p.reload).toBe(false);
+    expect(p.message).toMatch(/You made this post, so someone else must approve it/);
+    expect(p.message).toMatch(/Reference/);
+  });
+
+  it('falls back to the error text and request id for anything else', () => {
+    const p = decisionProblem(new ApiError(503, { code: 'X', message: 'Down.', request_id: 'r-1' }));
+    expect(p).toEqual({ message: 'Down. Reference r-1.', reload: false });
+  });
+});

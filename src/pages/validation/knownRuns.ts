@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ValidationInputKind } from '@/api/schemas.gen';
+import { InputKind } from '@/api/validations';
 
 /**
  * Validation runs started in this tab, so the draft can link back to their
@@ -11,7 +11,7 @@ import { ValidationInputKind } from '@/api/schemas.gen';
  */
 const RunRefSchema = z.object({
   id: z.string(),
-  kind: ValidationInputKind,
+  kind: InputKind,
   /** The draft version that was checked. */
   version: z.number().int(),
   /** Image runs: the image that was checked. */
@@ -33,6 +33,41 @@ export function knownRuns(tenantId: string, creativeId: string): RunRef[] {
     return [];
   }
 }
+
+/**
+ * The last one-click check of a draft (NRC-7 text sets): the text set id, the
+ * image run id when the image was checked too, and the version. Ids and a
+ * number only, this tab only, so the draft can link back to its results page.
+ */
+const CheckSetSchema = z.object({
+  text: z.string(),
+  image: z.string().nullable(),
+  version: z.number().int(),
+});
+export type CheckSetRef = z.infer<typeof CheckSetSchema>;
+const setKey = (tenantId: string, creativeId: string): string => `nrc.checks.${tenantId}.${creativeId}`;
+
+export function lastCheckSet(tenantId: string, creativeId: string): CheckSetRef | null {
+  try {
+    const parsed = CheckSetSchema.safeParse(JSON.parse(sessionStorage.getItem(setKey(tenantId, creativeId)) ?? 'null'));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberCheckSet(tenantId: string, creativeId: string, ref: CheckSetRef): void {
+  try {
+    sessionStorage.setItem(setKey(tenantId, creativeId), JSON.stringify(ref));
+  } catch { /* storage blocked: the results page still opens; only the link back is missing */ }
+}
+
+/**
+ * The results page of a one-click check. The ids are in the path, not the query:
+ * sign-in keeps only the path, so a reload that signs in again returns here.
+ */
+export const checksPath = (creativeId: string, ref: Pick<CheckSetRef, 'text' | 'image'>): string =>
+  `/marketing/validation/${encodeURIComponent(creativeId)}/checks/${encodeURIComponent(ref.text)}${ref.image ? `/${encodeURIComponent(ref.image)}` : ''}`;
 
 export function rememberRun(tenantId: string, creativeId: string, ref: RunRef): void {
   try {

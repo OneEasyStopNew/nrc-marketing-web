@@ -11,14 +11,14 @@ const SIZES = { md: 480, lg: 560, xl: 820 };
  * footer in a Layout). A regulatory dialog cannot be closed by Escape or the
  * backdrop.
  */
-export function Modal({ open, onClose, title, icon, regulatory, children, footer, size = 'md' }: {
-  open: boolean; onClose: () => void; title: ReactNode; icon?: IconName; regulatory?: boolean; children: ReactNode; footer?: ReactNode; size?: keyof typeof SIZES;
+export function Modal({ open, onClose, title, subtitle, icon, regulatory, children, footer, size = 'md' }: {
+  open: boolean; onClose: () => void; title: ReactNode; subtitle?: ReactNode; icon?: IconName; regulatory?: boolean; children: ReactNode; footer?: ReactNode; size?: keyof typeof SIZES;
 }): ReactElement {
   const close = (o: boolean) => { if (!o) onClose(); };
   return (
     <Dialog isOpen={open} onOpenChange={close} width={SIZES[size]} maxHeight="92dvh" purpose={regulatory ? 'required' : 'info'}>
       <Layout
-        header={<DialogHeader title={title} startContent={icon || regulatory ? <Icon name={icon ?? 'shield'} color={regulatory ? 'purple' : undefined} /> : undefined} onOpenChange={close} />}
+        header={<DialogHeader title={title} subtitle={subtitle} startContent={icon || regulatory ? <Icon name={icon ?? 'shield'} color={regulatory ? 'purple' : undefined} /> : undefined} onOpenChange={close} />}
         content={<LayoutContent>{children}</LayoutContent>}
         footer={footer ? <LayoutFooter hasDivider><HStack gap={2} hAlign="end" vAlign="center" wrap="wrap">{footer}</HStack></LayoutFooter> : undefined}
       />

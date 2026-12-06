@@ -21,6 +21,7 @@ const RUN_ID = 'rrrrrrrr-0000-4000-8000-000000000001';
 vi.mock('@/auth/AuthProvider', () => ({ useSession: () => ({ context: { tenant: { tenant_id: 'tenant-1' } } }) }));
 
 const creative: Creative = {
+  headline: null, call_to_action: null, destination_url: null, site: null, audience: null, visual_instructions: null,
   id: 'cccccccc-0000-4000-8000-000000000001',
   study_id: 'ssssssss-0000-4000-8000-000000000001',
   version: 3,
@@ -101,14 +102,14 @@ beforeAll(() => {
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
-function show(): void {
+function show(): HTMLElement {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>{children}</MemoryRouter>
     </QueryClientProvider>
   );
-  render(<FindingsToFix creative={creative} editing={false} />, { wrapper });
+  return render(<FindingsToFix creative={creative} />, { wrapper }).container;
 }
 
 describe('FindingsToFix', () => {
@@ -117,6 +118,22 @@ describe('FindingsToFix', () => {
     show();
     expect(await screen.findByText('To fix from the last validation')).toBeTruthy();
     expect(screen.getByText('Synthetic finding explanation')).toBeTruthy();
+  });
+
+  it('leaves out findings whose words are marked in the box, since those are fixed in place', async () => {
+    const inBox = { rule_id: 'RULE-B', rule_version: 1, severity: 'critical', explanation: 'Marked in the box', offending_excerpt: 'prompt', replacement_text: '[approved wording]', source: { source_id: 'SRC-1', clause: 'Clause 1' }, needs_human_decision: false };
+    server.use(mock.get(`${BASE}/validations/:id`, () => HttpResponse.json(runBody({ findings: [...runBody().findings, inBox] }))));
+    const box = show();
+    expect(await screen.findByText('Synthetic finding explanation')).toBeTruthy();
+    expect(box.textContent).not.toContain('Marked in the box');
+  });
+
+  it('shows nothing when every finding is marked in the box', async () => {
+    const inBox = { rule_id: 'RULE-B', rule_version: 1, severity: 'critical', explanation: 'Marked in the box', offending_excerpt: 'prompt', replacement_text: '[approved wording]', source: { source_id: 'SRC-1', clause: 'Clause 1' }, needs_human_decision: false };
+    server.use(mock.get(`${BASE}/validations/:id`, () => HttpResponse.json(runBody({ findings: [inBox], rule_results: [] }))));
+    const box = show();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(box.textContent).toBe('');
   });
 
   it('says the findings could not be loaded when the run is unreadable, instead of showing nothing', async () => {

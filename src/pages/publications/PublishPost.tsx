@@ -1,0 +1,246 @@
+import { useRef, useState, type ReactElement } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { DateTimeInput, type ISODateTimeString } from '@astryxdesign/core/DateTimeInput';
+import { Grid } from '@astryxdesign/core/Grid';
+import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
+import { Link } from '@astryxdesign/core/Link';
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
+import { Heading, Text } from '@astryxdesign/core/Text';
+import { useAuth, useSession } from '@/auth/AuthProvider';
+import { approvalsApi, type ApprovalRead } from '@/api/approvals';
+import { isApiError } from '@/api/errors';
+import { newPublicationKey, publicationsApi, type PublicationCreate } from '@/api/publications';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { Alert, EmptyState, PageHeader } from '@/components/ui/Misc';
+import { Selector } from '@/components/ui/Selector';
+import { useToast } from '@/components/ui/Toast';
+import { imageAltForBrief } from '@/components/media/imageAlt';
+import { fmtDateTime } from '@/lib/utils';
+import { PostPreview } from '@/pages/create/parts';
+import { staleWord } from '@/pages/approvals/reviewRules';
+import NoPermission from '@/pages/NoPermission';
+import { QueryState, accountWord } from '@/pages/shared/ui';
+import { PublicationBadge, ProblemText, PublishingControls } from './publishParts';
+import {
+  BLOCKED_EXPIRED, TIMEZONES, buildCreate, defaultZone, publishProblem, publishableApproval, scheduleProblem, type PublishProblem, type When,
+} from './publishRules';
+
+/**
+ * Publish one approved post (NRC-14, NRC-49), opened by its creative id like the review page,
+ * because the backend has no list of approved posts. The form loads the post's effective
+ * approval and sends it with the request: the approval covers one channel account and one exact
+ * version, so that is what goes out. The post is sent now or at a wall-clock time in a time zone.
+ */
+export default function PublishPost(): ReactElement {
+  const { can } = useAuth();
+  if (!can('publication:manage')) return <NoPermission section="Publications" />;
+  return <Publish />;
+}
+
+const reviewPath = (creativeId: string): string => `/marketing/approvals/post/${encodeURIComponent(creativeId)}`;
+
+function Publish(): ReactElement {
+  const { creativeId = '' } = useParams();
+  const { can } = useAuth();
+  const { context } = useSession();
+  const tenant = context.tenant.tenant_id;
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const [when, setWhen] = useState<'now' | 'later'>('now');
+  const [localTime, setLocalTime] = useState('');
+  const [timezone, setTimezone] = useState(defaultZone);
+  const [problem, setProblem] = useState<PublishProblem | null>(null);
+  const [whenProblem, setWhenProblem] = useState<string | null>(null);
+  const attempt = useRef<{ payload: string; key: string } | null>(null);
+
+  const history = useQuery({
+    queryKey: ['publish', tenant, 'history', creativeId],
+    queryFn: ({ signal }) => approvalsApi.history(creativeId, { limit: 20 }, signal),
+  });
+  const accounts = useQuery({
+    queryKey: ['publish', tenant, 'accounts'],
+    queryFn: ({ signal }) => approvalsApi.channelAccounts({ limit: 100 }, signal),
+  });
+  const create = useMutation({ mutationFn: (v: { body: PublicationCreate; key: string }) => publicationsApi.create(v.body, v.key) });
+
+  const crumbs = [{ label: 'Publications', to: '/marketing/publications' }, { label: creativeId, mono: true }];
+  const h = history.data;
+  if (!h) {
+    const gone = history.isError && isApiError(history.error) && history.error.kind === 'not_found';
+    return (
+      <VStack gap={8}>
+        <PageHeader title="Publish post" crumbs={crumbs} />
+        {gone
+          ? <EmptyState icon="search" title="Post not found" description="It does not exist, or it is not available to you in this organisation." />
+          : <QueryState query={history} what="the post">{() => null}</QueryState>}
+      </VStack>
+    );
+  }
+
+  const ready = publishableApproval(h);
+
+  const submit = async (approval: ApprovalRead) => {
+    const w: When = when === 'now' ? { when: 'now' } : { when: 'later', localTime, timezone };
+    const bad = scheduleProblem(w);
+    setWhenProblem(bad);
+    if (bad) return;
+    const body = buildCreate(approval, w);
+    const payload = JSON.stringify(body);
+    // The same key while the same request is retried; a new one for a changed request.
+    if (attempt.current?.payload !== payload) attempt.current = { payload, key: newPublicationKey() };
+    setProblem(null);
+    try {
+      const pub = await create.mutateAsync({ body, key: attempt.current.key });
+      attempt.current = null;
+      toast(when === 'now' ? 'Publication queued' : 'Publication scheduled', 'done', 'Follow it on the next page. Approval is checked again before anything is sent.');
+      void navigate(`/marketing/publications/item/${encodeURIComponent(pub.publication_id)}`);
+    } catch (e) {
+      setProblem(publishProblem(e));
+      if (isApiError(e) && e.status !== 0 && e.status < 500 && e.status !== 429) attempt.current = null;
+    }
+  };
+
+  return (
+    <VStack gap={6}>
+      <PageHeader title="Publish post" crumbs={crumbs}
+        description="Send this approved post to Facebook now, or at a set time. The approval is checked again right before it is sent." />
+
+      <PublishingControls />
+
+      {!ready.ok && <NotReady ready={ready} creativeId={creativeId} canReview={can('approval:decide')} />}
+
+      {ready.ok && (
+        <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={6}>
+          <section aria-label="Post preview">
+            <PostPreview tenantName={context.tenant.name} caption={ready.approval.manifest.content.caption ?? ''} full
+              format={context.post_formats.find((f) => f.post_format === ready.approval.manifest.placement.post_format) ?? context.post_formats[0]}
+              image={ready.approval.manifest.asset ? { assetId: ready.approval.manifest.asset.asset_id, alt: imageAltForBrief(ready.approval.manifest.content.prompt) } : undefined} />
+          </section>
+          <VStack gap={6}>
+            <section aria-label="What will be published"><Card>
+              <Heading level={3}>What will be published</Heading>
+              <MetadataList>
+                <MetadataListItem label="Post">{`Version ${ready.approval.creative_version}`}</MetadataListItem>
+                <MetadataListItem label="Goes to">{accountName(ready.approval, accounts.data?.items)}</MetadataListItem>
+                <MetadataListItem label="Kind of post">{ready.approval.manifest.asset ? 'Image post' : 'Text post'}</MetadataListItem>
+                <MetadataListItem label="Approved by">{ready.approval.approver_name ?? ready.approval.approver_sub}</MetadataListItem>
+                <MetadataListItem label="Approved">{fmtDateTime(ready.approval.created_at)}</MetadataListItem>
+                {ready.approval.expires_at && <MetadataListItem label="Approval valid until">{fmtDateTime(ready.approval.expires_at)}</MetadataListItem>}
+              </MetadataList>
+              <Text type="supporting" color="secondary">The approval covers this account and this exact version. It cannot be sent anywhere else.</Text>
+            </Card></section>
+
+            <section aria-label="When"><Card>
+              <Heading level={3}>When</Heading>
+              <RadioList label="Send" value={when} onChange={(v) => { setWhen(v as 'now' | 'later'); setWhenProblem(null); }} orientation="horizontal">
+                <RadioListItem value="now" label="Now" />
+                <RadioListItem value="later" label="At a set time" />
+              </RadioList>
+              {when === 'later' && (
+                <Grid columns={{ minWidth: 220 }} gap={4}>
+                  <DateTimeInput label="Date and time" isRequired value={localTime as ISODateTimeString}
+                    status={whenProblem ? { type: 'error', message: whenProblem } : undefined}
+                    onChange={(v) => { setLocalTime(v ?? ''); setWhenProblem(null); }}
+                    description="The time on the clock in the time zone you choose. Daylight-saving changes are handled by the time zone." />
+                  <Selector label="Time zone" value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
+                </Grid>
+              )}
+              {problem && <PublishFailed problem={problem} creativeId={creativeId} />}
+              <div>
+                <Button variant="primary" icon="send" loading={create.isPending} onClick={() => void submit(ready.approval)}>
+                  {when === 'now' ? 'Publish now' : 'Schedule post'}
+                </Button>
+              </div>
+            </Card></section>
+          </VStack>
+        </Grid>
+      )}
+
+      <PostPublications creativeId={creativeId} />
+    </VStack>
+  );
+}
+
+const accountName = (a: ApprovalRead, list?: { id: string; name: string; channel: string; state: string }[]): string => {
+  const id = a.manifest.placement.channel_account_id;
+  const found = list?.find((x) => x.id === id);
+  if (!found) return a.manifest.placement.channel === 'facebook' ? 'Facebook Page' : a.manifest.placement.channel;
+  return `${found.channel === 'facebook' ? 'Facebook' : 'Instagram'} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${accountWord(found.state as never)}`}`;
+};
+
+/** Why this post cannot be published now, and the way back: its review page. */
+function NotReady({ ready, creativeId, canReview }: { ready: Exclude<ReturnType<typeof publishableApproval>, { ok: true }>; creativeId: string; canReview: boolean }): ReactElement {
+  const back = canReview ? <Button size="sm" variant="secondary" href={reviewPath(creativeId)}>Open the review page</Button> : undefined;
+  if (ready.reason === 'EXPIRED') {
+    return <Alert tone="blocked" title="Blocked" action={back}>{BLOCKED_EXPIRED}</Alert>;
+  }
+  if (ready.reason === 'CHANGED') {
+    return (
+      <Alert tone="blocked" title="Blocked" action={back}>
+        {`Blocked: the approval no longer covers the post (${ready.stale.map(staleWord).join(', ')}). Nothing was sent to Meta. Get a new approval.`}
+      </Alert>
+    );
+  }
+  return (
+    <Alert tone="waiting" title="Not approved yet" action={back}>
+      A reviewer has to approve this post before it can be published. Nothing was sent to Meta.
+    </Alert>
+  );
+}
+
+/** A refused request, in words, with the way forward and the reference to quote. */
+function PublishFailed({ problem, creativeId }: { problem: PublishProblem; creativeId: string }): ReactElement {
+  const { can } = useAuth();
+  return (
+    <Alert tone="blocked" title={problem.expired || problem.message.startsWith('Blocked:') ? 'Blocked' : 'The post was not published'}
+      action={problem.expired && can('approval:decide') ? <Button size="sm" variant="secondary" href={reviewPath(creativeId)}>Open the review page</Button> : undefined}>
+      <ProblemText message={problem.message} reference={problem.reference} />
+      {problem.existing && <Link href={`/marketing/publications/item/${encodeURIComponent(problem.existing)}`}>Open that publication</Link>}
+    </Alert>
+  );
+}
+
+/** What was already made of this post, newest first, paged by keyset. */
+function PostPublications({ creativeId }: { creativeId: string }): ReactElement {
+  const { context } = useSession();
+  const tenant = context.tenant.tenant_id;
+  const list = useInfiniteQuery({
+    queryKey: ['publish', tenant, 'list', creativeId],
+    queryFn: ({ pageParam, signal }) => publicationsApi.list({ creativeId, before: pageParam, limit: 20 }, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_before ?? undefined,
+  });
+  const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
+  return (
+    <section aria-label="Publications of this post">
+      <Card>
+        <Heading level={3}>Publications of this post</Heading>
+        {list.isError && <Alert tone="blocked" title="Could not load the publications"><ProblemText {...problemOf(list.error)} /></Alert>}
+        {list.isSuccess && rows.length === 0 && <Text type="body" color="secondary">Nothing has been published from this post yet.</Text>}
+        <VStack gap={3}>
+          {rows.map((p) => (
+            <HStack key={p.publication_id} gap={3} vAlign="center" wrap="wrap">
+              <PublicationBadge p={p} />
+              <StackItem size="fill">
+                <Text type="body">{`Version ${p.creative_version} · ${p.publish_now ? 'sent as soon as possible' : `set for ${p.scheduled_local_time?.replace('T', ' ').slice(0, 16)} (${p.timezone})`}`}</Text>
+                <Text type="supporting" color="secondary">{`Made ${fmtDateTime(p.created_at)}`}</Text>
+              </StackItem>
+              <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>Open</Link>
+            </HStack>
+          ))}
+        </VStack>
+        {list.hasNextPage && (
+          <div><Button variant="secondary" size="sm" loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>Show older publications</Button></div>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+const problemOf = (e: unknown): { message: string; reference?: string } => {
+  const p = publishProblem(e);
+  return { message: p.message, reference: p.reference };
+};

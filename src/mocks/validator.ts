@@ -49,8 +49,10 @@ export function evaluate(text: string, rules: MockRule[]): Pick<S['ValidationRun
     return 'PASS';
   };
   const gates = (['completeness', 'study_facts', 'policy', 'media'] as const)
-    .map((gate) => ({ gate, outcome: gateOutcome(gate) }))
-    .filter((g): g is S['GateResult'] => g.outcome !== null);
+    .flatMap((gate): S['GateResult'][] => {
+      const outcome = gateOutcome(gate);
+      return outcome ? [{ gate, outcome }] : [];
+    });
 
   const outcome: S['Outcome'] = gates.some((g) => g.outcome === 'FAIL')
     ? 'FAIL'

@@ -1,0 +1,115 @@
+import { isApiError } from '@/api/errors';
+import type { ApprovalCreate, ApprovalManifestRead } from '@/api/approvals';
+import type * as S from '@/api/schemas.gen';
+import type { BadgeVariant } from '@/components/ui/Badge';
+
+/**
+ * The words and rules of the review page for one post (NRC-12): how an approval's
+ * freshness reads, when Approve is allowed, what goes in the decision and what
+ * each refusal says. Pure functions, so the page stays thin.
+ */
+
+const STALE_WORDS: Record<S.StaleReason, string> = {
+  EXPIRED: 'Approval expired',
+  CONTENT_CHANGED: 'Content changed since approval',
+  ASSET_CHANGED: 'Image changed since approval',
+  VALIDATION_CHANGED: 'Checks changed since approval',
+  POLICY_CHANGED: 'Rules changed since approval',
+  STUDY_CHANGED: 'Study facts changed since approval',
+  STUDY_CLOSED: 'Study closed since approval',
+  MEDIA_AUTHORIZATION_EXPIRED: 'Media permission expired',
+  SUPERSEDED: 'A newer version exists',
+};
+export const staleWord = (r: S.StaleReason): string => STALE_WORDS[r];
+
+const NEXT_WORDS: Record<S.NextAction, string> = {
+  DISPATCH: 'A publisher can now schedule it. Approval is not publication.',
+  REVIEW: 'A reviewer needs to review this version.',
+  RESOLVE_BLOCKERS: 'Resolve the blockers below, then review it.',
+  REVISE: 'The creator needs to change the post and check the new version.',
+};
+
+export interface EffectiveView {
+  /** The status in one word or phrase; the colour (tone) never stands alone. */
+  word: string;
+  tone: BadgeVariant;
+  /** Why the approval no longer holds, each in words. */
+  reasons: string[];
+  /** What happens next, in a sentence. */
+  next: string;
+}
+
+/** The status of the post's approval. An approval that is not fresh is never shown as approved. */
+export function effectiveView(e: S.EffectiveApproval): EffectiveView {
+  const reasons = e.stale_reasons.map(staleWord);
+  const next = NEXT_WORDS[e.next_action];
+  if (e.state === 'APPROVED' && e.fresh) return { word: 'Approved', tone: 'done', reasons, next };
+  if (e.state === 'REJECTED') return { word: 'Rejected', tone: 'blocked', reasons, next };
+  if (e.state === 'CHANGES_REQUESTED') return { word: 'Changes requested', tone: 'blocked', reasons, next };
+  if (e.state === 'NOT_REVIEWED') return { word: 'Not reviewed yet', tone: 'neutral', reasons, next };
+  // STALE, or APPROVED that is no longer fresh.
+  const expired = e.stale_reasons.includes('EXPIRED');
+  return { word: expired ? 'Approval expired' : 'Approval out of date', tone: 'waiting', reasons, next };
+}
+
+/** What the reviewer wrote for one adjudication, keyed by `${validation_run_id}:${rule_id}`. */
+export type Answers = Record<string, { reason: string; evidence: string }>;
+export const answerKey = (a: { validation_run_id: string; rule_id: string }): string => `${a.validation_run_id}:${a.rule_id}`;
+
+/** Approve is allowed when nothing blocks the manifest and every required adjudication has a reason. */
+export function approveGate(m: ApprovalManifestRead | undefined, answers: Answers): { canApprove: boolean; why?: string } {
+  if (!m) return { canApprove: false, why: 'The post is still loading.' };
+  if (m.blockers.length) return { canApprove: false, why: `${m.blockers[0].message} Resolve the blockers first.` };
+  if (!m.approvable) return { canApprove: false, why: 'This version cannot be approved yet.' };
+  const open = m.adjudications_required.filter((a) => !answers[answerKey(a)]?.reason.trim());
+  if (open.length) return { canApprove: false, why: `Answer ${open.map((a) => a.rule_id).join(', ')} first: say why you accept the result.` };
+  return { canApprove: true };
+}
+
+/** One entry per required adjudication, as the API takes it (evidence only when written). */
+export function adjudicationBody(m: ApprovalManifestRead, answers: Answers): S.AdjudicationCreate[] {
+  return m.adjudications_required.map((a) => {
+    const given = answers[answerKey(a)];
+    const evidence = given?.evidence.trim();
+    return {
+      validation_run_id: a.validation_run_id, rule_id: a.rule_id, reason: given?.reason.trim() ?? '',
+      ...(evidence ? { evidence } : {}),
+    };
+  });
+}
+
+/** The decision, bound to the manifest the reviewer saw and the sequence they saw it at. */
+export function buildDecision(m: ApprovalManifestRead, decision: S.ApprovalDecision, reason: string, answers: Answers): ApprovalCreate {
+  return {
+    creative_id: m.creative_id,
+    creative_version: m.creative_version,
+    channel_account_id: m.manifest.placement.channel_account_id,
+    manifest_sha256: m.manifest_sha256,
+    decision,
+    reason: reason.trim() || null,
+    adjudications: decision === 'APPROVE' ? adjudicationBody(m, answers) : [],
+    expected_sequence: m.latest_sequence,
+  };
+}
+
+const ref = (id?: string): string => (id ? ` Reference ${id}.` : '');
+
+/** What to tell the reviewer when recording a decision fails, and whether to reload the post first. */
+export function decisionProblem(e: unknown): { message: string; reload: boolean } {
+  if (!isApiError(e)) return { message: 'The decision was not recorded. Try again.', reload: false };
+  switch (e.code) {
+    case 'APPROVAL_MANIFEST_MISMATCH':
+      return { message: `The post changed after you opened it, so nothing was recorded. It has been loaded again: read it, then decide.${ref(e.requestId)}`, reload: true };
+    case 'DECISION_CONFLICT':
+      return { message: `Someone else decided first, so nothing was recorded. The history has been loaded again: check it, then decide if it still needs you.${ref(e.requestId)}`, reload: true };
+    case 'SELF_APPROVAL_NOT_ALLOWED':
+      return { message: `You made this post, so someone else must approve it.${ref(e.requestId)}`, reload: false };
+    case 'APPROVAL_NOT_ALLOWED': {
+      const d = e.details as { missing_adjudications?: { rule_id: string }[]; invalid_adjudications?: { rule_id: string }[] } | null | undefined;
+      const rules = [...(d?.missing_adjudications ?? []), ...(d?.invalid_adjudications ?? [])].map((a) => a.rule_id);
+      return { message: `${e.message}${rules.length ? ` Still to answer: ${rules.join(', ')}.` : ''}${ref(e.requestId)}`, reload: false };
+    }
+    default:
+      return { message: `${e.message}${ref(e.requestId)}`, reload: false };
+  }
+}

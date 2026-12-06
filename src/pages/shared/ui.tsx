@@ -6,14 +6,18 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { EmptyState as AxEmptyState } from '@astryxdesign/core/EmptyState';
 import { isApiError } from '@/api/errors';
-import type { AccountState, DraftSummary, MediaStatus, PublicationState, ReviewState, RuleStatus } from '@/api/workspace';
+import type { AccountState, DraftSummary, MediaStatus, PublicationState, ReviewState } from '@/api/workspace';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import type { IconName } from '@/components/ui/Icon';
 import { Alert, EmptyState, SkeletonRows } from '@/components/ui/Misc';
 import { InDevelopmentAnimation } from '@/components/ui/InDevelopmentAnimation';
+import { InfoTip } from '@/components/ui/InfoTip';
 import { Modal } from '@/components/ui/Overlay';
 import { SIMULATION_BUILD } from '@/config/env';
+import { sessionStorageOrNull } from '@/lib/chunkReload';
+import { simToolsOn } from '@/lib/simTools';
+import { IN_DEVELOPMENT } from '@/config/inDevelopment';
 import { useAuth } from '@/auth/AuthProvider';
 import { UI_LOCALE } from '@/lib/utils';
 
@@ -24,50 +28,64 @@ const badge = (map: Record<string, [BadgeVariant, string]>) => ({ value }: { val
   return <Badge variant={variant}>{text}</Badge>;
 };
 
-export const ValidationBadge = badge({
+const VALIDATION_LOOK = {
   NOT_RUN: ['neutral', 'Not validated'], RUNNING: ['brand', 'Checking'], PASS: ['done', 'Passed checks'],
   FAIL: ['blocked', 'Failed'], NEEDS_REVIEW: ['waiting', 'Needs review'], STALE: ['waiting', 'Out of date'],
-} satisfies Record<DraftSummary['validation'], [BadgeVariant, string]>);
+} satisfies Record<DraftSummary['validation'], [BadgeVariant, string]>;
+export const ValidationBadge = badge(VALIDATION_LOOK);
+/** The word of each check result, the same in badges and filters. */
+export const validationWord = (v: DraftSummary['validation']): string => VALIDATION_LOOK[v][1];
 
-export const ReviewBadge = badge({
+const REVIEW_LOOK = {
   NOT_SUBMITTED: ['neutral', 'Not submitted'], PENDING: ['waiting', 'Waiting for review'], APPROVED: ['done', 'Approved'],
   CHANGES_REQUESTED: ['blocked', 'Changes requested'], REJECTED: ['blocked', 'Rejected'], STALE: ['waiting', 'Out of date'],
-} satisfies Record<ReviewState, [BadgeVariant, string]>);
+} satisfies Record<ReviewState, [BadgeVariant, string]>;
+export const ReviewBadge = badge(REVIEW_LOOK);
+/** The word of each review state, the same in badges and filters. */
+export const reviewWord = (v: ReviewState): string => REVIEW_LOOK[v][1];
 
-export const PublicationBadge = badge({
+const PUBLICATION_LOOK = {
   SCHEDULED: ['brand', 'Scheduled'], QUEUED: ['brand', 'Queued'], PROCESSING: ['brand', 'Sending'], PUBLISHED: ['done', 'Published'],
   PARTIAL: ['waiting', 'Partly published'], FAILED: ['blocked', 'Failed'], BLOCKED: ['blocked', 'Blocked'], CANCELLED: ['neutral', 'Cancelled'],
-  UNKNOWN: ['waiting', 'Not confirmed'],
-} satisfies Record<PublicationState, [BadgeVariant, string]>);
+  UNKNOWN: ['waiting', 'Not confirmed'], MANUAL: ['neutral', 'Post by hand'],
+} satisfies Record<PublicationState, [BadgeVariant, string]>;
+export const PublicationBadge = badge(PUBLICATION_LOOK);
+/** The word of each publication status, the same in badges and filters. */
+export const publicationWord = (v: PublicationState): string => PUBLICATION_LOOK[v][1];
 
 export const MediaBadge = badge({
   AVAILABLE: ['done', 'Available'], PENDING_CHECK: ['brand', 'Being checked'], BLOCKED: ['blocked', 'Blocked'], EXPIRED: ['neutral', 'Licence expired'],
 } satisfies Record<MediaStatus, [BadgeVariant, string]>);
 
-export const AccountBadge = badge({
+const ACCOUNT_LOOK = {
   CONNECTED: ['done', 'Connected'], TEST_ONLY: ['brand', 'Test only'], PENDING_APP_REVIEW: ['waiting', 'App review pending'],
-  PERMISSION_MISSING: ['blocked', 'Permission missing'], EXPIRED: ['blocked', 'Expired'], REVOKED: ['blocked', 'Revoked'],
-} satisfies Record<AccountState, [BadgeVariant, string]>);
-
-export const RuleStatusBadge = badge({
-  ACTIVE: ['done', 'Active'], DRAFT: ['waiting', 'Draft'], RETIRED: ['neutral', 'Retired'],
-} satisfies Record<RuleStatus, [BadgeVariant, string]>);
+  PERMISSION_MISSING: ['blocked', 'Permission missing'], EXPIRED: ['blocked', 'Expired'], REVOKED: ['blocked', 'Revoked'], DISCONNECTED: ['neutral', 'Disconnected'],
+} satisfies Record<AccountState, [BadgeVariant, string]>;
+export const AccountBadge = badge(ACCOUNT_LOOK);
+/** The word of each account status, the same in badges and filters. */
+export const accountWord = (v: AccountState): string => ACCOUNT_LOOK[v][1];
 
 export const SeverityBadge = badge({ critical: ['blocked', 'Critical'], major: ['blocked', 'Major'], minor: ['waiting', 'Minor'] });
 
-export const GATE_LABEL: Record<string, string> = { completeness: 'Completeness', study_facts: 'Study facts', policy: 'Policy rules', media: 'Image and media' };
+export const GATE_LABEL: Record<string, string> = { completeness: 'Completeness', study_facts: 'Study facts', policy: 'Policy rules', media: 'Image and media', reviewer_gate: 'Reviewer sign-off', channel_readiness: 'Channel readiness' };
 export const ROLE_LABEL: Record<string, string> = { creator: 'Creator', reviewer: 'Reviewer', policy_admin: 'Policy administrator', publisher: 'Publisher', admin: 'Administrator' };
 
 /* ---------- Metric tile ---------- */
 
 /** A headline number with what it counts (the Astryx scorecard tile). */
-export function StatCard({ label, value, note, action }: {
+export function StatCard({ label, value, note, action, info, 'data-tour': tour }: {
   label: string; value: ReactNode; note?: string; icon?: IconName; tone?: 'brand' | 'done' | 'waiting' | 'blocked' | 'regulatory'; action?: ReactNode;
+  /** What the label means, behind an info icon beside it (text from config/help). */
+  info?: string;
+  /** The name a page tour step uses to light up this tile (config/help). */
+  'data-tour'?: string;
 }): ReactElement {
   return (
-    <AxCard padding={5}>
+    <AxCard padding={5} data-tour={tour}>
       <VStack gap={1}>
-        <Text type="label" color="secondary">{label}</Text>
+        {info
+          ? <HStack gap={1} vAlign="center"><Text type="label" color="secondary">{label}</Text><InfoTip text={info} label={`What "${label}" means`} /></HStack>
+          : <Text type="label" color="secondary">{label}</Text>}
         <Heading level={2} accessibilityLevel={3}>{value}</Heading>
         {note && <Text type="supporting" color="secondary">{note}</Text>}
         {action}
@@ -114,9 +132,9 @@ export function QueryState<T>({ query, children, what, empty }: {
 }
 
 /** Section heading inside a page, with a hint and optional actions at the end. */
-export function SectionTitle({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }): ReactElement {
+export function SectionTitle({ title, description, actions, 'data-tour': tour }: { title: string; description?: string; actions?: ReactNode; 'data-tour'?: string }): ReactElement {
   return (
-    <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
+    <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap" data-tour={tour}>
       <VStack gap={1}>
         <Heading level={2}>{title}</Heading>
         {description && <Text type="supporting" color="secondary">{description}</Text>}
@@ -134,6 +152,21 @@ export function SectionTitle({ title, description, actions }: { title: string; d
 export function useIsSimulation(): boolean {
   const { mode } = useAuth();
   return SIMULATION_BUILD && mode === 'simulation';
+}
+
+/** The Simulation tools cards: simulation only, and only in a tab opened with ?simtools=1 (lib/simTools). */
+export function useSimTools(): boolean {
+  return useIsSimulation() && simToolsOn(sessionStorageOrNull());
+}
+
+/**
+ * Whether a feature is still hidden as in development. Real builds follow
+ * config/inDevelopment.ts; the simulation shows every built feature, so its
+ * screens can be built and reviewed against dummy data before the API exists.
+ */
+export function useInDevelopment(feature: keyof typeof IN_DEVELOPMENT): boolean {
+  const sim = useIsSimulation();
+  return IN_DEVELOPMENT[feature] && !sim;
 }
 
 /** Simulation data must never pass for live evidence. Renders nothing in a real build. */

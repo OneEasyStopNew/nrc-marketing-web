@@ -1,78 +1,93 @@
-import { useMemo, useState, type ReactElement } from 'react';
+import { useUrlChoice } from '@/lib/urlState';
+import { useMemo, useState, type ComponentProps, type ReactElement } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import { AspectRatio } from '@astryxdesign/core/AspectRatio';
+import { Center } from '@astryxdesign/core/Center';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
+import { ClickableCard } from '@astryxdesign/core/ClickableCard';
 import { DateInput } from '@astryxdesign/core/DateInput';
-import type { ComponentProps } from 'react';
-
-type ISODate = NonNullable<ComponentProps<typeof DateInput>['value']>;
 import { FileInput } from '@astryxdesign/core/FileInput';
 import { Grid } from '@astryxdesign/core/Grid';
+import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
+import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
+import { Section } from '@astryxdesign/core/Section';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Switch } from '@astryxdesign/core/Switch';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useAuth } from '@/auth/AuthProvider';
-import { useMediaLibrary, type MediaItem } from '@/api/assets';
-import { fieldMessagesOf, isApiError } from '@/api/errors';
-import { workspaceApi, type MediaUpload } from '@/api/workspace';
+import { Timestamp } from '@astryxdesign/core/Timestamp';
+import { useAuth, useSession } from '@/auth/AuthProvider';
+import { MEDIA_PAGE_SIZES, useMediaPage, type MediaItem } from '@/api/assets';
+import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
+import { isApiError } from '@/api/errors';
+import { RELEASE_REF, RELEASE_REF_MAX, mediaFileProblem, typeWords, type IdentifiablePerson, type Upload } from '@/api/uploads';
+import { workspaceApi } from '@/api/workspace';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { InfoTip } from '@/components/ui/InfoTip';
+import { TERMS } from '@/config/help';
+import { Card, CardHead } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
-import { EmptyState, PageHeader } from '@/components/ui/Misc';
+import { Alert, EmptyState, ListPager, PageHeader } from '@/components/ui/Misc';
 import { Drawer, Modal } from '@/components/ui/Overlay';
+import { Select } from '@/components/ui/Select';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
 import { useWorkspaceMutation } from '@/pages/shared/queries';
-import { IN_DEVELOPMENT } from '@/config/inDevelopment';
-import { InDevelopment, InDevelopmentDialog, QueryState, fmtBytes, useIsSimulation } from '@/pages/shared/ui';
-import { AspectRatio } from '@astryxdesign/core/AspectRatio';
-import { Center } from '@astryxdesign/core/Center';
-import { ClickableCard } from '@astryxdesign/core/ClickableCard';
-import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
-import { Link } from '@astryxdesign/core/Link';
-import { Section } from '@astryxdesign/core/Section';
-import { Timestamp } from '@astryxdesign/core/Timestamp';
+import { InDevelopment, InDevelopmentDialog, QueryState, fmtBytes, useInDevelopment } from '@/pages/shared/ui';
+import { AUTHORIZATION, IDENTIFIABLE_WORD, UPLOAD_STATE, authorizationBlocks, mediaDraftHref, mediaName, mediaSource } from './mediaLabels';
+import { UPLOAD_STEP_WORD, useMediaUpload, useUploadLimits, useUploads } from './useUploads';
 
-type Kind = 'all' | 'image' | 'video';
+type ISODate = NonNullable<ComponentProps<typeof DateInput>['value']>;
+const KINDS = ['all', 'image', 'video'] as const;
+type Kind = (typeof KINDS)[number];
 type Layout = 'grid' | 'table';
 
 const ORIGIN: Record<MediaItem['origin'], string> = { generated: 'Generated', uploaded: 'Uploaded' };
 const author = (m: MediaItem): string => m.created_by_name ?? m.created_by;
-const draftHref = (m: MediaItem): string => `/marketing/create/${encodeURIComponent(m.creative_id)}`;
-const shortId = (id: string): string => id.slice(0, 8);
-/** A readable name: the API gives an image no file name, only the draft it was made for. */
-const nameOf = (m: MediaItem): string => `Draft ${shortId(m.creative_id)} · version ${m.creative_version}`;
 
 /**
- * Media library (NRC-18): the finished generated images of this organisation,
- * newest first (GET /media). Uploading, removing and video come later; they
- * show the in-development screen (config/inDevelopment.ts).
+ * Media library (NRC-18): generated images and checked uploads of this
+ * organisation, newest first (GET /media). Uploading runs on Firoz's NRC-3
+ * upload API; uploads still being checked are listed above the library.
+ * Removing files and video come later (config/inDevelopment.ts).
  */
 export default function MediaPage(): ReactElement {
-  const sim = useIsSimulation();
+  const mediaVideoInDev = useInDevelopment('mediaVideo');
   const { can } = useAuth();
-  const media = useMediaLibrary();
+  // GET /media pages with a cursor and sends no total: the cursors of the pages seen so far, the first is null.
+  const [cursors, setCursors] = useState<(string | null)[]>([null]);
+  const [limit, setLimit] = useState<number>(DEFAULT_PAGE_SIZE);
+  const media = useMediaPage(cursors[cursors.length - 1], limit);
   const [search, setSearch] = useState('');
-  const [kind, setKind] = useState<Kind>('all');
+  const [kind, setKind] = useUrlChoice<Kind>('type', 'all', KINDS);
   const [layout, setLayout] = useState<Layout>('grid');
   const [openId, setOpenId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
 
-  const all = useMemo(() => media.data?.pages.flatMap((p) => p.items) ?? [], [media.data]);
+  const all = useMemo(() => media.data?.items ?? [], [media.data]);
+  const next = media.data?.next_cursor ?? null;
+  const toPage = (n: number) => {
+    if (n > cursors.length) { if (next) setCursors([...cursors, next]); }
+    else setCursors(cursors.slice(0, Math.max(1, n)));
+  };
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return all.filter((m) => !q || `${nameOf(m)} ${author(m)} ${m.creative_id}`.toLowerCase().includes(q));
+    return all.filter((m) => !q || `${mediaName(m)} ${author(m)} ${m.creative_id ?? ''}`.toLowerCase().includes(q));
   }, [all, search]);
   const open = all.find((m) => m.asset_id === openId);
 
   return (
     <VStack gap={8}>
-      <PageHeader title="Media" description="Images generated from your drafts, newest first."
-        actions={can('creative:write') ? <Button variant="primary" icon="up" onClick={() => setUploading(true)}>Upload</Button> : undefined} />
+      <PageHeader title="Media" description="Images generated from your drafts and pictures your team uploaded, newest first."
+        actions={can('creative:write') ? <Button variant="primary" icon="up" data-tour="upload-media" tip="Add an image from your computer to the library" onClick={() => setUploading(true)}>Upload</Button> : undefined} />
+
+      <UploadsInProgress />
 
       <VStack gap={4}>
-        <HStack gap={3} vAlign="center" wrap="wrap">
+        <HStack gap={3} vAlign="center" wrap="wrap" data-tour="media-filters">
           <SegmentedControl label="Type" value={kind} onChange={(v) => setKind(v as Kind)}>
             <SegmentedControlItem value="all" label="All" />
             <SegmentedControlItem value="image" label="Images" />
@@ -80,7 +95,7 @@ export default function MediaPage(): ReactElement {
           </SegmentedControl>
           <StackItem size="fill">{null}</StackItem>
           <VStack width={300} maxWidth="100%">
-            <TextInput label="Search media" isLabelHidden type="search" placeholder="Search by draft or person" value={search} onChange={setSearch} hasClear
+            <TextInput label="Search this page" isLabelHidden type="search" placeholder="Search this page by draft, file or person" value={search} onChange={setSearch} hasClear
               startIcon={<Icon name="search" />} />
           </VStack>
           <SegmentedControl label="Layout" value={layout} onChange={(v) => setLayout(v as Layout)}>
@@ -88,43 +103,38 @@ export default function MediaPage(): ReactElement {
             <SegmentedControlItem value="table" label="Table" />
           </SegmentedControl>
         </HStack>
-        {kind === 'video' && IN_DEVELOPMENT.mediaVideo
+        {kind === 'video' && mediaVideoInDev
           ? <InDevelopment feature="Video" description="Videos in the media library are being built and will be available soon. Images are ready now." />
           : (
         <QueryState query={media} what="the media library">
           {() => !rows.length
-            ? <EmptyState icon="img" title={search ? 'No files match' : 'No media yet'} description={search ? 'Try another search.' : 'Images generated from a brief appear here.'} />
+            ? <EmptyState icon="img" data-tour="media-files" title={search ? 'No files on this page match' : 'No media yet'} description={search ? 'Try another search, or another page.' : 'Images generated from a brief and checked uploads appear here.'} />
             : layout === 'grid'
               ? (
-                <Grid columns={{ minWidth: 220, repeat: 'fill' }} gap={4}>
+                <Grid columns={{ minWidth: 220, repeat: 'fill' }} gap={4} data-tour="media-files">
                   {rows.map((m) => <MediaTile key={m.asset_id} m={m} onOpen={() => setOpenId(m.asset_id)} />)}
                 </Grid>
               )
-              : <Table<MediaItem> data={rows} columns={mediaColumns((m) => setOpenId(m.asset_id))} idKey="asset_id" density="balanced" dividers="rows" hasHover />}
+              : <Table<MediaItem> data={rows} data-tour="media-files" columns={mediaColumns((m) => setOpenId(m.asset_id))} idKey="asset_id" density="balanced" dividers="rows" hasHover />}
         </QueryState>
           )}
-        {!(kind === 'video' && IN_DEVELOPMENT.mediaVideo) && media.isSuccess && (
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <Text type="supporting" color="secondary">{rows.length} of {all.length} files{media.hasNextPage ? ' loaded' : ''}{sim ? ' · Simulation: pictures are placeholders.' : ''}</Text>
-            {media.hasNextPage && (
-              <Button size="sm" variant="secondary" loading={media.isFetchingNextPage} onClick={() => void media.fetchNextPage()}>Show older images</Button>
-            )}
-          </HStack>
+        {!(kind === 'video' && mediaVideoInDev) && media.isSuccess && (
+          <ListPager page={cursors.length} pageSize={limit} shown={all.length} hasMore={!!next} sizes={MEDIA_PAGE_SIZES} what="files"
+            onPage={toPage} onPageSize={(n) => { setLimit(n); setCursors([null]); }} />
         )}
       </VStack>
 
       {open && <MediaDrawer m={open} onClose={() => setOpenId(null)} />}
-      {uploading && (IN_DEVELOPMENT.mediaUpload
-        ? <InDevelopmentDialog feature="Upload media" description="Uploading images and videos is being built and will be available soon. Images generated from a brief are ready now." onClose={() => setUploading(false)} />
-        : <UploadDialog onClose={() => setUploading(false)} />)}
+      {uploading && <UploadDialog onClose={() => setUploading(false)} />}
     </VStack>
   );
 }
 
 /** One file in the grid: the Astryx card-grid tile (picture, then name, person and date). */
 function MediaTile({ m, onOpen }: { m: MediaItem; onOpen: () => void }) {
+  const release = m.authorization ? AUTHORIZATION[m.authorization.status] : null;
   return (
-    <ClickableCard label={`${nameOf(m)}. Open details`} onClick={onOpen} padding={0}>
+    <ClickableCard label={`${mediaName(m)}. Open details`} onClick={onOpen} padding={0}>
       <AspectRatio ratio={4 / 3} fit="cover">
         {m.download_url
           ? <img src={m.download_url} alt="" />
@@ -132,10 +142,13 @@ function MediaTile({ m, onOpen }: { m: MediaItem; onOpen: () => void }) {
       </AspectRatio>
       <Section variant="transparent" padding={4}>
         <VStack gap={1}>
-          <Text type="body" weight="semibold" maxLines={1}>{nameOf(m)}</Text>
+          <Text type="body" weight="semibold" maxLines={1}>{mediaName(m)}</Text>
           <Text type="supporting" color="secondary" maxLines={1}>
             {author(m)} · <Timestamp value={m.created_at} format="relative" type="supporting" color="secondary" />
           </Text>
+          {m.authorization && release && authorizationBlocks(m.authorization.status) && (
+            <HStack><Badge variant={release.tone}>{release.word}</Badge></HStack>
+          )}
         </VStack>
       </Section>
     </ClickableCard>
@@ -144,8 +157,12 @@ function MediaTile({ m, onOpen }: { m: MediaItem; onOpen: () => void }) {
 
 function mediaColumns(onOpen: (m: MediaItem) => void): TableColumn<MediaItem>[] {
   return [
-    { key: 'asset_id', header: 'File', width: proportional(3, { minWidth: 220 }), renderCell: (m) => <Link onClick={() => onOpen(m)}>{nameOf(m)}</Link> },
+    { key: 'asset_id', header: 'File', width: proportional(3, { minWidth: 220 }), renderCell: (m) => <Link onClick={() => onOpen(m)}>{mediaName(m)}</Link> },
     { key: 'origin', header: 'Origin', width: pixel(120), renderCell: (m) => ORIGIN[m.origin] },
+    {
+      key: 'authorization', header: 'Release', width: pixel(170),
+      renderCell: (m) => (m.authorization ? <Badge variant={AUTHORIZATION[m.authorization.status].tone}>{AUTHORIZATION[m.authorization.status].word}</Badge> : <Text type="body" color="secondary">Not needed</Text>),
+    },
     { key: 'width_px', header: 'Size', width: pixel(160), renderCell: (m) => `${m.width_px}×${m.height_px} · ${fmtBytes(m.size_bytes)}` },
     { key: 'created_by', header: 'Made by', width: pixel(180), renderCell: (m) => author(m) },
     { key: 'created_at', header: 'Made', width: pixel(160), renderCell: (m) => <Timestamp value={m.created_at} format="relative" /> },
@@ -153,94 +170,223 @@ function mediaColumns(onOpen: (m: MediaItem) => void): TableColumn<MediaItem>[] 
 }
 
 function MediaDrawer({ m, onClose }: { m: MediaItem; onClose: () => void }) {
+  const mediaRemoveInDev = useInDevelopment('mediaRemove');
   const { can } = useAuth();
+  const { context } = useSession();
   const { toast } = useToast();
   const [confirm, setConfirm] = useState(false);
   const archive = useWorkspaceMutation((id: string) => workspaceApi.archiveMedia(id), ['media-library']);
+  const restore = useWorkspaceMutation((id: string) => workspaceApi.restoreMedia(id), ['media-library']);
+  const draftHref = mediaDraftHref(m);
+  const uploaded = m.origin === 'uploaded';
+  const study = m.study_id ? context.studies.find((s) => s.study_id === m.study_id) : undefined;
+  const a = m.authorization;
   return (
-    <Drawer open onClose={onClose} title={nameOf(m)} subtitle={`Image · ${m.width_px}×${m.height_px} · ${fmtBytes(m.size_bytes)}`}
-      footer={can('creative:write') ? <Button variant="danger-outline" onClick={() => setConfirm(true)}>Remove from library</Button> : undefined}>
+    <Drawer open onClose={onClose} title={mediaName(m)} subtitle={`Image · ${m.width_px}×${m.height_px} · ${fmtBytes(m.size_bytes)}`}
+      footer={can('media:archive') ? <Button variant="danger-outline" tip="Take this file out of the library so new posts cannot use it" onClick={() => setConfirm(true)}>Remove from library</Button> : undefined}>
       <VStack gap={5}>
         {m.download_url
-          ? <AspectRatio ratio={m.width_px / m.height_px} fit="contain"><img src={m.download_url} alt={`Generated for ${nameOf(m)}`} /></AspectRatio>
-          : <EmptyState icon="img" title="Preview not available" description="The link to this image could not be made. Open the draft to see it." />}
+          ? <AspectRatio ratio={m.width_px / m.height_px} fit="contain"><img src={m.download_url} alt={uploaded ? `Uploaded file ${mediaName(m)}` : `Generated for ${mediaName(m)}`} /></AspectRatio>
+          : <EmptyState icon="img" title="Preview not available" description={uploaded ? 'The link to this file could not be made. Close and open it again.' : 'The link to this image could not be made. Open the draft to see it.'} />}
         <MetadataList title="File">
           <MetadataListItem label="Origin">{ORIGIN[m.origin]}</MetadataListItem>
           <MetadataListItem label="Type">{m.mime_type}</MetadataListItem>
-          <MetadataListItem label="Made">{author(m)} · {fmtDateTime(m.created_at)}</MetadataListItem>
+          <MetadataListItem label={uploaded ? 'Uploaded' : 'Made'}>{author(m)} · {fmtDateTime(m.created_at)}</MetadataListItem>
+          {uploaded && <MetadataListItem label="Study">{study?.study_title ?? 'A study you cannot see'}</MetadataListItem>}
           <MetadataListItem label="From">
-            <Link href={draftHref(m)}>Draft {shortId(m.creative_id)}, version {m.creative_version}</Link>
+            {draftHref ? <Link href={draftHref}>{mediaSource(m)}</Link> : mediaSource(m)}
           </MetadataListItem>
         </MetadataList>
+        {a && (
+          <VStack gap={3}>
+            <MetadataList title="Release">
+              <MetadataListItem label="Status">
+                <HStack gap={1} vAlign="center">
+                  <Badge variant={AUTHORIZATION[a.status].tone}>{AUTHORIZATION[a.status].word}</Badge>
+                  <InfoTip text={TERMS.media.releaseStatus.meaning} label={`What "Release status" means`} />
+                </HStack>
+              </MetadataListItem>
+              <MetadataListItem label="Person can be identified">{IDENTIFIABLE_WORD[a.identifiable_person]}</MetadataListItem>
+              <MetadataListItem label="Release reference">{a.usage_authorization_ref ?? 'None recorded'}</MetadataListItem>
+              <MetadataListItem label="Covers">{a.permitted_channels.length ? a.permitted_channels.map((c) => (c === 'facebook' ? 'Facebook' : c)).join(', ') : 'No channel recorded'}</MetadataListItem>
+              <MetadataListItem label="Ends">{a.expires_at ? fmtDateTime(a.expires_at) : 'Does not expire'}</MetadataListItem>
+            </MetadataList>
+            {authorizationBlocks(a.status) && (
+              <Alert tone="blocked" title={a.status === 'EXPIRED' ? 'The release has ended' : 'No release on record'}>
+                A post using this file cannot be approved or published until a valid release is recorded.
+              </Alert>
+            )}
+            <Text type="supporting" color="secondary">These details are what the uploader declared. A recorded reference is not a check of the release itself.</Text>
+          </VStack>
+        )}
       </VStack>
-      {confirm && IN_DEVELOPMENT.mediaUpload && (
+      {confirm && mediaRemoveInDev && (
         <InDevelopmentDialog feature="Remove from library" description="Removing files from the library is being built and will be available soon." onClose={() => setConfirm(false)} />
       )}
-      <AlertDialog isOpen={confirm && !IN_DEVELOPMENT.mediaUpload} onOpenChange={setConfirm} title="Remove this file?"
+      <AlertDialog isOpen={confirm && !mediaRemoveInDev} onOpenChange={setConfirm} title="Remove this file?"
         description="It will no longer be available for new posts."
         actionLabel="Remove" isActionLoading={archive.isPending}
         onAction={async () => {
-          try { await archive.mutateAsync([m.asset_id]); setConfirm(false); onClose(); toast('File removed', 'done'); }
+          try {
+            await archive.mutateAsync([m.asset_id]);
+            setConfirm(false);
+            onClose();
+            // A soft delete: Undo puts the file back (POST /assets/{id}/restore).
+            toast('File removed from the library', 'done', (
+              <Button size="sm" variant="secondary" onClick={() => {
+                restore.mutateAsync([m.asset_id]).then(
+                  () => toast('File restored', 'done'),
+                  (e: unknown) => toast(isApiError(e) ? e.message : 'Could not restore the file', 'blocked'),
+                );
+              }}>Undo</Button>
+            ));
+          }
           catch (e) { setConfirm(false); toast(isApiError(e) ? e.message : 'Could not remove the file', 'blocked'); }
         }} />
     </Drawer>
   );
 }
 
+/**
+ * Uploads that are not in the library: still arriving or being checked, or
+ * refused. Shown from the server's list, so a refresh shows the same state.
+ */
+function UploadsInProgress(): ReactElement | null {
+  const uploads = useUploads();
+  const { context } = useSession();
+  const waiting = (uploads.data ?? []).filter((u) => u.status !== 'READY');
+  if (!waiting.length) return null;
+  const studyTitle = (id: string) => context.studies.find((s) => s.study_id === id)?.study_title ?? 'A study you cannot see';
+  const columns: TableColumn<Upload>[] = [
+    { key: 'name', header: 'File', width: proportional(2, { minWidth: 180 }), renderCell: (u) => <Text type="body" weight="semibold">{u.name}</Text> },
+    { key: 'study_id', header: 'Study', width: proportional(2, { minWidth: 160 }), renderCell: (u) => studyTitle(u.study_id) },
+    {
+      key: 'status', header: 'Status', width: proportional(3, { minWidth: 240 }),
+      renderCell: (u) => (
+        <VStack gap={1} hAlign="start">
+          <Badge variant={UPLOAD_STATE[u.status].tone}>{UPLOAD_STATE[u.status].word}</Badge>
+          <Text type="supporting" color="secondary">{u.reason?.message ?? UPLOAD_STATE[u.status].hint}</Text>
+          {u.scan?.simulated && <Text type="supporting" color="secondary">Scan simulated in this environment.</Text>}
+        </VStack>
+      ),
+    },
+    { key: 'created_at', header: 'Started', width: pixel(140), renderCell: (u) => <Timestamp value={u.created_at} format="relative" /> },
+  ];
+  return (
+    <Card aria-label="Uploads in progress" data-tour="uploads-progress">
+      <CardHead title="Uploads in progress" icon="up" info={TERMS.media.uploads.meaning} />
+      <Text type="body" color="secondary">Files appear in the library once the server has checked them. Refused files stay here with the reason.</Text>
+      <Table<Upload> data={waiting} columns={columns} idKey="asset_id" density="balanced" dividers="rows" />
+    </Card>
+  );
+}
+
+/** What the person answered about who is shown, before an answer is chosen. */
+type PersonAnswer = IdentifiablePerson | '';
+
 function UploadDialog({ onClose }: { onClose: () => void }) {
   const { toast } = useToast();
-  const sim = useIsSimulation();
+  const { context } = useSession();
+  const limits = useUploadLimits();
+  const { upload, step } = useMediaUpload();
+  const studies = context.studies;
   const [file, setFile] = useState<File | null>(null);
-  const [source, setSource] = useState('');
-  const [licence, setLicence] = useState('');
-  const [expires, setExpires] = useState<ISODate | undefined>();
-  const [people, setPeople] = useState(false);
-  const [consent, setConsent] = useState(false);
-  const [tags, setTags] = useState('');
+  const [studyId, setStudyId] = useState(studies.length === 1 ? studies[0].study_id : '');
+  const [person, setPerson] = useState<PersonAnswer>('');
+  const [ref, setRef] = useState('');
+  const [facebook, setFacebook] = useState(false);
+  const [ends, setEnds] = useState<ISODate | undefined>();
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const upload = useWorkspaceMutation((body: MediaUpload) => workspaceApi.uploadMedia(body), ['media-library']);
+  const [refused, setRefused] = useState<Upload | null>(null);
+
+  const askRelease = person === 'yes' || person === 'unknown';
+  const clear = (k: string) => setErrors((x) => ({ ...x, [k]: '' }));
 
   const submit = async () => {
     const e: Record<string, string> = {};
-    if (!file) e.name = 'Choose a file to upload.';
-    if (!source.trim()) e.source = 'Say where the file comes from.';
-    if (!licence.trim()) e.licence = 'Say what licence covers it.';
+    const lim = limits.data;
+    if (!file) e.file = 'Choose a file to upload.';
+    else if (lim) { const p = mediaFileProblem(file, lim); if (p) e.file = p; }
+    if (!studyId) e.study = 'Choose the study the file is for.';
+    if (!person) e.person = 'Say whether a person can be identified in the file.';
+    const r = ref.trim();
+    if (person === 'yes' && !r) e.ref = 'Give the reference of the signed release.';
+    else if (r && (r.length > RELEASE_REF_MAX || !RELEASE_REF.test(r))) e.ref = 'Use the release record\'s reference: letters, digits and . _ : / - only.';
+    if (ends && `${ends}T23:59:59Z` <= new Date().toISOString()) e.ends = 'Choose a date in the future, or leave it empty.';
     setErrors(e);
-    if (Object.keys(e).length || !file) return;
+    if (Object.values(e).some(Boolean) || !file || !lim || !person) return;
+    setRefused(null);
     try {
-      const asset = await upload.mutateAsync([{
-        name: file.name, kind: file.type.startsWith('video/') ? 'video' : 'image', mime_type: file.type || 'application/octet-stream', size_bytes: file.size,
-        source: source.trim(), licence: licence.trim(), expires_at: expires ? `${expires}T23:59:00Z` : null,
-        people_shown: people, consent_on_file: consent, tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
+      const u = await upload.mutateAsync([file, {
+        study_id: studyId,
+        authorization: {
+          identifiable_person: person,
+          usage_authorization_ref: askRelease && r ? r : null,
+          permitted_channels: askRelease && facebook ? ['facebook'] : [],
+          expires_at: askRelease && ends ? `${ends}T23:59:59Z` : null,
+        },
       }]);
-      toast(asset.status === 'BLOCKED' ? 'Uploaded, but blocked' : 'Uploaded', asset.status === 'BLOCKED' ? 'waiting' : 'done', asset.status_reason ?? undefined);
+      if (u.status === 'REJECTED') { setRefused(u); return; }
+      if (u.status === 'READY') toast('Uploaded and checked', 'done', 'The file is in the library.');
+      else toast('Uploaded', 'waiting', 'The server is still checking it. Follow it under Uploads in progress.');
       onClose();
-    } catch (err) {
-      const f = fieldMessagesOf(err);
-      if (Object.keys(f).length) setErrors(f);
-      else toast(isApiError(err) ? err.message : 'The upload failed', 'blocked');
+    } catch {
+      // Shown in the dialog from upload.error; the same file and answers continue the same upload.
     }
   };
 
   const status = (k: string) => (errors[k] ? { type: 'error' as const, message: errors[k] } : undefined);
+  const lim = limits.data;
+  const running = upload.isPending;
   return (
     <Modal open onClose={onClose} title="Upload media" size="lg"
-      footer={(<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={upload.isPending} onClick={() => void submit()}>Upload</Button></>)}>
+      footer={(<><Button variant="ghost" onClick={onClose}>{running ? 'Close' : 'Cancel'}</Button><Button variant="primary" icon="up" loading={running} disabled={!lim} onClick={() => void submit()}>Upload</Button></>)}>
       <VStack gap={5}>
-        <FileInput label="File" mode="dropzone" accept="image/jpeg,image/png,image/webp,video/mp4" maxSize={50_000_000} isRequired
-          value={file} onChange={(f) => { setFile(Array.isArray(f) ? f[0] ?? null : f); setErrors((x) => ({ ...x, name: '' })); }}
-          description={`JPEG, PNG, WebP or MP4, up to 50 MB.${sim ? ' In simulation the file is not sent anywhere.' : ''}`} status={status('name')} statusVariant="detached" />
-        <Grid columns={{ minWidth: 220 }} gap={4}>
-          <TextInput label="Source" isRequired value={source} onChange={(v) => { setSource(v); setErrors((x) => ({ ...x, source: '' })); }} placeholder="Photographer, agency or library" width="100%" status={status('source')} statusVariant="detached" />
-          <TextInput label="Licence" isRequired value={licence} onChange={(v) => { setLicence(v); setErrors((x) => ({ ...x, licence: '' })); }} placeholder="Owned, standard stock, editorial…" width="100%" status={status('licence')} statusVariant="detached" />
-        </Grid>
-        <DateInput label="Licence ends" isOptional value={expires} onChange={(v) => setExpires(v ?? undefined)} description="Leave empty if it does not expire." />
-        <Switch label="People can be identified in it" value={people} onChange={setPeople} description="Photos or video of identifiable people need a signed release." />
-        {people && (
-          <CheckboxInput label="A signed release is on file for everyone shown" value={consent} onChange={setConsent}
-            description="Without it the file is blocked and cannot be used in a post." />
+        {limits.isError && <Alert tone="blocked" title="Upload is not available">The upload limits could not be read. Close this and try again.</Alert>}
+        <FileInput label="File" mode="dropzone" accept={lim?.image_types.join(',')} maxSize={lim?.image_max_bytes} isRequired isDisabled={running}
+          value={file} onChange={(f) => { setFile(Array.isArray(f) ? f[0] ?? null : f); clear('file'); setRefused(null); }}
+          description={lim
+            ? `${typeWords(lim.image_types)}, up to ${Math.floor(lim.image_max_bytes / 1_048_576)} MB. Images only for now.`
+            : 'Reading what this environment accepts…'}
+          status={status('file')} statusVariant="detached" />
+        <Select label="Study" required value={studyId} disabled={running} onChange={(ev) => { setStudyId(ev.target.value); clear('study'); }}
+          help="Decides who can see and use the file." error={errors.study || undefined}>
+          <option value="" disabled>Choose a study</option>
+          {studies.map((s) => <option key={s.study_id} value={s.study_id}>{s.study_title}</option>)}
+        </Select>
+        <RadioList label="Can a person be identified in it?" isRequired isDisabled={running} value={person}
+          description="A face or anything else that shows who someone is. This is your declaration, not a check."
+          onChange={(v) => { setPerson(v as PersonAnswer); clear('person'); clear('ref'); }}
+          status={status('person')}>
+          <RadioListItem value="no" label="No" />
+          <RadioListItem value="yes" label="Yes" />
+          <RadioListItem value="unknown" label="Not sure" />
+        </RadioList>
+        {askRelease && (
+          <VStack gap={4}>
+            <TextInput label="Release reference" isRequired={person === 'yes'} isOptional={person !== 'yes'} value={ref} isDisabled={running}
+              onChange={(v) => { setRef(v); clear('ref'); }} placeholder="RELEASE-2026-0142" width="100%"
+              description="The id of the signed release record, not the document itself."
+              status={status('ref')} statusVariant="detached" />
+            <CheckboxInput label="The release covers Facebook" value={facebook} onChange={setFacebook} isDisabled={running}
+              description="Leave it unticked if the release names no channel." />
+            <DateInput label="Release ends" isOptional value={ends} onChange={(v) => { setEnds(v ?? undefined); clear('ends'); }} isDisabled={running}
+              description="Leave empty if it does not expire." status={status('ends')} />
+            {person === 'unknown' && !ref.trim() && (
+              <Alert tone="waiting">Without a release reference, a post using this file cannot be approved or published.</Alert>
+            )}
+          </VStack>
         )}
-        <TextInput label="Tags" isOptional value={tags} onChange={setTags} placeholder="clinic, interior" description="Separate tags with commas." width="100%" />
+        {step && <Text type="body" color="secondary" role="status">{UPLOAD_STEP_WORD[step]}</Text>}
+        {running && <Text type="supporting" color="secondary">You can close this window; the server keeps checking the file and it is listed under Uploads in progress.</Text>}
+        {refused && (
+          <Alert tone="blocked" title="The server refused the file">{refused.reason?.message ?? 'It cannot be used.'} Choose another file to try again.</Alert>
+        )}
+        {upload.error && !running && (
+          <Alert tone="blocked" title="The file was not uploaded">
+            {isApiError(upload.error) ? upload.error.message : 'Something went wrong while sending it.'} Press Upload again to continue the same upload.
+          </Alert>
+        )}
       </VStack>
     </Modal>
   );

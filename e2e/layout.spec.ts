@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { auditLayout, seen, settle, signInAt } from './helpers';
-import { IN_DEVELOPMENT } from '../src/config/inDevelopment';
+import { auditLayout, seen, settle, signInAgain, signInAt } from './helpers';
+import { IN_DEVELOPMENT_IN_SIM as IN_DEVELOPMENT } from './helpers';
 
 /**
  * Layout and accessibility audit (axe WCAG 2.1 AA plus the design-system
@@ -15,17 +15,82 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   { name: 'section', open: (page) => signInAt(page, '/marketing/rules', 'admin') },
   { name: 'create-new', open: (page) => signInAt(page, '/marketing/create', 'creator') },
   { name: 'create-draft', open: (page) => signInAt(page, '/marketing/create/sim-cr-0001', 'creator') },
+  { name: 'create-generating', open: async (page) => {
+    await signInAt(page, '/marketing/create/sim-cr-0001', 'creator');
+    await page.getByRole('radio', { name: 'No text', exact: true }).check();
+    await page.getByRole('button', { name: /^Generate (image|again)$/ }).click();
+    await page.getByRole('progressbar', { name: 'Image generation progress' }).waitFor();
+  } },
+  { name: 'create-image-words', open: async (page) => {
+    await signInAt(page, '/marketing/create/sim-cr-0001', 'creator');
+    await page.getByRole('radio', { name: 'With words', exact: true }).check();
+    await page.getByRole('textbox', { name: /^Text on the image/ }).fill('Join a research study near you');
+    await page.getByRole('status').filter({ hasText: /^Saved · version \d+$/ }).waitFor({ timeout: 10_000 });
+  } },
   { name: 'create-errors', open: async (page) => { await signInAt(page, '/marketing/create', 'creator'); await page.getByRole('button', { name: 'Create draft' }).click(); } },
   { name: 'create-no-studies', open: (page) => signInAt(page, '/marketing/create', 'creator-no-studies') },
+  { name: 'check-new', open: async (page) => {
+    await signInAt(page, '/marketing/create/check', 'creator');
+    // A feed post takes one file: a refused one shows large in the middle with its reason.
+    await page.locator('input[type=file]').first().setInputFiles({ name: 'corrupt-banner.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') });
+    await page.getByText('Not allowed').first().waitFor();
+  } },
+  { name: 'check-results', open: async (page) => {
+    await signInAt(page, '/marketing/create/check', 'creator');
+    await page.getByRole('textbox', { name: /^Caption/ }).fill('Join our research study. Results guaranteed for adults.');
+    await page.locator('input[type=file]').first().setInputFiles({ name: 'guaranteed-results.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+    await page.getByText('Ready', { exact: true }).first().waitFor();
+    await page.getByRole('button', { name: 'Save and check' }).click();
+    await page.getByText('Suggested fix for SIM-FACTS-1').waitFor({ timeout: 15_000 });
+  } },
+  { name: 'check-versions-compare', open: async (page) => {
+    await signInAt(page, '/marketing/create/check', 'creator');
+    await page.getByRole('textbox', { name: /^Caption/ }).fill('Join our research study. Results guaranteed for adults.');
+    await page.getByRole('button', { name: 'Save and check' }).click();
+    await page.getByText('Suggested fix for SIM-FACTS-1').waitFor({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Accept as version 2' }).click();
+    await page.getByRole('button', { name: 'Compare version 1 with version 2' }).click();
+    await page.getByRole('dialog').waitFor();
+    await page.waitForTimeout(400); // let the dialog finish fading in before checking contrast
+  } },
+  // check-carousel (the carousel order card) returns once the backend has a carousel post format;
+  // a feed image post holds one file (uploadRules fileLimit).
+  { name: 'check-ai-fix-confirm', open: async (page) => {
+    await signInAt(page, '/marketing/create/check', 'creator');
+    await page.locator('input[type=file]').first().setInputFiles({ name: 'guaranteed-results.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+    await page.getByText('Ready', { exact: true }).first().waitFor();
+    await page.getByRole('button', { name: 'Save and check' }).click();
+    await page.getByRole('button', { name: 'Fix with AI (paid)' }).click({ timeout: 15_000 });
+    await page.getByRole('dialog').waitFor();
+    await page.waitForTimeout(400); // let the dialog finish fading in before checking contrast
+  } },
+  { name: 'check-ai-fix-result', open: async (page) => {
+    await signInAt(page, '/marketing/create/check', 'creator');
+    await page.locator('input[type=file]').first().setInputFiles({ name: 'guaranteed-results.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+    await page.getByText('Ready', { exact: true }).first().waitFor();
+    await page.getByRole('button', { name: 'Save and check' }).click();
+    await page.getByRole('button', { name: 'Fix with AI (paid)' }).click({ timeout: 15_000 });
+    await page.getByRole('checkbox', { name: 'I understand this makes 1 paid request' }).check();
+    await page.getByRole('button', { name: 'Make 1 paid request' }).click();
+    await page.getByRole('heading', { name: 'The AI fixed image' }).waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(400);
+  } },
   { name: 'create-closed-draft', open: (page) => signInAt(page, '/marketing/create/sim-cr-0002', 'creator-closed') },
   { name: 'create-preview', open: (page) => signInAt(page, '/marketing/create/sim-cr-0001/preview', 'creator') },
   { name: 'create-versions-compare', open: async (page) => {
     await signInAt(page, '/marketing/create/sim-cr-0001', 'creator');
+    await page.getByRole('button', { name: /^Versions\b/ }).click();
     await page.getByRole('button', { name: 'Compare version 3 with the text now' }).click();
     await page.getByRole('dialog').waitFor();
     await page.waitForTimeout(400); // let the dialog finish fading in before checking contrast
   } },
   { name: 'validation-start', open: (page) => signInAt(page, '/marketing/validation', 'creator') },
+  { name: 'validation-panel', open: async (page) => {
+    await signInAt(page, '/marketing/validation', 'creator');
+    await page.getByRole('row').filter({ hasText: 'Placeholder brief: a guaranteed result for everyone who joins.' }).click();
+    await page.getByRole('dialog', { name: 'Compliance check' }).getByRole('heading', { name: '1 finding' }).waitFor();
+    await page.waitForTimeout(400); // let the panel finish sliding in before checking contrast
+  } },
   { name: 'validation-pass', open: (page) => signInAt(page, '/marketing/validation/sim-cr-0001/sim-run-0003', 'creator') },
   { name: 'validation-fail', open: async (page) => {
     await signInAt(page, '/marketing/create/sim-cr-0001', 'creator');
@@ -54,23 +119,90 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await page.locator('li button', { hasText: 'NRC (simulation)' }).click();
     await settle(page);
   } }]),
+  // Demo 2 (NRC-12, NRC-49): pages opened from a post link, on the real contracts.
+  { name: 'post-review', open: (page) => signInAt(page, '/marketing/approvals/post/sim-cr-0001', 'reviewer') },
+  { name: 'publish-post', open: (page) => signInAt(page, '/marketing/publications/publish/sim-cr-0003', 'publisher') },
+  { name: 'publish-expired', open: (page) => signInAt(page, '/marketing/publications/publish/sim-cr-0005', 'admin') },
+  { name: 'publication-blocked', open: (page) => signInAt(page, '/marketing/publications/item/sim-pub-n-blocked', 'publisher') },
+  { name: 'publication-unknown', open: (page) => signInAt(page, '/marketing/publications/item/sim-pub-n-unknown', 'publisher') },
   { name: 'publications', open: (page) => signInAt(page, '/marketing/publications', 'publisher') },
-  // The schedule dialog is not reachable while publishing is in development.
-  ...(IN_DEVELOPMENT.publications ? [] : [{ name: 'publications-schedule', open: async (page: Page) => {
-    await signInAt(page, '/marketing/publications', 'publisher');
+  { name: 'publications-planner', open: (page) => signInAt(page, '/marketing/publications/planner', 'publisher') },
+  // The schedule dialog is on the publishing planner, not reachable while the planner is in development.
+  ...(IN_DEVELOPMENT.publishingPlanner ? [] : [{ name: 'publications-schedule', open: async (page: Page) => {
+    await signInAt(page, '/marketing/publications/planner', 'publisher');
     await page.getByRole('button', { name: 'Schedule a post' }).click();
     await page.getByRole('dialog').waitFor();
     await page.waitForTimeout(400);
   } }]),
-  { name: 'accounts', open: (page) => signInAt(page, '/marketing/integrations', 'publisher') },
-  { name: 'team', open: (page) => signInAt(page, '/marketing/team', 'admin') },
-  // Rule editing is in development for the demo (NRC-20, IN_DEVELOPMENT.ruleEditing): "New rule" opens the in-development dialog.
-  ...(IN_DEVELOPMENT.ruleEditing ? [{ name: 'rule-new-in-development', open: async (page: Page) => {
-    await signInAt(page, '/marketing/rules/manage', 'policy-admin');
-    await page.getByRole('button', { name: 'New rule' }).click();
-    await page.getByRole('heading', { name: 'In development: New rule' }).waitFor();
+  { name: 'accounts', open: (page) => signInAt(page, '/marketing/integrations', 'admin') },
+  { name: 'accounts-capabilities', open: async (page) => {
+    await signInAt(page, '/marketing/integrations', 'admin');
+    await page.getByRole('button', { name: /^What .* can publish$/ }).first().click();
+    await page.getByRole('dialog').getByText('Availability').waitFor();
     await page.waitForTimeout(400);
-  } }] : []),
+  } },
+  { name: 'accounts-pick', open: async (page) => {
+    await signInAt(page, '/marketing/integrations', 'admin');
+    await page.getByRole('button', { name: 'Connect a Page' }).click();
+    await signInAgain(page, 'admin');
+    await page.getByRole('dialog', { name: 'Choose the accounts to connect' }).waitFor();
+    await page.waitForTimeout(400);
+  } },
+  { name: 'publications-calendar', open: async (page) => {
+    await signInAt(page, '/marketing/publications/planner', 'publisher');
+    await page.getByRole('tab', { name: /Calendar/ }).click();
+    await page.getByRole('list', { name: /^Days of / }).waitFor();
+    await page.getByRole('complementary', { name: 'Chosen day' }).getByText(/posts? · times in each post's own zone$/).waitFor();
+  } },
+  { name: 'publications-calendar-week', open: async (page) => {
+    await signInAt(page, '/marketing/publications/planner', 'publisher');
+    await page.getByRole('tab', { name: /Calendar/ }).click();
+    await page.getByRole('radio', { name: 'Week' }).click();
+    await page.getByRole('group', { name: /^\w+day, \w{3} \d+$/ }).first().waitFor();
+  } },
+  { name: 'publications-multichannel', open: async (page) => {
+    await signInAt(page, '/marketing/publications/planner', 'publisher');
+    await page.getByRole('button', { name: 'Schedule a post' }).click();
+    const d = page.getByRole('dialog');
+    await d.getByRole('combobox', { name: /Approved version/ }).click();
+    await page.getByRole('option', { name: /sim-cr-0001 · version 3/ }).click();
+    await d.getByRole('combobox', { name: /Social set/ }).click();
+    await page.getByRole('option', { name: /Spanish/ }).click();
+    for (const n of [/^nrc_estudios_sim$/, /^NRC Estudios \(simulation\)$/, /Snapchat/]) await d.getByRole('checkbox', { name: n }).check();
+    await page.waitForTimeout(400);
+  } },
+  { name: 'team', open: (page) => signInAt(page, '/marketing/team', 'admin') },
+  { name: 'usage', open: (page) => signInAt(page, '/marketing/usage', 'admin') },
+  { name: 'rulebooks', open: (page) => signInAt(page, '/marketing/rules/rulebooks', 'policy-admin') },
+  { name: 'rulebook-draft', open: (page) => signInAt(page, '/marketing/rules/rulebooks/00000000-0000-4000-8000-00000000c004', 'policy-admin') },
+  { name: 'rulebook-add-rule', open: async (page) => {
+    await signInAt(page, '/marketing/rules/rulebooks/00000000-0000-4000-8000-00000000c004', 'policy-admin');
+    await page.getByRole('button', { name: 'Add a rule' }).click();
+    await page.getByRole('dialog').waitFor();
+  } },
+  { name: 'rulebook-retire-confirm', open: async (page) => {
+    await signInAt(page, '/marketing/rules/rulebooks/00000000-0000-4000-8000-00000000c002', 'policy-admin');
+    await page.getByLabel('Status actions', { exact: true }).getByRole('button', { name: 'Retire' }).click();
+    await page.getByRole('dialog').waitFor();
+  } },
+  { name: 'policy-files', open: (page) => signInAt(page, '/marketing/rules/sources', 'policy-admin') },
+  { name: 'policy-file', open: (page) => signInAt(page, '/marketing/rules/sources/00000000-0000-4000-8000-00000000d001', 'policy-admin') },
+  { name: 'dashboards-usage', open: (page) => signInAt(page, '/marketing/insights', 'admin') },
+  { name: 'dashboards-validation', open: async (page) => {
+    await signInAt(page, '/marketing/insights', 'admin');
+    await page.getByRole('tab', { name: 'Validation quality' }).click();
+    await page.getByText('Rules found most often').waitFor();
+  } },
+  { name: 'dashboards-social', open: async (page) => {
+    await signInAt(page, '/marketing/insights', 'admin');
+    await page.getByRole('tab', { name: 'Social performance' }).click();
+    await page.getByText('Impressions by account').waitFor();
+  } },
+  { name: 'usage-snapshot', open: async (page) => {
+    await signInAt(page, '/marketing/usage', 'reviewer');
+    await page.locator('li button', { hasText: 'Partner company (simulation)' }).click();
+    await page.getByText('This balance is not current').first().waitFor();
+  } },
   { name: 'rules-active-policy', open: (page) => signInAt(page, '/marketing/rules', 'creator') },
   { name: 'rules-setup-required', open: (page) => signInAt(page, '/marketing/rules', 'creator-no-studies') },
   { name: 'no-permission', open: (page) => signInAt(page, '/marketing/approvals', 'creator') },

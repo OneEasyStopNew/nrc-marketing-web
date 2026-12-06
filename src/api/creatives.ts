@@ -3,6 +3,7 @@ import { http, requestWithMeta } from './http';
 import { isApiError } from './errors';
 import * as S from './schemas.gen';
 import { ChannelOption, LanguageOption, type Channel, type Language, type PostFormatKind } from './session';
+import { InputKind, type ValidationInputKind } from './validations';
 
 /**
  * Creative briefs (drafts), per the backend's NRC-2 contract. Responses are
@@ -14,6 +15,8 @@ import { ChannelOption, LanguageOption, type Channel, type Language, type PostFo
 /** Backend limits, in characters (Unicode code points). */
 export const PROMPT_MAX = 4000;
 export const CAPTION_MAX = 2200;
+/** The words on the image: one short line (the Create post design). Dinesh's NRC-2 allows up to 300 characters. */
+export const IMAGE_TEXT_MAX = 60;
 
 /** Chosen when the draft is created; fixed afterwards. */
 export interface DraftSetup {
@@ -27,6 +30,8 @@ export interface BriefText {
   prompt: string;
   /** '' means no caption (sent as null). */
   caption: string;
+  /** The words drawn on the image; '' means no text on the image (Dinesh's NRC-2 image_text, null). */
+  imageText: string;
 }
 
 /**
@@ -35,13 +40,18 @@ export interface BriefText {
  * out of date. Whether the image may be generated comes from
  * GET /creatives/{id}/generation-eligibility, never from a local badge.
  */
-const CreativeSchema = S.CreativeRead.extend({ language: LanguageOption, channel: ChannelOption });
-const CreativeVersionSchema = S.CreativeVersionRead.extend({ language: LanguageOption, channel: ChannelOption });
+const RunSummarySchema = S.ValidationRunSummary.extend({ input_kind: InputKind });
+/** image_text: Dinesh's NRC-2 (pull requests #32 and #35, not merged); absent from today's API. */
+const ImageTextField = z.string().nullable().optional();
+const CreativeSchema = S.CreativeRead.extend({
+  language: LanguageOption, channel: ChannelOption, image_text: ImageTextField, validation_runs: z.array(RunSummarySchema).optional(),
+});
+const CreativeVersionSchema = S.CreativeVersionRead.extend({ language: LanguageOption, channel: ChannelOption, image_text: ImageTextField });
 const VersionPageSchema = S.CreativeVersionPage.extend({ items: z.array(CreativeVersionSchema) });
 export type CreativeVersion = z.infer<typeof CreativeVersionSchema>;
 export type Creative = z.infer<typeof CreativeSchema>;
-export type ValidationRunSummary = S.ValidationRunSummary;
-export type ValidationKind = S.ValidationInputKind;
+export type ValidationRunSummary = z.infer<typeof RunSummarySchema>;
+export type ValidationKind = ValidationInputKind;
 export type CreativeVersionPage = z.infer<typeof VersionPageSchema>;
 export type GenerationEligibility = S.GenerationEligibility;
 
@@ -76,14 +86,14 @@ export interface Versioned {
 }
 
 /** Field name → the fix, written for the user. */
-export type FieldErrors = Partial<Record<'prompt' | 'caption' | 'study_id' | 'language' | 'channel' | 'post_format', string>>;
+export type FieldErrors = Partial<Record<'prompt' | 'caption' | 'imageText' | 'study_id' | 'language' | 'channel' | 'post_format', string>>;
 
 const versioned = (r: { data: Creative; etag: string | null }): Versioned => ({
   creative: r.data,
   etag: r.etag ?? `"${r.data.version}"`,
 });
 
-export const textOf = (c: Creative): BriefText => ({ prompt: c.current_prompt, caption: c.caption ?? '' });
+export const textOf = (c: Creative): BriefText => ({ prompt: c.current_prompt, caption: c.caption ?? '', imageText: c.image_text ?? '' });
 
 /** A new key per intended save; the same key when retrying the same save. 8–128 of [A-Za-z0-9_-]. */
 export const newIdempotencyKey = (): string => `create_${crypto.randomUUID().replace(/-/g, '')}`;
@@ -96,7 +106,8 @@ export interface CreativesApi {
   create(body: DraftSetup & { study_id: string } & BriefText, idempotencyKey: string): Promise<Versioned>;
   versions(id: string, opts?: { cursor?: number; limit?: number; signal?: AbortSignal }): Promise<CreativeVersionPage>;
   versionText(creative: Creative, version: number, signal?: AbortSignal): Promise<BriefText | null>;
-  update(id: string, etag: string, text: BriefText): Promise<Versioned>;
+  /** `hadImageText`: the version being edited has words on the image, so clearing them must be sent. */
+  update(id: string, etag: string, text: BriefText, hadImageText?: boolean): Promise<Versioned>;
 }
 
 export const creativesApi: CreativesApi = {
@@ -116,6 +127,8 @@ export const creativesApi: CreativesApi = {
       body: {
         study_id: body.study_id, language: body.language, channel: body.channel, post_format: body.post_format,
         prompt: body.prompt, ...(body.caption.trim() ? { caption: body.caption } : {}),
+        // Sent only with words: today's API refuses fields it does not know.
+        ...(body.imageText.trim() ? { image_text: body.imageText } : {}),
       },
     })),
 
@@ -133,7 +146,7 @@ export const creativesApi: CreativesApi = {
     for (let page = 0; page < 10; page++) {
       const p = await creativesApi.versions(creative.id, { cursor, signal });
       const hit = p.items.find((v) => v.version === version);
-      if (hit) return { prompt: hit.current_prompt, caption: hit.caption ?? '' };
+      if (hit) return { prompt: hit.current_prompt, caption: hit.caption ?? '', imageText: hit.image_text ?? '' };
       if (p.next_cursor == null) return null;
       cursor = p.next_cursor;
     }
@@ -141,10 +154,14 @@ export const creativesApi: CreativesApi = {
   },
 
   /** Saves a new version; 412 VERSION_CONFLICT when `etag` is no longer current. */
-  update: async (id, etag, text) =>
+  update: async (id, etag, text, hadImageText = false) =>
     versioned(await requestWithMeta('PATCH', `/creatives/${encodeURIComponent(id)}`, CreativeSchema, {
       etag,
-      body: { current_prompt: text.prompt, caption: text.caption.trim() ? text.caption : null },
+      body: {
+        current_prompt: text.prompt, caption: text.caption.trim() ? text.caption : null,
+        // Only when there are words, or saved words to clear: today's API refuses fields it does not know.
+        ...(text.imageText.trim() ? { image_text: text.imageText } : hadImageText ? { image_text: null } : {}),
+      },
     })),
 };
 
@@ -159,8 +176,8 @@ export function fieldErrorsOf(e: unknown): FieldErrors {
   const out: FieldErrors = {};
   for (const f of raw as { loc?: unknown[]; msg?: string }[]) {
     const last = [...(f.loc ?? [])].reverse().find((x): x is string => typeof x === 'string');
-    const key = last === 'current_prompt' ? 'prompt' : last;
-    if (key && ['prompt', 'caption', 'study_id', 'language', 'channel', 'post_format'].includes(key)) {
+    const key = last === 'current_prompt' ? 'prompt' : last === 'image_text' ? 'imageText' : last;
+    if (key && ['prompt', 'caption', 'imageText', 'study_id', 'language', 'channel', 'post_format'].includes(key)) {
       out[key as keyof FieldErrors] ??= f.msg ?? 'Check this field.';
     }
   }
