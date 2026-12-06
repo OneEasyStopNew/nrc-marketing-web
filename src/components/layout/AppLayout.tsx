@@ -10,7 +10,7 @@ import {
   DropdownMenu, DropdownMenuDivider, DropdownMenuGroup, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem,
 } from '@astryxdesign/core/DropdownMenu';
 import { SIMULATION_BUILD } from '@/config/env';
-import { HOME_ITEM, NAV, titleFor } from '@/config/nav';
+import { HOME_ITEM, menuItems, titleFor } from '@/config/nav';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { useTheme } from '@/context/ThemeContext';
 import { iconComponent, selectedIcon } from '@/components/ui/Icon';
@@ -33,7 +33,7 @@ export const ROLE_LABELS: Record<MarketingContext['roles'][number], string> = {
  * capability too, and the API checks every request.
  */
 export function AppLayout({ children }: { children: ReactNode }): ReactElement {
-  const { signOut, switchTenant, chooseTenant, can, simulation } = useAuth();
+  const { signOut, switchTenant, chooseTenant, can, simulation, mode } = useAuth();
   const { me, context } = useSession();
   const { theme, resolved, setTheme } = useTheme();
   const { toast } = useToast();
@@ -41,7 +41,8 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
   const navigate = useNavigate();
   const lastPath = useRef(location.pathname);
   const pageTop = useRef<HTMLDivElement>(null);
-  const items = NAV.filter((i) => can(i.capability));
+  // Real builds leave out the sections with no backend yet; the simulation lists them all (config/nav.ts).
+  const items = menuItems(can, SIMULATION_BUILD && mode === 'simulation');
   const [year] = useState(() => new Date().getFullYear());
   const roles = context.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'No role';
 

@@ -181,6 +181,81 @@ export const AccountSelection = z.object({
 });
 export type AccountSelection = z.infer<typeof AccountSelection>;
 
+export const AdAccountBindRequest = z.object({
+  connection_id: z.string(),
+  ad_account_id: z.string(),
+});
+export type AdAccountBindRequest = z.infer<typeof AdAccountBindRequest>;
+
+/** What this app may do with the ad account now. Nothing here creates or spends. */
+export const AdAccountCapabilities = z.object({
+  read_ads: z.boolean(),
+  manage_ads: z.boolean(),
+  can_deliver: z.boolean(),
+  reasons: z.array(z.string()),
+});
+export type AdAccountCapabilities = z.infer<typeof AdAccountCapabilities>;
+
+/** What Meta says about an ad account. Money is in the currency's basic unit (cents for USD). */
+export const AdAccountFacts = z.object({
+  ad_account_id: z.string(),
+  name: z.string(),
+  currency: z.string(),
+  timezone_name: z.string(),
+  account_status: z.number().int(),
+  account_status_name: z.string(),
+  disable_reason: z.number().int(),
+  disable_reason_name: z.string(),
+  spend_cap: z.number().int().nullable(),
+  amount_spent: z.number().int(),
+  business_id: z.string().nullable(),
+  business_name: z.string().nullable(),
+});
+export type AdAccountFacts = z.infer<typeof AdAccountFacts>;
+
+export const SocialSetAdAccountRead = z.object({
+  ad_account_id: z.string(),
+  name: z.string(),
+  currency: z.string(),
+  timezone_name: z.string(),
+  account_status: z.number().int(),
+  account_status_name: z.string(),
+  disable_reason: z.number().int(),
+  disable_reason_name: z.string(),
+  spend_cap: z.number().int().nullable(),
+  amount_spent: z.number().int(),
+  business_id: z.string().nullable(),
+  business_name: z.string().nullable(),
+  id: z.string(),
+  social_set_id: z.string(),
+  state: AccountState,
+  state_reason: z.string().nullable(),
+  permissions: z.array(z.string()),
+  missing_permissions: z.array(z.string()),
+  connected_by: z.string(),
+  connected_at: z.iso.datetime({ offset: true }),
+  expires_at: z.iso.datetime({ offset: true }).nullable(),
+  last_checked_at: z.iso.datetime({ offset: true }).nullable(),
+  disconnected_at: z.iso.datetime({ offset: true }).nullable(),
+  capabilities: AdAccountCapabilities,
+});
+export type SocialSetAdAccountRead = z.infer<typeof SocialSetAdAccountRead>;
+
+export const RejectedAdRead = z.object({
+  ad_id: z.string(),
+  name: z.string(),
+  effective_status: z.string(),
+  reasons: z.array(z.string()),
+});
+export type RejectedAdRead = z.infer<typeof RejectedAdRead>;
+
+export const AdAccountHealthRead = z.object({
+  ad_account: SocialSetAdAccountRead,
+  checked: z.boolean(),
+  recent_rejections: z.array(RejectedAdRead),
+});
+export type AdAccountHealthRead = z.infer<typeof AdAccountHealthRead>;
+
 export const ValidationInputKind = z.enum(["brief", "text", "image"]);
 export type ValidationInputKind = z.infer<typeof ValidationInputKind>;
 
@@ -1164,6 +1239,17 @@ export const MediaPage = z.object({
 });
 export type MediaPage = z.infer<typeof MediaPage>;
 
+export const MetaAdsConnectionRead = z.object({
+  connection_id: z.string(),
+  status: ConnectStatus,
+  error_code: z.string().nullable(),
+  expires_at: z.iso.datetime({ offset: true }),
+  permissions: z.array(z.string()),
+  missing_permissions: z.array(z.string()),
+  ad_accounts: z.array(AdAccountFacts),
+});
+export type MetaAdsConnectionRead = z.infer<typeof MetaAdsConnectionRead>;
+
 export const MetaBindRequest = z.object({
   accounts: z.array(AccountSelection),
 });
@@ -2117,6 +2203,12 @@ export interface Schemas {
   AccountCapabilityRead: AccountCapabilityRead;
   AccountChannel: AccountChannel;
   AccountSelection: AccountSelection;
+  AdAccountBindRequest: AdAccountBindRequest;
+  AdAccountCapabilities: AdAccountCapabilities;
+  AdAccountFacts: AdAccountFacts;
+  SocialSetAdAccountRead: SocialSetAdAccountRead;
+  RejectedAdRead: RejectedAdRead;
+  AdAccountHealthRead: AdAccountHealthRead;
   ValidationInputKind: ValidationInputKind;
   RuleResultValue: RuleResultValue;
   Adjudication: Adjudication;
@@ -2237,6 +2329,7 @@ export interface Schemas {
   MediaAuthorizationInput: MediaAuthorizationInput;
   MediaItem: MediaItem;
   MediaPage: MediaPage;
+  MetaAdsConnectionRead: MetaAdsConnectionRead;
   MetaBindRequest: MetaBindRequest;
   MetaConnectStart: MetaConnectStart;
   MetaConnectStarted: MetaConnectStarted;

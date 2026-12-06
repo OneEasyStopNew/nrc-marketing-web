@@ -1,5 +1,6 @@
 import type { IconName } from '@/components/ui/Icon';
 import type { Capability } from '@/api/session';
+import { inDevelopmentNow, type InDevelopmentFeature } from './inDevelopment';
 
 export interface NavItem {
   name: string;
@@ -11,6 +12,11 @@ export interface NavItem {
   hint: string;
   /** Validation is the one regulatory item: violet icon. */
   regulatory?: boolean;
+  /**
+   * A section with no backend yet: real builds leave it out of the menu while this feature is in
+   * development (config/inDevelopment.ts). Its address still opens the in-development screen.
+   */
+  inDevelopment?: InDevelopmentFeature;
 }
 
 /**
@@ -26,10 +32,19 @@ export const NAV: NavItem[] = [
   { name: 'Publications', href: '/marketing/publications', icon: 'send', capability: 'publication:manage', hint: 'What was scheduled or published, and where' },
   { name: 'Ads', href: '/marketing/ads', icon: 'mega', capability: 'publication:manage', hint: 'Run approved Facebook posts as Meta ads, and see what they spend' },
   { name: 'Connected accounts', href: '/marketing/integrations', icon: 'globe', capability: 'publication:manage', hint: 'Social accounts Marketing may post to' },
-  { name: 'Dashboards', href: '/marketing/insights', icon: 'chart', capability: 'creative:read', hint: 'Usage and cost, validation quality and social performance' },
-  { name: 'Usage and balance', href: '/marketing/usage', icon: 'dollar', capability: 'creative:read', hint: 'What AI generation cost and what the balance can still make' },
-  { name: 'Team', href: '/marketing/team', icon: 'users', capability: 'membership:manage', hint: 'Who works in Marketing and their roles' },
+  { name: 'Dashboards', href: '/marketing/insights', icon: 'chart', capability: 'creative:read', hint: 'Usage and cost, validation quality and social performance', inDevelopment: 'analytics' },
+  { name: 'Usage and balance', href: '/marketing/usage', icon: 'dollar', capability: 'creative:read', hint: 'What AI generation cost and what the balance can still make', inDevelopment: 'usage' },
+  { name: 'Team', href: '/marketing/team', icon: 'users', capability: 'membership:manage', hint: 'Who works in Marketing and their roles', inDevelopment: 'team' },
 ];
+
+/**
+ * The side menu: what the person may open, without the sections that have no backend yet in a
+ * real build (the 7 Dec 2026 demo). The simulation lists every built section. Hiding is not
+ * authorization; every route checks the capability too.
+ */
+export function menuItems(can: (c: Capability) => boolean, simulation: boolean): NavItem[] {
+  return NAV.filter((i) => can(i.capability) && !(i.inDevelopment && inDevelopmentNow(i.inDevelopment, simulation)));
+}
 
 export const HOME_ITEM = { name: 'Home', href: '/marketing', icon: 'home' as IconName };
 

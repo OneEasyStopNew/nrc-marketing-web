@@ -2,7 +2,6 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
-import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Table, pixel, proportional, useTableSortable, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -22,7 +21,7 @@ import { sortParam, useUrlList, type SortEntry } from '@/lib/listState';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState } from '@/pages/shared/ui';
 import {
-  AdAccountBadge, CampaignStatusBadge, audienceText, budgetText, campaignHref, changeText, freshnessText,
+  CampaignStatusBadge, audienceText, budgetText, campaignHref, changeText, freshnessText,
 } from './parts';
 import { useAdAccount, useAdsMutation, useCampaigns, useSitePresets } from './useAds';
 
@@ -42,31 +41,35 @@ const isView = (v: string | undefined): v is View => VIEWS.some((x) => x.id === 
 const FILTER_KEYS = ['view', 'study', 'site', 'from', 'to'] as const;
 const DEFAULT_SORT: SortEntry<CampaignSort> = { sortKey: 'updated_at', direction: 'descending' };
 
-/** The ad account, the emergency stop and every campaign, paged on the server. */
+/**
+ * The emergency stop and every campaign, paged on the server (simulation until NRC-52). The ad
+ * account itself is the card above it (AdAccountCard, NRC-51 on API PR #55).
+ */
 export default function CampaignsPage(): ReactElement {
   const account = useAdAccount();
   return (
     <VStack gap={8}>
-      <QueryState query={account} what="the ad account">
-        {(a) => <AccountCard account={a} />}
+      <QueryState query={account} what="the emergency stop">
+        {(a) => <EmergencyStopCard account={a} />}
       </QueryState>
       <CampaignList />
     </VStack>
   );
 }
 
-/* ---------- Ad account and emergency stop (NRC-51, NRC-52) ---------- */
+/* ---------- Emergency stop (NRC-52) ---------- */
 
-function AccountCard({ account: a }: { account: AdAccount }) {
+function EmergencyStopCard({ account: a }: { account: AdAccount }) {
   const { can } = useAuth();
   const { toast } = useToast();
   const [stopping, setStopping] = useState(false);
   const lift = useAdsMutation(adsApi.liftEmergencyStop);
-  const money = (v: string | null) => (v != null ? fmtMoney(v, a.currency ?? 'USD') : 'Not set');
 
+  // Nothing to show or do until campaigns can run, unless a stop is on.
+  if (!a.emergency_stop && a.state !== 'CONNECTED') return <></>;
   return (
-    <Card data-tour="ads-account">
-      <CardHead title="Ad account" icon="mega" badge={<AdAccountBadge value={a.state} />} />
+    <Card data-tour="ads-emergency-stop" aria-label="Emergency stop">
+      <CardHead title="Emergency stop" icon="stop" />
       <CardBody>
         <VStack gap={4}>
           {a.emergency_stop && (
@@ -82,27 +85,6 @@ function AccountCard({ account: a }: { account: AdAccount }) {
               {' '}{a.emergency_stop.campaigns_paused} {a.emergency_stop.campaigns_paused === 1 ? 'campaign was' : 'campaigns were'} paused. Lifting the stop does not restart them.
             </Alert>
           )}
-          {a.state === 'NOT_CONNECTED' && (
-            <Alert tone="waiting" title="No ad account is connected">
-              An administrator connects NRC's Meta ad account under Connected accounts. Until then no post can run as an ad.
-            </Alert>
-          )}
-          {(a.state === 'PERMISSION_MISSING' || a.state === 'EXPIRED') && (
-            <Alert tone="blocked" title="Ads cannot run">
-              {a.state === 'EXPIRED' ? 'The connection to Meta expired.' : 'Meta did not grant the ads permissions.'} An administrator reconnects the ad account. Running campaigns keep their last status in Meta.
-            </Alert>
-          )}
-          {a.ad_account_id && (
-            <MetadataList aria-label="Ad account details">
-              <MetadataListItem label="Account">{a.name ?? a.ad_account_id}</MetadataListItem>
-              <MetadataListItem label="Account id">{a.ad_account_id}</MetadataListItem>
-              <MetadataListItem label="Meta status">{a.meta_status ?? 'Not reported'}{a.disable_reason ? ` · ${a.disable_reason}` : ''}</MetadataListItem>
-              <MetadataListItem label="Currency and time zone">{a.currency ?? '—'} · {a.timezone ?? '—'}</MetadataListItem>
-              <MetadataListItem label="Spent of account cap">{money(a.amount_spent)} of {money(a.spend_cap)}</MetadataListItem>
-              <MetadataListItem label="Permissions">{a.permissions.length ? a.permissions.join(', ') : 'None'}</MetadataListItem>
-              <MetadataListItem label="Checked">{fmtDateTime(a.checked_at)}</MetadataListItem>
-            </MetadataList>
-          )}
           {a.state === 'CONNECTED' && !a.emergency_stop && (
             <HStack gap={3} vAlign="center" wrap="wrap">
               <Button variant="danger-outline" size="sm" icon="stop" tip="Pauses every running campaign in this organisation at once. No second person is needed." onClick={() => setStopping(true)}>
@@ -110,20 +92,6 @@ function AccountCard({ account: a }: { account: AdAccount }) {
               </Button>
               <Text type="supporting" color="secondary">Pauses every campaign at once. Use it if something is wrong with an ad.</Text>
             </HStack>
-          )}
-          {a.recent_rejections.length > 0 && (
-            <VStack gap={2}>
-              <Text type="label">Recent rejections by Meta</Text>
-              {a.recent_rejections.map((r) => (
-                <HStack key={`${r.ad_name}-${r.at}`} gap={2} vAlign="start">
-                  <Icon name="x-circle" color="secondary" />
-                  <VStack gap={0.5}>
-                    {r.campaign_id ? <Link href={campaignHref(r.campaign_id)}>{r.ad_name}</Link> : <Text type="body">{r.ad_name}</Text>}
-                    <Text type="supporting" color="secondary" wordBreak="break-word">{r.reason} · {fmtDateTime(r.at)}</Text>
-                  </VStack>
-                </HStack>
-              ))}
-            </VStack>
           )}
         </VStack>
       </CardBody>

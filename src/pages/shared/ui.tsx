@@ -17,7 +17,7 @@ import { Modal } from '@/components/ui/Overlay';
 import { SIMULATION_BUILD } from '@/config/env';
 import { sessionStorageOrNull } from '@/lib/chunkReload';
 import { simToolsOn } from '@/lib/simTools';
-import { IN_DEVELOPMENT } from '@/config/inDevelopment';
+import { inDevelopmentNow, type InDevelopmentFeature } from '@/config/inDevelopment';
 import { useAuth } from '@/auth/AuthProvider';
 import { UI_LOCALE } from '@/lib/utils';
 
@@ -164,9 +164,8 @@ export function useSimTools(): boolean {
  * config/inDevelopment.ts; the simulation shows every built feature, so its
  * screens can be built and reviewed against dummy data before the API exists.
  */
-export function useInDevelopment(feature: keyof typeof IN_DEVELOPMENT): boolean {
-  const sim = useIsSimulation();
-  return IN_DEVELOPMENT[feature] && !sim;
+export function useInDevelopment(feature: InDevelopmentFeature): boolean {
+  return inDevelopmentNow(feature, useIsSimulation());
 }
 
 /** Simulation data must never pass for live evidence. Renders nothing in a real build. */

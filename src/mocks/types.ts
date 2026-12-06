@@ -229,6 +229,8 @@ export interface MockData {
   PUBLISH_SIM?: MockPublishSim;
   /** The simulated Meta connect flow (NRC-13). Missing = connect answers 501, like an API where Meta is not set up. */
   META_SIM?: MockMetaSim;
+  /** The simulated ads login and ad account of a social set (NRC-51, API PR #55). Missing = the ads connect answers 501. */
+  META_ADS_SIM?: MockMetaAdsSim;
 }
 
 /** What the simulated approval review needs that the drafts do not hold. Every value is visibly fake. */
@@ -307,6 +309,8 @@ export interface MockWorkspace {
   media_uploads?: MockMediaUpload[];
   /** Meta logins and what the connected-accounts list holds beyond a social account (NRC-13). Filled by the fake API; not seeded. */
   channel_meta?: MockChannelMeta;
+  /** The ad account of each social set, by set id (NRC-51). Filled by the fake API; not seeded. */
+  ad_accounts?: Record<string, Schemas['SocialSetAdAccountRead']>;
 }
 
 /** The simulated Meta connect flow: logins by id, and the fields of GET /channel-accounts that a SocialAccount lacks. */
@@ -328,6 +332,8 @@ export interface MockMetaConnection {
   start_key?: string;
   /** The key and request of the one bind this login allows, so a retry replays it. */
   bound?: { key: string; payload: string; account_ids: string[] };
+  /** 'ads' for an ads login (NRC-51): it binds an ad account, never a Page, and the other way round. */
+  purpose?: 'ads';
 }
 
 /** Fixed values for the simulated Meta connect flow (NRC-13). Every value is visibly fake. */
@@ -338,6 +344,18 @@ export interface MockMetaSim {
   failed_connection_id: string;
   /** What the capabilities view shows, per network. */
   capability_records: Record<'facebook' | 'instagram', Schemas['CapabilityRecord']>;
+}
+
+/** Fixed values for the simulated ads login and ad account (NRC-51, API PR #55). Every value is visibly fake. */
+export interface MockMetaAdsSim {
+  /** The ad accounts a simulated ads login offers. */
+  ad_accounts: Schemas['AdAccountFacts'][];
+  /** The ads permissions the simulated login grants. */
+  permissions: string[];
+  /** What the health check lists as ads Meta rejected. */
+  rejections: Schemas['RejectedAdRead'][];
+  /** An ads login that already failed (no_ad_accounts), so the failed outcome can be opened by address. */
+  failed_connection_id: string;
 }
 
 /** A picture upload as the fake API keeps it: the upload address is made fresh on each answer. */

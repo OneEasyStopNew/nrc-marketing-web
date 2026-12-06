@@ -92,12 +92,23 @@ export const IN_DEVELOPMENT = {
    */
   reviewQueue: true,
   /**
-   * Meta ads (NRC-55): run an approved, published Facebook post as an ad, the
-   * second-person approval, the emergency stop and spend per campaign. The
-   * endpoints are a frontend proposal (api/ads.ts) until NRC-51/52/53/54 exist.
-   * While true, real builds show the in-development screen; the simulation
-   * shows the screens with sample data, labelled as the next release. Set to
-   * false when the endpoints are live.
+   * Run as ad and campaigns (NRC-55): run an approved, published Facebook post as an ad, the
+   * second-person approval, the emergency stop and spend per campaign. The endpoints are a
+   * frontend proposal (api/ads.ts) until NRC-52/53/54 exist. While true, real builds label these
+   * "Available Dec 15" on the Ads page and never call /ads/*; the simulation shows the screens
+   * with sample data. The ad account itself (NRC-51, API PR #55, api/adAccounts.ts) is live and
+   * not behind this flag. Set to false when the campaign endpoints are live.
    */
-  ads: true,
+  adCampaigns: true,
 } as const;
+
+export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;
+
+/**
+ * Whether a feature is hidden as in development: real builds follow IN_DEVELOPMENT, the
+ * simulation shows every built feature. The hook useInDevelopment (pages/shared/ui) reads the
+ * simulation from the sign-in; the menu uses this directly.
+ */
+export function inDevelopmentNow(feature: InDevelopmentFeature, simulation: boolean): boolean {
+  return IN_DEVELOPMENT[feature] && !simulation;
+}
