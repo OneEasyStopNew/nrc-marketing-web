@@ -10,7 +10,7 @@ import {
 } from '@heroicons/react/24/outline';
 import {
   ChartBarIcon as ChartBarSolid, CheckIcon as CheckSolid, CurrencyDollarIcon as CurrencyDollarSolid, DocumentTextIcon as DocumentTextSolid,
-  GlobeAltIcon as GlobeAltSolid, HomeIcon as HomeSolid, PaperAirplaneIcon as PaperAirplaneSolid, PencilIcon as PencilSolid, PhotoIcon as PhotoSolid,
+  GlobeAltIcon as GlobeAltSolid, HomeIcon as HomeSolid, MegaphoneIcon as MegaphoneSolid, PaperAirplaneIcon as PaperAirplaneSolid, PencilIcon as PencilSolid, PhotoIcon as PhotoSolid,
   ShieldCheckIcon as ShieldCheckSolid, UsersIcon as UsersSolid,
 } from '@heroicons/react/24/solid';
 
@@ -38,7 +38,7 @@ export type IconName = keyof typeof ICONS;
 /** Filled versions of the menu icons: the item you are on shows filled, the others outline (Astryx SideNav guidance). */
 const FILLED: Partial<Record<IconName, IconType>> = {
   home: HomeSolid, edit: PencilSolid, shield: ShieldCheckSolid, img: PhotoSolid, doc: DocumentTextSolid, check: CheckSolid,
-  send: PaperAirplaneSolid, globe: GlobeAltSolid, chart: ChartBarSolid, dollar: CurrencyDollarSolid, users: UsersSolid,
+  send: PaperAirplaneSolid, mega: MegaphoneSolid, globe: GlobeAltSolid, chart: ChartBarSolid, dollar: CurrencyDollarSolid, users: UsersSolid,
 };
 export type IconColor = ComponentProps<typeof AxIcon>['color'];
 
