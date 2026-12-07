@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react';
+import { useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -6,7 +6,7 @@ import { VStack } from '@astryxdesign/core/Layout';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
 import { fieldMessagesOf, isApiError } from '@/api/errors';
-import { policyAdminApi, type PolicyBundleDetail, type PolicyRuleRecord } from '@/api/policyAdmin';
+import { newBundleKey, policyAdminApi, type PolicyBundleDetail, type PolicyRuleRecord } from '@/api/policyAdmin';
 import type { Schemas } from '@/api/schemas.gen';
 import { Button } from '@/components/ui/Button';
 import { Input, Textarea } from '@/components/ui/Form';
@@ -152,13 +152,15 @@ export function WordingForm({ bundle, rule, onClose }: { bundle: PolicyBundleDet
 export function NewDraftButton({ bundle, primary = false }: { bundle: PolicyBundleDetail; primary?: boolean }): ReactElement {
   const { toast } = useToast();
   const navigate = useNavigate();
-  const create = useRulebookChange(() => policyAdminApi.createBundle({
+  // One key per intended draft: a click after a failure retries with it, and a draft that was made clears it.
+  const key = useRef<string | null>(null);
+  const create = useRulebookChange((idempotencyKey: string) => policyAdminApi.createBundle({
     name: bundle.name, source_ref: bundle.source_ref, is_synthetic: bundle.is_synthetic, based_on_bundle_id: bundle.id,
-  }));
+  }, idempotencyKey));
   return (
     <Button variant={primary ? 'primary' : 'secondary'} icon={primary ? undefined : 'copy'} loading={create.isPending}
-      onClick={() => create.mutate([], {
-        onSuccess: (d) => { toast(`Version ${d.version} started as a draft`, 'done', `It starts as a copy of version ${bundle.version}.`); void navigate(rulebookHref(d.id)); },
+      onClick={() => create.mutate([key.current ??= newBundleKey()], {
+        onSuccess: (d) => { key.current = null; toast(`Version ${d.version} started as a draft`, 'done', `It starts as a copy of version ${bundle.version}.`); void navigate(rulebookHref(d.id)); },
         onError: (e) => toast('The draft could not be started', 'blocked', e.message),
       })}>
       {`New draft from version ${bundle.version}`}

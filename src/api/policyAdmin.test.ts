@@ -183,6 +183,14 @@ describe('policyAdminApi: what goes over the wire', () => {
     expect(calls[0]?.url).toBe('/policy-bundles?state=DRAFT&limit=20');
   });
 
+  it('starts a new draft with an idempotency key (the API refuses the create without one)', async () => {
+    configureHttp({ baseUrl: '', fetch: answer(201, detail()), tokens: null });
+    await policyAdminApi.createBundle(
+      { name: '[SYNTHETIC] Demo rulebook', source_ref: 'synthetic:bundle', is_synthetic: true, based_on_bundle_id: BUNDLE_ID }, 'bundle_key-1',
+    );
+    expect(calls[0]).toMatchObject({ method: 'POST', url: '/policy-bundles', headers: { 'Idempotency-Key': 'bundle_key-1' } });
+  });
+
   it('starts a policy file upload with an idempotency key', async () => {
     const upload = {
       upload_id: 'u1', purpose: 'policy_source', status: 'PENDING_UPLOAD', reason: null, name: 'synthetic.pdf',
