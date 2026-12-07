@@ -76,13 +76,12 @@ export const IN_DEVELOPMENT = {
   oneClickValidation: false,
   /**
    * The words on the image saved with each version and checked with the brief
-   * and caption (Create post design, 2 Dec 2026). Saving them is in API main
-   * (Dinesh's NRC-2 image_text, #32 and #35), but checking them is not: main's
-   * ValidationInputKind is only brief, text and image (checked 4 Dec 2026). While
-   * true, real builds show neither; the simulation does. Set to false when the
-   * text sets check image_text.
+   * and caption (Create post design, 2 Dec 2026). Saving them is Dinesh's NRC-2
+   * (#32, #35); checking them is Firoz's NRC-7 (API #56) and generating with them
+   * NRC-10 (API #59). Live with NRC-60 (7 Dec 2026): ship together with an API
+   * that has #56 and #59.
    */
-  imageTextValidation: true,
+  imageTextValidation: false,
   /**
    * A draft goes into the reviewer queue by itself once every check of its current version
    * passed (NRC-12's next action REVIEW, NRC-23's reviewer queue), and the draft shows where

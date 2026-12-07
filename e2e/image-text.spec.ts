@@ -5,8 +5,8 @@ import { lightTheme, seen, signInAt } from './helpers';
  * The words on the image (the Create post design, 2 Dec 2026), in simulation:
  * asked in "Write the post", saved with the version, checked by the same one
  * Validate as the brief and caption, and shown on the results page like them.
- * Saving and checking them are frontend proposals until Dinesh's NRC-2 and
- * Firoz's text sets support them (config/inDevelopment.ts, imageTextValidation).
+ * The API checks them since #56 (NRC-7) and generates with them since #59
+ * (NRC-10); real builds show them from NRC-60 (config/inDevelopment.ts).
  */
 
 let pageErrors: string[] = [];
