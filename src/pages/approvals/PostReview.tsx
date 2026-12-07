@@ -42,7 +42,7 @@ export default function PostReview(): ReactElement {
 const DECISION_WORD: Record<S.ApprovalDecision, [string, 'done' | 'blocked']> = {
   APPROVE: ['Approved', 'done'], REJECT: ['Rejected', 'blocked'], REQUEST_CHANGES: ['Changes requested', 'blocked'],
 };
-const KIND_WORD = { brief: 'Brief', text: 'Caption', image: 'Image' } as const;
+const KIND_WORD = { brief: 'Brief', text: 'Caption', image_text: 'Text on the image', image: 'Image' } as const;
 const accountLabel = (a: ChannelAccountRead): string =>
   `${a.channel === 'facebook' ? 'Facebook' : 'Instagram'} · ${a.name}${a.state === 'CONNECTED' ? '' : ` · ${accountWord(a.state)}`}`;
 

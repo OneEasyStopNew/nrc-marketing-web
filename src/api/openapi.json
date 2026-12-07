@@ -22178,7 +22178,8 @@
         "enum": [
           "brief",
           "text",
-          "image"
+          "image",
+          "image_text"
         ],
         "title": "ValidationInputKind"
       },
