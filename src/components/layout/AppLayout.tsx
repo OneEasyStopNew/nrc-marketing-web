@@ -27,6 +27,13 @@ export const ROLE_LABELS: Record<MarketingContext['roles'][number], string> = {
 };
 
 /**
+ * Open side menu width: the longest label ("Connected accounts", bold when selected) plus the
+ * 16px the icons have on their left, so there is no empty band on the right (7 Dec 2026).
+ * Astryx's default is 260px. Checked by e2e/side-nav.spec.ts.
+ */
+const MENU_WIDTH = 192;
+
+/**
  * Signed-in frame on Astryx AppShell: top bar (product, organisation switcher,
  * account menu), a side navigation listing only what the server granted, and
  * the page. Menu visibility is usability only; every route checks the
@@ -136,7 +143,7 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
           />
         )}
         sideNav={(
-          <SideNav collapsible={{ hasButton: true, buttonLabel: 'Collapse sidebar' }} aria-label="Main">
+          <SideNav collapsible={{ hasButton: true, buttonLabel: 'Collapse sidebar' }} resizable={{ defaultWidth: MENU_WIDTH, minWidth: MENU_WIDTH, maxWidth: 260 }} aria-label="Main">
             <SideNavSection title="Overview" isHeaderHidden>
               <SideNavItem label={HOME_ITEM.name} icon={iconComponent(HOME_ITEM.icon)} selectedIcon={selectedIcon(HOME_ITEM.icon)} href={HOME_ITEM.href} isSelected={isActive(HOME_ITEM.href)} />
             </SideNavSection>

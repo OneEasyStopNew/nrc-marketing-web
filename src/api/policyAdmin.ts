@@ -178,14 +178,17 @@ async function allPages<T>(
   return { items, next_cursor: null };
 }
 
+/** A new key for one "New draft" click; a retry of that click resends the same key, so it never makes two drafts. */
+export const newBundleKey = (): string => `bundle_${crypto.randomUUID().replace(/-/g, '')}`;
+
 export const policyAdminApi = {
   /* ---------- Rulebooks (bundles) ---------- */
   bundles: (q: { state?: BundleState; before_version?: number; limit?: number } = {}, signal?: AbortSignal): Promise<PolicyBundlePage> =>
     http.get('/policy-bundles', S.PolicyBundlePage, { query: q, signal }),
   bundle: (id: string, signal?: AbortSignal): Promise<PolicyBundleDetail> =>
     http.get(bundlePath(id), S.PolicyBundleDetail, { signal }),
-  createBundle: (body: S.BundleCreate): Promise<PolicyBundleDetail> =>
-    http.post('/policy-bundles', S.PolicyBundleDetail, body),
+  createBundle: (body: S.BundleCreate, idempotencyKey: string): Promise<PolicyBundleDetail> =>
+    http.post('/policy-bundles', S.PolicyBundleDetail, body, { idempotencyKey }),
   ruleRecords: (id: string, includeProposals = true, signal?: AbortSignal): Promise<S.PolicyRuleList> =>
     allPages(`${bundlePath(id)}/rule-records`, S.PolicyRuleList, { include_proposals: includeProposals }, signal),
   nodes: (id: string, signal?: AbortSignal): Promise<S.PolicyNodeList> =>

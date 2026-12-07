@@ -785,6 +785,10 @@ const ROUTES: Record<string, Handler> = {
   'POST /policy-bundles': (req) => {
     const denied = needCap(req, 'policy:manage');
     if (denied) return denied;
+    // The API requires the key here (a 422 on staging, 7 Dec 2026, when the web left it out).
+    if (!req.idempotencyKey || !/^[A-Za-z0-9_-]{8,128}$/.test(req.idempotencyKey)) {
+      return fieldsProblem([{ loc: ['header', 'Idempotency-Key'], msg: 'Field required', type: 'missing' }]);
+    }
     const body = (req.body ?? {}) as { name?: string; source_ref?: string; is_synthetic?: boolean; based_on_bundle_id?: string | null };
     if (!body.name?.trim() || !body.source_ref?.trim()) return fieldsProblem([{ loc: ['body', 'name'], msg: 'Give the rulebook a name.', type: 'value_error' }]);
     const all = policyBundlesOf(req);
