@@ -27,6 +27,12 @@ export const EMPTY_CHOICE: ModelChoiceValue = { text: false, model: '', imageTex
  */
 export const modelsFor = (text: boolean, models: GenerationModel[]): GenerationModel[] => models.filter((m) => m.text_in_image === text);
 
+/**
+ * Characters left for the brief with this model. max_brief_chars is the brief's own room: the
+ * words on the image are kept room inside the style template (API #59), so they are not taken off.
+ */
+export const briefCharsLeft = (model: GenerationModel, brief: string): number => model.max_brief_chars - charCount(brief);
+
 /** The model the choice stands for: the one picked for this answer, else that list's default, else its first. */
 export function chosenModel(v: ModelChoiceValue, models: GenerationModel[]): GenerationModel | undefined {
   const list = modelsFor(v.text, models);
@@ -89,7 +95,7 @@ export function ModelChoice({ value, onChange, brief, problem, disabled, action,
   // Phones stack the controls; wider screens keep one row and shorten a long model name instead.
   const narrow = useMediaQuery('(max-width: 640px)');
   const chosenNow = q.data ? chosenModel(value, q.data) : undefined;
-  const leftNow = chosenNow ? chosenNow.max_brief_chars - charCount(brief) - (value.text ? charCount(value.imageText) : 0) : null;
+  const leftNow = chosenNow ? briefCharsLeft(chosenNow, brief) : null;
   useEffect(() => { onCharsLeft?.(leftNow); }, [leftNow, onCharsLeft]);
   useEffect(() => () => onCharsLeft?.(null), [onCharsLeft]);
   if (q.isPending) return <SkeletonRows rows={2} />;

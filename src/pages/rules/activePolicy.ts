@@ -48,7 +48,7 @@ export const NO_FILTER: PolicyFilter = { severity: 'any', mandatory: 'any', sear
 export const isSeverityFilter = (v: unknown): v is SeverityFilter => SEVERITY_FILTERS.some((s) => s === v);
 export const isMandatoryFilter = (v: unknown): v is MandatoryFilter => MANDATORY_FILTERS.some((m) => m === v);
 
-export const INPUT_LABEL: Record<ValidationInputKind, string> = { brief: 'Brief', text: 'Caption and text', image: 'Image' };
+export const INPUT_LABEL: Record<ValidationInputKind, string> = { brief: 'Brief', text: 'Caption and text', image_text: 'Text on the image', image: 'Image' };
 
 /**
  * Label for a value from the server, or the value as sent when the table has no own entry.

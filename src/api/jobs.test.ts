@@ -131,6 +131,10 @@ describe('failureText', () => {
     expect(failureText('SOMETHING_ELSE', 'The provider timed out.')).toBe('The provider timed out.');
     expect(failureText(null, null)).toMatch(/reported a failure/);
   });
+
+  it('says nothing was charged when the style template was missing (API #59)', () => {
+    expect(failureText('PROMPT_TEMPLATE_UNAVAILABLE', 'raw')).toMatch(/not charged/);
+  });
 });
 
 describe('newJobKey and jobKeys', () => {

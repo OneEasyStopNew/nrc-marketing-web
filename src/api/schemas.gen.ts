@@ -3,7 +3,7 @@
 import { z } from 'zod';
 
 /** What an entry in social_access_events records. Values are part of the API. */
-export const AccessEventAction = z.enum(["SET_CREATED", "SET_UPDATED", "ACCOUNT_ADDED", "ACCOUNT_MOVED", "ACCOUNT_REMOVED", "GROUP_CREATED", "GROUP_UPDATED", "MEMBER_ADDED", "MEMBER_REMOVED", "GRANT_SET", "GRANT_REMOVED", "ACCOUNT_CONNECTED", "ACCOUNT_RECONNECTED", "ACCOUNT_STATE_CHANGED", "ACCOUNT_DISCONNECTED", "DISPATCH_ALLOWED", "DISPATCH_BLOCKED"]);
+export const AccessEventAction = z.enum(["SET_CREATED", "SET_UPDATED", "ACCOUNT_ADDED", "ACCOUNT_MOVED", "ACCOUNT_REMOVED", "GROUP_CREATED", "GROUP_UPDATED", "MEMBER_ADDED", "MEMBER_REMOVED", "GRANT_SET", "GRANT_REMOVED", "ACCOUNT_CONNECTED", "ACCOUNT_RECONNECTED", "ACCOUNT_STATE_CHANGED", "ACCOUNT_DISCONNECTED", "AD_ACCOUNT_BOUND", "AD_ACCOUNT_UNBOUND", "AD_ACCOUNT_STATE_CHANGED", "DISPATCH_ALLOWED", "DISPATCH_BLOCKED"]);
 export type AccessEventAction = z.infer<typeof AccessEventAction>;
 
 export const AccessEventRead = z.object({
@@ -256,7 +256,7 @@ export const AdAccountHealthRead = z.object({
 });
 export type AdAccountHealthRead = z.infer<typeof AdAccountHealthRead>;
 
-export const ValidationInputKind = z.enum(["brief", "text", "image"]);
+export const ValidationInputKind = z.enum(["brief", "text", "image", "image_text"]);
 export type ValidationInputKind = z.infer<typeof ValidationInputKind>;
 
 export const RuleResultValue = z.enum(["PASS", "FAIL", "NOT_APPLICABLE", "UNABLE_TO_ASSESS", "NEEDS_REVIEW"]);

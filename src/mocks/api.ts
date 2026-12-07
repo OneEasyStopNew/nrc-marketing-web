@@ -435,8 +435,8 @@ const ROUTES: Record<string, Handler> = {
         problem(422, 'GENERATION_REQUEST_INVALID', 'The generation request is not valid for this model.', false, { reason, ...extra });
       if (!model) return invalid('MODEL_NOT_ENABLED');
       if (model.text_in_image && !c.image_text?.trim()) return invalid('IMAGE_TEXT_REQUIRED');
-      const used = codePoints(c.current_prompt) + (model.text_in_image ? codePoints(c.image_text ?? '') : 0);
-      if (used > model.max_brief_chars) return invalid('BRIEF_TOO_LONG', { max_brief_chars: model.max_brief_chars });
+      // API #59: the brief alone is checked against its room; the image text has room kept in the style template.
+      if (codePoints(c.current_prompt) > model.max_brief_chars) return invalid('BRIEF_TOO_LONG', { max_brief_chars: model.max_brief_chars });
     }
     const format = req.data.POST_FORMATS.find((f) => f.channel === c.channel && f.post_format === c.post_format);
     // A UUID like the API's: the web app refuses any other job id in a path (NRC-21).

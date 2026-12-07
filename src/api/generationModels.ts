@@ -34,6 +34,12 @@ export function requestProblemOf(e: unknown): RequestProblem | null {
       return { field: 'model', message: 'This model is not enabled for your organisation. Choose another.' };
     case 'IMAGE_TEXT_REQUIRED':
       return { field: 'image_text', message: 'Write the text the image should show.' };
+    // API #59: the chosen model, or the style template switch, cannot render the draft's words.
+    case 'IMAGE_TEXT_NOT_SUPPORTED':
+      return { field: 'image_text', message: 'This model cannot put this text in the image. Choose a model for images with text, or remove the text.' };
+    // API #59: a line the model cannot show as typed (such as one with a quote mark), or words that no longer fit next to the brief.
+    case 'IMAGE_TEXT_INVALID':
+      return { field: 'image_text', message: 'This text cannot be shown exactly as written. Remove quote marks or shorten it, validate it again, then generate.' };
     case 'BRIEF_TOO_LONG':
       return { field: 'brief', message: `The brief is too long for this model${d.max_brief_chars ? ` (${d.max_brief_chars} characters at most)` : ''}. Shorten it, validate it again, then generate.` };
     default:

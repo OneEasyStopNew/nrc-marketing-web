@@ -213,6 +213,9 @@ export function failureText(code: string | null | undefined, message: string | n
       return 'Image generation is not set up for this organisation. Ask an administrator.';
     case 'PROVIDER_OUTPUT_INVALID':
       return 'The image that came back could not be used. Try again.';
+    // API #59: the style template for the model could not be loaded, so nothing reached the image service.
+    case 'PROMPT_TEMPLATE_UNAVAILABLE':
+      return 'The image style template could not be loaded, so nothing was sent and you were not charged. Try again, or ask an administrator if it keeps happening.';
     default:
       return message ?? 'The image service reported a failure. Try again, or ask an administrator if it keeps happening.';
   }

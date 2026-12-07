@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GenerationModel } from '@/api/generationModels';
-import { EMPTY_CHOICE, choiceToRequest, chosenModel, modelLabel, modelsFor } from './ModelChoice';
+import { EMPTY_CHOICE, briefCharsLeft, choiceToRequest, chosenModel, modelLabel, modelsFor } from './ModelChoice';
 
 const model = (patch: Partial<GenerationModel>): GenerationModel => ({
   model: 'm', label: 'M', is_default: false, text_in_image: false, aspect_ratios: ['1:1'], max_brief_chars: 1000,
@@ -11,6 +11,14 @@ const SOUL = model({ model: 'soul-2', label: 'Soul 2', is_default: true });
 const STUDIO = model({ model: 'studio', label: 'Marketing Studio' });
 const IDEOGRAM = model({ model: 'ideogram', label: 'Ideogram', text_in_image: true });
 const SECOND_WORDS = model({ model: 'words-2', label: 'Words 2', text_in_image: true });
+
+describe('room left for the brief', () => {
+  it('counts the brief alone: the image text has its own room in the template (API #59, Ideogram 1,148)', () => {
+    const ideogram = model({ model: 'ideogram', text_in_image: true, max_brief_chars: 1148 });
+    expect(briefCharsLeft(ideogram, 'a'.repeat(1100))).toBe(48);
+    expect(briefCharsLeft(ideogram, 'a'.repeat(1149))).toBe(-1);
+  });
+});
 
 describe('image model choice', () => {
   it('offers every model the backend lists for the answer, however many there are', () => {

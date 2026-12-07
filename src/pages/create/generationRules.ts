@@ -90,14 +90,24 @@ function reasonOf(details: unknown): string | undefined {
   return typeof reason === 'string' ? reason : undefined;
 }
 
+/** details.input_kind when the error body carries one as text; server data, so nothing is assumed. */
+function inputKindOf(details: unknown): string | undefined {
+  if (typeof details !== 'object' || details === null) return undefined;
+  const kind: unknown = Object.getOwnPropertyDescriptor(details, 'input_kind')?.value;
+  return typeof kind === 'string' ? kind : undefined;
+}
+
 /** Maps a refused or failed start (the codes POST /creative-jobs returns) to what the user can do about it. */
 export function startProblem(e: ApiError): StartProblem {
   switch (e.code) {
     // The creatives API answers GENERATION_NOT_ELIGIBLE, the generation service
     // VALIDATION_NOT_PASSED; both mean "this version may not be generated", and the server's message says why.
     case 'GENERATION_NOT_ELIGIBLE':
-    case 'VALIDATION_NOT_PASSED':
-      return { sameCommand: false, recheckEligibility: true, title: 'This version cannot be generated yet', detail: e.message };
+    case 'VALIDATION_NOT_PASSED': {
+      // API #59: details.input_kind is "image_text" when the words on the image are what has not passed; absent for the brief.
+      const imageText = e.code === 'VALIDATION_NOT_PASSED' && inputKindOf(e.details) === 'image_text';
+      return { sameCommand: false, recheckEligibility: true, title: imageText ? 'The text on the image has not passed its check' : 'This version cannot be generated yet', detail: e.message };
+    }
     case 'VERSION_CONFLICT':
       return {
         sameCommand: false,

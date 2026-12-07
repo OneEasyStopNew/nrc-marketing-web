@@ -40,6 +40,13 @@ describe('startProblem', () => {
     expect(startProblem(err(409, 'GENERATION_NOT_ELIGIBLE')).detail).toBe('Server says why.');
   });
 
+  it('names the text on the image when that is what has not passed (API #59, details.input_kind)', () => {
+    const p = startProblem(err(409, 'VALIDATION_NOT_PASSED', { validation_run_id: 'run-1', status: 'FAIL', input_kind: 'image_text' }));
+    expect(p).toMatchObject({ sameCommand: false, recheckEligibility: true, title: 'The text on the image has not passed its check', detail: 'Server says why.' });
+    // Without input_kind it is the brief, as before.
+    expect(startProblem(err(409, 'VALIDATION_NOT_PASSED', { validation_run_id: 'run-1', status: 'FAIL' })).title).toBe('This version cannot be generated yet');
+  });
+
   it('tells the active-job limit apart from the daily allowance', () => {
     expect(startProblem(err(429, 'GENERATION_LIMIT_REACHED', { reason: 'ACTIVE_JOB_LIMIT' }, true))).toMatchObject({
       sameCommand: true,

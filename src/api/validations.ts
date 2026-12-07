@@ -21,11 +21,10 @@ const FindingWithFix = S.Finding.extend({
 });
 
 /**
- * The parts a run can check. `image_text`, the words drawn on the image, is a
- * frontend proposal: Dinesh's NRC-2 saves them on the version, but no backend
- * branch checks them yet (config/inDevelopment.ts, imageTextValidation).
+ * The parts a run can check. `image_text`, the words drawn on the image, is in
+ * the contract since API #56 (NRC-7): it is checked with the brief and caption.
  */
-export const InputKind = z.enum([...S.ValidationInputKind.options, 'image_text']);
+export const InputKind = S.ValidationInputKind;
 const RunWithFixes = S.ValidationRunRead.extend({ input_kind: InputKind, findings: z.array(FindingWithFix) });
 
 export type ValidationRun = z.infer<typeof RunWithFixes>;
