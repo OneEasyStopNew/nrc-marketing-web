@@ -29,6 +29,17 @@ describe('safeReturnTo', () => {
       expect(safeReturnTo(`/marketing/create?meta_connection=${CID}&meta_connect=select_accounts`)).toBe('/marketing/create');
       expect(safeReturnTo('/accounts')).toBe(HOME_PATH);
     });
+
+    it('keeps the outcome of the ads login on the Ads page of the social set it was started for (NRC-51)', () => {
+      const set = '0e4c2a18-7d6b-4f3e-9a8c-5b1d2e3f4a6b';
+      expect(safeReturnTo(`/marketing/ads/sets/${set}?meta_connection=${CID}&meta_connect=select_accounts&token=x`))
+        .toBe(`/marketing/ads/sets/${set}?meta_connection=${CID}&meta_connect=select_accounts`);
+      expect(safeReturnTo(`/marketing/ads/sets/${set}?meta_connect=failed&reason=invalid_state`)).toBe(`/marketing/ads/sets/${set}?meta_connect=failed&reason=invalid_state`);
+      // Only the set page itself: not the list, a campaign, or a set id with odd characters.
+      expect(safeReturnTo(`/marketing/ads?meta_connection=${CID}&meta_connect=select_accounts`)).toBe('/marketing/ads');
+      expect(safeReturnTo(`/marketing/ads/campaigns/x?meta_connection=${CID}&meta_connect=select_accounts`)).toBe('/marketing/ads/campaigns/x');
+      expect(safeReturnTo(`/marketing/ads/sets/a.b?meta_connection=${CID}&meta_connect=select_accounts`)).toBe('/marketing/ads/sets/a.b');
+    });
   });
 
   it.each([

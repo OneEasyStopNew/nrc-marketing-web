@@ -187,6 +187,14 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   } },
   { name: 'policy-files', open: (page) => signInAt(page, '/marketing/rules/sources', 'policy-admin') },
   { name: 'policy-file', open: (page) => signInAt(page, '/marketing/rules/sources/00000000-0000-4000-8000-00000000d001', 'policy-admin') },
+  { name: 'ads', open: (page) => signInAt(page, '/marketing/ads', 'admin') },
+  { name: 'ads-choose-ad-account', open: async (page) => {
+    await signInAt(page, '/marketing/ads', 'admin');
+    await page.getByLabel('Ad account', { exact: true }).getByRole('button', { name: 'Connect ad account' }).click();
+    await signInAgain(page, 'admin');
+    await page.getByRole('dialog', { name: 'Choose the ad account' }).waitFor();
+    await page.waitForTimeout(400); // let the dialog finish fading in before checking contrast
+  } },
   { name: 'dashboards-usage', open: (page) => signInAt(page, '/marketing/insights', 'admin') },
   { name: 'dashboards-validation', open: async (page) => {
     await signInAt(page, '/marketing/insights', 'admin');

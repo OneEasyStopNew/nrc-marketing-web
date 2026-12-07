@@ -15,6 +15,7 @@ import { listQueryProblem, searchList, within } from './listSearch';
 import { searchDraftRows } from './draftSearch';
 import { ADS_ROUTES } from './ads';
 import { META_ROUTES, channelAccountsOf } from './metaAccounts';
+import { META_ADS_ROUTES } from './metaAdAccounts';
 import type { ApprovalManifestRead, ApprovalRead, ChannelAccountRead } from '@/api/approvals';
 import type { PublicationRead } from '@/api/publications';
 import { zonedToUtc } from './publishing';
@@ -54,6 +55,8 @@ const ROUTES: Record<string, Handler> = {
   ...ADS_ROUTES,
   /* Connected Facebook Pages and Instagram accounts and the Meta connect flow (NRC-13): see mocks/metaAccounts.ts. */
   ...META_ROUTES,
+  /* The ads login and the ad account of a social set (NRC-51, API PR #55): see mocks/metaAdAccounts.ts. */
+  ...META_ADS_ROUTES,
   'GET /me': ({ data, user }) => {
     const me: MeWire = {
       sub: user.user_id,
@@ -1173,7 +1176,17 @@ const ROUTES: Record<string, Handler> = {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
     // The count is what the set holds now, so it moves when accounts are connected or removed.
-    return json(200, (ws(req).social_sets ?? []).map((s) => ({ ...s, account_count: ws(req).accounts.filter((a) => a.social_set_id === s.social_set_id).length })));
+    const sets = (ws(req).social_sets ?? []).map((s) => ({ ...s, account_count: ws(req).accounts.filter((a) => a.social_set_id === s.social_set_id).length }));
+    // The real contract (SocialSetPage, API main) always asks for a page size; the older proposed screens read a plain list.
+    if (req.query.has('limit')) {
+      const limit = Math.max(1, Math.min(100, Number(req.query.get('limit')) || 50));
+      const fake = new Date(0).toISOString();
+      const items = sets.slice(0, limit).map((s) => ({
+        id: s.social_set_id, name: s.name, description: s.region, account_count: s.account_count, permission: null, created_by: 'sim-admin', created_at: fake, updated_at: fake,
+      }));
+      return json(200, { items, next_cursor: sets.length > limit ? `sim-set-cursor-${limit}` : null });
+    }
+    return json(200, sets);
   },
 
   'GET /publications': (req) => {

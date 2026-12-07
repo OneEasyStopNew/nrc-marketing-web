@@ -106,14 +106,17 @@ test('the calendar month holds the posts in its days; a scheduled post is dragge
   for (const word of ['Scheduled', 'Published', 'Needs attention', 'Failed']) {
     await expect(page.getByLabel('Status colours').getByText(word, { exact: true })).toBeVisible();
   }
-  // A scheduled post later this month, dragged one day on.
-  // The third scheduled post: in the first weeks, so the next day is in view on every screen.
-  const chip = month.getByRole('button', { name: /, Scheduled$/ }).nth(2);
-  await expect(chip).toBeVisible({ timeout: 15_000 });
-  const cell = chip.locator('xpath=ancestor::*[@role="listitem"][1]');
-  const index = await cell.evaluate((el) => [...(el.parentElement?.children ?? [])].indexOf(el));
-  const target = month.getByRole('listitem').nth(index < 34 ? index + 1 : index - 1);
-  await chip.dragTo(target);
+  // A scheduled post after today, dragged one day on. The calendar refuses a day before today and a
+  // time already gone today, so a post from before today would make this test depend on the date.
+  await expect(month.getByRole('button', { name: /, Scheduled$/ }).first()).toBeVisible({ timeout: 15_000 });
+  const days = month.getByRole('listitem');
+  const index = await days.evaluateAll((els) => {
+    const today = els.findIndex((el) => el.hasAttribute('data-today'));
+    return els.findIndex((el, i) => i > today && i < els.length - 1 && !!el.querySelector('[aria-label$=", Scheduled"]'));
+  });
+  expect(index, 'a scheduled post after today, with a day after it, in this month').toBeGreaterThan(0);
+  const chip = days.nth(index).getByRole('button', { name: /, Scheduled$/ }).first();
+  await chip.dragTo(days.nth(index + 1));
   await expect(seen(page, /^Moved to /)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
 });

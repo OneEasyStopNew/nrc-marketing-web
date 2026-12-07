@@ -204,7 +204,7 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
   const cancellable = manage && (pub.state === 'SCHEDULED' || pub.state === 'QUEUED');
   const manual = pub.channels.filter((c) => c.state === 'MANUAL');
   // Meta ads (NRC-55): a post live on a Facebook Page can run as an ad. The ads page checks approval and the rules.
-  const adsInDev = useInDevelopment('ads');
+  const adsInDev = useInDevelopment('adCampaigns');
   const canRunAsAd = manage && !adsInDev && pub.channels.some((c) => c.channel === 'facebook' && c.state === 'PUBLISHED');
 
   /** The hand-off for accounts with no publishing API: the exact caption and what to post where. */

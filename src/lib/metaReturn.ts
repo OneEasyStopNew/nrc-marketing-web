@@ -35,3 +35,11 @@ export function outcomeQuery(r: ReturnedFromMeta): string {
   if (r.reason) q.set('reason', r.reason);
   return `?${q.toString()}`;
 }
+
+/**
+ * Sends the browser to a Meta login: a full-page navigation, as Meta requires. The address is
+ * used here and never kept. Pass only an address loginTarget (pages/accounts/accountRules) accepted.
+ */
+export function goToMeta(address: string): void {
+  window.location.assign(address);
+}

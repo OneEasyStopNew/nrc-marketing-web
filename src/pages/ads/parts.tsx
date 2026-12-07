@@ -8,8 +8,9 @@ import { isApiError } from '@/api/errors';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { Alert } from '@/components/ui/Misc';
 import { fmtDateTime } from '@/lib/utils';
+import { ADS_PATH } from './adAccountRules';
 
-export const ADS_PATH = '/marketing/ads';
+export { ADS_PATH };
 export const campaignHref = (id: string): string => `${ADS_PATH}/campaigns/${encodeURIComponent(id)}`;
 /** "Run as ad" for one publication: the form opens with that post chosen. */
 export const runAsAdHref = (publicationId: string): string => `${ADS_PATH}/new?post=${encodeURIComponent(publicationId)}`;
