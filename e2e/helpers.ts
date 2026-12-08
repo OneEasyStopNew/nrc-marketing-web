@@ -29,6 +29,12 @@ export async function signInAt(page: Page, path: string, identity: string) {
  * Signs in again on the page the browser is on. Leaving the app (for the simulated Meta login)
  * reloads it, and simulation tokens live in memory, so the Sign in page comes back first.
  */
+/** On Connected accounts: opens "Connect an account" and picks a network's login from the menu. */
+export async function connectWith(page: Page, option: string) {
+  await page.getByRole('button', { name: 'Connect an account' }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${option}`) }).click();
+}
+
 export async function signInAgain(page: Page, identity: string) {
   await page.getByRole('heading', { level: 1, name: 'Sign in' }).waitFor();
   await page.locator('li button', { hasText: identityLabel(identity) }).click();

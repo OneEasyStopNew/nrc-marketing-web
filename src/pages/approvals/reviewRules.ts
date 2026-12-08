@@ -57,8 +57,10 @@ export type Answers = Record<string, { reason: string; evidence: string }>;
 export const answerKey = (a: { validation_run_id: string; rule_id: string }): string => `${a.validation_run_id}:${a.rule_id}`;
 
 /** Approve is allowed when nothing blocks the manifest and every required adjudication has a reason. */
-export function approveGate(m: ApprovalManifestRead | undefined, answers: Answers): { canApprove: boolean; why?: string } {
+/** `me` is the signed-in person: the API refuses anyone who wrote the post (SELF_APPROVAL_NOT_ALLOWED), so say it first. */
+export function approveGate(m: ApprovalManifestRead | undefined, answers: Answers, me?: string): { canApprove: boolean; why?: string } {
   if (!m) return { canApprove: false, why: 'The post is still loading.' };
+  if (me && m.manifest.creative.authors.includes(me)) return { canApprove: false, why: 'You made this post, so someone else must approve it.' };
   if (m.blockers.length) return { canApprove: false, why: `${m.blockers[0].message} Resolve the blockers first.` };
   if (!m.approvable) return { canApprove: false, why: 'This version cannot be approved yet.' };
   const open = m.adjudications_required.filter((a) => !answers[answerKey(a)]?.reason.trim());

@@ -18,7 +18,7 @@ test('the Guide button walks an administrator through Connected accounts, and Do
   await signInAt(page, '/marketing/integrations', 'admin');
   await page.getByRole('button', { name: 'Guide' }).click();
 
-  await expect(card(page).getByRole('heading', { name: 'Connect a Page' })).toBeVisible();
+  await expect(card(page).getByRole('heading', { name: 'Connect an account' })).toBeVisible();
   await expect(card(page).getByText('1 of 8', { exact: true })).toBeVisible();
   await expect(card(page).getByRole('button', { name: 'Back' })).toHaveCount(0);
   // The main button has the focus, so the keyboard can move through the tour.

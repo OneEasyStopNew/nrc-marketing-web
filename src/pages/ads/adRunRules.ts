@@ -1,0 +1,143 @@
+import type { AdControls, AdRun } from '@/api/adRuns';
+import { isApiError } from '@/api/errors';
+import type { Capability } from '@/api/session';
+import type { BadgeVariant } from '@/components/ui/Badge';
+
+/**
+ * Words and checks for running a post as a Meta ad (NRC-55 on the backend's NRC-52 and NRC-54).
+ * The API decides; these only hide buttons that would be refused. Copy says what happened, what it
+ * blocks and what to do.
+ */
+
+/* ---------- Money ---------- */
+
+const symbolOf = (currency: string): string =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? `${currency} `;
+const group = (digits: string): string => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+/** Budgets and caps come in the basic unit (cents for USD): 2000 is "$20.00". */
+export const fmtCents = (amount: number, currency = 'USD'): string =>
+  `${symbolOf(currency)}${group(String(Math.trunc(amount / 100)))}.${String(Math.abs(amount) % 100).padStart(2, '0')}`;
+
+/** The spend reports send major units as a decimal string ("212.35"): shown as is, never through a float. */
+export function fmtDecimal(amount: string, currency = 'USD'): string {
+  const [whole, frac = ''] = amount.trim().split('.');
+  return `${symbolOf(currency)}${group(whole)}.${frac.padEnd(2, '0')}`;
+}
+
+/** What a person typed ("20", "20.50", "1,500") in cents, or null when it is not an amount. */
+export function toCents(typed: string): number | null {
+  const t = typed.trim().replace(/,/g, '');
+  const m = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(t);
+  return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : null;
+}
+
+export const budgetWords = (type: AdRun['budget_type'], amount: number, currency = 'USD'): string =>
+  `${fmtCents(amount, currency)} ${type === 'DAILY' ? 'a day' : 'in total'}`;
+
+/* ---------- Dates ---------- */
+
+const MAX_DAYS = 92;
+const localDay = (iso: string): Date => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
+
+/**
+ * The run's start and end from two picked days (local time): it starts at the start of the first day,
+ * or at the next quarter hour when that is today, and ends at the end of the last day. The API checks
+ * the rest (a daily run lasts at least 24 hours).
+ */
+export function runWindow(start: string, end: string, now = new Date()): { start_at: string; end_at: string } | string {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const first = localDay(start);
+  const last = localDay(end);
+  if (first < today) return 'The start date has passed. Choose today or later.';
+  if (last < first) return 'The end date is before the start date.';
+  const startAt = first.getTime() === today.getTime()
+    ? new Date(Math.ceil((now.getTime() + 1) / 900_000) * 900_000)
+    : first;
+  const endAt = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1);
+  if ((endAt.getTime() - startAt.getTime()) / 86_400_000 > MAX_DAYS) return `An ad runs for ${MAX_DAYS} days at most.`;
+  return { start_at: startAt.toISOString(), end_at: endAt.toISOString() };
+}
+
+/* ---------- State ---------- */
+
+const PAUSE_WORD: Record<NonNullable<AdRun['pause_reason']>, string> = {
+  MANUAL: 'Paused',
+  EMERGENCY_STOP: 'Paused by the emergency stop',
+  RECRUITMENT_ENDED: 'Paused: the study stopped recruiting',
+};
+
+export function runStateLook(r: Pick<AdRun, 'state' | 'pause_reason' | 'activated_at'>): { label: string; variant: BadgeVariant } {
+  switch (r.state) {
+    case 'ACTIVE': return { label: 'Running', variant: 'done' };
+    case 'CREATING': return { label: 'Being created', variant: 'waiting' };
+    case 'FAILED': return { label: 'Failed', variant: 'blocked' };
+    case 'UNKNOWN': return { label: 'Outcome not known', variant: 'waiting' };
+    case 'PAUSED':
+      if (!r.activated_at && !r.pause_reason) return { label: 'Paused, waiting for activation', variant: 'waiting' };
+      return { label: PAUSE_WORD[r.pause_reason ?? 'MANUAL'], variant: 'neutral' };
+  }
+}
+
+/* ---------- What the signed-in person may do ---------- */
+
+export interface Viewer { me: string; can: (c: Capability) => boolean }
+export type RunAction = 'activate' | 'resume' | 'pause' | 'retry' | 'reconcile' | 'requestBudget' | 'approveBudget' | 'rejectBudget';
+
+/**
+ * Which buttons to show for one run. Activate and resume need approval:decide and someone other than
+ * the creator; approving a budget needs someone other than who asked. While a change to Meta is in
+ * flight (pending_operation) only Pause stays. With ads off (501 on every command) nothing shows.
+ */
+export function runActions(r: AdRun, controls: AdControls, v: Viewer): Record<RunAction, boolean> {
+  const on = controls.ads_mode !== 'off';
+  const free = on && !r.pending_operation;
+  const publisher = v.can('publication:manage');
+  const approver = v.can('approval:decide');
+  const second = approver && r.created_by !== v.me && !controls.stopped;
+  const pending = r.pending_budget;
+  return {
+    activate: free && r.state === 'PAUSED' && !r.activated_at && second,
+    resume: free && r.state === 'PAUSED' && !!r.activated_at && second,
+    pause: on && r.state === 'ACTIVE' && (publisher || approver),
+    retry: free && r.state === 'FAILED' && publisher,
+    reconcile: on && r.state === 'UNKNOWN' && publisher,
+    requestBudget: free && (r.state === 'ACTIVE' || r.state === 'PAUSED') && !pending && publisher,
+    approveBudget: free && !!pending && approver && pending.requested_by !== v.me && !controls.stopped,
+    rejectBudget: free && !!pending && (approver || pending.requested_by === v.me),
+  };
+}
+
+/* ---------- Words ---------- */
+
+/** The worker acts with no person (the auto-pause when a study stops recruiting). */
+export const actorWord = (actor: string | null): string => actor ?? 'System';
+
+const TITLE: Record<string, string> = {
+  SECOND_PERSON_REQUIRED: 'A second person must do this',
+  VERSION_CONFLICT: 'Someone changed this ad first',
+  AD_RUN_STATE_CONFLICT: 'A change to this ad is still being sent to Meta',
+  ADS_STOPPED: 'The emergency stop is on',
+  SPEND_CAP_EXCEEDED: 'This would pass the study\'s monthly ad cap',
+  AD_NOT_ALLOWED: 'This post cannot run as an ad',
+  AD_RUN_EXISTS: 'This post already runs as an ad',
+  AD_INPUT_INVALID: 'Check the audience, budget and dates',
+  META_REFUSED: 'Meta refused the change',
+  NOT_IMPLEMENTED: 'Ads are switched off here',
+  PRECONDITION_REQUIRED: 'Reload the ad and try again',
+};
+
+interface CapDetails { month?: string; cap?: number; committed?: number; requested?: number; currency?: string }
+
+/** A refused ad command: a title, the server's own words (with the figures of a cap refusal) and the reference. */
+export function adRunProblem(e: unknown): { title: string; text: string; reference?: string } {
+  if (!isApiError(e)) return { title: 'The change was not made', text: 'Try again in a moment.' };
+  let text = e.message;
+  if (e.code === 'SPEND_CAP_EXCEEDED') {
+    const d = (e.details ?? {}) as CapDetails;
+    if (d.cap != null && d.committed != null && d.requested != null) {
+      text += ` Cap for ${d.month ?? 'this month'}: ${fmtCents(d.cap, d.currency)}. Already committed: ${fmtCents(d.committed, d.currency)}. This asks for ${fmtCents(d.requested, d.currency)}.`;
+    }
+  }
+  return { title: TITLE[e.code] ?? (e.status === 501 ? TITLE.NOT_IMPLEMENTED : 'The change was not made'), text, reference: e.requestId };
+}

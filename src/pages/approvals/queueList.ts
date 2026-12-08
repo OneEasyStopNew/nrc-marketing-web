@@ -41,3 +41,9 @@ export function approvalQueryOf(o: {
     page_size: o.pageSize,
   };
 }
+
+/**
+ * The review page of a post (NRC-12), opened by the post's id. A queue entry's own id is not an
+ * address: one waiting for its first decision is '<creative_id>:v<version>' (POST /approvals/search).
+ */
+export const reviewHref = (creativeId: string): string => `/marketing/approvals/post/${encodeURIComponent(creativeId)}`;

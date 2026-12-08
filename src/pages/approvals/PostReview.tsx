@@ -1,3 +1,4 @@
+import { PLATFORM_NAME } from '@/components/ui/PlatformLogo';
 import { useRef, useState, type ReactElement } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -19,6 +20,7 @@ import { Alert, EmptyState, PageHeader } from '@/components/ui/Misc';
 import { Selector } from '@/components/ui/Selector';
 import { useToast } from '@/components/ui/Toast';
 import { imageAltForBrief } from '@/components/media/imageAlt';
+import { listHref } from '@/lib/urlState';
 import { fmtDateTime } from '@/lib/utils';
 import { PostPreview } from '@/pages/create/parts';
 import NoPermission from '@/pages/NoPermission';
@@ -27,8 +29,8 @@ import { DecisionBar } from './DecisionBar';
 import { answerKey, approveGate, buildDecision, decisionProblem, effectiveView, staleWord, type Answers } from './reviewRules';
 
 /**
- * Review of one post, opened by its creative id (/marketing/approvals/post/:creativeId), because
- * the backend has no list of posts waiting for review (NRC-12). The reviewer picks the channel
+ * Review of one post, opened by its creative id (/marketing/approvals/post/:creativeId), from the
+ * review queue (POST /approvals/search) or from a link to the post (NRC-12). The reviewer picks the channel
  * account the post goes to (an approval covers that account only), reads exactly what would be
  * published (the approval manifest), answers what needs a person, and records one decision bound
  * to that manifest. The account is kept in the address (?account=) so the link can be shared.
@@ -44,14 +46,14 @@ const DECISION_WORD: Record<S.ApprovalDecision, [string, 'done' | 'blocked']> = 
 };
 const KIND_WORD = { brief: 'Brief', text: 'Caption', image_text: 'Text on the image', image: 'Image' } as const;
 const accountLabel = (a: ChannelAccountRead): string =>
-  `${a.channel === 'facebook' ? 'Facebook' : 'Instagram'} · ${a.name}${a.state === 'CONNECTED' ? '' : ` · ${accountWord(a.state)}`}`;
+  `${PLATFORM_NAME[a.channel]} · ${a.name}${a.state === 'CONNECTED' ? '' : ` · ${accountWord(a.state)}`}`;
 
 function Review(): ReactElement {
   const { creativeId = '' } = useParams();
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
   const accountId = params.get('account') ?? '';
-  const { context } = useSession();
+  const { context, me } = useSession();
   const tenant = context.tenant.tenant_id;
   const { toast } = useToast();
   const client = useQueryClient();
@@ -92,7 +94,7 @@ function Review(): ReactElement {
     );
   }
 
-  const gate = approveGate(m, answers);
+  const gate = approveGate(m, answers, me.user_id);
   const effective = history.data?.pages[0]?.effective;
   const decisions = history.data?.pages.flatMap((p) => p.items) ?? [];
   const status = effective ? effectiveView(effective) : undefined;
@@ -116,6 +118,8 @@ function Review(): ReactElement {
       attempt.current = null;
       setAnswers({});
       await reload();
+      // The queue, the drafts list and the activity read the same decision.
+      for (const k of ['approvals', 'drafts', 'activity']) void client.invalidateQueries({ queryKey: ['ws', tenant, k] });
       toast(d === 'APPROVE' ? `Version ${m.creative_version} approved` : d === 'REJECT' ? 'Post rejected' : 'Changes requested', 'done',
         d === 'APPROVE' ? 'A publisher can now schedule it. Approval is not publication.' : 'The creator sees your reason on the draft.');
     } catch (err) {
@@ -130,6 +134,7 @@ function Review(): ReactElement {
       <PageHeader title="Review post"
         crumbs={[{ label: 'Approvals', to: '/marketing/approvals' }, { label: creativeId, mono: true }]}
         badge={status && <Badge variant={status.tone}>{status.word}</Badge>}
+        actions={<Button variant="secondary" href={listHref('/marketing/approvals')}>Back to the queue</Button>}
         description="You are deciding on exactly what is shown here. Any later edit makes the decision out of date." />
 
       <section aria-label="Approval status">

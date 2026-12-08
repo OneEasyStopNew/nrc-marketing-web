@@ -88,6 +88,12 @@ describe('approveGate', () => {
     expect(approveGate(needsAdj, answered)).toEqual({ canApprove: true });
   });
 
+  it('keeps Approve off for a person who wrote the post, before they try', () => {
+    const author = ready.manifest.creative.authors[0];
+    expect(approveGate(ready, {}, author)).toEqual({ canApprove: false, why: 'You made this post, so someone else must approve it.' });
+    expect(approveGate(ready, {}, 'someone-else')).toEqual({ canApprove: true });
+  });
+
   it('keeps Approve off when there is no manifest yet', () => {
     expect(approveGate(undefined, {}).canApprove).toBe(false);
   });

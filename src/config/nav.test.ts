@@ -16,7 +16,7 @@ describe('menuItems', () => {
   it('hides Dashboards, Usage and balance, and Team in a real build', () => {
     const shown = names(menuItems(all, false));
     for (const name of HIDDEN) expect(shown).not.toContain(name);
-    expect(shown).toEqual(['Create post', 'Validation', 'Media', 'Rules', 'Approvals', 'Publications', 'Ads', 'Connected accounts']);
+    expect(shown).toEqual(['Create post', 'Validation', 'Media', 'Rules', 'Approvals', 'Publications', 'Ads', 'Connected accounts', 'Social sets']);
   });
 
   it('lists every section in the simulation', () => {

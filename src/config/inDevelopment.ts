@@ -10,11 +10,10 @@ export const IN_DEVELOPMENT = {
   /** Team page, inviting people and changing roles: in no ticket. */
   team: true,
   /**
-   * The approvals queue and reviewer decisions (NRC-23 full scope): "Formal
-   * approvals" are outside the 13 Nov demo, and the backend has no /approvals
-   * endpoints yet.
+   * The approvals queue (NRC-23): live on POST /approvals/search (NRC-12, in API main). A row
+   * opens the post's review page, where the decision is recorded (POST /approvals).
    */
-  approvals: true,
+  approvals: false,
   /**
    * The publishing planner at /marketing/publications/planner (NRC-24, NRC-39): the calendar and
    * scheduling to several networks, on sample data. Outside the demo; the next release. The
@@ -38,21 +37,6 @@ export const IN_DEVELOPMENT = {
    * Validation start page.
    */
   draftList: true,
-  /**
-   * Checking a client's existing post without generating (NRC-41). The
-   * endpoints are a frontend proposal (api/clientPosts.ts) until Dinesh's
-   * NRC-40 and Firoz's uploads (NRC-3) and validators (NRC-8/9) exist. While
-   * true, real builds hide the entry; the simulation shows it so the screens
-   * can be built and reviewed. Set to false when the backend endpoints are live.
-   */
-  validationOnly: true,
-  /**
-   * The optional, paid AI fix of a flagged client image (NRC-41). Needs the
-   * generation service (Firoz, NRC-5) and the proposed /client-posts/{id}/ai-fixes
-   * endpoints (Dinesh, NRC-40). While true, real builds do not offer it; the
-   * simulation does. Set to false when those endpoints are live.
-   */
-  clientAiFix: true,
   /**
    * Usage and balance (NRC-44). The endpoints are a frontend proposal
    * (api/usage.ts) until Firoz's NRC-42/NRC-43 exist. Set to false when they are live.
@@ -89,15 +73,6 @@ export const IN_DEVELOPMENT = {
    * simulation runs the queue. Set to false when the list endpoint is live.
    */
   reviewQueue: true,
-  /**
-   * Run as ad and campaigns (NRC-55): run an approved, published Facebook post as an ad, the
-   * second-person approval, the emergency stop and spend per campaign. The endpoints are a
-   * frontend proposal (api/ads.ts) until NRC-52/53/54 exist. While true, real builds label these
-   * "Available Dec 15" on the Ads page and never call /ads/*; the simulation shows the screens
-   * with sample data. The ad account itself (NRC-51, API PR #55, api/adAccounts.ts) is live and
-   * not behind this flag. Set to false when the campaign endpoints are live.
-   */
-  adCampaigns: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;

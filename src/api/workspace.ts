@@ -384,8 +384,6 @@ export interface WorkspaceApi {
   restoreMedia(id: string): Promise<S.ArchiveState>;
   approvals(signal?: AbortSignal): Promise<ApprovalRequest[]>;
   searchApprovals(query: ApprovalQuery, signal?: AbortSignal): Promise<ApprovalPage>;
-  approval(id: string, signal?: AbortSignal): Promise<ApprovalRequest>;
-  decide(id: string, version: number, decision: Decision, reason: string): Promise<ApprovalRequest>;
   accounts(signal?: AbortSignal): Promise<SocialAccount[]>;
   socialSets(signal?: AbortSignal): Promise<SocialSet[]>;
   publications(signal?: AbortSignal): Promise<Publication[]>;
@@ -412,11 +410,6 @@ export const workspaceApi: WorkspaceApi = {
 
   approvals: (signal) => http.get('/approvals', z.array(ApprovalRequestSchema), { signal }),
   searchApprovals: (query, signal) => http.post('/approvals/search', ApprovalPageSchema, query, { signal }),
-  approval: (approvalId, signal) => http.get(`/approvals/${id(approvalId)}`, ApprovalRequestSchema, { signal }),
-  decide: async (approvalId, version, decision, reason) =>
-    (await requestWithMeta('POST', `/approvals/${id(approvalId)}/decision`, ApprovalRequestSchema, {
-      body: { decision, reason, creative_version: version }, idempotencyKey: newKey('decision'),
-    })).data,
 
   accounts: (signal) => http.get('/accounts', z.array(SocialAccountSchema), { signal }),
   socialSets: (signal) => http.get('/social-sets', z.array(SocialSetSchema), { signal }),

@@ -1,3 +1,5 @@
+import { PLATFORM_NAME } from '@/components/ui/PlatformLogo';
+import { reviewHref } from '@/pages/approvals/queueList';
 import { useRef, useState, type ReactElement } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,6 +23,7 @@ import { Selector } from '@/components/ui/Selector';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
 import NoPermission from '@/pages/NoPermission';
+import { runAsAdHref } from '@/pages/ads/parts';
 import { QueryState } from '@/pages/shared/ui';
 import { PublicationBadge, ProblemText, PublishingControls } from './publishParts';
 import {
@@ -42,7 +45,6 @@ export default function PublicationDetail(): ReactElement {
 /** States still moving: the page asks again until it settles. */
 const MOVING = ['QUEUED', 'VALIDATING', 'SUBMITTING', 'PROCESSING'];
 
-const reviewPath = (creativeId: string): string => `/marketing/approvals/post/${encodeURIComponent(creativeId)}`;
 const wall = (p: Pick<PublicationRead, 'publish_now' | 'scheduled_local_time' | 'timezone' | 'dispatch_at'>): string =>
   p.publish_now ? `As soon as possible (due ${fmtDateTime(p.dispatch_at)})` : `${p.scheduled_local_time?.replace('T', ' ').slice(0, 16)} (${p.timezone}), which is ${fmtDateTime(p.dispatch_at)} on this device`;
 
@@ -82,6 +84,10 @@ function Detail(): ReactElement {
   }
 
   const act = actionsFor(p);
+  // Meta ads (NRC-52): a post live on a Facebook Page can run as an ad. The Ads page checks the rest.
+  const runAsAdButton = can('publication:manage') && p.state === 'PUBLISHED' && p.channel === 'facebook'
+    ? <Button variant="secondary" icon="mega" href={runAsAdHref(p.publication_id)} tip="Use this Facebook post as a Meta ad. You set the audience and budget; it starts paused until a second person activates it.">Run as ad</Button>
+    : null;
   const blocked = publicationBlocked(p);
   const status = publicationStatus(p);
   // One key per action; the same key if the same action is tried again after a failure.
@@ -139,14 +145,14 @@ function Detail(): ReactElement {
       <PageHeader title="Publication" crumbs={[{ label: 'Publications', to: '/marketing/publications' }, { label: p.publication_id, mono: true }]}
         badge={<PublicationBadge p={p} />}
         description={`Version ${p.creative_version} of the post, sent to one Facebook Page.`}
-        actions={<>{retryButton}{reconcileButton}{rescheduleButton}{cancelButton}</>} />
+        actions={<>{retryButton}{reconcileButton}{rescheduleButton}{cancelButton}{runAsAdButton}</>} />
 
       <PublishingControls />
 
       {problem && !dialog && <Alert tone="blocked" title="That did not work"><ProblemText {...problem} /></Alert>}
 
       {blocked && (
-        <Alert tone="blocked" title="Blocked" action={can('approval:decide') ? <Button size="sm" variant="secondary" href={reviewPath(p.creative_id)}>Open the review page</Button> : undefined}>
+        <Alert tone="blocked" title="Blocked" action={can('approval:decide') ? <Button size="sm" variant="secondary" href={reviewHref(p.creative_id)}>Open the review page</Button> : undefined}>
           {blocked}
         </Alert>
       )}
@@ -173,8 +179,8 @@ function Detail(): ReactElement {
           <Heading level={3}>Details</Heading>
           <MetadataList>
             <MetadataListItem label="Status">{status.word}</MetadataListItem>
-            <MetadataListItem label="Post"><Link href={can('approval:decide') ? reviewPath(p.creative_id) : `/marketing/publications/publish/${encodeURIComponent(p.creative_id)}`}>{`Version ${p.creative_version}`}</Link></MetadataListItem>
-            <MetadataListItem label="Channel">{p.channel === 'facebook' ? 'Facebook' : 'Instagram'}</MetadataListItem>
+            <MetadataListItem label="Post"><Link href={can('approval:decide') ? reviewHref(p.creative_id) : `/marketing/publications/publish/${encodeURIComponent(p.creative_id)}`}>{`Version ${p.creative_version}`}</Link></MetadataListItem>
+            <MetadataListItem label="Channel">{PLATFORM_NAME[p.channel]}</MetadataListItem>
             <MetadataListItem label="Kind of post">{p.content_type === 'image' ? 'Image post' : p.content_type === 'text' ? 'Text post' : p.content_type}</MetadataListItem>
             <MetadataListItem label="When">{wall(p)}</MetadataListItem>
             <MetadataListItem label="Made">{`${fmtDateTime(p.created_at)} by ${p.created_by}`}</MetadataListItem>

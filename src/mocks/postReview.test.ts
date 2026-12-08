@@ -72,10 +72,12 @@ beforeAll(async () => {
 afterEach(() => vi.useRealTimers());
 
 withData('fake channel accounts', () => {
-  it('lists Facebook Pages and Instagram accounts in the contract shape', async () => {
+  it('lists the accounts of every network the API connects, in the contract shape', async () => {
     const r = await call(REVIEWER, 'GET', '/channel-accounts');
     expect(r.status).toBe(200);
-    expect(accountPage(r).items.every((a) => ['facebook', 'instagram'].includes(a.channel))).toBe(true);
+    const items = accountPage(r).items;
+    expect(items[0].channel).toBe('facebook');
+    expect(items.every((a) => ['facebook', 'instagram', 'threads', 'tiktok', 'linkedin', 'youtube'].includes(a.channel))).toBe(true);
   });
 });
 
@@ -179,5 +181,27 @@ withData('fake decisions', () => {
     expect(later.effective).toMatchObject({ fresh: false, stale_reasons: ['EXPIRED'] });
     expect(later.effective.state).toBe('STALE');
     expect(later.items[0]).toMatchObject({ fresh: false, stale_reasons: ['EXPIRED'] });
+  });
+});
+
+withData('fake review queue (POST /approvals/search)', () => {
+  const search = async (state: string[]) => S.ApprovalPage.parse((await call(REVIEWER, 'POST', '/approvals/search', {
+    q: CREATIVE, state, sort: 'submitted_at', direction: 'desc', page: 1, page_size: 50,
+  })).body);
+
+  it('moves a version to Decided once a decision is recorded on the review page', async () => {
+    const m = manifestOf(await call(REVIEWER, 'GET', `/creatives/${CREATIVE}/approval-manifest?channel_account_id=${account}`));
+    const r = await call(REVIEWER, 'POST', '/approvals', {
+      creative_id: m.creative_id, creative_version: m.creative_version, channel_account_id: account, manifest_sha256: m.manifest_sha256,
+      decision: 'REQUEST_CHANGES', reason: 'Name the study site in the caption.', adjudications: [], expected_sequence: m.latest_sequence,
+    }, newKey());
+    expect(r.status).toBe(201);
+
+    const decided = await search(['CHANGES_REQUESTED']);
+    expect(decided.items.find((a) => a.creative_id === CREATIVE && a.creative_version === m.creative_version)).toMatchObject({
+      state: 'CHANGES_REQUESTED', decided_by: 'sim-reviewer', reason: 'Name the study site in the caption.',
+    });
+    const waiting = await search(['PENDING']);
+    expect(waiting.items.some((a) => a.creative_id === CREATIVE && a.creative_version === m.creative_version)).toBe(false);
   });
 });

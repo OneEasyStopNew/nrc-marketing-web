@@ -169,3 +169,26 @@ export function reconcileProblem(e: unknown): string {
   return publishProblem(e).message;
 }
 
+
+const detailText = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/**
+ * Why the publish check refused this account, with the way forward; null when the post may go.
+ * Scheduling runs the same check, so a refusal here would be refused there too.
+ */
+export function publishCheckWord(r: S.PublishCheckRead): string | null {
+  if (r.allowed || !r.reason) return null;
+  const d = r.details;
+  switch (r.reason) {
+    case 'ACCOUNT_NOT_FOUND': return 'Blocked: this account no longer exists in this organisation.';
+    case 'ROLE_NOT_ALLOWED': return 'Blocked: your role can no longer publish here. Ask an administrator.';
+    case 'STUDY_NOT_ALLOWED': return 'Blocked: you no longer have access to this post\'s study. Ask an administrator.';
+    case 'ACCOUNT_NOT_IN_SET': return 'Blocked: this account is in no social set, so nobody can publish to it. An administrator puts it in a set on the Social sets page.';
+    case 'GROUP_PERMISSION_MISSING': return d.permission === 'view'
+      ? 'Blocked: your access groups can only view this account\'s social set, not publish to it. Ask an administrator to give one of your groups publish on that set.'
+      : 'Blocked: none of your access groups may publish to this account\'s social set. Ask an administrator to give one of your groups publish on that set.';
+    case 'ACCOUNT_NOT_PUBLISHABLE': return `Blocked: the account cannot publish now${detailText(d.state) ? ` (${detailText(d.state)})` : ''}. An administrator reconnects it on the Connected accounts page.`;
+    case 'CAPABILITY_CHANGED': return 'Blocked: what this network allows changed after the post was scheduled. Get it approved and schedule it again.';
+    case 'CONTENT_TYPE_NOT_AVAILABLE': return `Blocked: this network does not take ${detailText(d.content_type) || 'these'} posts from this app yet.`;
+  }
+}

@@ -3,9 +3,7 @@ import type { CreativeVersion } from '@/api/creatives';
 import type { Schemas } from '@/api/schemas.gen';
 import type { ValidationRun } from '@/api/validations';
 import type { Creative } from '@/api/creatives';
-import type { ClientCheck, ClientMedia, ClientPost } from '@/api/clientPosts';
 import type { Attempt, Balance, PriceList } from '@/api/usage';
-import type { AdAccount, CampaignDetail, EligiblePost, PendingChange, SitePreset } from '@/api/ads';
 import type { GenerationModel } from '@/api/generationModels';
 import type { ActivityItem, ApprovalRequest, MediaAsset, Member, Publication, SocialAccount, SocialChannel, SocialSet } from '@/api/workspace';
 
@@ -117,48 +115,6 @@ export interface MockJob {
   cancel_requested_ms?: number;
 }
 
-/** A client's own post (NRC-41, proposed contract in api/clientPosts.ts) plus what the API keeps internally. */
-export interface MockClientPost extends Omit<ClientPost, 'media' | 'generation_requests'> {
-  tenant_id: string;
-  /** Paid AI fix requests made for this post; missing in posts saved before AI fixes existed. */
-  generation_requests?: number;
-  /** Asset ids in posting order; the files themselves are in the uploads store. */
-  asset_ids: string[];
-  /** Who saved the current version (the creator for version 1). */
-  updated_by?: string;
-  /** Earlier versions, oldest first. */
-  history: { version: number; caption: string | null; asset_ids: string[]; change_note: string | null; created_by?: string; created_at?: string }[];
-}
-
-/** An uploaded client file, or the new picture from an AI fix. */
-export interface MockClientMedia extends Omit<ClientMedia, 'preview_url'> {
-  tenant_id: string;
-  origin?: 'ai_fix';
-}
-
-/** A combined check of one client post version. */
-export interface MockClientCheck {
-  tenant_id: string;
-  post_id: string;
-  started_ms: number;
-  /** The check as it reads once finished. */
-  final: ClientCheck;
-}
-
-/** A paid AI fix of one client image. */
-export interface MockAiFix {
-  tenant_id: string;
-  fix_id: string;
-  post_id: string;
-  post_version: number;
-  asset_id: string;
-  instructions: string | null;
-  started_ms: number;
-  created_by: string;
-  /** The new picture, filed in the uploads store when the fix finishes. */
-  result: MockClientMedia;
-}
-
 /** What data.ts must export. Later tickets add their collections here. */
 type ApprovedRecords = 'approved_claim_records' | 'required_disclosure_records';
 type StudyAdded = 'study_title_source' | 'recruitment_starts_at' | 'recruitment_ends_at';
@@ -169,8 +125,9 @@ type StudyAdded = 'study_title_source' | 'recruitment_starts_at' | 'recruitment_
 export type MockStudy = Omit<StudySnapshot, 'facts' | StudyAdded> & Partial<Pick<StudySnapshot, StudyAdded>> & {
   facts: Omit<StudySnapshot['facts'], ApprovedRecords> & Partial<Pick<StudySnapshot['facts'], ApprovedRecords>>;
 };
-/** A post format in dummy data: link_fields is optional and served as []. */
-export type MockPostFormat = Omit<PostFormat, 'link_fields'> & Partial<Pick<PostFormat, 'link_fields'>>;
+/** A post format in dummy data: link_fields and refused_fields are optional and served as []; mime_type defaults by channel. */
+type PostFormatAdded = 'link_fields' | 'refused_fields' | 'mime_type';
+export type MockPostFormat = Omit<PostFormat, PostFormatAdded> & Partial<Pick<PostFormat, PostFormatAdded>>;
 
 export interface MockData {
   TENANTS: Record<string, TenantMembership>;
@@ -229,6 +186,8 @@ export interface MockData {
   PUBLISH_SIM?: MockPublishSim;
   /** The simulated Meta connect flow (NRC-13). Missing = connect answers 501, like an API where Meta is not set up. */
   META_SIM?: MockMetaSim;
+  /** The simulated Threads, TikTok, LinkedIn and YouTube connect flows (NRC-34 to NRC-37). Missing = their connect answers 501. */
+  NETWORK_SIM?: MockNetworkSim;
   /** The simulated ads login and ad account of a social set (NRC-51, API PR #55). Missing = the ads connect answers 501. */
   META_ADS_SIM?: MockMetaAdsSim;
 }
@@ -257,20 +216,19 @@ export interface MockPublishSim {
   }[];
 }
 
-/** One organisation's Meta ads. Every name and amount is visibly fake. */
+/** One organisation's Meta ads (NRC-52, NRC-54). Every id, name and amount is visibly fake. */
 export interface MockAds {
-  account: AdAccount;
-  site_presets: SitePreset[];
-  eligible_posts: OmitKnown<EligiblePost, never>[];
-  /** Monthly ad cap per study id. */
-  monthly_caps: Record<string, string>;
-  campaigns: MockCampaign[];
+  /** The backend's ADS_MODE: off (every command 501), simulator (runs labelled Simulated) or live. */
+  ads_mode: Schemas['AdControlsRead']['ads_mode'];
+  /** The social set new runs belong to. */
+  social_set_id: string;
+  /** Site key to its label: the backend's ADS_SITE_PRESETS (no endpoint lists them). */
+  site_presets: Record<string, string>;
+  runs: Schemas['AdRunRead'][];
+  study_settings: Schemas['StudyAdSettingsRead'][];
+  /** Spend reports of any set with an ad account; days outside `summary.daily` read as not synced. */
+  spend: { summary: Schemas['AdSpendSummaryRead']; campaigns: Schemas['AdCampaignRead'][]; ads: Schemas['AdRead'][] };
 }
-
-/** A campaign as stored: the pending change keeps who asked, and is_own is worked out per request. */
-export type MockCampaign = Omit<OmitKnown<CampaignDetail, never>, 'pending_change'> & {
-  pending_change: (Omit<PendingChange, 'is_own'> & { requested_by_id: string }) | null;
-};
 
 /** One organisation's generation usage. Amounts are visibly fake simulation values. */
 export interface MockUsage {
@@ -311,12 +269,36 @@ export interface MockWorkspace {
   channel_meta?: MockChannelMeta;
   /** The ad account of each social set, by set id (NRC-51). Filled by the fake API; not seeded. */
   ad_accounts?: Record<string, Schemas['SocialSetAdAccountRead']>;
+  /** What the real social set read has beyond a SocialSet, by set id (NRC-31). Filled by the fake API; not seeded. */
+  social_set_info?: Record<string, { description: string | null; created_by: string; created_at: string; updated_at: string }>;
+  /** Access groups (NRC-31). Made by the fake API from the sets' group names the first time; not seeded. */
+  access_groups?: MockAccessGroup[];
+  /** History of sets, groups, grants and accounts (NRC-31), newest last. Written by the fake API. */
+  access_events?: Schemas['AccessEventRead'][];
+  /** The organisation's social limits; null = none. Defaults in the fake API when absent. */
+  social_limits?: Schemas['SocialLimits'];
+}
+
+/** One access group: who is in it and which sets it may view or publish to. */
+export interface MockAccessGroup {
+  id: string;
+  name: string;
+  description: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  members: Schemas['GroupMemberRead'][];
+  grants: Omit<Schemas['GroupGrantRead'], 'social_set_name'>[];
 }
 
 /** The simulated Meta connect flow: logins by id, and the fields of GET /channel-accounts that a SocialAccount lacks. */
 export interface MockChannelMeta {
   connections: MockMetaConnection[];
-  extras: Record<string, { provider_account_id: string; last_checked_at: string | null; disconnected_at: string | null; missing_permissions?: string[] }>;
+  extras: Record<string, {
+    provider_account_id: string; last_checked_at: string | null; disconnected_at: string | null; missing_permissions?: string[];
+    /** A LinkedIn account: an organisation Page or the member's own profile. */
+    linkedin_kind?: Schemas['LinkedInAccountKind'];
+  }>;
 }
 
 export interface MockMetaConnection {
@@ -334,6 +316,26 @@ export interface MockMetaConnection {
   bound?: { key: string; payload: string; account_ids: string[] };
   /** 'ads' for an ads login (NRC-51): it binds an ad account, never a Page, and the other way round. */
   purpose?: 'ads';
+  /** The network of a Threads, TikTok, LinkedIn or YouTube login (NRC-34 to NRC-37); none = Meta. */
+  network?: 'threads' | 'tiktok' | 'linkedin' | 'youtube';
+}
+
+/** Fixed values for the simulated Threads, TikTok, LinkedIn and YouTube logins (NRC-34 to NRC-37). Every value is visibly fake. */
+export interface MockNetworkSim {
+  /** The profile a simulated Threads login returns. */
+  threads: Schemas['ThreadsProfileCandidate'];
+  /** The account a simulated TikTok login finds, its provider id, and what its post screen may offer. */
+  tiktok: { provider_account_id: string; candidate: Schemas['TikTokCandidate']; options: Schemas['TikTokCreatorOptions'] };
+  /** The Pages (and member profile) a simulated LinkedIn login offers. */
+  linkedin: Schemas['LinkedInCandidate'][];
+  /** The channels a simulated Google login offers. */
+  youtube: Schemas['YouTubeChannelCandidate'][];
+  /** A login that already failed (login_cancelled), so the failed outcome can be opened by address for any of the four. */
+  failed_connection_id: string;
+  /** What the capabilities view shows, per network. */
+  capability_records: Record<'threads' | 'tiktok' | 'linkedin' | 'youtube', Schemas['CapabilityRecord']>;
+  /** The LinkedIn API version the account detail names. */
+  linkedin_api_version: string;
 }
 
 /** Fixed values for the simulated Meta connect flow (NRC-13). Every value is visibly fake. */

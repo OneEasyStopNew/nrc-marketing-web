@@ -25,7 +25,6 @@ import FinalPreview from './FinalPreview';
 import { ClientPostPage } from './clientPost/ClientPostPage';
 import { EntryChoice } from './clientPost/EntryChoice';
 import { NewClientPost } from './clientPost/NewClientPost';
-import { useValidationOnlyAvailable } from './clientPost/useClientPost';
 
 /** /marketing/create (new brief), /marketing/create/:creativeId (existing draft) and .../preview (final preview). */
 export default function CreatePage(): ReactElement {
@@ -94,17 +93,14 @@ function NewBrief() {
 
 /* ---------- Check an existing post (NRC-41) ---------- */
 
-const CHECK_GATED = 'Checking a post the client already made, without generating anything, is being built and will be available soon.';
-
 function NewCheck() {
-  const available = useValidationOnlyAvailable();
   return (
     <Page>
       <EntryChoice value="check" />
       {/* Same centred column as Create with AI before its draft is saved (Composer.tsx), so both modes line up. */}
       <HStack hAlign="center">
         <VStack width="100%" maxWidth={880}>
-          {available ? <NewClientPost /> : <Card><InDevelopment feature="Check an existing post" description={CHECK_GATED} /></Card>}
+          <NewClientPost />
         </VStack>
       </HStack>
     </Page>
@@ -112,8 +108,6 @@ function NewCheck() {
 }
 
 function CheckedPost() {
-  const available = useValidationOnlyAvailable();
-  if (!available) return <Page><Card><InDevelopment feature="Check an existing post" description={CHECK_GATED} /></Card></Page>;
   return <ClientPostPage />;
 }
 

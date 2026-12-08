@@ -1,3 +1,4 @@
+import { reviewHref } from '@/pages/approvals/queueList';
 import { z } from 'zod';
 import { ChannelLabel } from '@/components/ui/PlatformLogo';
 import { Heading, Text } from '@astryxdesign/core/Text';
@@ -10,7 +11,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import type { StudySnapshot } from '@/api/session';
-import { CAPTION_MAX, IMAGE_TEXT_MAX, PROMPT_MAX, type DraftSetup, type FieldErrors, type GenerationEligibility, type Versioned } from '@/api/creatives';
+import { type DraftSetup, type FieldErrors, type GenerationEligibility, type Versioned } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
 import { http } from '@/api/http';
 import { Badge } from '@/components/ui/Badge';
@@ -33,6 +34,7 @@ import { ImageTextQuestion } from './ImageTextQuestion';
 import { TextFlags } from './TextFlags';
 import { GenerationStep } from './Generation';
 import { modelsFor, useGenerationModels } from './ModelChoice';
+import { useTextLimits } from './useTextLimits';
 import { useInDevelopment, useSimTools } from '@/pages/shared/ui';
 import { PostCost } from '@/pages/usage/PostCost';
 import { useDraftChecks, useGeneration } from './useDraftChecks';
@@ -59,7 +61,7 @@ function reviewView(creativeId: string, version: number, editing: boolean, all: 
   if (!all) return undefined;
   const mine = all.filter((a) => a.creative_id === creativeId).sort((x, y) => y.creative_version - x.creative_version);
   const now = editing ? undefined : mine.find((a) => a.creative_version === version);
-  const href = now ? `/marketing/approvals/${encodeURIComponent(now.approval_id)}` : undefined;
+  const href = now ? reviewHref(now.creative_id) : undefined;
   if (now?.state === 'PENDING') return { word: 'Waiting for review', note: `Every check passed, so version ${version} is in the reviewer's queue.`, href };
   if (now?.state === 'APPROVED') return { word: 'Approved', note: `Version ${version} is approved. A publisher schedules it; approval is not publication.`, href };
   if (now?.state === 'CHANGES_REQUESTED') return { word: 'Changes requested', note: `The reviewer said: “${now.reason ?? 'see the review'}” Edit the draft, then validate the new version.`, href };
@@ -109,6 +111,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
 }): ReactElement {
   const { context } = useSession();
   const { can } = useAuth();
+  const limits = useTextLimits();
   const simTools = useSimTools();
   const validation = useStartValidation();
   const { toast } = useToast();
@@ -181,7 +184,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   const imageTextRef = useRef<HTMLTextAreaElement>(null);
   /** What keeps the words from being validated: too long, or "With words" with none written. */
   const wordsProblem = !withWords ? undefined
-    : charCount(ed.text.imageText) > IMAGE_TEXT_MAX ? `Shorten the text on the image to ${IMAGE_TEXT_MAX} characters.`
+    : charCount(ed.text.imageText) > limits.imageText ? `Shorten the text on the image to ${limits.imageText} characters.`
       : !ed.text.imageText.trim() ? 'Write the words for the image, or choose No text.' : undefined;
 
   // "Use this" on the results page hands a suggested rewrite here: it only fills the editor;
@@ -302,8 +305,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   const localErrors = (): FieldErrors => {
     const e: FieldErrors = {};
     if (!ed.text.prompt.trim()) e.prompt = 'Describe the post you want.';
-    else if (charCount(ed.text.prompt) > PROMPT_MAX) e.prompt = `Shorten the brief to ${PROMPT_MAX} characters.`;
-    if (charCount(ed.text.caption) > CAPTION_MAX) e.caption = `Shorten the caption to ${CAPTION_MAX} characters.`;
+    else if (charCount(ed.text.prompt) > limits.prompt) e.prompt = `Shorten the brief to ${limits.prompt} characters.`;
+    if (charCount(ed.text.caption) > limits.caption) e.caption = `Shorten the caption to ${limits.caption} characters.`;
     if (wordsProblem) e.imageText = wordsProblem;
     return e;
   };
@@ -379,12 +382,12 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
           {/* data-flag-host: the words the last check flagged are underlined inside the box (TextFlags, src/index.css). */}
           <div data-flag-host="" data-tour="create-brief">
             <Textarea ref={promptRef} label="Brief" required info={TERMS.create.brief.meaning} rows={5} value={ed.text.prompt} disabled={disabled}
-              limit={PROMPT_MAX} error={ed.errors.prompt}
+              limit={limits.prompt} error={ed.errors.prompt}
               onChange={(e) => ed.setField('prompt', e.target.value)} />
             <TextFlags target={promptRef} text={ed.text.prompt} ranges={flagRanges('prompt')} {...fixProps('prompt')} />
           </div>
           {wordsOn && (
-            <ImageTextQuestion withWords={withWords} canHaveWords={canHaveWords} disabled={disabled}
+            <ImageTextQuestion limit={limits.imageText} withWords={withWords} canHaveWords={canHaveWords} disabled={disabled}
               onChoose={(w) => {
                 setWantsWords(w);
                 // No text clears the words (earlier versions keep theirs); With words opens the box ready to type.
@@ -398,7 +401,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
           <div data-flag-host="">
             <Textarea ref={captionRef} label="Caption" rows={4} value={ed.text.caption} disabled={disabled}
               info="The text posted with the image. Optional until you validate."
-              limit={CAPTION_MAX} error={ed.errors.caption}
+              limit={limits.caption} error={ed.errors.caption}
               onChange={(e) => ed.setField('caption', e.target.value)} />
             <TextFlags target={captionRef} text={ed.text.caption} ranges={flagRanges('caption')} {...fixProps('caption')} />
           </div>

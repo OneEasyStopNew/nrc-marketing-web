@@ -5,12 +5,13 @@ import {
   Bars3Icon, BellIcon, CalendarIcon, ChartBarIcon, ChatBubbleLeftIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon,
   ClockIcon, CodeBracketIcon, Cog6ToothIcon, CurrencyDollarIcon, DocumentDuplicateIcon, DocumentTextIcon, EllipsisHorizontalCircleIcon, EllipsisHorizontalIcon, EnvelopeIcon, MinusCircleIcon,
   ExclamationTriangleIcon, EyeIcon, FlagIcon, FunnelIcon, GlobeAltIcon, HomeIcon, InformationCircleIcon, KeyIcon, LinkIcon, LockClosedIcon,
-  MagnifyingGlassIcon, MapPinIcon, MegaphoneIcon, PaperAirplaneIcon, PaperClipIcon, PencilIcon, PhoneIcon, PhotoIcon, PlayIcon, PlusIcon,
+  MagnifyingGlassIcon, MapPinIcon, MegaphoneIcon, PaperAirplaneIcon, PaperClipIcon, PencilIcon, PhoneIcon, PhotoIcon, PlayIcon, PlusIcon, RectangleGroupIcon,
   CheckCircleIcon, ClipboardDocumentListIcon, ExclamationCircleIcon, PencilSquareIcon, XCircleIcon, ShieldCheckIcon, SparklesIcon, StarIcon, StopIcon, TrashIcon, UserIcon, UsersIcon, VideoCameraIcon, XMarkIcon,
 } from '@heroicons/react/24/outline';
 import {
   ChartBarIcon as ChartBarSolid, CheckIcon as CheckSolid, CurrencyDollarIcon as CurrencyDollarSolid, DocumentTextIcon as DocumentTextSolid,
   GlobeAltIcon as GlobeAltSolid, HomeIcon as HomeSolid, MegaphoneIcon as MegaphoneSolid, PaperAirplaneIcon as PaperAirplaneSolid, PencilIcon as PencilSolid, PhotoIcon as PhotoSolid,
+  RectangleGroupIcon as RectangleGroupSolid,
   ShieldCheckIcon as ShieldCheckSolid, UsersIcon as UsersSolid,
 } from '@heroicons/react/24/solid';
 
@@ -27,7 +28,7 @@ const ICONS = {
   video: VideoCameraIcon, play: PlayIcon, pin: MapPinIcon, flag: FlagIcon, send: PaperAirplaneIcon, copy: DocumentDuplicateIcon, filter: FunnelIcon,
   sort: ArrowsUpDownIcon, refresh: ArrowPathIcon, globe: GlobeAltIcon, key: KeyIcon, sliders: AdjustmentsHorizontalIcon, wand: SparklesIcon,
   doc: DocumentTextIcon, menu: Bars3Icon, star: StarIcon, link: LinkIcon, logout: ArrowRightStartOnRectangleIcon, stop: StopIcon,
-  study: ClipboardDocumentListIcon, write: PencilSquareIcon,
+  study: ClipboardDocumentListIcon, write: PencilSquareIcon, sets: RectangleGroupIcon,
   'check-circle': CheckCircleIcon, 'x-circle': XCircleIcon, 'alert-circle': ExclamationCircleIcon,
   // Not assessed, and a check that is running (the results page marks each state with a round icon).
   'minus-circle': MinusCircleIcon, 'dots-circle': EllipsisHorizontalCircleIcon,
@@ -39,6 +40,7 @@ export type IconName = keyof typeof ICONS;
 const FILLED: Partial<Record<IconName, IconType>> = {
   home: HomeSolid, edit: PencilSolid, shield: ShieldCheckSolid, img: PhotoSolid, doc: DocumentTextSolid, check: CheckSolid,
   send: PaperAirplaneSolid, mega: MegaphoneSolid, globe: GlobeAltSolid, chart: ChartBarSolid, dollar: CurrencyDollarSolid, users: UsersSolid,
+  sets: RectangleGroupSolid,
 };
 export type IconColor = ComponentProps<typeof AxIcon>['color'];
 

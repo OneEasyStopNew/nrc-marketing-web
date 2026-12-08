@@ -1,4 +1,4 @@
-import { MAX_IMAGES } from '@/api/clientPosts';
+import { MAX_IMAGES } from '@/api/clientCreatives';
 
 export type MediaKind = 'image' | 'video';
 

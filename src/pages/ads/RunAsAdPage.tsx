@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { DateInput } from '@astryxdesign/core/DateInput';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
@@ -7,176 +8,182 @@ import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { adsApi, type CampaignDraft, type EligiblePost, type RuleCheck } from '@/api/ads';
+import { useAuth, useSession } from '@/auth/AuthProvider';
+import { adRunsApi, newAdRunKey, type AdRunCreate } from '@/api/adRuns';
 import { isApiError } from '@/api/errors';
+import { publicationsApi, type PublicationSummary } from '@/api/publications';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardFoot, CardHead } from '@/components/ui/Card';
-import { Input, Select } from '@/components/ui/Form';
-import { Icon } from '@/components/ui/Icon';
-import { Alert, EmptyState, ListPager, PageHeader, Seg, SkeletonRows } from '@/components/ui/Misc';
+import { Input } from '@/components/ui/Form';
+import { Alert, EmptyState, ListPager, PageHeader, Seg } from '@/components/ui/Misc';
 import { useToast } from '@/components/ui/Toast';
 import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { fmtDateTime } from '@/lib/utils';
+import NoPermission from '@/pages/NoPermission';
+import { firstPage, newerPage, olderPage, type KeysetPage } from '@/pages/publications/listQuery';
 import { QueryState } from '@/pages/shared/ui';
-import { ADS_PATH, LANGUAGE_LABEL, NextReleaseNote, ViolationList, campaignHref, violationsOf } from './parts';
-import { useAdAccount, useAdsMutation, useEligiblePosts, useSitePresets } from './useAds';
+import { budgetWords, runWindow, toCents } from './adRunRules';
+import { ADS_PATH, AdProblem, runHref } from './parts';
+import { useAdControls, useAdsMutation } from './useAdRuns';
 
 /** A YYYY-MM-DD date, as the Astryx DateInput reads and writes it. */
 type ISODateString = `${number}${number}${number}${number}-${number}${number}-${number}${number}`;
-const AGE = /^\d{1,3}$/;
-const MONEY = /^\d+(\.\d{1,2})?$/;
-const today = (): ISODateString => new Date().toISOString().slice(0, 10) as ISODateString;
+const dayOf = (d: Date): ISODateString =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` as ISODateString;
+const SITE_KEY = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const whole = (v: string, min: number, max: number): number | null => (/^\d{1,3}$/.test(v.trim()) && +v >= min && +v <= max ? +v : null);
 
 /**
- * "Run as ad" (NRC-55 on NRC-52/53): pick a published, approved Facebook post,
- * then the audience, budget and dates. The campaign is created paused; a
- * second person activates it on the campaign page.
+ * Only a post published on a Facebook Page can run as an ad. With live ads it must really be on
+ * Facebook; a post sent to the publishing simulator only runs in the ads simulator.
+ */
+const whyNot = (p: Pick<PublicationSummary, 'state' | 'channel' | 'simulated'>, live: boolean): string | null =>
+  p.channel !== 'facebook' ? 'Only Facebook posts can run as an ad.'
+    : p.state !== 'PUBLISHED' ? 'Only a published post can run as an ad.'
+      : p.simulated && live ? 'This post went to the publishing simulator, not to Facebook.'
+        : null;
+
+/**
+ * "Run a post as an ad" (NRC-55 on POST /ad-runs): pick a published Facebook post, then the audience,
+ * budget and dates. The ad is created PAUSED on Meta; a second person activates it on its page.
  */
 export default function RunAsAdPage(): ReactElement {
-  const [post, setPost] = useState<EligiblePost | null>(null);
-  // Opened from a publication ("Run as ad" in Publications): that post, if it may run as an ad.
+  const { can } = useAuth();
+  const { context } = useSession();
   const [params, setParams] = useSearchParams();
-  const fromPublication = params.get('post');
-  const linked = useEligiblePosts({ publication_id: fromPublication ?? undefined, page: 1, page_size: 1 }, !!fromPublication && !post);
-  const linkedPost = fromPublication ? linked.data?.items[0] : undefined;
-  const chosen = post ?? linkedPost ?? null;
-  const backToList = () => { setPost(null); if (fromPublication) setParams({}, { replace: true }); };
-  const account = useAdAccount();
-  const blocked = account.data && (account.data.state !== 'CONNECTED' || account.data.emergency_stop);
+  const linked = params.get('post');
+  const [chosen, setChosen] = useState<string | null>(linked);
+  const controls = useAdControls();
+  const post = useQuery({
+    queryKey: ['ads', context.tenant.tenant_id, 'post', chosen],
+    queryFn: ({ signal }) => publicationsApi.get(chosen!, signal),
+    enabled: !!chosen, retry: false,
+  });
+  if (!can('publication:manage')) return <NoPermission section="Run a post as an ad" />;
+  const back = () => { setChosen(null); if (linked) setParams({}, { replace: true }); };
+  const off = controls.data?.ads_mode === 'off';
+  const live = controls.data?.ads_mode === 'live';
+  const stopped = controls.data?.stopped;
 
   return (
     <VStack gap={8}>
       <PageHeader crumbs={[{ label: 'Ads', to: ADS_PATH }, { label: 'Run a post as an ad' }]} title="Run a post as an ad"
-        description="Only Facebook posts that were approved and published can run as an ad. The campaign starts paused until a second person activates it." />
-      <NextReleaseNote />
-      {blocked && (
-        <Alert tone="blocked" title="No campaign can be created now">
-          {account.data?.emergency_stop ? 'The emergency stop is on. It must be lifted first.' : 'The ad account is not connected. An administrator connects it first.'}
-        </Alert>
-      )}
-      {fromPublication && !post && linked.isPending && <SkeletonRows rows={4} />}
-      {fromPublication && !post && linked.isSuccess && !linkedPost && (
-        <Alert tone="waiting" title="This post cannot run as an ad">
-          Only a post that was approved and published on the Facebook Page can run as an ad. Choose another post below.
-        </Alert>
-      )}
+        description="Only Facebook posts that were approved and published can run as an ad. It is created paused; a second person activates it." />
+      {off && <Alert tone="blocked" title="Ads are switched off here">No ad can be created in this environment.</Alert>}
+      {stopped && <Alert tone="blocked" title="The emergency stop is on">An ad can be created, but nothing can be activated until the stop is lifted.</Alert>}
       {chosen
-        ? <AdForm key={chosen.publication_id} post={chosen} onBack={backToList} />
-        : !(fromPublication && linked.isPending) && <ChoosePost onChoose={setPost} />}
+        ? (
+          <QueryState query={post} what="the post">
+            {(p) => {
+              const reason = whyNot(p, live);
+              return reason
+                ? (
+                  <Alert tone="waiting" title="This post cannot run as an ad" action={<Button size="sm" variant="secondary" onClick={back}>Choose another post</Button>}>
+                    {reason}
+                  </Alert>
+                )
+                : <AdForm key={p.publication_id} post={p} disabled={off} onBack={back} />;
+            }}
+          </QueryState>
+        )
+        : <ChoosePost live={live} onChoose={setChosen} />}
     </VStack>
   );
 }
 
 /* ---------- Step 1: the post ---------- */
 
-function ChoosePost({ onChoose }: { onChoose: (p: EligiblePost) => void }) {
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const q = useEligiblePosts({ q: search.trim() || undefined, page, page_size: pageSize });
-  const columns = useMemo(() => postColumns(onChoose), [onChoose]);
+function ChoosePost({ live, onChoose }: { live: boolean; onChoose: (id: string) => void }): ReactElement {
+  const { context } = useSession();
+  const [size, setSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const [at, setAt] = useState<KeysetPage>(firstPage);
+  const q = useQuery({
+    queryKey: ['ads', context.tenant.tenant_id, 'published', size, at.before ?? null],
+    queryFn: ({ signal }) => publicationsApi.list({ state: 'PUBLISHED', before: at.before, limit: size }, signal),
+    placeholderData: (prev) => prev,
+  });
+  const columns = useMemo(() => postColumns(live, onChoose), [live, onChoose]);
   return (
     <Card data-tour="ads-choose-post">
       <CardHead title="1. Choose the post" icon="send" />
       <CardBody>
-        <VStack gap={4}>
-          <TextInput label="Search posts" type="search" placeholder="Study, caption or post id" value={search}
-            onChange={(v) => { setSearch(v); setPage(1); }} hasClear startIcon={<Icon name="search" />} />
-          <QueryState query={q} what="posts that can run as an ad">
-            {(p) => (p.items.length
-              ? (
-                <VStack gap={4}>
-                  <Table<EligiblePost> data={p.items} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover />
-                  <ListPager page={p.page} pageSize={p.page_size} total={p.total} what="posts" onPage={setPage} onPageSize={(s) => { setPageSize(s); setPage(1); }} />
-                </VStack>
-              )
-              : <EmptyState icon="send" title="No post can run as an ad" description="A post must be approved and published on the Facebook Page first." />)}
-          </QueryState>
-        </VStack>
+        <QueryState query={q} what="published posts">
+          {(page) => (page.items.length
+            ? (
+              <VStack gap={4}>
+                <Table<PublicationSummary> data={page.items} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover />
+                <ListPager page={at.page} pageSize={size} shown={page.items.length} hasMore={!!page.next_before} what="posts"
+                  onPage={(n) => setAt((cur) => (n > cur.page ? olderPage(cur, page.next_before) : newerPage(cur)))}
+                  onPageSize={(s) => { setSize(s); setAt(firstPage()); }} />
+              </VStack>
+            )
+            : <EmptyState icon="send" title="No published post yet" description="A post must be approved and published on the Facebook Page first." />)}
+        </QueryState>
       </CardBody>
     </Card>
   );
 }
 
-function postColumns(onChoose: (p: EligiblePost) => void): TableColumn<EligiblePost>[] {
+function postColumns(live: boolean, onChoose: (id: string) => void): TableColumn<PublicationSummary>[] {
   return [
     {
-      key: 'caption', header: 'Post', width: proportional(3, { minWidth: 260 }),
+      key: 'creative_id', header: 'Post', width: proportional(3, { minWidth: 240 }),
       renderCell: (p) => (
         <VStack gap={0.5}>
-          <Text type="body" wordBreak="break-word" maxLines={2}>{p.caption}</Text>
-          <Text type="supporting" color="secondary">{p.creative_id} · version {p.creative_version} · {LANGUAGE_LABEL[p.language]}</Text>
-        </VStack>
-      ),
-    },
-    {
-      key: 'study_title', header: 'Study', width: proportional(2, { minWidth: 180 }),
-      renderCell: (p) => (
-        <VStack gap={0.5}>
-          <Text type="body">{p.study_title}</Text>
-          <Text type="supporting" color="secondary">{p.irb_number ? `IRB ${p.irb_number}` : 'No IRB number: blocked'}</Text>
+          <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{`${p.creative_id} · version ${p.creative_version}`}</Link>
+          <Text type="supporting" color="secondary">{whyNot(p, live) ?? 'Can run as an ad'}</Text>
         </VStack>
       ),
     },
     {
       key: 'published_at', header: 'Published', width: pixel(170),
-      renderCell: (p) => (
-        <VStack gap={0.5}>
-          <Text type="body" hasTabularNumbers>{fmtDateTime(p.published_at)}</Text>
-          <Text type="supporting" color="secondary">{p.campaigns ? `${p.campaigns} campaigns already` : 'No campaign yet'}</Text>
-        </VStack>
-      ),
+      renderCell: (p) => <Text type="body" hasTabularNumbers>{p.published_at ? fmtDateTime(p.published_at) : '–'}</Text>,
     },
     {
       key: 'choose', header: '', width: pixel(110),
-      renderCell: (p) => <Button size="sm" variant="secondary" onClick={() => onChoose(p)}>Choose</Button>,
+      renderCell: (p) => <Button size="sm" variant="secondary" disabled={!!whyNot(p, live)} onClick={() => onChoose(p.publication_id)}>Choose</Button>,
     },
   ];
 }
 
 /* ---------- Step 2: audience, budget, dates ---------- */
 
-function AdForm({ post, onBack }: { post: EligiblePost; onBack: () => void }) {
+function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled: boolean; onBack: () => void }): ReactElement {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const sites = useSitePresets();
   const [site, setSite] = useState('');
-  const [ageMin, setAgeMin] = useState(String(Math.max(18, post.study_min_age ?? 18)));
-  const [ageMax, setAgeMax] = useState(String(post.study_max_age ?? 65));
-  const [language, setLanguage] = useState<'en' | 'es'>(post.language);
+  const [radius, setRadius] = useState('15');
+  const [ageMin, setAgeMin] = useState('18');
+  const [ageMax, setAgeMax] = useState('65');
   const [budgetType, setBudgetType] = useState<'DAILY' | 'LIFETIME'>('DAILY');
   const [amount, setAmount] = useState('');
-  const [start, setStart] = useState<ISODateString | undefined>(today());
-  const [end, setEnd] = useState<ISODateString | undefined>(undefined);
-  const [check, setCheck] = useState<RuleCheck | null>(null);
-  // One key per intended campaign: a retried click never creates a second one (NRC-52).
-  const idempotencyKey = useRef(crypto.randomUUID());
-  const checking = useAdsMutation(adsApi.check);
-  const create = useAdsMutation(adsApi.create);
-  const siteId = site || sites.data?.[0]?.preset_id || '';
+  const [start, setStart] = useState<ISODateString | undefined>(() => dayOf(new Date()));
+  const [end, setEnd] = useState<ISODateString | undefined>(() => dayOf(new Date(Date.now() + 7 * 86_400_000)));
+  const [error, setError] = useState<unknown>(null);
+  // One key per intended ad: a retried click never creates a second one. Any change starts a new one.
+  const key = useRef(newAdRunKey());
+  const changed = <T,>(set: (v: T) => void) => (v: T) => { set(v); key.current = newAdRunKey(); setError(null); };
+  const create = useAdsMutation(adRunsApi.create);
 
-  const draft: CampaignDraft = {
-    publication_id: post.publication_id, site_preset_id: siteId, age_min: Number(ageMin) || 0, age_max: Number(ageMax) || 0,
-    language, budget: { type: budgetType, amount: amount.trim() || '0' }, start_date: start ?? today(), end_date: end ?? null,
-  };
-  const ready = !!siteId && MONEY.test(amount.trim()) && AGE.test(ageMin) && AGE.test(ageMax) && !!start;
-  const changed = () => { setCheck(null); idempotencyKey.current = crypto.randomUUID(); };
+  const cents = toCents(amount);
+  const r = whole(radius, 1, 50);
+  const lo = whole(ageMin, 18, 65);
+  const hi = whole(ageMax, 18, 65);
+  const window = start && end ? runWindow(start, end) : 'Choose the start and end dates.';
+  const field = isApiError(error) && error.code === 'AD_INPUT_INVALID' ? (error.details as { field?: string } | undefined)?.field : undefined;
+  const fieldError = (name: string) => (field && field.endsWith(name) && isApiError(error) ? error.message : undefined);
+  const body: AdRunCreate | null = SITE_KEY.test(site.trim()) && r != null && lo != null && hi != null && lo <= hi && cents != null && typeof window === 'object'
+    ? { publication_id: post.publication_id, audience: { site_key: site.trim(), radius_miles: r, age_min: lo, age_max: hi }, budget_type: budgetType, budget_amount: cents, ...window, campaign_code: null }
+    : null;
+  const existing = isApiError(error) && error.code === 'AD_RUN_EXISTS' ? (error.details as { ad_run_id?: string } | undefined)?.ad_run_id : undefined;
 
-  const runCheck = () => checking.mutate([draft], {
-    onSuccess: setCheck,
-    onError: (e) => toast('The rules could not be checked', 'blocked', isApiError(e) ? e.message : 'Try again in a moment.'),
-  });
-  const submit = () => create.mutate([draft, idempotencyKey.current], {
-    onSuccess: (c) => {
-      toast('Campaign created, paused', 'done', 'A second person must activate it before it spends anything.');
-      void navigate(campaignHref(c.campaign_id));
+  const submit = () => body && create.mutate([body, key.current], {
+    onSuccess: (run) => {
+      if (run.state === 'PAUSED') toast('Ad created, paused', 'done', 'A second person activates it before it spends anything.');
+      else toast('The ad was not finished on Meta', 'waiting', run.state_message ?? 'Open it to retry or check with Meta.');
+      void navigate(runHref(run.ad_run_id));
     },
-    onError: (e) => {
-      const v = violationsOf(e);
-      if (v.length) setCheck({ allowed: false, violations: v });
-      else toast('The campaign was not created', 'blocked', isApiError(e) ? e.message : 'Try again in a moment.');
-    },
+    onError: setError,
   });
 
   return (
@@ -185,18 +192,13 @@ function AdForm({ post, onBack }: { post: EligiblePost; onBack: () => void }) {
         <CardHead title="1. The post" icon="send" />
         <CardBody>
           <VStack gap={3}>
-            <Text type="body" wordBreak="break-word">{post.caption}</Text>
             <MetadataList aria-label="Chosen post">
-              <MetadataListItem label="Study">{post.study_title}</MetadataListItem>
-              <MetadataListItem label="IRB number">{post.irb_number ?? 'Missing: the rules will block this ad'}</MetadataListItem>
-              <MetadataListItem label="Study ages">{post.study_min_age ?? 'any'}–{post.study_max_age ?? 'any'}</MetadataListItem>
-              <MetadataListItem label="Facebook Page">{post.page_name}</MetadataListItem>
-              <MetadataListItem label="Published">{fmtDateTime(post.published_at)}</MetadataListItem>
-              <MetadataListItem label="Language">{LANGUAGE_LABEL[post.language]}</MetadataListItem>
+              <MetadataListItem label="Post">{`${post.creative_id} · version ${post.creative_version}`}</MetadataListItem>
+              <MetadataListItem label="Published">{post.published_at ? fmtDateTime(post.published_at) : '–'}</MetadataListItem>
             </MetadataList>
             <HStack gap={3} vAlign="center" wrap="wrap">
               <Button size="sm" variant="secondary" icon="chev-left" onClick={onBack}>Choose another post</Button>
-              {post.permalink && <Link href={post.permalink} target="_blank">Open the post on Facebook</Link>}
+              {post.permalink_url && <Link href={post.permalink_url} target="_blank">Open the post on Facebook</Link>}
             </HStack>
           </VStack>
         </CardBody>
@@ -207,49 +209,41 @@ function AdForm({ post, onBack }: { post: EligiblePost; onBack: () => void }) {
         <CardBody>
           <VStack gap={5}>
             <Text type="supporting" color="secondary">
-              Ads reach people by place, age and language only. Targeting by health condition or interests that suggest one is never allowed.
+              Ads reach people by place and age only: a radius around a study site. Targeting by health condition, or by interests that suggest one, is never allowed.
             </Text>
             <Grid columns={{ minWidth: 200 }} gap={4}>
-              <Select label="Site" required value={siteId} onChange={(e) => { setSite(e.target.value); changed(); }}
-                help="The area around the study site where the ad is shown.">
-                {(sites.data ?? []).map((s) => <option key={s.preset_id} value={s.preset_id}>{s.label} · {s.radius_mi} mi</option>)}
-              </Select>
-              <Input label="Youngest age" required value={ageMin} onChange={(e) => { setAgeMin(e.target.value); changed(); }} help="18 or over, inside the study's ages."
-                error={AGE.test(ageMin) ? undefined : 'Enter a whole number.'} />
-              <Input label="Oldest age" required value={ageMax} onChange={(e) => { setAgeMax(e.target.value); changed(); }}
-                error={AGE.test(ageMax) ? undefined : 'Enter a whole number.'} />
-              <Select label="Audience language" value={language} onChange={(e) => { setLanguage(e.target.value as 'en' | 'es'); changed(); }}
-                help="Use the language the post is written in.">
-                <option value="en">English</option>
-                <option value="es">Spanish</option>
-              </Select>
+              <Input label="Study site" required value={site} onChange={(e) => changed(setSite)(e.target.value)} placeholder="doral"
+                help="The site's key, as set up for this organisation (small letters, digits and -)."
+                error={fieldError('site_key') ?? (site.trim() && !SITE_KEY.test(site.trim()) ? 'Use small letters, digits and - only.' : undefined)} />
+              <Input label="Radius (miles)" required value={radius} onChange={(e) => changed(setRadius)(e.target.value)}
+                error={fieldError('radius_miles') ?? (r == null ? 'Enter 1 to 50.' : undefined)} />
+              <Input label="Youngest age" required value={ageMin} onChange={(e) => changed(setAgeMin)(e.target.value)}
+                error={fieldError('age_min') ?? (lo == null ? 'Enter 18 to 65.' : undefined)} />
+              <Input label="Oldest age" required value={ageMax} onChange={(e) => changed(setAgeMax)(e.target.value)} help="65 means 65 and over."
+                error={fieldError('age_max') ?? (hi == null ? 'Enter 18 to 65.' : lo != null && hi < lo ? 'Not below the youngest age.' : undefined)} />
             </Grid>
             <Grid columns={{ minWidth: 200 }} gap={4}>
               <VStack gap={1}>
                 <Text type="label">Budget type</Text>
-                <Seg label="Budget type" value={budgetType} onChange={(v) => { setBudgetType(v); changed(); }}
+                <Seg label="Budget type" value={budgetType} onChange={changed(setBudgetType)}
                   options={[{ id: 'DAILY', label: 'Daily' }, { id: 'LIFETIME', label: 'Total' }]} />
               </VStack>
-              <Input label={budgetType === 'DAILY' ? 'Budget a day (USD)' : 'Total budget (USD)'} required value={amount}
-                placeholder="0.00" onChange={(e) => { setAmount(e.target.value); changed(); }} help="Refused if over the study's monthly ad cap."
-                error={!amount.trim() || MONEY.test(amount.trim()) ? undefined : 'Enter an amount like 25 or 25.50.'} />
-              <DateInput label="Start date" value={start} min={today()} onChange={(v) => { setStart(v ?? undefined); changed(); }} width="100%" />
-              <DateInput label="End date (optional)" value={end} min={start} onChange={(v) => { setEnd(v ?? undefined); changed(); }} width="100%" />
+              <Input label={budgetType === 'DAILY' ? 'Budget a day (USD)' : 'Total budget (USD)'} required value={amount} placeholder="0.00"
+                onChange={(e) => changed(setAmount)(e.target.value)} help="Checked against the study's monthly ad cap."
+                error={fieldError('budget_amount') ?? (amount.trim() && cents == null ? 'Enter an amount like 25 or 25.50.' : undefined)} />
+              <DateInput label="Start date" value={start} min={dayOf(new Date())} onChange={(v) => changed(setStart)(v ?? undefined)} width="100%" />
+              <DateInput label="End date" value={end} min={start} onChange={(v) => changed(setEnd)(v ?? undefined)} width="100%" />
             </Grid>
-            {check && !check.allowed && <ViolationList violations={check.violations} />}
-            {check?.allowed && (
-              <Alert tone="done" title="The ad passes every rule">
-                Audience, ad text, study and budget were checked. Creating it does not start spending; it waits for a second person.
-              </Alert>
-            )}
+            {typeof window === 'string' && start && end && <Text type="supporting" color="secondary">{window}</Text>}
+            {body && <Text type="supporting" color="secondary">{budgetWords(budgetType, body.budget_amount)}, from {fmtDateTime(body.start_at)} to {fmtDateTime(body.end_at)}.</Text>}
+            {!!error && !field && <AdProblem error={error} />}
+            {existing && <Link href={runHref(existing)}>Open the ad this post already runs as</Link>}
           </VStack>
         </CardBody>
         <CardFoot>
           <HStack gap={2} hAlign="end" wrap="wrap">
-            <Button variant="secondary" icon="shield" disabled={!ready} loading={checking.isPending} onClick={runCheck}
-              tip="Runs the audience and ad text rules. Nothing is created.">Check rules</Button>
-            <Button variant="primary" icon="mega" disabled={!ready || check?.allowed === false} loading={create.isPending} onClick={submit}
-              tip="Creates the campaign paused in Meta. It runs only after a second person activates it.">Create paused campaign</Button>
+            <Button variant="primary" icon="mega" disabled={!body || disabled} loading={create.isPending} onClick={submit}
+              tip="Creates the ad paused on Meta. It runs only after a second person activates it.">Create paused ad</Button>
           </HStack>
         </CardFoot>
       </Card>

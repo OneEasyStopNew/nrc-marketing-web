@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configureHttp } from './http';
-import { isUploadMoving, mediaFileProblem, RELEASE_REF, typeWords, uploadsApi, type Upload, type UploadLimits } from './uploads';
+import { clientFileProblem, isUploadMoving, mediaFileProblem, RELEASE_REF, typeWords, uploadsApi, type Upload, type UploadLimits } from './uploads';
 
 const LIMITS: UploadLimits = { image_types: ['image/png', 'image/jpeg'], image_max_bytes: 20_971_520, upload_url_ttl_seconds: 600 };
 
@@ -29,6 +29,22 @@ const uploadBody = (patch: Partial<Upload> = {}): Upload => ({
 
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+describe('clientFileProblem', () => {
+  const WITH_VIDEO: UploadLimits = { ...LIMITS, video_types: ['video/mp4'], video_max_bytes: 104_857_600 };
+
+  it('takes images and, where the server allows them, videos', () => {
+    expect(clientFileProblem({ type: 'image/png', size: 1024 }, WITH_VIDEO)).toBeNull();
+    expect(clientFileProblem({ type: 'video/mp4', size: 1024 }, WITH_VIDEO)).toBeNull();
+    expect(clientFileProblem({ type: 'video/mp4', size: 104_857_601 }, WITH_VIDEO)).toBe('The video is larger than 100 MB.');
+    expect(clientFileProblem({ type: 'image/gif', size: 1024 }, WITH_VIDEO)).toBe('Choose a PNG or JPEG image, or an MP4 video.');
+    expect(clientFileProblem({ type: 'image/png', size: 0 }, WITH_VIDEO)).toBe('The file is empty.');
+  });
+
+  it('says only images when the server takes no video', () => {
+    expect(clientFileProblem({ type: 'video/mp4', size: 1024 }, LIMITS)).toBe('Choose a PNG or JPEG image. Videos cannot be uploaded here yet.');
+  });
+});
 
 describe('mediaFileProblem', () => {
   it('checks the file against the server limits before anything is sent', () => {

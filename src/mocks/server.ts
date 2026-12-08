@@ -1,6 +1,6 @@
 import type { ApprovalRead } from '@/api/approvals';
 import type { PublicationRead, PublishingControlsRead } from '@/api/publications';
-import type { MockAiFix, MockClientCheck, MockClientMedia, MockClientPost, MockCreative, MockJob, MockTextSet, MockValidationRun, MockWorkspace } from './types';
+import type { MockCreative, MockJob, MockTextSet, MockValidationRun, MockWorkspace } from './types';
 
 /**
  * In-memory state of the pretend authorization server and API, shared by the
@@ -108,38 +108,8 @@ export const mockServer = {
     if (!jobs) return;
     try { sessionStorage.setItem(JOBS_KEY, JSON.stringify([...jobs.values()])); } catch { /* storage blocked */ }
   },
-
-  /** Client posts, their uploaded files and their checks (NRC-41), kept across reloads. */
-  client(): ClientStore {
-    if (!client) {
-      let stored: SavedClientStore | null = null;
-      // Written only by saveClient() in this tab (simulation, development only).
-      try { stored = JSON.parse(sessionStorage.getItem(CLIENT_KEY) ?? 'null') as SavedClientStore | null; } catch { /* start empty */ }
-      client = {
-        posts: new Map((stored?.posts ?? []).map((p) => [p.id, p])),
-        media: new Map((stored?.media ?? []).map((m) => [m.asset_id, m])),
-        checks: new Map((stored?.checks ?? []).map((c) => [c.final.check_id, c])),
-        fixes: new Map((stored?.fixes ?? []).map((x) => [x.fix_id, x])),
-      };
-    }
-    return client;
-  },
-  saveClient(): void {
-    if (!client) return;
-    const saved: SavedClientStore = { posts: [...client.posts.values()], media: [...client.media.values()], checks: [...client.checks.values()], fixes: [...client.fixes.values()] };
-    try { sessionStorage.setItem(CLIENT_KEY, JSON.stringify(saved)); } catch { /* storage blocked */ }
-  },
 };
 
-const CLIENT_KEY = 'nrc.sim.client-posts';
-interface ClientStore {
-  posts: Map<string, MockClientPost>;
-  media: Map<string, MockClientMedia>;
-  checks: Map<string, MockClientCheck>;
-  fixes: Map<string, MockAiFix>;
-}
-interface SavedClientStore { posts: MockClientPost[]; media: MockClientMedia[]; checks: MockClientCheck[]; fixes?: MockAiFix[] }
-let client: ClientStore | null = null;
 
 /** Media, rules, approvals, accounts, publications and team per tenant, seeded from data.ts. */
 export function workspaceFor(tenantId: string, seed: Record<string, MockWorkspace>): MockWorkspace {

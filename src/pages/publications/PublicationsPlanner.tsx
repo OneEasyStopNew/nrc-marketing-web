@@ -37,7 +37,6 @@ import { saveFile } from '@/lib/download';
 import { charCount, fmtDateTime } from '@/lib/utils';
 import { useAccounts, usePublicationSearch, useSocialSets, useWorkspaceMutation } from '@/pages/shared/queries';
 import { AccountBadge, InDevelopment, PublicationBadge, QueryState, publicationWord, relTime, useInDevelopment } from '@/pages/shared/ui';
-import { runAsAdHref } from '@/pages/ads/parts';
 import { FIELD_LABEL } from '@/pages/accounts/accountRules';
 import { PublicationsCalendar } from './PublicationsCalendar';
 import { ChosenPost } from './ChosenPost';
@@ -203,9 +202,6 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
   const manage = can('publication:manage');
   const cancellable = manage && (pub.state === 'SCHEDULED' || pub.state === 'QUEUED');
   const manual = pub.channels.filter((c) => c.state === 'MANUAL');
-  // Meta ads (NRC-55): a post live on a Facebook Page can run as an ad. The ads page checks approval and the rules.
-  const adsInDev = useInDevelopment('adCampaigns');
-  const canRunAsAd = manage && !adsInDev && pub.channels.some((c) => c.channel === 'facebook' && c.state === 'PUBLISHED');
 
   /** The hand-off for accounts with no publishing API: the exact caption and what to post where. */
   const downloadHandoff = () => {
@@ -225,9 +221,8 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
 
   return (
     <Drawer open onClose={onClose} title={`${pub.creative_id} · version ${pub.creative_version}`} subtitle={pub.study_title} badge={<PublicationBadge value={pub.state} />}
-      footer={cancellable || canRunAsAd ? (
+      footer={cancellable ? (
         <HStack gap={2} wrap="wrap">
-          {canRunAsAd && <Button variant="secondary" icon="mega" href={runAsAdHref(pub.publication_id)} tip="Use this Facebook post as a Meta ad. You set the audience and budget; it starts paused until a second person activates it.">Run as ad</Button>}
           {cancellable && pub.state === 'SCHEDULED' && <Button variant="secondary" icon="cal" tip="Move this post to another date and time" onClick={() => setMoving(true)}>Reschedule</Button>}
           {cancellable && <Button variant="danger" tip="Stop this post before it is sent. You confirm first." onClick={() => setConfirm(true)}>Cancel this post</Button>}
         </HStack>

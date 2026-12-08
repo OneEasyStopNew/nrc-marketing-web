@@ -1,3 +1,4 @@
+import { reviewHref } from '@/pages/approvals/queueList';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { TERMS } from '@/config/help';
 import { useState, type ReactNode, type ReactElement } from 'react';
@@ -341,18 +342,17 @@ function PlainRow({ label, note, shown, children }: { label: string; note?: stri
 }
 
 /** Where a reviewer opens this post (NRC-12): the link goes by creative id, because the backend lists no review queue. */
-const reviewPath = (creativeId: string): string => `/marketing/approvals/post/${encodeURIComponent(creativeId)}`;
 
 /** The link to this post's review page, to open or to copy and send to a reviewer. */
 function ReviewLink({ creativeId }: { creativeId: string }): ReactElement {
   const [copied, setCopied] = useState(false);
   const copy = () => {
-    void navigator.clipboard.writeText(`${window.location.origin}${reviewPath(creativeId)}`).then(() => setCopied(true));
+    void navigator.clipboard.writeText(`${window.location.origin}${reviewHref(creativeId)}`).then(() => setCopied(true));
   };
   return (
     <PlainRow label="Review link" note="Send this link to a reviewer. They open the post, choose the account it goes to and decide.">
       <HStack gap={2} vAlign="center" wrap="wrap">
-        <AxLink href={reviewPath(creativeId)}>Open review page</AxLink>
+        <AxLink href={reviewHref(creativeId)}>Open review page</AxLink>
         <Button variant="ghost" size="sm" onClick={copy}>{copied ? 'Link copied' : 'Copy review link'}</Button>
       </HStack>
     </PlainRow>

@@ -24,6 +24,7 @@ const RulesSection = lazy(() => import('@/pages/rules/RulesSection'));
 const ApprovalsPage = lazy(() => import('@/pages/approvals/ApprovalsPage'));
 const PublicationsPage = lazy(() => import('@/pages/publications/PublicationsRoutes'));
 const AccountsPage = lazy(() => import('@/pages/accounts/AccountsPage'));
+const SocialSetsPage = lazy(() => import('@/pages/socialSets/SocialSetsPage'));
 const TeamPage = lazy(() => import('@/pages/team/TeamPage'));
 const UsagePage = lazy(() => import('@/pages/usage/UsagePage'));
 const DashboardsPage = lazy(() => import('@/pages/insights/DashboardsPage'));
@@ -38,6 +39,7 @@ const PAGES: Record<string, React.ComponentType> = {
   '/marketing/approvals': ApprovalsPage,
   '/marketing/publications': PublicationsPage,
   '/marketing/integrations': AccountsPage,
+  '/marketing/social-sets': SocialSetsPage,
   '/marketing/team': TeamPage,
   '/marketing/usage': UsagePage,
   '/marketing/insights': DashboardsPage,

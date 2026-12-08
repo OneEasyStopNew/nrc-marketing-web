@@ -6,8 +6,8 @@ import { infoTip, lightTheme, seen, signInAt } from './helpers';
  * NRC-23 reviewer queue), in simulation: there is no "submit". Once every check
  * of the current version passed, the draft is waiting for review by itself; the
  * reviewer decides on that exact version; the creator sees the result; an edit
- * makes the request out of date. A frontend proposal until the backend lists
- * drafts ready for review (config/inDevelopment.ts, reviewQueue).
+ * makes the request out of date. The queue is POST /approvals/search; a row opens the post's
+ * review page (/marketing/approvals/post/:id), where the decision is recorded (POST /approvals).
  */
 
 test.setTimeout(120_000);
@@ -28,6 +28,19 @@ async function validateAndComeBack(page: Page) {
   await expect(seen(page, 'Validation finished').first()).toBeAttached({ timeout: 20_000 });
   await page.getByRole('link', { name: 'Back to the draft' }).click();
   await expect(page).toHaveURL(/\/marketing\/create\/[^/]+$/);
+}
+
+/** From the queue to the post's review page, with the channel account the approval covers. */
+async function openFromQueue(page: Page, id: string) {
+  await signInAt(page, '/marketing/approvals', 'reviewer');
+  const org = page.locator('li button', { hasText: 'NRC (simulation)' });
+  if (await org.count()) await org.click();
+  await page.getByRole('link', { name: new RegExp(`^${id} · version 1`) }).click();
+  await expect(page).toHaveURL(new RegExp(`/marketing/approvals/post/${id}`));
+  await expect(page.getByRole('heading', { level: 1, name: 'Review post' })).toBeVisible();
+  await page.getByRole('combobox', { name: /Channel account/ }).click();
+  await page.getByRole('option').first().click();
+  await expect(page).toHaveURL(/\?account=/);
 }
 
 /** A draft whose brief, caption and image all passed: it goes to review by itself. Returns its address. */
@@ -52,12 +65,14 @@ test('a draft whose every check passed waits for review by itself; the reviewer 
   const draft = await draftThatPasses(page);
   const id = draft.split('/').pop()!;
 
-  await signInAt(page, '/marketing/approvals', 'reviewer');
-  await page.getByRole('link', { name: new RegExp(`^${id} · version 1`) }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Review ${id} · version 1`);
+  await openFromQueue(page, id);
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
   await page.getByRole('button', { name: 'Record decision' }).click();
   await expect(seen(page, 'Version 1 approved')).toBeVisible();
+  // The queue reads the same decision.
+  await page.getByRole('link', { name: 'Back to the queue' }).click();
+  await page.getByRole('tab', { name: /^Decided/ }).click();
+  await expect(page.getByRole('row').filter({ hasText: `${id} · version 1` }).getByText('Approved', { exact: true })).toBeVisible();
 
   await signInAt(page, draft, 'creator');
   await expect(status(page, 'Approved')).toBeVisible({ timeout: 10_000 });
@@ -67,8 +82,7 @@ test('changes requested reach the creator; an edit makes the request out of date
   const draft = await draftThatPasses(page);
   const id = draft.split('/').pop()!;
 
-  await signInAt(page, '/marketing/approvals', 'reviewer');
-  await page.getByRole('link', { name: new RegExp(`^${id} · version 1`) }).click();
+  await openFromQueue(page, id);
   await page.getByRole('button', { name: 'Request changes', exact: true }).click();
   await page.getByRole('textbox', { name: /^Reason/ }).fill('Name the study site in the caption.');
   await page.getByRole('button', { name: 'Send back for changes' }).click();

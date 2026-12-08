@@ -36,7 +36,7 @@ test('Approvals: a post opened from Decided goes back to Decided, by Back and by
   const post = page.getByRole('link', { name: 'sim-cr-0001 · version 3' });
   // The browser's Back button.
   await post.click();
-  await expect(page).toHaveURL(/\/marketing\/approvals\/sim-ap-0004$/);
+  await expect(page).toHaveURL(/\/marketing\/approvals\/post\/sim-cr-0001$/);
   await page.goBack();
   await expect(tab(page, /^Decided/)).toHaveAttribute('aria-selected', 'true');
 

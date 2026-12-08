@@ -32,6 +32,7 @@ export const NAV: NavItem[] = [
   { name: 'Publications', href: '/marketing/publications', icon: 'send', capability: 'publication:manage', hint: 'What was scheduled or published, and where' },
   { name: 'Ads', href: '/marketing/ads', icon: 'mega', capability: 'publication:manage', hint: 'Run approved Facebook posts as Meta ads, and see what they spend' },
   { name: 'Connected accounts', href: '/marketing/integrations', icon: 'globe', capability: 'publication:manage', hint: 'Social accounts Marketing may post to' },
+  { name: 'Social sets', href: '/marketing/social-sets', icon: 'sets', capability: 'membership:manage', hint: 'Group accounts by brand or region, and choose who may use each group' },
   { name: 'Dashboards', href: '/marketing/insights', icon: 'chart', capability: 'creative:read', hint: 'Usage and cost, validation quality and social performance', inDevelopment: 'analytics' },
   { name: 'Usage and balance', href: '/marketing/usage', icon: 'dollar', capability: 'creative:read', hint: 'What AI generation cost and what the balance can still make', inDevelopment: 'usage' },
   { name: 'Team', href: '/marketing/team', icon: 'users', capability: 'membership:manage', hint: 'Who works in Marketing and their roles', inDevelopment: 'team' },

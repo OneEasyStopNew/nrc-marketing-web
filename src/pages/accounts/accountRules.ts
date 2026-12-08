@@ -1,6 +1,7 @@
 import { isApiError } from '@/api/errors';
 import type { RequiredField } from '@/api/workspace';
 import type { AccountSelection, ConnectCandidate } from '@/api/channelAccounts';
+import type { Network } from '@/lib/networkReturn';
 
 /**
  * Words and checks of the Connected accounts page (NRC-13). Copy says what happened, what it
@@ -15,21 +16,29 @@ export function loginTarget(address: string, appOrigin: string): string | null {
   return null;
 }
 
-const FAILED: Record<string, string> = {
-  login_cancelled: 'The Meta login was cancelled, so nothing was connected. Start again with Connect a Page when you are ready.',
-  state_expired: 'The Meta login took too long and expired. Nothing was connected. Start again with Connect a Page.',
-  meta_error: 'Meta did not complete the login. Nothing was connected. Try again; if it fails again, tell the team and give the reference.',
-  no_pages: 'Meta found no Facebook Pages for that login. Nothing was connected. Log in as a person who manages a Page, and allow access to it.',
-  account_not_offered: 'The login did not include the account you wanted to reconnect. Nothing changed. Start Reconnect again and allow that account\'s Page.',
-  account_disconnected: 'The account was disconnected while the login was open, so nothing was reconnected. Start Reconnect again if you still want it.',
-  account_limit_reached: 'The organisation has reached its limit of connected accounts, so nothing was connected. Disconnect one, or ask an administrator to raise the limit.',
+/** Whose login it was: Meta, or one of the networks connected on their own (NRC-34 to NRC-37). */
+export type LoginNetwork = 'meta' | Network;
+
+/** The name of the login each network uses. YouTube logs in with Google. */
+export const LOGIN_NAME: Record<LoginNetwork, string> = { meta: 'Meta', threads: 'Threads', tiktok: 'TikTok', linkedin: 'LinkedIn', youtube: 'Google' };
+
+const FAILED: Record<string, (who: string) => string> = {
+  login_cancelled: (who) => `The ${who} login was cancelled, so nothing was connected. Start again with Connect an account when you are ready.`,
+  state_expired: (who) => `The ${who} login took too long and expired. Nothing was connected. Start again with Connect an account.`,
+  meta_error: (who) => `${who} did not complete the login. Nothing was connected. Try again; if it fails again, tell the team and give the reference.`,
+  no_pages: () => 'Meta found no Facebook Pages for that login. Nothing was connected. Log in as a person who manages a Page, and allow access to it.',
+  account_not_offered: () => 'The login did not include the account you wanted to reconnect. Nothing changed. Start Reconnect again and allow that account.',
+  account_disconnected: () => 'The account was disconnected while the login was open, so nothing was reconnected. Start Reconnect again if you still want it.',
+  account_limit_reached: () => 'The organisation has reached its limit of connected accounts, so nothing was connected. Disconnect one, or ask an administrator to raise the limit.',
+  account_mismatch: (who) => `That login was for another ${who} account than the one being reconnected. Nothing was reconnected. Start Reconnect again and log in as that account.`,
 };
 
-/** What a failed Meta login means. The backend sends `reason=invalid_state` with no connection when the login link is not valid. */
-export function failedMessage(errorCode: string | null, reason: string | undefined): string {
-  if (errorCode && FAILED[errorCode]) return FAILED[errorCode];
-  if (!errorCode && reason === 'invalid_state') return 'The Meta login link was not valid or was already used. Nothing was connected. Start again with Connect a Page.';
-  return 'The Meta login did not finish. Nothing was connected. Start again with Connect a Page.';
+/** What a failed login means. The backend sends `reason=invalid_state` with no connection when the login link is not valid. */
+export function failedMessage(errorCode: string | null, reason: string | undefined, network: LoginNetwork = 'meta'): string {
+  const who = LOGIN_NAME[network];
+  if (errorCode && FAILED[errorCode]) return FAILED[errorCode](who);
+  if (!errorCode && reason === 'invalid_state') return `The ${who} login link was not valid or was already used. Nothing was connected. Start again with Connect an account.`;
+  return `The ${who} login did not finish. Nothing was connected. Start again with Connect an account.`;
 }
 
 export function returnedMessage(outcome: 'reconnected'): string {
