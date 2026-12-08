@@ -9,3 +9,6 @@ e2e-results
 
 # Local dummy data for simulation mode: each developer keeps their own, never committed.
 src/mocks/data.ts
+
+# Planning notes (kept local, never committed)
+docs/superpowers/
