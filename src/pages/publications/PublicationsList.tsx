@@ -20,14 +20,16 @@ import NoPermission from '@/pages/NoPermission';
 import { useIsSimulation } from '@/pages/shared/ui';
 import { firstPage, listQueryOf, newerPage, olderPage, type KeysetPage } from './listQuery';
 import { ProblemText, PublicationBadge, PublishingControls } from './publishParts';
-import { publicationBlocked, publicationStatus, publishProblem } from './publishRules';
+import { publicationBlocked, publicationName, publicationStatus, publishProblem } from './publishRules';
+import ReadyToPublish from './ReadyToPublish';
 
 /**
- * Publications (NRC-14, NRC-49) on the backend's GET /publications: every post sent to a Facebook
- * Page or waiting to be sent, newest first. The backend filters by status, Facebook Page and post,
+ * Publications (NRC-14, NRC-49) on the backend's GET /publications: every post sent to a connected
+ * account or waiting to be sent, newest first. The backend filters by status, account and post,
  * and pages by keyset (no total, no search), so the list steps back and forth. The filters are kept
  * in the address; the page is not, because a page is only reachable through the pages before it.
- * A row opens the publication itself. The earlier planner design (calendar, scheduling to several
+ * A row opens the publication itself. Above the list, the approved posts waiting to be published
+ * (ReadyToPublish) open each post's publish page. The earlier planner design (calendar, scheduling to several
  * networks, search) is at /marketing/publications/planner, shown only in the simulation.
  */
 export default function PublicationsList(): ReactElement {
@@ -72,15 +74,16 @@ export default function PublicationsList(): ReactElement {
 
   return (
     <VStack gap={8}>
-      <PageHeader title="Publications" description="Posts sent to Facebook Pages or waiting to be sent, newest first."
+      <PageHeader title="Publications" description="Posts sent to your connected accounts or waiting to be sent, newest first."
         actions={sim ? <Button variant="secondary" icon="cal" href="/marketing/publications/planner" tip="The calendar and scheduling to several networks, with sample data">Planner (next release)</Button> : undefined} />
       {can('publication:manage') && <section aria-label="Publishing controls" data-tour="publishing-controls"><PublishingControls /></section>}
+      {can('publication:manage') && <ReadyToPublish />}
       <VStack gap={4}>
         <ListFilters data-tour="publication-filters" search={null} active={active} onClear={active ? clearFilters : undefined}>
           <Selector label="Status" width="100%" hasClear placeholder="Any status" value={query.state ?? null}
             options={S.PublicationState.options.map((s) => ({ value: s, label: publicationStatus({ state: s, state_code: null, simulated: false }).word }))}
             onChange={(v) => setFilter('state', v ?? null)} />
-          <Selector label="Facebook Page" width="100%" hasClear placeholder={accounts.isError ? 'Pages could not be loaded' : 'Every Page'}
+          <Selector label="Account" width="100%" hasClear placeholder={accounts.isError ? 'Accounts could not be loaded' : 'Every account'}
             value={query.channelAccountId ?? null}
             options={(accounts.data?.items ?? []).map((a) => ({ value: a.id, label: a.name }))}
             onChange={(v) => setFilter('account', v ?? null)} />
@@ -110,7 +113,7 @@ export default function PublicationsList(): ReactElement {
               action={<Button variant="secondary" onClick={clearFilters}>Clear filters</Button>} />
           ) : (
             <EmptyState icon="send" title="Nothing published yet"
-              description="A post appears here once it is published from its review link, after a reviewer approved it." />
+              description="A post appears here once it is published. Approved posts wait in the list above." />
           )}
         </section>
       </VStack>
@@ -131,17 +134,17 @@ function publicationColumns(accountName: Map<string, string>): TableColumn<Publi
       key: 'post', header: 'Post', width: proportional(3, { minWidth: 200 }),
       renderCell: (p) => (
         <VStack gap={0.5} hAlign="start">
-          <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{`${p.creative_id} · version ${p.creative_version}`}</Link>
+          <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{publicationName(p)}</Link>
           <Text type="supporting" color="secondary">{`Made ${fmtDateTime(p.created_at)}`}</Text>
         </VStack>
       ),
     },
     {
-      key: 'page', header: 'Facebook Page', width: proportional(2, { minWidth: 160 }),
+      key: 'page', header: 'Account', width: proportional(2, { minWidth: 160 }),
       renderCell: (p) => (
         <HStack gap={2} vAlign="center">
           <PlatformLogo platform={p.channel} size={16} />
-          <Text type="body" maxLines={1}>{accountName.get(p.channel_account_id) ?? 'A Page you cannot see'}</Text>
+          <Text type="body" maxLines={1}>{accountName.get(p.channel_account_id) ?? 'An account you cannot see'}</Text>
         </HStack>
       ),
     },

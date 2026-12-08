@@ -4,6 +4,7 @@ import { FileInput } from '@astryxdesign/core/FileInput';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Lightbox } from '@astryxdesign/core/Lightbox';
 import { Overlay } from '@astryxdesign/core/Overlay';
+import { frameWidth } from '@/components/media/ImageFrame';
 import { Text } from '@astryxdesign/core/Text';
 import { Thumbnail } from '@astryxdesign/core/Thumbnail';
 import { MAX_IMAGES } from '@/api/clientCreatives';
@@ -140,7 +141,7 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
         // One file: shown large in the middle; pointing at it (or tabbing to it) shows Preview and Replace.
         <HStack hAlign="center">
           {files.slice(0, 1).map((f) => (
-            <VStack key={f.localId} gap={2} width="100%" maxWidth={320} data-tile={f.localId}>
+            <VStack key={f.localId} gap={2} width="100%" maxWidth={Math.min(320, frameWidth(ratio))} data-tile={f.localId}>
               <Overlay showOn="hover" align="center" content={(
                 <HStack gap={2} hAlign="center" wrap="wrap">
                   <Button size="sm" icon="eye" onClick={() => setViewing(0)}>Preview</Button>

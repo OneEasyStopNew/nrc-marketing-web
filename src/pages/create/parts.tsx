@@ -8,7 +8,6 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { exhaustive } from '@/lib/exhaustive';
 import { ChannelLabel } from '@/components/ui/PlatformLogo';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { AspectRatio } from '@astryxdesign/core/AspectRatio';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Card as AxCard } from '@astryxdesign/core/Card';
@@ -26,6 +25,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardFoot, CardHead } from '@/components/ui/Card';
 import { GeneratedImagePreview } from '@/components/media/GeneratedImagePreview';
+import { ImageFrame, frameWidth } from '@/components/media/ImageFrame';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { Modal } from '@/components/ui/Overlay';
 import { fmtDateTime } from '@/lib/utils';
@@ -192,23 +192,26 @@ export function PostPreview({ tenantName, caption, format, image, full, generati
     <PreviewCard tenantName={tenantName} caption={caption} format={format}>
       {image && reveal
         ? (
-          // The glass lies over the new picture and slides away (src/index.css, data-reveal-host).
-          <div data-reveal-host="">
-            <GeneratedImagePreview assetId={image.assetId} alt={image.alt} ratio={ratio} provenance={image.provenance} />
-            <GlassReveal />
-          </div>
+          // The glass lies over the new picture and slides away (src/index.css, data-reveal-host). The
+          // host takes the image frame's width, so the glass covers the picture and nothing beside it.
+          <HStack hAlign="center">
+            <VStack width={frameWidth(ratio)} maxWidth="100%" data-reveal-host="">
+              <GeneratedImagePreview assetId={image.assetId} alt={image.alt} ratio={ratio} provenance={image.provenance} />
+              <GlassReveal />
+            </VStack>
+          </HStack>
         )
         : image
         ? <GeneratedImagePreview assetId={image.assetId} alt={image.alt} ratio={ratio} provenance={image.provenance} />
         : (
-          <AspectRatio ratio={ratio} fit="cover">
+          <ImageFrame ratio={ratio}>
             <Center axis="both" height="100%" padding={6}>
               <VStack gap={2} hAlign="center">
                 <Icon name="img" size={24} color="secondary" />
                 <Text type="supporting" color="secondary" justify="center">{full ? 'No image yet. The image is generated after the brief passes validation.' : 'The image is generated from the brief after it passes validation.'}</Text>
               </VStack>
             </Center>
-          </AspectRatio>
+          </ImageFrame>
         )}
     </PreviewCard>
   );

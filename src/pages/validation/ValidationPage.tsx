@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { useNow } from '@/lib/useNow';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { ImageFrame } from '@/components/media/ImageFrame';
 import { VStack } from '@astryxdesign/core/Layout';
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Route, Routes, useParams } from 'react-router-dom';
@@ -9,7 +10,6 @@ import { useAuth, useSession } from '@/auth/AuthProvider';
 import { isPlaceholderImage, useAsset } from '@/api/assets';
 import { creativesApi, type BriefText, type Creative } from '@/api/creatives';
 import { ruleLookup, useActivePolicy } from '@/api/policy';
-import { AspectRatio } from '@astryxdesign/core/AspectRatio';
 import { isApiError } from '@/api/errors';
 import { http } from '@/api/http';
 import { isInProgress, type ValidationInputKind, type ValidationRun } from '@/api/validations';
@@ -406,10 +406,11 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
                     {image.isPending && <SkeletonRows rows={4} />}
                     {image.isError && <Alert tone="waiting" title="The image could not be loaded">Findings are listed with the area they point to.</Alert>}
                     {image.data?.download_url && (
-                      <AspectRatio ratio={image.data.width_px / image.data.height_px} fit="contain">
+                      <ImageFrame ratio={image.data.width_px / image.data.height_px} fit="contain"
+                        preview={{ src: image.data.download_url, alt: `The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}` }}>
                         <img src={image.data.download_url}
                           alt={`The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}`} />
-                      </AspectRatio>
+                      </ImageFrame>
                     )}
                     {image.data && (
                       <Text type="supporting" color="secondary">

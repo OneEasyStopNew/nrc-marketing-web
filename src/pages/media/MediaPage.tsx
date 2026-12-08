@@ -1,6 +1,7 @@
 import { useUrlChoice } from '@/lib/urlState';
 import { useMemo, useState, type ReactElement } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import { ImageFrame } from '@/components/media/ImageFrame';
 import { AspectRatio } from '@astryxdesign/core/AspectRatio';
 import { Center } from '@astryxdesign/core/Center';
 import { ClickableCard } from '@astryxdesign/core/ClickableCard';
@@ -28,7 +29,7 @@ import { TERMS } from '@/config/help';
 import { Card, CardHead } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { Alert, EmptyState, ListPager, PageHeader } from '@/components/ui/Misc';
-import { Drawer, Modal } from '@/components/ui/Overlay';
+import { DRAWER_WIDTH, Drawer, Modal } from '@/components/ui/Overlay';
 import { Select } from '@/components/ui/Select';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
@@ -181,11 +182,16 @@ function MediaDrawer({ m, onClose }: { m: MediaItem; onClose: () => void }) {
   const a = m.authorization;
   return (
     <Drawer open onClose={onClose} title={mediaName(m)} subtitle={`Image · ${m.width_px}×${m.height_px} · ${fmtBytes(m.size_bytes)}`}
-      footer={can('media:archive') ? <Button variant="danger-outline" tip="Take this file out of the library so new posts cannot use it" onClick={() => setConfirm(true)}>Remove from library</Button> : undefined}>
+      footer={can('media:archive') ? <Button variant="danger-outline" tip="Take this file out of the library so new posts cannot use it" onClick={() => setConfirm(true)}>Remove from library</Button> : undefined}
+      // The image fills the panel edge to edge, at most 420px tall (a tall one is cropped); Preview shows it whole.
+      media={m.download_url ? (
+        <ImageFrame ratio={m.width_px / m.height_px} fillWidth={DRAWER_WIDTH}
+          preview={{ src: m.download_url, alt: uploaded ? `Uploaded file ${mediaName(m)}` : `Generated for ${mediaName(m)}`, caption: `${mediaName(m)} · ${m.width_px}×${m.height_px}` }}>
+          <img src={m.download_url} alt={uploaded ? `Uploaded file ${mediaName(m)}` : `Generated for ${mediaName(m)}`} />
+        </ImageFrame>
+      ) : undefined}>
       <VStack gap={5}>
-        {m.download_url
-          ? <AspectRatio ratio={m.width_px / m.height_px} fit="contain"><img src={m.download_url} alt={uploaded ? `Uploaded file ${mediaName(m)}` : `Generated for ${mediaName(m)}`} /></AspectRatio>
-          : <EmptyState icon="img" title="Preview not available" description={uploaded ? 'The link to this file could not be made. Close and open it again.' : 'The link to this image could not be made. Open the draft to see it.'} />}
+        {!m.download_url && <EmptyState icon="img" title="Preview not available" description={uploaded ? 'The link to this file could not be made. Close and open it again.' : 'The link to this image could not be made. Open the draft to see it.'} />}
         <MetadataList title="File">
           <MetadataListItem label="Origin">{ORIGIN[m.origin]}</MetadataListItem>
           <MetadataListItem label="Type">{m.mime_type}</MetadataListItem>

@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactElement } from 'react';
-import { AspectRatio } from '@astryxdesign/core/AspectRatio';
+import { ImageFrame } from '@/components/media/ImageFrame';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { FileInput } from '@astryxdesign/core/FileInput';
 import { VStack } from '@astryxdesign/core/Layout';
@@ -80,9 +80,9 @@ function VideoPreview({ assetId, label }: { assetId: string; label: string }) {
   if (!q.data?.download_url) return <Text type="body" color="secondary">No preview available.</Text>;
   const ratio = q.data.width_px && q.data.height_px ? q.data.width_px / q.data.height_px : 9 / 16;
   return (
-    <AspectRatio ratio={ratio} fit="contain">
+    <ImageFrame ratio={ratio} fit="contain">
       <video src={q.data.download_url} controls muted playsInline preload="metadata" aria-label={label} />
-    </AspectRatio>
+    </ImageFrame>
   );
 }
 

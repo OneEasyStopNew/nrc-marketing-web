@@ -11,6 +11,22 @@ import { staleWord } from '@/pages/approvals/reviewRules';
  * refusal says. Pure functions, so the pages stay thin.
  */
 
+/** The kinds of post in words, the same words as the Connected accounts page. */
+const KIND_WORD: Record<S.ContentType, string> = {
+  text: 'Text', image: 'Image', multi_image: 'Several images', video: 'Video', short_video: 'Short video', story: 'Story', link: 'Link',
+};
+
+/**
+ * A publication's post in words a person can scan: its kind, a short id and the version. A long
+ * id (a UUID) is cut to its first 8 characters; GET /publications sends no caption or title.
+ */
+export function publicationName(p: Pick<PublicationSummary, 'creative_id' | 'creative_version' | 'content_type'>): string {
+  return `${KIND_WORD[p.content_type] ?? p.content_type} post ${shortId(p.creative_id)} · version ${p.creative_version}`;
+}
+
+/** A long id (a UUID) cut to its first 8 characters; a short id stays whole. */
+export const shortId = (id: string): string => (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id) ? id.slice(0, 8) : id);
+
 /** What a person reads when the approval ran out, for a refused request and for a BLOCKED publication alike. */
 export const BLOCKED_EXPIRED = 'Blocked: the approval has expired. Nothing was sent to Meta. Get a new approval.';
 

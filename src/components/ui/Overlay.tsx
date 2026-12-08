@@ -1,7 +1,7 @@
 import type { ReactNode, ReactElement } from 'react';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Drawer as AxDrawer, DrawerHeader } from '@astryxdesign/core/Drawer';
-import { HStack, Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { HStack, Layout, LayoutContent, LayoutFooter, VStack } from '@astryxdesign/core/Layout';
 import { Icon, type IconName } from './Icon';
 
 const SIZES = { md: 480, lg: 560, xl: 820 };
@@ -29,15 +29,22 @@ export function Modal({ open, onClose, title, subtitle, icon, regulatory, childr
 }
 
 /** Side drawer (Astryx Drawer) for a record's details, with an optional footer. */
-export function Drawer({ open, onClose, title, subtitle, badge, children, footer, width }: {
+/** The side panel's width unless a caller sets another; a `media` image fills it edge to edge. */
+export const DRAWER_WIDTH = 560;
+
+export function Drawer({ open, onClose, title, subtitle, badge, children, footer, width, media }: {
   open: boolean; onClose: () => void; title: ReactNode; subtitle?: ReactNode; badge?: ReactNode; children: ReactNode; footer?: ReactNode; width?: number;
+  /** An image shown edge to edge under the header, with no space around it (the Media panel, 8 Dec 2026). */
+  media?: ReactNode;
 }): ReactElement {
   const close = (o: boolean) => { if (!o) onClose(); };
   return (
-    <AxDrawer isOpen={open} onOpenChange={close} label={typeof title === 'string' ? title : 'Details'} width={width ?? 560}>
+    <AxDrawer isOpen={open} onOpenChange={close} label={typeof title === 'string' ? title : 'Details'} width={width ?? DRAWER_WIDTH}>
       <Layout
         header={<DrawerHeader title={title} subtitle={subtitle} endContent={badge} onOpenChange={close} hasDivider />}
-        content={<LayoutContent>{children}</LayoutContent>}
+        content={media
+          ? <LayoutContent padding={0}><VStack>{media}<VStack padding={5}>{children}</VStack></VStack></LayoutContent>
+          : <LayoutContent>{children}</LayoutContent>}
         footer={footer ? <LayoutFooter hasDivider><HStack gap={2} hAlign="end" vAlign="center" wrap="wrap">{footer}</HStack></LayoutFooter> : undefined}
       />
     </AxDrawer>

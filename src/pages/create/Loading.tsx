@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { AspectRatio } from '@astryxdesign/core/AspectRatio';
+import { ImageFrame } from '@/components/media/ImageFrame';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { JOB_STEPS, type JobProgress } from '@/api/jobs';
@@ -61,7 +61,7 @@ export function GlassImage({ ratio, progress, again }: {
   const label = progress?.label ?? (again ? 'Generating a new image' : 'Generating the image');
   const done = progress ? Math.round(((progress.step + 1) / JOB_STEPS.length) * 100) : 0;
   return (
-    <AspectRatio ratio={ratio} fit="cover">
+    <ImageFrame ratio={ratio}>
       <div data-glass-slot="" data-gen="loading">
         <span data-blob="1" aria-hidden="true" />
         <span data-blob="2" aria-hidden="true" />
@@ -75,7 +75,7 @@ export function GlassImage({ ratio, progress, again }: {
           </HStack>
         </div>
       </div>
-    </AspectRatio>
+    </ImageFrame>
   );
 }
 

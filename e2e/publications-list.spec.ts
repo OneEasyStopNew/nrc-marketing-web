@@ -31,8 +31,8 @@ async function pickStatus(page: Page, info: TestInfo, word: string) {
 test('the list shows every publication, newest first, and a blocked one says why', async ({ page }) => {
   await signInAt(page, LIST, 'publisher');
   await expect(page.getByRole('heading', { level: 1, name: 'Publications' })).toBeVisible();
-  await expect(results(page).getByRole('link', { name: /^sim-cr-0005 · version \d+$/ })).toBeVisible();
-  await expect(results(page).getByRole('link', { name: /^sim-cr-0003 · version \d+$/ }).first()).toBeVisible();
+  await expect(results(page).getByRole('link', { name: / post sim-cr-0005 · version \d+$/ })).toBeVisible();
+  await expect(results(page).getByRole('link', { name: / post sim-cr-0003 · version \d+$/ }).first()).toBeVisible();
   await expect(results(page).getByText(EXPIRED_WORDS)).toBeVisible();
   // The simulation offers the planner, labelled as the next release.
   await expect(page.getByRole('link', { name: 'Planner (next release)' })).toBeVisible();
@@ -43,7 +43,7 @@ test('a status filter is kept in the address, and a row opens its publication', 
   await pickStatus(page, info, 'Blocked');
   await expect(page).toHaveURL(/[?&]state=BLOCKED/);
   await expect(results(page).getByRole('link', { name: /^sim-cr-0003 · / })).toHaveCount(0);
-  await results(page).getByRole('link', { name: /^sim-cr-0005 · version \d+$/ }).click();
+  await results(page).getByRole('link', { name: / post sim-cr-0005 · version \d+$/ }).click();
   await expect(page).toHaveURL(/\/marketing\/publications\/item\/sim-pub-n-blocked/);
   await expect(page.getByRole('heading', { level: 1, name: 'Publication' })).toBeVisible();
   await expect(seen(page, EXPIRED_WORDS).first()).toBeVisible();
@@ -55,7 +55,7 @@ test('a filter that matches nothing says so, and Clear filters brings the list b
   await expect(seen(page, 'No publications match')).toBeVisible();
   await results(page).getByRole('button', { name: 'Clear filters' }).click();
   await expect(page).not.toHaveURL(/state=/);
-  await expect(results(page).getByRole('link', { name: /^sim-cr-0005 · version \d+$/ })).toBeVisible();
+  await expect(results(page).getByRole('link', { name: / post sim-cr-0005 · version \d+$/ })).toBeVisible();
 });
 
 test('the planner opens from the list and leads back to it', async ({ page }) => {
