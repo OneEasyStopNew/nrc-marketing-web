@@ -1,12 +1,12 @@
 import { createContext, useCallback, useContext, useMemo, type ReactNode, type ReactElement } from 'react';
-import { VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
 import { useToast as useAxToast } from '@astryxdesign/core/Toast';
 import { Button as AxButton } from '@astryxdesign/core/Button';
 import { ApiError } from '@/api/errors';
+import { ToastCard } from './ToastCard';
 
 /**
- * Short confirmations and failures, shown as Astryx toasts. Blocked and
+ * Short confirmations and failures, shown as Astryx toasts in the page's coloured message box
+ * (ToastCard: green done, blue information, yellow warning, red blocked). Blocked and
  * regulatory toasts stay until dismissed; the rest hide after a few seconds.
  * Toasts name codes, never participants or prompt text.
  */
@@ -29,17 +29,16 @@ export function ToastProvider({ children }: { children: ReactNode }): ReactEleme
   const toast = useCallback((title: string, kind: ToastKind | LegacyKind = 'done', body?: ReactNode, action?: ToastAction) => {
     const k = normalise(kind);
     const sticky = k === 'blocked' || k === 'regulatory';
+    const tone = k === 'regulatory' ? 'info' : k;
+    const button = action ? <AxButton label={action.label} variant="ghost" size="sm" onClick={action.onClick} /> : undefined;
     ax({
       type: k === 'blocked' ? 'error' : 'info',
       isAutoHide: !sticky,
       autoHideDuration: 6000,
-      ...(action ? { uniqueID: `action:${title}`, endContent: <AxButton label={action.label} variant="ghost" size="sm" onClick={action.onClick} /> } : {}),
-      body: (
-        <VStack gap={0.5}>
-          <Text type="body" weight="semibold" color="inherit">{title}</Text>
-          {body && <Text type="supporting" color="inherit">{body}</Text>}
-        </VStack>
-      ),
+      ...(action ? { uniqueID: `action:${title}` } : {}),
+      body: title,
+      // The coloured box, as on the page (components/ui/ToastCard.tsx).
+      renderContent: ({ dismiss }) => <ToastCard tone={tone} title={title} text={body} action={button} onClose={dismiss} />,
     });
   }, [ax]);
   const apiError = useCallback((e: unknown) => {

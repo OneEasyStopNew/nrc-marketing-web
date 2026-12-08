@@ -70,7 +70,7 @@ function Start() {
   const { setPage, setSort, setFilters } = list;
   const { search, setSearch, settled } = useListSearch(setPage);
   const query = draftQueryOf({ tab, filters: list.filters, search: settled, page: list.page, pageSize: list.pageSize, sort: list.sort });
-  // The backend has no draft list yet (config/inDevelopment.ts): do not call it.
+  // Called only while the draft list is not marked in development (config/inDevelopment.ts).
   const drafts = useDraftSearch(query, !draftListInDev);
   /** The draft whose check is open in the side panel. */
   const [openId, setOpenId] = useState<string | null>(null);

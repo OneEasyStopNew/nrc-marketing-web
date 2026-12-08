@@ -13,7 +13,8 @@ import { clientFileProblem } from '@/api/uploads';
 import { Button } from '@/components/ui/Button';
 import { Card, CardFoot } from '@/components/ui/Card';
 import { Select, Textarea } from '@/components/ui/Form';
-import { Alert, EmptyState } from '@/components/ui/Misc';
+import { EmptyState } from '@/components/ui/Misc';
+import { PageNotice } from '@/components/ui/PageNotice';
 import { useToast } from '@/components/ui/Toast';
 import { charCount } from '@/lib/utils';
 import { ReleaseQuestions } from '@/pages/media/ReleaseQuestions';
@@ -186,9 +187,9 @@ export function NewClientPost(): ReactElement {
 
   return (
     <Card>
-      <Alert tone="info" icon="shield" title="Checking only, nothing is generated">
+      <PageNotice id="check-only" tone="info" title="Checking only, nothing is generated">
         The caption and files are checked against the study's approved facts and the policy rules. No AI image or video is made, so there is no generation cost.
-      </Alert>
+      </PageNotice>
 
       <Step n={1} icon="study" title="Study">
         <VStack gap={3}>

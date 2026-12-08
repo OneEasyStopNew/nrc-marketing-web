@@ -86,10 +86,18 @@ describe('PostReview', () => {
     manifest = samples.manifest_no_account.body;
     show('');
     const message = samples.manifest_no_account.body.blockers[0].message;
-    expect(await screen.findAllByText(message)).not.toHaveLength(0);
     await waitFor(() => expect(isOff(approve())).toBe(true));
-    expect(screen.getByText(/Approve is not available/)).toBeTruthy();
+    // The API's words stay in the page, in the line next to Approve.
+    expect(screen.getByText(/Approve is not available/).textContent).toContain(message);
     expect(manifestCalls[0]).toBe('');
+  });
+
+  it('shows the blockers as a card at the bottom-left, so the page does not move', async () => {
+    manifest = samples.manifest_no_account.body;
+    show('');
+    await waitFor(() => expect(document.querySelector('[data-toast-id]')?.textContent).toContain('This post cannot be approved yet'));
+    const inPage = screen.queryAllByText('This post cannot be approved yet').filter((el) => !el.closest('[data-toast-id], [data-astryx-live-region]'));
+    expect(inPage).toHaveLength(0);
   });
 
   it('records an approval bound to the manifest the reviewer saw, with an Idempotency-Key', async () => {
@@ -121,6 +129,38 @@ describe('PostReview', () => {
     expect(posts[0].body.adjudications).toEqual([
       { validation_run_id: samples.manifest_needs_adjudication.body.adjudications_required[0].validation_run_id, rule_id: 'REC-06', reason: 'Checked with the study team.', evidence: 'Email of 3 Dec' },
     ]);
+  });
+
+  it('asks the reviewer to look at unclear words on the image, and sends the note with the approval (PR 70)', async () => {
+    manifest = samples.manifest_needs_gap_acknowledgement.body;
+    show();
+    const gap = samples.manifest_needs_gap_acknowledgement.body.gap_acknowledgements_required[0];
+    const region = await screen.findByRole('region', { name: 'Parts of the image to look at' });
+    expect(within(region).getByText(gap.reason)).toBeTruthy();
+    const note = within(region).getByRole('textbox', { name: /What you checked/ });
+    await waitFor(() => expect(isOff(approve())).toBe(true));
+    fireEvent.change(note, { target: { value: 'Too short' } });
+    expect(await within(region).findByText(/Write at least 20 characters/)).toBeTruthy();
+    expect(isOff(approve())).toBe(true);
+    fireEvent.change(note, { target: { value: 'The words read "Join our study" and match the caption.' } });
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body.gap_acknowledgements).toEqual([
+      { validation_run_id: gap.validation_run_id, gap_id: gap.gap_id, note: 'The words read "Join our study" and match the caption.' },
+    ]);
+  });
+
+  it('sends no gap_acknowledgements field when nothing needs looking at, so an API without PR 70 accepts it', async () => {
+    show();
+    await screen.findByText(/Preview:/);
+    expect(screen.queryByRole('region', { name: 'Parts of the image to look at' })).toBeNull();
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).not.toHaveProperty('gap_acknowledgements');
   });
 
   it('says why a self-approval is refused, with the reference', async () => {

@@ -35,6 +35,8 @@ import { TextFlags } from './TextFlags';
 import { GenerationStep } from './Generation';
 import { modelsFor, useGenerationModels } from './ModelChoice';
 import { useTextLimits } from './useTextLimits';
+import { UseUploadedImage } from './UseUploadedImage';
+import { canUseUpload } from './uploadedImageRules';
 import { useInDevelopment, useSimTools } from '@/pages/shared/ui';
 import { PostCost } from '@/pages/usage/PostCost';
 import { useDraftChecks, useGeneration } from './useDraftChecks';
@@ -425,6 +427,10 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
                 ? () => void checksStart.start(creative, gen.assetId, 'image') : undefined}
               validatingImage={checksStart.starting} />
           : <Text type="body" color="secondary">The image is generated from the brief after the draft is created and the brief passes validation.</Text>}
+        {creative && ed.base && canUseUpload(creative) && can('creative:write') && !disabled && (
+          <UseUploadedImage creative={creative} etag={ed.base.etag} onAttached={ed.adopt}
+            disabled={ed.state.kind !== 'saved' || gen.active || gen.starting} />
+        )}
       </Step>
 
       {!disabled && (
@@ -583,6 +589,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
             <CardBody>
               <Button variant="ghost" size="sm" onClick={() => void simulate(`/__sim/creatives/${creative.id}/concurrent-edit`, 'A colleague saved a newer version')}>Someone else saves a newer version</Button>
               <Button variant="ghost" size="sm" onClick={() => void simulate('/__sim/fail-next-save', 'The next save will fail')}>Make the next save fail</Button>
+              <Button variant="ghost" size="sm" onClick={() => void simulate('/__sim/next-image-low-ocr', 'The next image check will find unclear words')}>Make the next image check find unclear words</Button>
             </CardBody>
           </Card>
         )}

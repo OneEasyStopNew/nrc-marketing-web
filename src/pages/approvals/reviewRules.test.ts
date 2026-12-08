@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/errors';
 import * as S from '@/api/schemas.gen';
 import samples from '@/api/__fixtures__/approvals.nrc12.json';
-import { adjudicationBody, approveGate, buildDecision, decisionProblem, effectiveView, staleWord, type Answers } from './reviewRules';
+import { adjudicationBody, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, staleWord, type Answers } from './reviewRules';
 
 const ready = S.ApprovalManifestRead.parse(samples.manifest_ready.body);
 const noAccount = S.ApprovalManifestRead.parse(samples.manifest_no_account.body);
@@ -161,5 +161,40 @@ describe('decisionProblem', () => {
   it('falls back to the error text and request id for anything else', () => {
     const p = decisionProblem(new ApiError(503, { code: 'X', message: 'Down.', request_id: 'r-1' }));
     expect(p).toEqual({ message: 'Down. Reference r-1.', reload: false });
+  });
+});
+
+/* ---------- Gap acknowledgements (Dinesh's PR 70) ---------- */
+
+describe('gap acknowledgements', () => {
+  const needsGap = S.ApprovalManifestRead.parse(samples.manifest_needs_gap_acknowledgement.body);
+  const gap = needsGap.gap_acknowledgements_required[0];
+  const NOTE = 'Looked at the image: the words match the approved caption.';
+
+  it('keeps Approve off until each gap has a note of 20 characters or more', () => {
+    expect(approveGate(needsGap, {}, undefined, {})).toEqual({ canApprove: false, why: 'Look at the image and write what you checked for each unclear part first (20 characters or more).' });
+    expect(approveGate(needsGap, {}, undefined, { [gapKey(gap)]: 'Looks fine.' }).canApprove).toBe(false);
+    expect(approveGate(needsGap, {}, undefined, { [gapKey(gap)]: NOTE })).toEqual({ canApprove: true });
+  });
+
+  it('sends one acknowledgement per gap with an approval, the note trimmed', () => {
+    const b = buildDecision(needsGap, 'APPROVE', '', {}, { [gapKey(gap)]: `  ${NOTE} ` });
+    expect(b.gap_acknowledgements).toEqual([{ validation_run_id: gap.validation_run_id, gap_id: gap.gap_id, note: NOTE }]);
+  });
+
+  it('never sends acknowledgements with Reject or Request changes', () => {
+    expect(buildDecision(needsGap, 'REJECT', 'The words on the image are wrong.', {}, { [gapKey(gap)]: NOTE })).not.toHaveProperty('gap_acknowledgements');
+  });
+
+  it('leaves the field out when there is no gap, so an API without PR 70 accepts the request', () => {
+    expect(buildDecision(ready, 'APPROVE', '', {})).not.toHaveProperty('gap_acknowledgements');
+  });
+
+  it('says which parts of the image still need a note when the API refuses the approval', () => {
+    const e = new ApiError(409, {
+      code: 'APPROVAL_NOT_ALLOWED', message: 'This creative version cannot be approved yet.', request_id: 'req-1',
+      details: { blockers: [], missing_adjudications: [], invalid_adjudications: [], missing_gap_acknowledgements: [gap], invalid_gap_acknowledgements: [] },
+    });
+    expect(decisionProblem(e).message).toBe('This creative version cannot be approved yet. Still to acknowledge: the unclear words on the image. Reference req-1.');
   });
 });

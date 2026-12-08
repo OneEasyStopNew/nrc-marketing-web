@@ -35,6 +35,7 @@ import {
   type PolicyFilter,
 } from './activePolicy';
 import { RULEBOOKS_PATH } from './admin/paths';
+import { RuleDetailDrawer } from './RuleDetailDrawer';
 import { useCanReadRulebooks } from './admin/useRulebooks';
 
 /**
@@ -120,6 +121,13 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
   const setFilter = (f: PolicyFilter): void => setParams((prev) => paramsWithFilter(prev, f), { replace: true });
   const set = <K extends keyof PolicyFilter>(k: K, v: PolicyFilter[K]): void => setFilter({ ...filter, [k]: v });
   const mandatoryCount = p.rules.filter((r) => r.mandatory).length;
+  // The open rule lives in the address too, so a rule's details can be shared by link.
+  const openRule = params.get('rule');
+  const setOpenRule = (id: string | null): void => setParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (id) next.set('rule', id); else next.delete('rule');
+    return next;
+  });
 
   return (
     <>
@@ -224,7 +232,7 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
         {rows.length ? (
           <VStack gap={4}>
             {shown.items.map((r, i) => (
-              <RuleCard key={r.rule_id} rule={r} first={i === 0} />
+              <RuleCard key={r.rule_id} rule={r} first={i === 0} onOpen={() => setOpenRule(r.rule_id)} />
             ))}
             {rows.length > pageSize && (
               <ListPager page={shown.page} pageSize={pageSize} total={rows.length} what="rules"
@@ -247,12 +255,13 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
           />
         )}
       </VStack>
+      {openRule && <RuleDetailDrawer bundleId={p.policy_bundle_id} ruleId={openRule} onClose={() => setOpenRule(null)} />}
     </>
   );
 }
 
 /** One rule. Title, requirement, clause and excerpt are rendered exactly as supplied. */
-function RuleCard({ rule: r, first }: { rule: ActiveRule; first: boolean }): ReactElement {
+function RuleCard({ rule: r, first, onOpen }: { rule: ActiveRule; first: boolean; onOpen: () => void }): ReactElement {
   return (
     <Card aria-label={`Rule ${r.rule_id}`} data-tour={first ? 'rule-card' : undefined}>
       <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
@@ -282,6 +291,9 @@ function RuleCard({ rule: r, first }: { rule: ActiveRule; first: boolean }): Rea
         </MetadataListItem>
       </MetadataList>
       {r.source.excerpt && <Blockquote>{r.source.excerpt}</Blockquote>}
+      <HStack gap={2}>
+        <Button variant="secondary" size="sm" aria-label={`Details of ${r.rule_id}`} onClick={onOpen}>Details</Button>
+      </HStack>
     </Card>
   );
 }

@@ -55,7 +55,7 @@ function SettingsForm({ studyId, current }: { studyId: string; current: StudyAdS
   const save = useAdsMutation(studyAdSettingsApi.put);
   const cents = toCents(cap);
   const capOk = cents != null && cents >= 100 && cents <= 100_000_000;
-  const changed = !current || irb.trim() !== current.irb_number || cents !== current.monthly_spend_cap;
+  const changed = irb.trim() !== current?.irb_number || cents !== current?.monthly_spend_cap;
   const submit = () => {
     setError(null);
     save.mutate([studyId, { irb_number: irb.trim(), monthly_spend_cap: cents!, currency: current?.currency ?? 'USD' }, current?.version ?? null], {

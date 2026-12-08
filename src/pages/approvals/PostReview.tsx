@@ -7,6 +7,7 @@ import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { approvalsApi, newApprovalKey, type ApprovalManifestRead, type ApprovalRead, type ChannelAccountRead } from '@/api/approvals';
@@ -16,6 +17,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
+import { PageNotice } from '@/components/ui/PageNotice';
 import { Alert, EmptyState, PageHeader } from '@/components/ui/Misc';
 import { Selector } from '@/components/ui/Selector';
 import { useToast } from '@/components/ui/Toast';
@@ -26,7 +28,7 @@ import { PostPreview } from '@/pages/create/parts';
 import NoPermission from '@/pages/NoPermission';
 import { QueryState, ValidationBadge, accountWord } from '@/pages/shared/ui';
 import { DecisionBar } from './DecisionBar';
-import { answerKey, approveGate, buildDecision, decisionProblem, effectiveView, staleWord, type Answers } from './reviewRules';
+import { answerKey, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, MIN_GAP_NOTE_CHARS, staleWord, type Answers, type GapNotes } from './reviewRules';
 
 /**
  * Review of one post, opened by its creative id (/marketing/approvals/post/:creativeId), from the
@@ -58,6 +60,7 @@ function Review(): ReactElement {
   const { toast } = useToast();
   const client = useQueryClient();
   const [answers, setAnswers] = useState<Answers>({});
+  const [notes, setNotes] = useState<GapNotes>({});
   const [problem, setProblem] = useState<string | null>(null);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
 
@@ -94,7 +97,7 @@ function Review(): ReactElement {
     );
   }
 
-  const gate = approveGate(m, answers, me.user_id);
+  const gate = approveGate(m, answers, me.user_id, notes);
   const effective = history.data?.pages[0]?.effective;
   const decisions = history.data?.pages.flatMap((p) => p.items) ?? [];
   const status = effective ? effectiveView(effective) : undefined;
@@ -109,7 +112,7 @@ function Review(): ReactElement {
 
   /** Records the decision. The same Idempotency-Key is kept while the same decision is retried. */
   const record = async (d: S.ApprovalDecision, reason: string): Promise<void> => {
-    const body = buildDecision(m, d, reason, answers);
+    const body = buildDecision(m, d, reason, answers, notes);
     const payload = JSON.stringify(body);
     if (attempt.current?.payload !== payload) attempt.current = { payload, key: newApprovalKey() };
     setProblem(null);
@@ -117,6 +120,7 @@ function Review(): ReactElement {
       await decide.mutateAsync({ body, key: attempt.current.key });
       attempt.current = null;
       setAnswers({});
+      setNotes({});
       await reload();
       // The queue, the drafts list and the activity read the same decision.
       for (const k of ['approvals', 'drafts', 'activity']) void client.invalidateQueries({ queryKey: ['ws', tenant, k] });
@@ -166,10 +170,11 @@ function Review(): ReactElement {
         <Text type="supporting" color="secondary">An approval covers the account you choose here, and no other.</Text>
       </Card>
 
+      {/* A card at the bottom-left; the reason also sits next to Approve (DecisionBar). */}
       {m.blockers.length > 0 && (
-        <Alert tone="blocked" title="This post cannot be approved yet">
-          <VStack gap={1}>{m.blockers.map((b, i) => <Text key={i} type="body">{b.message}</Text>)}</VStack>
-        </Alert>
+        <PageNotice id="review-blockers" tone="blocked" title="This post cannot be approved yet">
+          {m.blockers.map((b) => b.message).join(' ')}
+        </PageNotice>
       )}
 
       <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={6}>
@@ -211,6 +216,7 @@ function Review(): ReactElement {
       </Grid>
 
       {m.adjudications_required.length > 0 && <Adjudications manifest={m} answers={answers} onChange={setAnswers} />}
+      {m.gap_acknowledgements_required.length > 0 && <GapAcknowledgements manifest={m} notes={notes} onChange={setNotes} />}
 
       <Card aria-label="Your decision">
         {problem && (
@@ -266,6 +272,44 @@ function Adjudications({ manifest, answers, onChange }: {
   );
 }
 
+/**
+ * The parts of the image the checker could not read clearly (code LOW_OCR_CONFIDENCE, Dinesh's
+ * PR 70): the reviewer looks at the image and writes what they checked, one note per part.
+ */
+function GapAcknowledgements({ manifest, notes, onChange }: {
+  manifest: ApprovalManifestRead; notes: GapNotes; onChange: (n: GapNotes) => void;
+}): ReactElement {
+  const many = manifest.gap_acknowledgements_required.length > 1;
+  return (
+    <section aria-label="Parts of the image to look at">
+      <Card>
+        <Heading level={3}>Parts of the image to look at</Heading>
+        <Text type="body" color="secondary">
+          The checker could not read these words on the image clearly, so it could not check them against the rules. Look at the image in the preview, then write what you checked. Your note is kept with the approval.
+        </Text>
+        {manifest.gap_acknowledgements_required.map((g, i) => {
+          const k = gapKey(g);
+          const length = (notes[k] ?? '').trim().length;
+          return (
+            <VStack key={k} gap={3}>
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                <Icon name="alert-circle" size={16} color="warning" />
+                <Text type="body" weight="semibold">{`${KIND_WORD[g.input_kind]} check${many ? `, part ${i + 1}` : ''}`}</Text>
+                <Badge variant="waiting">Needs your eyes</Badge>
+              </HStack>
+              <Text type="body" wordBreak="break-word">{g.reason}</Text>
+              <TextArea label={many ? `What you checked, part ${i + 1}` : 'What you checked'} isRequired rows={3} width="100%" value={notes[k] ?? ''}
+                description={`At least ${MIN_GAP_NOTE_CHARS} characters. Say what the words read and that they match the approved wording.`}
+                status={length > 0 && length < MIN_GAP_NOTE_CHARS ? { type: 'error', message: `Write at least ${MIN_GAP_NOTE_CHARS} characters (${length} so far).` } : undefined}
+                onChange={(v) => onChange({ ...notes, [k]: v })} />
+            </VStack>
+          );
+        })}
+      </Card>
+    </section>
+  );
+}
+
 /** One recorded decision: what, who, when, why, and for an approval whether it still holds. */
 function DecisionRow({ d }: { d: ApprovalRead }): ReactElement {
   const [word, tone] = DECISION_WORD[d.decision];
@@ -286,6 +330,11 @@ function DecisionRow({ d }: { d: ApprovalRead }): ReactElement {
       {d.adjudications.map((a) => (
         <Text key={`${a.validation_run_id}:${a.rule_id}`} type="supporting" color="secondary" wordBreak="break-word">
           {`${a.rule_id}: ${a.reason}${a.evidence ? ` (evidence: ${a.evidence})` : ''}`}
+        </Text>
+      ))}
+      {d.gap_acknowledgements.map((g) => (
+        <Text key={`${g.validation_run_id}:${g.gap_id}`} type="supporting" color="secondary" wordBreak="break-word">
+          {`Looked at the ${KIND_WORD[g.input_kind].toLowerCase()}: ${g.note}`}
         </Text>
       ))}
     </VStack>

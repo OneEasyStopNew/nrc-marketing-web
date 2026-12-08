@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ClientCreative, ClientReport, ClientVersion } from '@/api/clientCreatives';
+import type { ClientCreative, ClientReport } from '@/api/clientCreatives';
 import ex from '@/api/__fixtures__/clientCreatives.nrc40.json';
 import { componentLook, contentOf, correctionWord, mediaName, reportVerdict, versionWord } from './clientRules';
 
@@ -66,7 +66,7 @@ describe('componentLook', () => {
 
 describe('versions and media', () => {
   // The created post's version 1 has one image; the kept-version sample has none.
-  const v1 = creative.current as ClientVersion;
+  const v1 = creative.current;
 
   it('says what made each version', () => {
     expect(versionWord(v1)).toBe('First version');

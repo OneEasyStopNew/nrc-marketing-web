@@ -6,7 +6,8 @@ import { neutralTheme } from '@astryxdesign/theme-neutral';
  * status colours), with two changes: the accent is the NRC Connect brand blue,
  * and tooltips use the supporting text size in a narrower bubble (the "Fix in
  * place" Create post design, 3 Dec 2026), so short help reads as a small note. The selected menu item, tab and switch
- * are also bolder than the rest (3 Dec 2026).
+ * are also bolder than the rest (3 Dec 2026). Toasts have no frame of their own: each shows only
+ * its coloured message box (8 Dec 2026).
  */
 export const nrcTheme = defineTheme({
   name: 'nrc-connect',
@@ -41,6 +42,12 @@ export const nrcTheme = defineTheme({
     // "Images or video upload" prototype (agreed 4 Dec 2026). Astryx's own size is 64px.
     thumbnail: {
       base: { width: '112px' },
+    },
+    // Every toast shows only the page's coloured message box (components/ui/ToastCard.tsx): the
+    // toast's own dark or red frame around it is taken away (agreed 8 Dec 2026).
+    toast: {
+      base: { padding: '0', backgroundColor: 'transparent', borderWidth: '0', boxShadow: 'none' },
+      'type:error': { padding: '0', backgroundColor: 'transparent', borderWidth: '0', boxShadow: 'none' },
     },
     'segmented-control-item': {
       base: { fontWeight: 'var(--font-weight-normal)' },

@@ -24,6 +24,8 @@ export const mockServer = {
   failNextWrite: false,
   /** Set by the simulation tools: how the next validation run fails. */
   nextValidationFailure: null as null | 'timeout' | 'extraction',
+  /** The next image check reads some words with low OCR confidence: NEEDS_REVIEW with one gap a reviewer acknowledges. */
+  nextImageLowOcr: false,
   /** Set by the simulation tools: how the next image requests are answered, one entry per request. */
   nextImageLinks: [] as ('expired' | 'unavailable' | 'other-organisation')[],
   /** Create requests already handled: `${tenant}:${Idempotency-Key}` â†’ payload and the draft it made. */

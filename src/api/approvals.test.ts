@@ -122,3 +122,55 @@ describe('approvalsApi.channelAccounts', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+/**
+ * Gap acknowledgements (Dinesh's fix/NRC-12-reviewable-ocr-gap, PR 70): samples copied from its
+ * contracts/examples/approvals.json. The web ships in the same deploy, but must still read the
+ * API answering without these fields, before PR 70 is live.
+ */
+describe('gap acknowledgements', () => {
+  const without = <T extends object>(body: T, field: string): T => {
+    const copy = structuredClone(body) as Record<string, unknown>;
+    delete copy[field];
+    return copy as T;
+  };
+
+  it('reads the gaps a reviewer must acknowledge from the manifest', async () => {
+    reply(200, approvals.manifest_needs_gap_acknowledgement.body);
+    const m = await approvalsApi.manifest(CREATIVE, { channelAccountId: ACCOUNT });
+    expect(m.gap_acknowledgements_required).toHaveLength(1);
+    expect(m.gap_acknowledgements_required[0].code).toBe('LOW_OCR_CONFIDENCE');
+  });
+
+  it('sends one acknowledgement per gap with an approval, and reads who acknowledged it', async () => {
+    reply(201, approvals.approved_with_gap_acknowledgement.body);
+    const sent = approvals.approve_with_gap_acknowledgement_request.body as S.ApprovalCreate;
+    const a = await approvalsApi.decide(sent, 'key_12345678');
+    expect((calls[0].body as S.ApprovalCreate).gap_acknowledgements).toEqual(sent.gap_acknowledgements);
+    expect(a.gap_acknowledgements[0].note).toBe(sent.gap_acknowledgements![0].note);
+  });
+
+  it('keeps the missing and invalid acknowledgements of a refused approval', async () => {
+    reply(409, approvals.not_allowed_gap_not_acknowledged.body);
+    const err = await approvalsApi.decide(body(), 'key_12345678').catch((e: unknown) => e);
+    expect(isApiError(err) && err.code).toBe('APPROVAL_NOT_ALLOWED');
+    expect((err as { details: { missing_gap_acknowledgements: unknown[] } }).details.missing_gap_acknowledgements.length).toBeGreaterThan(0);
+  });
+
+  it('reads a manifest and an approval from an API without PR 70 as having no gaps', async () => {
+    reply(200, without(approvals.manifest_ready.body, 'gap_acknowledgements_required'));
+    expect((await approvalsApi.manifest(CREATIVE)).gap_acknowledgements_required).toEqual([]);
+    reply(201, without(approvals.approved.body, 'gap_acknowledgements'));
+    expect((await approvalsApi.decide(body(), 'key_12345678')).gap_acknowledgements).toEqual([]);
+    const h = approvals.history_after_edit.body;
+    reply(200, { ...h, items: h.items.map((i) => without(i, 'gap_acknowledgements')) });
+    expect((await approvalsApi.history(CREATIVE)).items.every((i) => i.gap_acknowledgements.length === 0)).toBe(true);
+  });
+});
+
+function body(): S.ApprovalCreate {
+  return {
+    creative_id: CREATIVE, creative_version: 1, channel_account_id: ACCOUNT, manifest_sha256: 'a'.repeat(64),
+    decision: 'APPROVE', reason: null, adjudications: [], expected_sequence: 0,
+  };
+}

@@ -123,7 +123,8 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     if (!a) return problem(404, 'NOT_FOUND', 'No ads here.');
     const denied = need(req, 'publication:manage', 'approval:decide', 'membership:manage') ?? off(a);
     if (denied) return denied;
-    const reason = String((req.body as { reason?: unknown } | null)?.reason ?? '').trim();
+    const given = (req.body as { reason?: unknown } | null)?.reason;
+    const reason = (typeof given === 'string' ? given : '').trim();
     if (!reason || reason.length > 500) return problem(422, 'VALIDATION_FAILED', 'Give a reason of 1 to 500 characters.', { fields: [{ loc: ['body', 'reason'], msg: 'Give a reason.', type: 'value_error' }] });
     const running = a.runs.filter((r) => r.state === 'ACTIVE');
     for (const r of running) {

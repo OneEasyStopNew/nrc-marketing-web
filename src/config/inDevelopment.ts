@@ -31,22 +31,21 @@ export const IN_DEVELOPMENT = {
   /** Video in the media library (NRC-18): "video remains later". */
   mediaVideo: true,
   /**
-   * The list of drafts (`GET /creatives`): not in the backend's API or its
-   * documentation (only POST /creatives exists; GET answers 405). While true
-   * the app does not call it. Used by "Your drafts" on Create post and the
-   * Validation start page.
+   * The list of drafts: POST /creatives/search (API #62, body DraftQuery; there
+   * is no GET /creatives, which answers 405). Used by "Your drafts" on Create
+   * post and the Validation start page.
    */
-  draftList: true,
+  draftList: false,
   /**
    * Usage and balance (NRC-44). The endpoints are a frontend proposal
    * (api/usage.ts) until Firoz's NRC-42/NRC-43 exist. Set to false when they are live.
    */
   usage: true,
   /**
-   * Dashboards (NRC-46). The analytics endpoint is a frontend proposal
-   * (api/analytics.ts) until Dinesh's NRC-45 exists. Set to false when it is live.
+   * Dashboards (NRC-46). Live on Dinesh's analytics API (NRC-45): /analytics/generation,
+   * /validation and /social (api/analytics.ts).
    */
-  analytics: true,
+  analytics: false,
   /**
    * Choosing the image model and "Text in image" (NRC-21): GET /generation-models
    * (Firoz, NRC-10 #24) and image_text on the creative (Dinesh, NRC-2 #32/#35) are in API main.
@@ -73,6 +72,13 @@ export const IN_DEVELOPMENT = {
    * simulation runs the queue. Set to false when the list endpoint is live.
    */
   reviewQueue: true,
+  /**
+   * Search, availability and date filters, order and a total on the Studies page (8 Dec 2026).
+   * Needs POST /studies/search (a frontend proposal in api/studies.ts) from Dinesh: GET /studies
+   * takes only cursor and limit. While true, real builds keep the plain paged list; the
+   * simulation runs the filters. Set to false when the endpoint is live.
+   */
+  studySearch: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;

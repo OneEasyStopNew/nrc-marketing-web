@@ -56,15 +56,28 @@ export function effectiveView(e: S.EffectiveApproval): EffectiveView {
 export type Answers = Record<string, { reason: string; evidence: string }>;
 export const answerKey = (a: { validation_run_id: string; rule_id: string }): string => `${a.validation_run_id}:${a.rule_id}`;
 
-/** Approve is allowed when nothing blocks the manifest and every required adjudication has a reason. */
-/** `me` is the signed-in person: the API refuses anyone who wrote the post (SELF_APPROVAL_NOT_ALLOWED), so say it first. */
-export function approveGate(m: ApprovalManifestRead | undefined, answers: Answers, me?: string): { canApprove: boolean; why?: string } {
+/** What the reviewer checked in the image for one gap, keyed by `${validation_run_id}:${gap_id}`. */
+export type GapNotes = Record<string, string>;
+export const gapKey = (g: { validation_run_id: string; gap_id: string }): string => `${g.validation_run_id}:${g.gap_id}`;
+/** The API's floor for a gap note (MIN_ADJUDICATION_REASON_CHARS, Dinesh's PR 70). */
+export const MIN_GAP_NOTE_CHARS = 20;
+const noteOk = (n: string | undefined): boolean => (n ?? '').trim().length >= MIN_GAP_NOTE_CHARS;
+
+/**
+ * Approve is allowed when nothing blocks the manifest, every required adjudication has a reason
+ * and every gap a person must look at has a note. `me` is the signed-in person: the API refuses
+ * anyone who wrote the post (SELF_APPROVAL_NOT_ALLOWED), so say it first.
+ */
+export function approveGate(m: ApprovalManifestRead | undefined, answers: Answers, me?: string, notes: GapNotes = {}): { canApprove: boolean; why?: string } {
   if (!m) return { canApprove: false, why: 'The post is still loading.' };
   if (me && m.manifest.creative.authors.includes(me)) return { canApprove: false, why: 'You made this post, so someone else must approve it.' };
   if (m.blockers.length) return { canApprove: false, why: `${m.blockers[0].message} Resolve the blockers first.` };
   if (!m.approvable) return { canApprove: false, why: 'This version cannot be approved yet.' };
   const open = m.adjudications_required.filter((a) => !answers[answerKey(a)]?.reason.trim());
   if (open.length) return { canApprove: false, why: `Answer ${open.map((a) => a.rule_id).join(', ')} first: say why you accept the result.` };
+  if (m.gap_acknowledgements_required.some((g) => !noteOk(notes[gapKey(g)]))) {
+    return { canApprove: false, why: `Look at the image and write what you checked for each unclear part first (${MIN_GAP_NOTE_CHARS} characters or more).` };
+  }
   return { canApprove: true };
 }
 
@@ -80,8 +93,15 @@ export function adjudicationBody(m: ApprovalManifestRead, answers: Answers): S.A
   });
 }
 
-/** The decision, bound to the manifest the reviewer saw and the sequence they saw it at. */
-export function buildDecision(m: ApprovalManifestRead, decision: S.ApprovalDecision, reason: string, answers: Answers): ApprovalCreate {
+/**
+ * The decision, bound to the manifest the reviewer saw and the sequence they saw it at. Gap
+ * acknowledgements go only with APPROVE, and the field is left out when there are none: an API
+ * without PR 70 refuses fields it does not know.
+ */
+export function buildDecision(m: ApprovalManifestRead, decision: S.ApprovalDecision, reason: string, answers: Answers, notes: GapNotes = {}): ApprovalCreate {
+  const gaps = decision === 'APPROVE'
+    ? m.gap_acknowledgements_required.map((g) => ({ validation_run_id: g.validation_run_id, gap_id: g.gap_id, note: (notes[gapKey(g)] ?? '').trim() }))
+    : [];
   return {
     creative_id: m.creative_id,
     creative_version: m.creative_version,
@@ -91,6 +111,7 @@ export function buildDecision(m: ApprovalManifestRead, decision: S.ApprovalDecis
     reason: reason.trim() || null,
     adjudications: decision === 'APPROVE' ? adjudicationBody(m, answers) : [],
     expected_sequence: m.latest_sequence,
+    ...(gaps.length ? { gap_acknowledgements: gaps } : {}),
   };
 }
 
@@ -107,9 +128,17 @@ export function decisionProblem(e: unknown): { message: string; reload: boolean 
     case 'SELF_APPROVAL_NOT_ALLOWED':
       return { message: `You made this post, so someone else must approve it.${ref(e.requestId)}`, reload: false };
     case 'APPROVAL_NOT_ALLOWED': {
-      const d = e.details as { missing_adjudications?: { rule_id: string }[]; invalid_adjudications?: { rule_id: string }[] } | null | undefined;
+      const d = e.details as {
+        missing_adjudications?: { rule_id: string }[]; invalid_adjudications?: { rule_id: string }[];
+        missing_gap_acknowledgements?: unknown[]; invalid_gap_acknowledgements?: unknown[];
+      } | null | undefined;
       const rules = [...(d?.missing_adjudications ?? []), ...(d?.invalid_adjudications ?? [])].map((a) => a.rule_id);
-      return { message: `${e.message}${rules.length ? ` Still to answer: ${rules.join(', ')}.` : ''}${ref(e.requestId)}`, reload: false };
+      const gaps = (d?.missing_gap_acknowledgements?.length ?? 0) + (d?.invalid_gap_acknowledgements?.length ?? 0);
+      return {
+        message: `${e.message}${rules.length ? ` Still to answer: ${rules.join(', ')}.` : ''}${gaps ? ' Still to acknowledge: the unclear words on the image.' : ''}${ref(e.requestId)}`,
+        // An acknowledgement of a gap that is no longer required means the post changed: load it again.
+        reload: (d?.invalid_gap_acknowledgements?.length ?? 0) > 0,
+      };
     }
     default:
       return { message: `${e.message}${ref(e.requestId)}`, reload: false };

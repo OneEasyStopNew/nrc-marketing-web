@@ -22,11 +22,15 @@ import { useDraftSearch } from '@/pages/shared/queries';
 import { DRAFT_ORDERS, DRAFTS_PER_PAGE, draftsOnPage, draftsQuery, type DraftsChoice } from './draftsList';
 import { Composer } from './Composer';
 import FinalPreview from './FinalPreview';
+import { VersionView } from './VersionView';
 import { ClientPostPage } from './clientPost/ClientPostPage';
 import { EntryChoice } from './clientPost/EntryChoice';
 import { NewClientPost } from './clientPost/NewClientPost';
 
-/** /marketing/create (new brief), /marketing/create/:creativeId (existing draft) and .../preview (final preview). */
+/**
+ * /marketing/create (new brief), /marketing/create/:creativeId (existing draft), .../preview (final
+ * preview) and .../versions/:version (one saved version, read only, opened from the media library).
+ */
 export default function CreatePage(): ReactElement {
   return (
     <Routes>
@@ -35,6 +39,7 @@ export default function CreatePage(): ReactElement {
       <Route path="check/:postId" element={<CheckedPost />} />
       <Route path=":creativeId" element={<ExistingDraft />} />
       <Route path=":creativeId/preview" element={<FinalPreview />} />
+      <Route path=":creativeId/versions/:version" element={<VersionView />} />
     </Routes>
   );
 }
@@ -193,7 +198,7 @@ function DraftList() {
   const [page, setPage] = useState(1);
   const { search, setSearch, settled } = useListSearch(setPage);
   const choose = (patch: Partial<typeof choice>) => { setChoice((c) => ({ ...c, ...patch })); setPage(1); };
-  // The backend has no draft list yet (config/inDevelopment.ts): do not call it.
+  // Called only while the draft list is not marked in development (config/inDevelopment.ts).
   const drafts = useDraftSearch(draftsQuery({ ...choice, search: settled, page }), !draftListInDev);
   const active = [choice.check, choice.study, choice.updatedFrom].filter(Boolean).length;
   const filtered = !!settled.trim() || active > 0;

@@ -1,9 +1,9 @@
 import { API_PREFIX } from '@/config/env';
 import { TENANT_HEADER } from '@/api/http';
-import type { Capability, ContextWire, MeWire, StudySnapshot } from '@/api/session';
+import type { Capability, ContextWire, MeWire } from '@/api/session';
 import { CAPTION_MAX, PROMPT_MAX, type Creative } from '@/api/creatives';
-import type { DummyUser, MockTextKind, MockAsset, MockCreative, MockData, MockJob, MockStudy, MockMediaUpload, MockPolicyBundle, MockPolicySource, MockTextSet, MockValidationRun, MockWorkspace } from './types';
-import { fromMicros, sumMoney, toMicros } from '@/api/usage';
+import type { DummyUser, MockTextKind, MockAsset, MockCreative, MockData, MockJob, MockMediaUpload, MockPolicyBundle, MockPolicySource, MockTextSet, MockValidationRun, MockWorkspace } from './types';
+import { sumMoney } from '@/api/usage';
 import type { Schemas } from '@/api/schemas.gen';
 import type { ValidationContext, ValidationRun as ValidationRunRead } from '@/api/validations';
 import { evaluate } from './validator';
@@ -18,6 +18,10 @@ import { META_ROUTES, channelAccountsOf } from './metaAccounts';
 import { META_ADS_ROUTES } from './metaAdAccounts';
 import { NETWORK_ROUTES } from './networkAccounts';
 import { SOCIAL_ACCESS_ROUTES } from './socialAccess';
+import { STUDY_ROUTES, studyWire } from './studies';
+import { POLICY_BUNDLE_RULE_ROUTES, SIM_POLICY_BUNDLE_ID } from './policyBundleRules';
+import { ANALYTICS_ROUTES } from './analytics';
+import { fitForInstagram } from './instagramCopy';
 import type { ApprovalManifestRead, ApprovalRead, ChannelAccountRead } from '@/api/approvals';
 import type { PublicationRead } from '@/api/publications';
 import { zonedToUtc } from './publishing';
@@ -46,8 +50,6 @@ interface MockRequest {
 type Handler = (req: MockRequest) => Response | Promise<Response>;
 
 /** "GET /creatives/:id" style keys; `:name` segments become params. */
-// Visibly fake: the real API sends a UUID, and the client checks for one (NRC-20).
-const SIM_POLICY_BUNDLE_ID = '00000000-0000-4000-8000-00000000b001';
 // NRC-20 "Policy setup required": tenants listed in NO_ACTIVE_POLICY_TENANTS have none.
 const hasActivePolicy = (data: MockData, tenantId: string | null | undefined): boolean =>
   !!tenantId && !(data.NO_ACTIVE_POLICY_TENANTS ?? []).includes(tenantId);
@@ -61,6 +63,10 @@ const ROUTES: Record<string, Handler> = {
   ...META_ROUTES,
   ...NETWORK_ROUTES,
   ...SOCIAL_ACCESS_ROUTES,
+  /* Studies, their snapshot history and the draft limits (API main): see mocks/studies.ts. */
+  ...STUDY_ROUTES,
+  ...POLICY_BUNDLE_RULE_ROUTES,
+  ...ANALYTICS_ROUTES,
   /* The ads login and the ad account of a social set (NRC-51, API PR #55): see mocks/metaAdAccounts.ts. */
   ...META_ADS_ROUTES,
   'GET /me': ({ data, user }) => {
@@ -206,6 +212,59 @@ const ROUTES: Record<string, Handler> = {
     if (writeFails()) return problem(503, 'TEMPORARILY_UNAVAILABLE', 'The draft could not be saved. Try again.', true);
     if (prompt !== c.current_prompt || caption !== c.caption || imageText !== (c.image_text ?? null)) applyEdit(c, prompt, caption, imageText);
     return versioned(req, 200, c);
+  },
+
+  /**
+   * Use an uploaded image on an Instagram feed draft (API main, app/services/creative_media.py):
+   * the upload is made once into an Instagram-ready JPEG (the fake keeps only its size) that
+   * becomes the image of the draft's current version. No new version is made.
+   */
+  'POST /creatives/:id/media': (req) => {
+    const denied = needCreate(req);
+    if (denied) return denied;
+    const key = req.idempotencyKey;
+    if (!key || !/^[A-Za-z0-9_-]{8,128}$/.test(key)) {
+      return problem(400, 'IDEMPOTENCY_KEY_REQUIRED', 'Send an Idempotency-Key of 8–128 letters, digits, _ or -.');
+    }
+    const c = find(req);
+    if (!c) return problem(404, 'NOT_FOUND', 'Creative not found.');
+    if (!req.ifMatch) return problem(428, 'PRECONDITION_REQUIRED', 'Send the version you edited (If-Match).');
+    const assetId = (req.body as { asset_id?: unknown } | undefined)?.asset_id;
+    if (typeof assetId !== 'string') return fieldsProblem([{ loc: ['body', 'asset_id'], msg: 'Choose an uploaded image.', type: 'missing' }]);
+    const payload = JSON.stringify({ c: c.id, v: req.ifMatch, a: assetId });
+    const earlier = attachReplays.get(`${req.tenantId}:${key}`);
+    if (earlier) {
+      if (earlier.payload !== payload) return problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This key was used for a different request.');
+      return json(201, earlier.result);
+    }
+    if (req.ifMatch !== etagOf(c)) return problem(412, 'VERSION_CONFLICT', 'Someone saved a newer version of this draft.', false, { current_version: c.version });
+    if (c.channel !== 'instagram' || c.post_format !== 'feed_image') {
+      return problem(409, 'MEDIA_ATTACH_NOT_SUPPORTED', 'Uploaded images can be attached to Instagram feed posts only.', false, { channel: c.channel, post_format: c.post_format });
+    }
+    const source = readyUploads(req).map((u) => uploadAsset(req, u))
+      .find((a) => a.asset_id === assetId && a.study_id === c.study_id && a.mime_type.startsWith('image/'));
+    if (!source) return problem(404, 'NOT_FOUND', "Uploaded image not found in this creative's study.");
+    if (archivedAssets.has(`${req.tenantId}:${source.asset_id}`)) return problem(409, 'ASSET_ARCHIVED', 'This file was removed from the library. Restore it to use it again.');
+    const fit = fitForInstagram(source.width_px, source.height_px);
+    if (fit === 'MEDIA_TOO_SMALL') {
+      return problem(422, 'MEDIA_NOT_CONVERTIBLE', 'The image is too small to enlarge for this post: it needs to be at least 80 px wide', false, { reason: 'MEDIA_TOO_SMALL' });
+    }
+    const copy: MockAsset = {
+      tenant_id: c.tenant_id, asset_id: `sim-conv-${crypto.randomUUID().slice(0, 8)}`, creative_id: c.id, origin: 'converted',
+      study_id: source.study_id, name: source.name, mime_type: 'image/jpeg', width_px: fit.width, height_px: fit.height,
+      size_bytes: Math.round(fit.width * fit.height * 0.3), checksum_sha256: '0'.repeat(64), provider: null, model: null, created_at: new Date().toISOString(),
+    };
+    convertedAssets.set(`${c.tenant_id}:${copy.asset_id}`, copy);
+    c.asset_id = copy.asset_id;
+    mockServer.saveCreatives();
+    const result: Schemas['AttachedMedia'] = {
+      creative_id: c.id, creative_version: c.version, asset_id: copy.asset_id, source_asset_id: source.asset_id, mime_type: 'image/jpeg',
+      width_px: fit.width, height_px: fit.height, size_bytes: copy.size_bytes, checksum_sha256: copy.checksum_sha256,
+      source_mime_type: source.mime_type, source_width_px: source.width_px, source_height_px: source.height_px, jpeg_quality: 90,
+      adjustments: fit.adjustments,
+    };
+    attachReplays.set(`${req.tenantId}:${key}`, { payload, result });
+    return json(201, result, { Location: `${API_PREFIX}/assets/${copy.asset_id}` });
   },
 
   'GET /creatives/:id/versions': (req) => {
@@ -367,6 +426,11 @@ const ROUTES: Record<string, Handler> = {
       missing_context: [{ code: 'SEMANTIC_SEARCH_SKIPPED', rule_id: null, detail: null }],
     };
     return json(200, context);
+  },
+
+  'POST /__sim/next-image-low-ocr': () => {
+    mockServer.nextImageLowOcr = true;
+    return json(200, { ok: true });
   },
 
   'POST /__sim/fail-next-validation': (req) => {
@@ -547,7 +611,8 @@ const ROUTES: Record<string, Handler> = {
     // first, a page at a time (cursor = created_at of the last item seen).
     const creatives = [...store(req).values()].filter((c) => c.tenant_id === req.tenantId);
     const finished = [
-      ...req.data.ASSETS.filter((a) => a.tenant_id === req.tenantId).map((a) => ({ a, version: creatives.find((c) => c.asset_id === a.asset_id)?.version })),
+      // As the API: the version the image was made for, which stays the same after later edits.
+      ...req.data.ASSETS.filter((a) => a.tenant_id === req.tenantId).map((a) => ({ a, version: madeForVersion(creatives, a.asset_id) })),
       ...[...mockServer.jobs().values()].filter((j) => j.tenant_id === req.tenantId && jobMadeImage(j)).map((j) => ({ a: j.asset, version: j.creative_version })),
     ];
     const generated = finished.flatMap(({ a, version }) => {
@@ -1045,11 +1110,21 @@ const ROUTES: Record<string, Handler> = {
       return problem(409, 'DECISION_CONFLICT', 'Someone else decided on this creative first. Reload the history.', false, { current_sequence: m.latest_sequence });
     }
     if (b.decision !== 'APPROVE' && !b.reason?.trim()) return fieldsProblem([{ loc: ['body', 'reason'], msg: 'Say what needs to change.', type: 'missing' }]);
+    const acks = b.gap_acknowledgements ?? [];
+    // As ApprovalCreate validates it: acknowledgements only with APPROVE, each a note of 20 characters or more.
+    if (b.decision !== 'APPROVE' && acks.length) return fieldsProblem([{ loc: ['body'], msg: 'adjudications and gap_acknowledgements are only allowed with APPROVE', type: 'value_error' }]);
+    const shortNote = acks.findIndex((g) => (g.note ?? '').trim().length < MIN_GAP_NOTE_CHARS);
+    if (shortNote >= 0) return fieldsProblem([{ loc: ['body', 'gap_acknowledgements', String(shortNote), 'note'], msg: `note must have at least ${MIN_GAP_NOTE_CHARS} characters`, type: 'value_error' }]);
     if (b.decision === 'APPROVE') {
       const given = b.adjudications ?? [];
       const missing = m.adjudications_required.filter((a) => !given.some((g) => g.validation_run_id === a.validation_run_id && g.rule_id === a.rule_id && g.reason?.trim()));
-      if (m.blockers.length || missing.length) {
-        return problem(409, 'APPROVAL_NOT_ALLOWED', 'This creative version cannot be approved yet.', false, { blockers: m.blockers, missing_adjudications: missing, invalid_adjudications: [] });
+      const sameGap = (a: { validation_run_id: string; gap_id: string }, g: { validation_run_id: string; gap_id: string }) => a.validation_run_id === g.validation_run_id && a.gap_id === g.gap_id;
+      const missingGaps = m.gap_acknowledgements_required.filter((a) => !acks.some((g) => sameGap(a, g)));
+      const invalidGaps = acks.filter((g) => !m.gap_acknowledgements_required.some((a) => sameGap(a, g))).map((g) => ({ validation_run_id: g.validation_run_id, gap_id: g.gap_id }));
+      if (m.blockers.length || missing.length || missingGaps.length || invalidGaps.length) {
+        return problem(409, 'APPROVAL_NOT_ALLOWED', 'This creative version cannot be approved yet.', false, {
+          blockers: m.blockers, missing_adjudications: missing, invalid_adjudications: [], missing_gap_acknowledgements: missingGaps, invalid_gap_acknowledgements: invalidGaps,
+        });
       }
     }
     const sim = req.data.REVIEW_SIM;
@@ -1063,6 +1138,10 @@ const ROUTES: Record<string, Handler> = {
       adjudications: (b.adjudications ?? []).map((g) => {
         const need = m.adjudications_required.find((a) => a.validation_run_id === g.validation_run_id && a.rule_id === g.rule_id);
         return { validation_run_id: g.validation_run_id, input_kind: need?.input_kind ?? 'brief', rule_id: g.rule_id, rule_version: need?.rule_version ?? 1, result: need?.result ?? 'NEEDS_REVIEW', reason: g.reason, evidence: g.evidence ?? null };
+      }),
+      gap_acknowledgements: acks.map((g) => {
+        const need = m.gap_acknowledgements_required.find((a) => a.validation_run_id === g.validation_run_id && a.gap_id === g.gap_id)!;
+        return { validation_run_id: g.validation_run_id, input_kind: need.input_kind, gap_id: g.gap_id, code: need.code, reason: need.reason, note: g.note.trim(), acknowledged_by: req.user.user_id, acknowledged_at: new Date(now).toISOString() };
       }),
       permission_policy: { policy: 'approval-permissions-v1', capability: 'approval:decide', approver_roles: ['reviewer'], separation_required: true, validity_days: sim.validity_hours / 24 },
       expires_at: new Date(now + sim.validity_hours * 3600_000).toISOString(), created_at: new Date(now).toISOString(),
@@ -1356,76 +1435,6 @@ const ROUTES: Record<string, Handler> = {
     return req.data.PRICES ? json(200, req.data.PRICES) : problem(503, 'PRICES_UNAVAILABLE', 'Prices are not available right now.', true);
   },
 
-  /* ---------- Dashboards (NRC-46, proposed contract in api/analytics.ts) ---------- */
-
-  'GET /analytics/dashboard': (req) => {
-    const denied = needCap(req, 'creative:read');
-    if (denied) return denied;
-    const q = req.query;
-    const from = q.get('from'); const to = q.get('to'); const workflow = q.get('workflow'); const setId = q.get('social_set_id');
-    const inRange = (iso: string | null) => !!iso && (!from || iso >= `${from}T00:00`) && (!to || iso <= `${to}T23:59:59Z`);
-
-    // Usage: the same attempts the usage page lists, so the two always agree.
-    const attempts = (req.data.USAGE?.[req.tenantId ?? '']?.attempts ?? [])
-      .filter((a) => inRange(a.created_at) && (!workflow || a.workflow === workflow));
-    const usable = attempts.filter((a) => a.outcome === 'USED');
-    const confirmed = sumMoney(attempts.map((a) => a.confirmed).filter((v): v is string => v != null));
-    const publications = ws(req).publications.filter((p) => inRange(p.publish_at ?? p.created_at));
-    const publishedPosts = new Set(publications.filter((p) => p.channels.some((c) => c.state === 'PUBLISHED')).map((p) => p.creative_id)).size;
-    const per = (n: number) => (n ? fromMicros(toMicros(confirmed) / BigInt(n)) : null);
-    const models = [...new Set(attempts.map((a) => a.model_label))].map((label) => {
-      const rows = attempts.filter((a) => a.model_label === label);
-      return { model_label: label, attempts: rows.length, usable: rows.filter((a) => a.outcome === 'USED').length, confirmed: sumMoney(rows.map((a) => a.confirmed ?? '0')) };
-    });
-
-    // Validation: every finished run in this organisation.
-    const runs = [...mockServer.runs(req.data.VALIDATION_RUNS).values()]
-      .filter((r) => r.tenant_id === req.tenantId && r.final.state === 'SUCCEEDED' && (!r.final.evaluated_at || inRange(r.final.evaluated_at)));
-    const counts = new Map<string, number>();
-    for (const r of runs) for (const f of r.final.findings) counts.set(f.rule_id, (counts.get(f.rule_id) ?? 0) + 1);
-    const rule = (id: string) => req.data.VALIDATION_RULES.find((x) => x.rule_id === id);
-
-    // Social: per account only; a figure the network does not report stays null.
-    const accounts = ws(req).accounts.filter((a) => !setId || a.social_set_id === setId);
-    const channelState = (s: string) => publications.flatMap((p) => p.channels).filter((c) => accounts.some((a) => a.account_id === c.account_id) && c.state === s).length;
-
-    return json(200, {
-      generated_at: new Date().toISOString(),
-      usage: {
-        freshness: { as_of: req.data.USAGE?.[req.tenantId ?? ''] ? new Date(Date.now() - 10 * 60_000).toISOString() : null, partial: attempts.some((a) => a.status === 'UNKNOWN') ? 'Some attempts are not billed yet; their estimates are shown apart.' : null },
-        attempts: attempts.length, usable_outputs: usable.length, published_posts: publishedPosts,
-        confirmed, unconfirmed_estimate: sumMoney(attempts.filter((a) => a.confirmed == null).map((a) => a.estimated)),
-        cost_per_usable: per(usable.length), cost_per_published: per(publishedPosts),
-        median_latency_s: attempts.length ? 38 : null,
-        by_model: models,
-      },
-      validation: {
-        freshness: { as_of: new Date(Date.now() - 2 * 60_000).toISOString(), partial: null },
-        runs: runs.length,
-        pass: runs.filter((r) => r.final.outcome === 'PASS').length,
-        fail: runs.filter((r) => r.final.outcome === 'FAIL').length,
-        needs_review: runs.filter((r) => r.final.outcome === 'NEEDS_REVIEW').length,
-        unable_to_assess: runs.filter((r) => r.final.rule_results.some((x) => x.mandatory && x.result === 'UNABLE_TO_ASSESS')).length,
-        avg_correction_rounds: runs.some((r) => r.final.outcome === 'PASS') ? 2.3 : null,
-        top_rules: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
-          .map(([id, n]) => ({ rule_id: id, title: rule(id)?.explanation ?? id, findings: n })),
-      },
-      social: {
-        freshness: { as_of: new Date(Date.now() - 6 * 3600_000).toISOString(), partial: 'Networks update their figures at different times; some accounts report none.' },
-        published: channelState('PUBLISHED'), failed: channelState('FAILED'), unknown: channelState('UNKNOWN'), partial: publications.filter((p) => p.state === 'PARTIAL').length, manual: channelState('MANUAL'),
-        by_account: accounts.map((a) => {
-          const m = req.data.SOCIAL_METRICS?.[a.account_id];
-          return {
-            account_id: a.account_id, channel: a.channel, account_name: a.name,
-            posts: publications.filter((p) => p.channels.some((c) => c.account_id === a.account_id && c.state === 'PUBLISHED')).length,
-            impressions: m?.impressions ?? null, engagements: m?.engagements ?? null, video_views: m?.video_views ?? null,
-            unavailable_reason: m ? null : a.publish_mode === 'MANUAL' ? 'Posted by hand: no figures come back.' : 'The network has not reported figures for this account.',
-          };
-        }),
-      },
-    });
-  },
-
   /* Simulation tools, for testing failure paths by hand and in e2e. */
 
   'POST /__sim/creatives/:id/concurrent-edit': (req) => {
@@ -1551,6 +1560,8 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
   const text = inputKind === 'image' ? '' : textOfKind(c, inputKind);
   const failure = mockServer.nextValidationFailure;
   mockServer.nextValidationFailure = null;
+  const lowOcr = inputKind === 'image' && mockServer.nextImageLowOcr;
+  if (lowOcr) mockServer.nextImageLowOcr = false;
   const id = `sim-run-${crypto.randomUUID().slice(0, 8)}`;
   const result = failure
     ? {
@@ -1562,6 +1573,7 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
             : 'The text could not be read for checking (simulation). Nothing was assessed.',
         }],
       }
+    : lowOcr ? IMAGE_LOW_OCR_RESULT
     : inputKind === 'image' ? IMAGE_RESULT
       // A few words on an image are never "too short to assess": only the phrase rules apply to them.
       : evaluate(text, inputKind === 'image_text' ? req.data.VALIDATION_RULES.filter((r) => r.check.kind === 'phrases') : req.data.VALIDATION_RULES);
@@ -1676,13 +1688,13 @@ const briefFieldsOf = (c: MockCreative) => ({
 });
 
 /** A dummy study as the API sends it: the approved wording records default to none. */
-const studyWire = (s: MockStudy): StudySnapshot => ({
-  ...s, study_title_source: s.study_title_source ?? 'source', recruitment_starts_at: s.recruitment_starts_at ?? null, recruitment_ends_at: s.recruitment_ends_at ?? null,
-  facts: { ...s.facts, approved_claim_records: s.facts.approved_claim_records ?? [], required_disclosure_records: s.facts.required_disclosure_records ?? [] },
-});
 
 /** Files removed from the library in this tab (key tenant:asset), as the API's archive events. */
 const archivedAssets = new Map<string, { archived_at: string; archived_by: string; reason: string | null }>();
+
+/** Instagram copies made in this tab (key tenant:asset), and the attach answers by Idempotency-Key (key tenant:key). */
+const convertedAssets = new Map<string, MockAsset>();
+const attachReplays = new Map<string, { payload: string; result: Schemas['AttachedMedia'] }>();
 
 const isAdmin = (req: MockRequest): boolean => !!req.tenantId && (req.user.grants[req.tenantId]?.roles ?? []).includes('admin');
 
@@ -1701,6 +1713,12 @@ const versionOf = (c: MockCreative) => ({
   ...briefFieldsOf(c), version: c.version, current_prompt: c.current_prompt, caption: c.caption, image_text: c.image_text ?? null, study_snapshot_id: c.study_snapshot_id,
   language: c.language, channel: c.channel, post_format: c.post_format, asset_id: c.asset_id ?? null, created_by: c.created_by, created_by_name: null, created_at: c.updated_at,
 });
+
+/** The first version of a draft that had this image: the version it was made for. */
+const madeForVersion = (creatives: MockCreative[], assetId: string): number | undefined => {
+  const c = creatives.find((x) => x.asset_id === assetId || x.history?.some((v) => v.asset_id === assetId));
+  return c ? [...(c.history ?? []), versionOf(c)].find((v) => v.asset_id === assetId)?.version : undefined;
+};
 
 /** The display name of a user in the simulation, or null when there is none (as the API answers). */
 const displayName = (req: MockRequest, userId: string): string | null => req.data.USERS.find((u) => u.user_id === userId)?.display_name ?? null;
@@ -1921,11 +1939,28 @@ function seedApproval(req: MockRequest, c: MockCreative): void {
     approval: {
       approval_id: `sim-approval-seed-${c.id.slice(-4)}`, creative_id: c.id, creative_version: c.version, sequence: 1, decision: 'APPROVE',
       manifest_sha256: m.manifest_sha256, manifest: m.manifest,
-      approver_sub: 'sim-reviewer', approver_name: displayName(req, 'sim-reviewer'), approver_roles: ['reviewer'], reason: null, adjudications: [],
+      approver_sub: 'sim-reviewer', approver_name: displayName(req, 'sim-reviewer'), approver_roles: ['reviewer'], reason: null, adjudications: [], gap_acknowledgements: [],
       permission_policy: { policy: 'approval-permissions-v1', capability: 'approval:decide', approver_roles: ['reviewer'], separation_required: true, validity_days: sim.validity_hours / 24 },
       expires_at: new Date(at + sim.validity_hours * 3600_000).toISOString(), created_at: new Date(at).toISOString(), fresh: null, stale_reasons: [], invalidations: [],
     },
   });
+}
+
+/** As the approval gate's MIN_ADJUDICATION_REASON_CHARS (API main, app/schemas/approvals.py). */
+const MIN_GAP_NOTE_CHARS = 20;
+/** Gap codes a person looking at the image may acknowledge (approval_gate.REVIEWABLE_GAPS). */
+const REVIEWABLE_GAPS: readonly string[] = ['LOW_OCR_CONFIDENCE'];
+
+/**
+ * A run's gaps that name no rule it has a result for, and those a reviewer may acknowledge, each
+ * with its id: its code and its place in the run's coverage_gaps (approval_gate.gap_id).
+ */
+function reviewableGaps(run: ValidationRunRead): { uncovered: number; reviewable: { gap_id: string; code: Schemas['CoverageGapCode']; reason: string }[] } {
+  const withResult = new Set(run.rule_results.map((r) => r.rule_id));
+  const uncovered = run.coverage_gaps.map((g, i) => ({ g, i })).filter(({ g }) => !g.rule_id || !withResult.has(g.rule_id));
+  const reviewable = uncovered.filter(({ g }) => !!g.code && REVIEWABLE_GAPS.includes(g.code))
+    .map(({ g, i }) => ({ gap_id: `${g.code}:${i}`, code: g.code!, reason: g.reason }));
+  return { uncovered: uncovered.length, reviewable };
 }
 
 /** Everyone who wrote a version: they cannot approve it. */
@@ -1941,6 +1976,7 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
   if (accountId && !reviewAccounts(req).some((a) => a.id === accountId)) return problem(404, 'NOT_FOUND', 'This channel account does not exist or is not available to you.');
   const blockers: ReviewManifest['blockers'] = [];
   const adjudications: ReviewManifest['adjudications_required'] = [];
+  const gapsRequired: ReviewManifest['gap_acknowledgements_required'] = [];
   const block = (code: ReviewManifest['blockers'][number]['code'], message: string, kind?: 'brief' | 'text' | 'image', run?: string) =>
     blockers.push({ code, message, input_kind: kind ?? null, validation_run_id: run ?? null, rule_id: null });
   if (asked !== undefined && asked !== c.version) block('NOT_CURRENT_VERSION', `Version ${asked} is not the current version. Review version ${c.version}.`);
@@ -1959,12 +1995,15 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
     const run = readRun(mine, c);
     validation_runs.push({ input_kind: kind, validation_run_id: run.validation_run_id, outcome: run.outcome, input_hash: run.input_hash, policy_bundle_version: run.policy_bundle_version ?? req.data.POLICY_BUNDLE_VERSION });
     const id = run.validation_run_id;
+    const gaps = reviewableGaps(run);
     if (run.state !== 'SUCCEEDED' || !run.outcome) block('VALIDATION_INCOMPLETE', `The ${word[kind]} check is still running.`, kind, id);
     else if (run.outcome === 'FAIL') block('VALIDATION_FAILED', `The ${word[kind]} failed its validation. The creator must fix it and check the new version.`, kind, id);
+    else if (gaps.uncovered > gaps.reviewable.length) block('VALIDATION_INCOMPLETE', `Part of the ${word[kind]} could not be checked, and a person cannot clear it here.`, kind, id);
     else if (run.outcome === 'NEEDS_REVIEW') {
       const open = run.rule_results.filter((r) => r.result === 'NEEDS_REVIEW' && !r.mandatory);
-      if (!open.length) block('VALIDATION_UNRESOLVED', `The ${word[kind]} check needs a person to look at it, and no rule can be adjudicated here.`, kind, id);
+      if (!open.length && !gaps.reviewable.length) block('VALIDATION_UNRESOLVED', `The ${word[kind]} check needs a person to look at it, and no rule can be adjudicated here.`, kind, id);
       adjudications.push(...open.map((r) => ({ validation_run_id: id, input_kind: kind, rule_id: r.rule_id, rule_version: r.rule_version, mandatory: r.mandatory, result: r.result })));
+      gapsRequired.push(...gaps.reviewable.map((g) => ({ validation_run_id: id, input_kind: kind, ...g })));
     }
   }
   const manifest: ReviewManifest['manifest'] = {
@@ -1980,7 +2019,7 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
   };
   return {
     creative_id: c.id, creative_version: c.version, manifest, manifest_sha256: fakeHash(sim.hash_prefix, JSON.stringify(manifest)),
-    approvable: !blockers.length, blockers, adjudications_required: adjudications, latest_sequence: reviewDecisions(req, c).length,
+    approvable: !blockers.length, blockers, adjudications_required: adjudications, gap_acknowledgements_required: gapsRequired, latest_sequence: reviewDecisions(req, c).length,
   };
 }
 
@@ -2274,7 +2313,8 @@ function findAsset(req: MockRequest, assetId: string): MockAsset | undefined {
   const mine = (a: MockAsset) => a.asset_id === assetId && a.tenant_id === req.tenantId;
   return req.data.ASSETS.find(mine)
     ?? [...mockServer.jobs().values()].filter(jobMadeImage).map((j) => j.asset).find(mine)
-    ?? readyUploads(req).map((u) => uploadAsset(req, u)).find(mine);
+    ?? readyUploads(req).map((u) => uploadAsset(req, u)).find(mine)
+    ?? convertedAssets.get(`${req.tenantId}:${assetId}`);
 }
 
 const JOB_DONE_MS = 3200;
@@ -2347,6 +2387,14 @@ const IMAGE_RESULT: Pick<ValidationRunRead, 'outcome' | 'gates' | 'rule_results'
   rule_results: [{ rule_id: 'SIM-IMG-1', rule_version: 1, mandatory: false, result: 'PASS', reason: null }],
   findings: [],
   coverage_gaps: [],
+};
+
+/** The image check with words read below the OCR confidence floor: a person must look (PR 70). */
+const IMAGE_LOW_OCR_RESULT: typeof IMAGE_RESULT = {
+  ...IMAGE_RESULT,
+  outcome: 'NEEDS_REVIEW',
+  gates: [{ gate: 'media', outcome: 'NEEDS_REVIEW' }],
+  coverage_gaps: [{ rule_id: null, code: 'LOW_OCR_CONFIDENCE', reason: '2 words on the image were read below the minimum OCR confidence (simulation). Look at the image to confirm what they say.' }],
 };
 
 /** The asset with a short-lived link: a labelled placeholder picture, clearly not a real generated image. */

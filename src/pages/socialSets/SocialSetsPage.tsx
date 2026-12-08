@@ -12,7 +12,7 @@ import { useSession } from '@/auth/AuthProvider';
 import { channelAccountsApi, type ChannelAccountRead } from '@/api/channelAccounts';
 import {
   accessGroupsApi, socialAdminApi, socialSetsApi,
-  type AccessEventRead, type AccessGroupDetail, type AccessGroupRead, type EventFilter, type PageQuery, type SetPermission, type SocialSetRead,
+  type AccessEventRead, type AccessGroupDetail, type AccessGroupRead, type EventFilter, type SetPermission, type SocialSetRead,
 } from '@/api/socialAccess';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -23,6 +23,7 @@ import { Selector } from '@/components/ui/Selector';
 import { useToast } from '@/components/ui/Toast';
 import { ProblemText } from '@/pages/publications/publishParts';
 import { QueryState } from '@/pages/shared/ui';
+import { useCursorList } from '@/lib/useCursorList';
 import { PERMISSION_LABEL, accessProblem, checkName, eventText, limitsLine, movedNote, type AccessProblem, type EventNames, type NameErrors } from './socialSetRules';
 
 /**
@@ -37,21 +38,6 @@ type TabId = 'sets' | 'groups' | 'history';
 const TAB_IDS: TabId[] = ['sets', 'groups', 'history'];
 const PERMISSIONS: SetPermission[] = ['view', 'publish'];
 
-/** A list the API pages with a cursor: the page number is how many cursors deep we are. */
-function useCursorList<T>(key: unknown[], fetch: (q: PageQuery, signal: AbortSignal) => Promise<{ items: T[]; next_cursor: string | null }>) {
-  const [cursors, setCursors] = useState<(string | null)[]>([null]);
-  const [limit, setLimit] = useState<number>(PAGE_SIZES[0]);
-  const cursor = cursors[cursors.length - 1];
-  const query = useQuery({ queryKey: [...key, cursor, limit], queryFn: ({ signal }) => fetch({ cursor: cursor ?? undefined, limit }, signal) });
-  const next = query.data?.next_cursor ?? null;
-  return {
-    query, items: query.data?.items ?? [], page: cursors.length, limit, hasMore: !!next,
-    toPage: (n: number) => { if (n > cursors.length) { if (next) setCursors([...cursors, next]); } else setCursors(cursors.slice(0, Math.max(1, n))); },
-    setLimit: (n: number) => { setLimit(n); setCursors([null]); },
-    restart: () => setCursors([null]),
-  };
-}
-
 export default function SocialSetsPage(): ReactElement {
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
@@ -59,8 +45,8 @@ export default function SocialSetsPage(): ReactElement {
   const tab: TabId = TAB_IDS.find((t) => t !== 'sets' && t === params.get('tab')) ?? 'sets';
   const [openSet, setOpenSet] = useState<SocialSetRead | 'new' | null>(null);
   const [openGroup, setOpenGroup] = useState<AccessGroupRead | 'new' | null>(null);
-  const sets = useCursorList(['social-sets', tenant, 'list'], (q, s) => socialSetsApi.list(q, s));
-  const groups = useCursorList(['access-groups', tenant, 'list'], (q, s) => accessGroupsApi.list(q, s));
+  const sets = useCursorList(['social-sets', tenant, 'list'], (q, s) => socialSetsApi.list(q, s), PAGE_SIZES[0]);
+  const groups = useCursorList(['access-groups', tenant, 'list'], (q, s) => accessGroupsApi.list(q, s), PAGE_SIZES[0]);
 
   return (
     <VStack gap={8}>
@@ -140,7 +126,7 @@ function HistoryTab(): ReactElement {
   const sets = useQuery({ queryKey: ['social-sets', tenant, 'list', null, 100], queryFn: ({ signal }) => socialSetsApi.list({ limit: 100 }, signal) });
   const groups = useQuery({ queryKey: ['access-groups', tenant, 'list', null, 100], queryFn: ({ signal }) => accessGroupsApi.list({ limit: 100 }, signal) });
   const accounts = useQuery({ queryKey: ['accounts', tenant, 'list', null, 100], queryFn: ({ signal }) => channelAccountsApi.list({ limit: 100 }, signal) });
-  const events = useCursorList(['social-access-events', tenant, filter], (q, s) => socialAdminApi.events({ ...q, ...filter }, s));
+  const events = useCursorList(['social-access-events', tenant, filter], (q, s) => socialAdminApi.events({ ...q, ...filter }, s), PAGE_SIZES[0]);
   const names: EventNames = {
     set: (id) => sets.data?.items.find((x) => x.id === id)?.name ?? null,
     group: (id) => groups.data?.items.find((x) => x.id === id)?.name ?? null,
@@ -301,7 +287,7 @@ function SetAccounts({ set }: { set: SocialSetRead }): ReactElement {
   const tenant = context.tenant.tenant_id;
   const client = useQueryClient();
   const { toast } = useToast();
-  const inSet = useCursorList(['social-sets', tenant, 'accounts', set.id], (q, s) => socialSetsApi.accounts(set.id, q, s));
+  const inSet = useCursorList(['social-sets', tenant, 'accounts', set.id], (q, s) => socialSetsApi.accounts(set.id, q, s), PAGE_SIZES[0]);
   // The API has no search over accounts, so the picker offers the first 100 connected accounts.
   const all = useQuery({ queryKey: ['accounts', tenant, 'list', null, 100], queryFn: ({ signal }) => channelAccountsApi.list({ limit: 100 }, signal) });
   const allSets = useQuery({ queryKey: ['social-sets', tenant, 'list', null, 100], queryFn: ({ signal }) => socialSetsApi.list({ limit: 100 }, signal) });

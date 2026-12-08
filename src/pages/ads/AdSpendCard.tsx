@@ -105,7 +105,7 @@ function Freshness({ setId, s }: { setId: string; s: AdSpendSummary }): ReactEle
         {` · days in ${s.window.time_zone}`}
       </Text>
       <Button size="sm" variant="secondary" icon="refresh" loading={sync.isPending} disabled={waiting}
-        tip={waiting ? `Synced moments ago. Try again after ${fmtDateTime(notBefore!)}.` : 'Asks for a sync now. It runs within 15 minutes.'}
+        tip={waiting ? `Synced moments ago. Try again after ${fmtDateTime(notBefore)}.` : 'Asks for a sync now. It runs within 15 minutes.'}
         onClick={() => sync.mutate([setId], {
           onSuccess: () => toast('Sync asked for', 'done', 'It runs within 15 minutes. The figures update here when it is done.'),
           onError: (e) => {

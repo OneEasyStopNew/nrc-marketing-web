@@ -22,11 +22,12 @@ beforeEach(() => {
   answers = [];
   configureHttp({
     baseUrl: BASE, tenantId: 'tenant-1', tokens: null,
-    fetch: vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      calls.push({ method: init?.method ?? 'GET', url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined, headers: init?.headers as Record<string, string> });
+    fetch: vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      calls.push({ method: init?.method ?? 'GET', url, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined, headers: init?.headers as Record<string, string> });
       const a = answers.shift() ?? { status: 500 };
-      return a.status === 204 ? new Response(null, { status: 204 }) : new Response(JSON.stringify(a.body), { status: a.status, headers: { 'content-type': 'application/json' } });
-    }) as typeof fetch,
+      return Promise.resolve(a.status === 204 ? new Response(null, { status: 204 }) : new Response(JSON.stringify(a.body), { status: a.status, headers: { 'content-type': 'application/json' } }));
+    }),
   });
 });
 

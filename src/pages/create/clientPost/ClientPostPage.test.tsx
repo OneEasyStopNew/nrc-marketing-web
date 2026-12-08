@@ -40,7 +40,7 @@ HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogEleme
 HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) { this.removeAttribute('open'); };
 
 // jsdom has no ResizeObserver; the two-column layout only listens with it.
-globalThis.ResizeObserver ??= class { observe(): void {} unobserve(): void {} disconnect(): void {} } as unknown as typeof ResizeObserver;
+globalThis.ResizeObserver ??= class { observe(): void { /* not needed in jsdom */ } unobserve(): void { /* not needed in jsdom */ } disconnect(): void { /* not needed in jsdom */ } } as unknown as typeof ResizeObserver;
 
 const server = setupServer();
 beforeAll(() => {

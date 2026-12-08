@@ -122,7 +122,10 @@ describe('Ads page in a real build', () => {
   it('with ads switched off it says so and offers no ad action', async () => {
     controls = { ...controls, ads_mode: 'off' };
     show();
-    expect(await screen.findByText('Ads are switched off here')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('[data-toast-id]')?.textContent).toContain('Ads are switched off here'));
+    // A card at the bottom-left, not a box in the page.
+    expect(screen.queryAllByText('Ads are switched off here').filter((el) => !el.closest('[data-toast-id], [data-astryx-live-region]'))).toHaveLength(0);
+    expect(await screen.findByText(/Not available while ads are switched off/)).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Run a post as an ad' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Emergency stop' })).toBeNull();
   });
@@ -204,7 +207,7 @@ describe('Ads page in a real build', () => {
     server.use(
       mock.get(`${BASE}/ad-runs/:id`, () => HttpResponse.json(run)),
       mock.get(`${BASE}/ad-runs/:id/events`, () => HttpResponse.json(runs.ad_run_events.body)),
-      mock.post(`${BASE}/ad-runs/:id/activate`, async ({ request }) => {
+      mock.post(`${BASE}/ad-runs/:id/activate`, ({ request }) => {
         sent.push({ method: 'POST', path: new URL(request.url).pathname, body: request.headers.get('If-Match'), key: null });
         return HttpResponse.json({ ...run, state: 'ACTIVE', version: run.version + 1, activated_by: 'reviewer-sub-2c91', activated_at: '2026-12-15T13:55:42Z' });
       }),

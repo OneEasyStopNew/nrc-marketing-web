@@ -8,6 +8,7 @@ import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { Textarea } from '@/components/ui/Form';
 import { Alert } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
+import { PageNotice } from '@/components/ui/PageNotice';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
 import { adRunProblem } from './adRunRules';
@@ -33,15 +34,19 @@ export function AdControlsCard({ controls: c }: { controls: AdControls }): React
       <CardHead title="Emergency stop" icon="stop" />
       <CardBody>
         <VStack gap={4}>
+          {/* The ads mode is a card at the bottom-left; the card here keeps one plain line. */}
           {c.ads_mode === 'off' && (
-            <Alert tone="info" title="Ads are switched off here">
-              No ad can be created, started or changed in this environment. Ad runs made before stay readable.
-            </Alert>
+            <>
+              <PageNotice id="ads-mode" tone="info" title="Ads are switched off here">
+                No ad can be created, started or changed in this environment. Ad runs made before stay readable.
+              </PageNotice>
+              <Text type="supporting" color="secondary">Not available while ads are switched off.</Text>
+            </>
           )}
           {c.ads_mode === 'simulator' && (
-            <Alert tone="info" title="Ads simulator">
+            <PageNotice id="ads-mode" tone="info" title="Ads simulator">
               Ads here go to a simulator, not to Meta. Nothing is shown to anyone or paid for. Each run is labelled Simulated.
-            </Alert>
+            </PageNotice>
           )}
           {c.stopped ? (
             <Alert tone="blocked" title="The emergency stop is on. No ad can be activated or resumed."

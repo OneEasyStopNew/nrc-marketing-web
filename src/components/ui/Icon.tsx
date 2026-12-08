@@ -12,6 +12,7 @@ import {
   ChartBarIcon as ChartBarSolid, CheckIcon as CheckSolid, CurrencyDollarIcon as CurrencyDollarSolid, DocumentTextIcon as DocumentTextSolid,
   GlobeAltIcon as GlobeAltSolid, HomeIcon as HomeSolid, MegaphoneIcon as MegaphoneSolid, PaperAirplaneIcon as PaperAirplaneSolid, PencilIcon as PencilSolid, PhotoIcon as PhotoSolid,
   RectangleGroupIcon as RectangleGroupSolid,
+  ClipboardDocumentListIcon as ClipboardDocumentListSolid,
   ShieldCheckIcon as ShieldCheckSolid, UsersIcon as UsersSolid,
 } from '@heroicons/react/24/solid';
 
@@ -40,7 +41,7 @@ export type IconName = keyof typeof ICONS;
 const FILLED: Partial<Record<IconName, IconType>> = {
   home: HomeSolid, edit: PencilSolid, shield: ShieldCheckSolid, img: PhotoSolid, doc: DocumentTextSolid, check: CheckSolid,
   send: PaperAirplaneSolid, mega: MegaphoneSolid, globe: GlobeAltSolid, chart: ChartBarSolid, dollar: CurrencyDollarSolid, users: UsersSolid,
-  sets: RectangleGroupSolid,
+  sets: RectangleGroupSolid, study: ClipboardDocumentListSolid,
 };
 export type IconColor = ComponentProps<typeof AxIcon>['color'];
 
