@@ -18,7 +18,8 @@ test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 const shoot = (page: Page, name: string) => page.screenshot({ path: `e2e-results/ads/${name}.png`, fullPage: true });
 
 test('the ads page shows the ad account, the emergency stop and a paged list of ad runs', async ({ page }, testInfo) => {
-  await signInAt(page, '/marketing/ads', 'admin');
+  // The set list is sorted by name (as the API does), so open the US set by its address.
+  await signInAt(page, '/marketing/ads/sets/sim-set-us', 'admin');
   await expect(page.getByRole('heading', { level: 1, name: 'Ads' })).toBeVisible();
   await expect(seen(page, /No ad account is connected to NRC US \(simulation\)/)).toBeVisible();
   await expect(seen(page, 'Ads simulator')).toBeVisible();
@@ -33,7 +34,7 @@ test('the ads page shows the ad account, the emergency stop and a paged list of 
 });
 
 test('an administrator connects the ad account: Meta login, pick one, then the health check', async ({ page }, testInfo) => {
-  await signInAt(page, '/marketing/ads', 'admin');
+  await signInAt(page, '/marketing/ads/sets/sim-set-us', 'admin');
   const card = page.getByLabel('Ad account', { exact: true });
   await card.getByRole('button', { name: 'Connect ad account' }).click();
   await signInAgain(page, 'admin');

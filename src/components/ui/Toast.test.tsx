@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
 import { LayerProvider } from '@astryxdesign/core/Layer';
 import { ToastProvider, useToast, type ToastKind } from './Toast';
+import { useEffect } from 'react';
 
 /**
  * Every toast is the page's coloured message box (agreed 8 Dec 2026): green when something is
@@ -12,7 +13,7 @@ afterEach(cleanup);
 
 const card = () => document.querySelector<HTMLElement>('[data-toast-id]');
 let api: ReturnType<typeof useToast>;
-function Grab() { api = useToast(); return null; }
+function Grab() { const t = useToast(); useEffect(() => { api = t; }); return null; }
 const mount = () => render(<LayerProvider><ToastProvider><Grab /></ToastProvider></LayerProvider>);
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 50)); });
 

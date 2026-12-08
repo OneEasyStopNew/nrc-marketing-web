@@ -59,7 +59,7 @@ describe('PageNotice', () => {
 
   it('on a phone sits in the page instead of floating over the buttons at the bottom', async () => {
     // A phone-wide screen: the toast would cover the whole bottom edge, where the page's main button is.
-    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('max-width'), media: q, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {} }));
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('max-width'), media: q, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() }));
     const { getAllByText, getByText, getByRole } = render(page());
     /** The coloured box in the page (an Astryx Banner carries its status). */
     const box = () => document.querySelector('[data-status="info"]');

@@ -48,6 +48,7 @@ export function ImageFrame({ ratio, fit = 'cover', maxHeight = IMAGE_MAX_HEIGHT,
     )}>
       {/* Astryx shows hover content on focus within the frame, but hides the button itself until
           then, so the keyboard needs one stop on the image first: Tab shows Preview, Tab again reaches it. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the keyboard stop described above */}
       <div tabIndex={0} data-image-focus="" aria-label={`${preview.alt}. Press Tab for Preview.`}>{frame}</div>
     </Overlay>
   ) : frame;

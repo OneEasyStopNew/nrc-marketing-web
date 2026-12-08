@@ -43,14 +43,14 @@ describe('fillRatio (a frame that fills a side panel edge to edge)', () => {
 });
 
 describe('ImageFrame', () => {
-  const img = <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="Synthetic picture" />;
+  const img = <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="Synthetic sample" />;
 
   it('opens the image full screen from its Preview button, and closes again', async () => {
-    render(<ImageFrame ratio={9 / 16} preview={{ src: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', alt: 'Synthetic picture' }}>{img}</ImageFrame>);
+    render(<ImageFrame ratio={9 / 16} preview={{ src: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', alt: 'Synthetic sample' }}>{img}</ImageFrame>);
     fireEvent.click(screen.getByRole('button', { name: 'Preview the image' }));
     const viewer = await screen.findByRole('dialog');
     expect(viewer).toBeTruthy();
-    expect(screen.getAllByRole('img', { name: 'Synthetic picture' }).length).toBe(2);
+    expect(screen.getAllByRole('img', { name: 'Synthetic sample' }).length).toBe(2);
     fireEvent.click(screen.getByRole('button', { name: /close/i }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
@@ -58,6 +58,6 @@ describe('ImageFrame', () => {
   it('has no Preview button when there is nothing to open yet', () => {
     render(<ImageFrame ratio={1}>{img}</ImageFrame>);
     expect(screen.queryByRole('button', { name: 'Preview the image' })).toBeNull();
-    expect(screen.getByRole('img', { name: 'Synthetic picture' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Synthetic sample' })).toBeTruthy();
   });
 });
