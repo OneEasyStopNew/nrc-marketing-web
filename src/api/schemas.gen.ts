@@ -3,7 +3,7 @@
 import { z } from 'zod';
 
 /** What an entry in social_access_events records. Values are part of the API. */
-export const AccessEventAction = z.enum(["SET_CREATED", "SET_UPDATED", "ACCOUNT_ADDED", "ACCOUNT_MOVED", "ACCOUNT_REMOVED", "GROUP_CREATED", "GROUP_UPDATED", "MEMBER_ADDED", "MEMBER_REMOVED", "GRANT_SET", "GRANT_REMOVED", "ACCOUNT_CONNECTED", "ACCOUNT_RECONNECTED", "ACCOUNT_STATE_CHANGED", "ACCOUNT_DISCONNECTED", "DISPATCH_ALLOWED", "DISPATCH_BLOCKED"]);
+export const AccessEventAction = z.enum(["SET_CREATED", "SET_UPDATED", "ACCOUNT_ADDED", "ACCOUNT_MOVED", "ACCOUNT_REMOVED", "GROUP_CREATED", "GROUP_UPDATED", "MEMBER_ADDED", "MEMBER_REMOVED", "GRANT_SET", "GRANT_REMOVED", "ACCOUNT_CONNECTED", "ACCOUNT_RECONNECTED", "ACCOUNT_STATE_CHANGED", "ACCOUNT_DISCONNECTED", "AD_ACCOUNT_BOUND", "AD_ACCOUNT_UNBOUND", "AD_ACCOUNT_STATE_CHANGED", "AD_PACING_ALERT", "AD_PACING_CLEARED", "DISPATCH_ALLOWED", "DISPATCH_BLOCKED"]);
 export type AccessEventAction = z.infer<typeof AccessEventAction>;
 
 export const AccessEventRead = z.object({
@@ -172,7 +172,7 @@ export const AccountCapabilityRead = z.object({
 });
 export type AccountCapabilityRead = z.infer<typeof AccountCapabilityRead>;
 
-export const AccountChannel = z.enum(["facebook", "instagram"]);
+export const AccountChannel = z.enum(["facebook", "instagram", "threads", "tiktok", "linkedin", "youtube"]);
 export type AccountChannel = z.infer<typeof AccountChannel>;
 
 export const AccountSelection = z.object({
@@ -256,6 +256,329 @@ export const AdAccountHealthRead = z.object({
 });
 export type AdAccountHealthRead = z.infer<typeof AdAccountHealthRead>;
 
+/** Who sees the ad: a radius around a study site and an age range (NRC-53 checks these). */
+export const AdAudienceInput = z.object({
+  site_key: z.string(),
+  radius_miles: z.number().int().min(1).max(50),
+  age_min: z.number().int().min(18).max(65),
+  age_max: z.number().int().min(18).max(65),
+});
+export type AdAudienceInput = z.infer<typeof AdAudienceInput>;
+
+export const AdAudienceRead = z.object({
+  site_key: z.string(),
+  site_label: z.string(),
+  latitude: z.string(),
+  longitude: z.string(),
+  radius_miles: z.number().int(),
+  age_min: z.number().int(),
+  age_max: z.number().int(),
+});
+export type AdAudienceRead = z.infer<typeof AdAudienceRead>;
+
+export const AdBudgetChangeCreate = z.object({
+  budget_amount: z.number().int().min(1).max(100000000),
+});
+export type AdBudgetChangeCreate = z.infer<typeof AdBudgetChangeCreate>;
+
+export const SpendWindow = z.object({
+  from_date: z.string(),
+  to_date: z.string(),
+  time_zone: z.string(),
+});
+export type SpendWindow = z.infer<typeof SpendWindow>;
+
+export const FreshnessStatus = z.enum(["FRESH", "STALE", "NEVER_SYNCED"]);
+export type FreshnessStatus = z.infer<typeof FreshnessStatus>;
+
+export const SyncOutcome = z.enum(["SUCCEEDED", "FAILED", "THROTTLED"]);
+export type SyncOutcome = z.infer<typeof SyncOutcome>;
+
+export const SyncTrigger = z.enum(["SCHEDULED", "MANUAL"]);
+export type SyncTrigger = z.infer<typeof SyncTrigger>;
+
+/** Why the last sync attempt failed. The stored figures are the last good ones. */
+export const SyncErrorCode = z.enum(["META_ERROR", "THROTTLED", "TOKEN_INVALID", "REPORT_TOO_LARGE", "TOKEN_UNREADABLE", "INTERNAL_ERROR", "CANCELLED"]);
+export type SyncErrorCode = z.infer<typeof SyncErrorCode>;
+
+/** How current the figures are. Field names follow NRC-45's source freshness. */
+export const AdSpendFreshness = z.object({
+  source: z.literal("meta_ads_insights").optional(),
+  status: FreshnessStatus,
+  as_of: z.iso.datetime({ offset: true }),
+  last_synced_at: z.iso.datetime({ offset: true }).nullable(),
+  last_attempt_at: z.iso.datetime({ offset: true }).nullable(),
+  last_outcome: SyncOutcome.nullable(),
+  last_trigger: SyncTrigger.nullable(),
+  last_error_code: SyncErrorCode.nullable(),
+  last_error_message: z.string().nullable(),
+  next_sync_after: z.iso.datetime({ offset: true }).nullable(),
+  stale_after_seconds: z.number().int(),
+  synced_from_date: z.string().nullable(),
+  synced_to_date: z.string().nullable(),
+  covers_window: z.boolean(),
+  complete: z.boolean(),
+  sync_paused_reason: z.string().nullable(),
+});
+export type AdSpendFreshness = z.infer<typeof AdSpendFreshness>;
+
+export const app__models__ad_spend__BudgetType = z.enum(["DAILY", "LIFETIME", "NONE"]);
+export type app__models__ad_spend__BudgetType = z.infer<typeof app__models__ad_spend__BudgetType>;
+
+export const BudgetLevel = z.enum(["CAMPAIGN", "AD_SET", "NONE"]);
+export type BudgetLevel = z.infer<typeof BudgetLevel>;
+
+export const BudgetRead = z.object({
+  type: app__models__ad_spend__BudgetType,
+  level: BudgetLevel,
+  amount: z.string().nullable(),
+  start_time: z.iso.datetime({ offset: true }).nullable(),
+  stop_time: z.iso.datetime({ offset: true }).nullable(),
+});
+export type BudgetRead = z.infer<typeof BudgetRead>;
+
+export const PacingState = z.enum(["ON_TRACK", "AHEAD", "OVER_BUDGET", "NO_BUDGET", "NOT_RUNNING"]);
+export type PacingState = z.infer<typeof PacingState>;
+
+export const PacingRead = z.object({
+  state: PacingState,
+  alert: z.boolean(),
+  ratio: z.string().nullable(),
+  expected_spend: z.string().nullable(),
+  actual_spend: z.string().nullable(),
+  tolerance_pct: z.number().int(),
+  evaluated_at: z.iso.datetime({ offset: true }),
+});
+export type PacingRead = z.infer<typeof PacingRead>;
+
+export const SpendMetrics = z.object({
+  spend: z.string(),
+  impressions: z.number().int(),
+  clicks: z.number().int(),
+  results: z.number().int().nullable(),
+  cost_per_result: z.string().nullable(),
+});
+export type SpendMetrics = z.infer<typeof SpendMetrics>;
+
+export const AdCampaignRead = z.object({
+  meta_campaign_id: z.string(),
+  name: z.string(),
+  objective: z.string().nullable(),
+  configured_status: z.string(),
+  effective_status: z.string(),
+  currency: z.string(),
+  budget: BudgetRead,
+  lifetime_spend: z.string(),
+  pacing: PacingRead,
+  metrics: SpendMetrics,
+  last_seen_at: z.iso.datetime({ offset: true }),
+});
+export type AdCampaignRead = z.infer<typeof AdCampaignRead>;
+
+export const AdCampaignPage = z.object({
+  window: SpendWindow,
+  freshness: AdSpendFreshness,
+  items: z.array(AdCampaignRead),
+  next_cursor: z.string().nullable(),
+});
+export type AdCampaignPage = z.infer<typeof AdCampaignPage>;
+
+export const AdPauseOutcome = z.object({
+  ad_run_id: z.string(),
+  paused: z.boolean(),
+  error_code: z.string().nullable(),
+});
+export type AdPauseOutcome = z.infer<typeof AdPauseOutcome>;
+
+export const AdControlsRead = z.object({
+  ads_mode: z.enum(["off", "simulator", "live"]),
+  stopped: z.boolean(),
+  reason: z.string().nullable(),
+  changed_by: z.string().nullable(),
+  changed_at: z.iso.datetime({ offset: true }).nullable(),
+  pause_results: z.array(AdPauseOutcome),
+});
+export type AdControlsRead = z.infer<typeof AdControlsRead>;
+
+/** A change sent to Meta. Recorded (committed) before the call, cleared on its outcome. */
+export const AdOperation = z.enum(["CREATE", "ACTIVATE", "PAUSE", "BUDGET"]);
+export type AdOperation = z.infer<typeof AdOperation>;
+
+export const AdRead = z.object({
+  meta_ad_id: z.string(),
+  meta_campaign_id: z.string(),
+  meta_adset_id: z.string().nullable(),
+  name: z.string(),
+  configured_status: z.string(),
+  effective_status: z.string(),
+  metrics: SpendMetrics,
+  last_seen_at: z.iso.datetime({ offset: true }),
+});
+export type AdRead = z.infer<typeof AdRead>;
+
+export const AdPage = z.object({
+  window: SpendWindow,
+  freshness: AdSpendFreshness,
+  items: z.array(AdRead),
+  next_cursor: z.string().nullable(),
+});
+export type AdPage = z.infer<typeof AdPage>;
+
+/** Audit actions (ad_run_events.action). */
+export const AdRunAction = z.enum(["CREATE_REQUESTED", "META_OBJECT_CREATED", "CREATED_PAUSED", "META_REFUSED", "OUTCOME_UNKNOWN", "RECONCILED", "ACTIVATED", "PAUSED", "BUDGET_CHANGE_REQUESTED", "BUDGET_CHANGE_REJECTED", "BUDGET_CHANGED", "EMERGENCY_STOP", "EMERGENCY_STOP_LIFTED", "STUDY_AD_SETTINGS_CHANGED"]);
+export type AdRunAction = z.infer<typeof AdRunAction>;
+
+export const BudgetType_Input = z.enum(["DAILY", "LIFETIME"]);
+export type BudgetType_Input = z.infer<typeof BudgetType_Input>;
+
+export const AdRunCreate = z.object({
+  publication_id: z.string(),
+  audience: AdAudienceInput,
+  budget_type: BudgetType_Input,
+  budget_amount: z.number().int().min(1).max(100000000),
+  start_at: z.iso.datetime({ offset: true }),
+  end_at: z.iso.datetime({ offset: true }),
+  campaign_code: z.string().nullable().optional(),
+});
+export type AdRunCreate = z.infer<typeof AdRunCreate>;
+
+export const AdRunEventRead = z.object({
+  action: AdRunAction,
+  actor: z.string().nullable(),
+  occurred_at: z.iso.datetime({ offset: true }),
+  details: z.record(z.string(), z.unknown()),
+});
+export type AdRunEventRead = z.infer<typeof AdRunEventRead>;
+
+export const AdRunEventList = z.object({
+  items: z.array(AdRunEventRead),
+});
+export type AdRunEventList = z.infer<typeof AdRunEventList>;
+
+/** Where an ad run is. Shown to the UI, so the values are part of the API. CREATING: the Meta objects are being created (all PAUSED). UNKNOWN: a Meta call may have reached Meta and its answer was lost: reconcile looks it up, nothing is sent again blindly. FAILED: Meta refused a step; retry continues from the step that failed. PAUSED: everything exists on Meta and nothing delivers. ACTIVE: a second person activated it. */
+export const AdRunState = z.enum(["CREATING", "UNKNOWN", "FAILED", "PAUSED", "ACTIVE"]);
+export type AdRunState = z.infer<typeof AdRunState>;
+
+export const PauseReason = z.enum(["MANUAL", "EMERGENCY_STOP", "RECRUITMENT_ENDED"]);
+export type PauseReason = z.infer<typeof PauseReason>;
+
+/** The Meta objects of a run, in creation order. */
+export const AdStep = z.enum(["CAMPAIGN", "AD_SET", "CREATIVE", "AD"]);
+export type AdStep = z.infer<typeof AdStep>;
+
+export const app__models__ad_runs__BudgetType = z.enum(["DAILY", "LIFETIME"]);
+export type app__models__ad_runs__BudgetType = z.infer<typeof app__models__ad_runs__BudgetType>;
+
+export const PendingBudgetRead = z.object({
+  budget_amount: z.number().int(),
+  requested_by: z.string(),
+  requested_at: z.iso.datetime({ offset: true }),
+});
+export type PendingBudgetRead = z.infer<typeof PendingBudgetRead>;
+
+export const MetaIdsRead = z.object({
+  ad_account_id: z.string(),
+  campaign_id: z.string().nullable(),
+  ad_set_id: z.string().nullable(),
+  creative_id: z.string().nullable(),
+  ad_id: z.string().nullable(),
+  object_story_id: z.string(),
+});
+export type MetaIdsRead = z.infer<typeof MetaIdsRead>;
+
+export const AdRunRead = z.object({
+  ad_run_id: z.string(),
+  publication_id: z.string(),
+  study_id: z.string(),
+  approval_id: z.string(),
+  social_set_id: z.string(),
+  state: AdRunState,
+  state_code: z.string().nullable(),
+  state_message: z.string().nullable(),
+  pause_reason: PauseReason.nullable(),
+  pending_operation: AdOperation.nullable(),
+  pending_step: AdStep.nullable(),
+  version: z.number().int(),
+  objective: z.string(),
+  optimization_goal: z.string(),
+  audience: AdAudienceRead,
+  budget_type: app__models__ad_runs__BudgetType,
+  budget_amount: z.number().int(),
+  currency: z.string(),
+  start_at: z.iso.datetime({ offset: true }),
+  end_at: z.iso.datetime({ offset: true }),
+  apply_url: z.string().nullable(),
+  campaign_code: z.string().nullable(),
+  pending_budget: PendingBudgetRead.nullable(),
+  meta: MetaIdsRead,
+  simulated: z.boolean(),
+  created_by: z.string(),
+  created_at: z.iso.datetime({ offset: true }),
+  activated_by: z.string().nullable(),
+  activated_at: z.iso.datetime({ offset: true }).nullable(),
+  paused_by: z.string().nullable(),
+  paused_at: z.iso.datetime({ offset: true }).nullable(),
+  updated_at: z.iso.datetime({ offset: true }),
+});
+export type AdRunRead = z.infer<typeof AdRunRead>;
+
+export const AdRunPage = z.object({
+  items: z.array(AdRunRead),
+  next_before: z.iso.datetime({ offset: true }).nullable(),
+});
+export type AdRunPage = z.infer<typeof AdRunPage>;
+
+export const SpendDay = z.object({
+  date: z.string(),
+  synced: z.boolean(),
+  metrics: SpendMetrics.nullable(),
+});
+export type SpendDay = z.infer<typeof SpendDay>;
+
+export const PacingAlertRead = z.object({
+  meta_campaign_id: z.string(),
+  name: z.string(),
+  pacing: PacingRead,
+});
+export type PacingAlertRead = z.infer<typeof PacingAlertRead>;
+
+/** A figure the API can't give yet (after 15 Dec). Show the message, never a zero. */
+export const PendingFigure = z.object({
+  figure: z.enum(["cost_per_enrolled", "screened_per_campaign", "enrolled_per_campaign"]),
+  status: z.literal("unavailable").optional(),
+  reason: z.literal("DEPENDENCY_NOT_BUILT").optional(),
+  message: z.string(),
+  depends_on: z.array(z.string()),
+});
+export type PendingFigure = z.infer<typeof PendingFigure>;
+
+export const AdSpendSummaryRead = z.object({
+  social_set_id: z.string(),
+  ad_account_id: z.string(),
+  currency: z.string(),
+  window: SpendWindow,
+  freshness: AdSpendFreshness,
+  totals: SpendMetrics,
+  daily: z.array(SpendDay),
+  campaigns: z.number().int(),
+  pacing_alert_count: z.number().int(),
+  pacing_alerts: z.array(PacingAlertRead),
+  pending: z.array(PendingFigure),
+});
+export type AdSpendSummaryRead = z.infer<typeof AdSpendSummaryRead>;
+
+/** A sync asked for: the scheduled job reads Meta on its next run (202 Accepted). */
+export const AdSpendSyncRequestRead = z.object({
+  requested_at: z.iso.datetime({ offset: true }),
+  freshness: AdSpendFreshness,
+});
+export type AdSpendSyncRequestRead = z.infer<typeof AdSpendSyncRequestRead>;
+
+export const AdStopCreate = z.object({
+  reason: z.string().min(1).max(500),
+});
+export type AdStopCreate = z.infer<typeof AdStopCreate>;
+
 export const ValidationInputKind = z.enum(["brief", "text", "image", "image_text"]);
 export type ValidationInputKind = z.infer<typeof ValidationInputKind>;
 
@@ -281,6 +604,23 @@ export const AdjudicationCreate = z.object({
 });
 export type AdjudicationCreate = z.infer<typeof AdjudicationCreate>;
 
+export const AnalyticsNetwork = z.enum(["facebook", "instagram", "threads", "tiktok", "linkedin", "youtube", "pinterest", "snapchat"]);
+export type AnalyticsNetwork = z.infer<typeof AnalyticsNetwork>;
+
+export const AnalyticsSource = z.enum(["jobs", "credit_reservations", "assets", "validation_runs", "approvals", "publications", "social_insights", "usage_ledger"]);
+export type AnalyticsSource = z.infer<typeof AnalyticsSource>;
+
+export const AnalyticsWindow = z.object({
+  from_date: z.string(),
+  to_date: z.string(),
+  time_zone: z.string(),
+  start_at: z.iso.datetime({ offset: true }),
+  end_at: z.iso.datetime({ offset: true }),
+  as_of: z.iso.datetime({ offset: true }),
+  period_closed: z.boolean(),
+});
+export type AnalyticsWindow = z.infer<typeof AnalyticsWindow>;
+
 export const Applicability = z.enum(["true", "false", "unresolved"]);
 export type Applicability = z.infer<typeof Applicability>;
 
@@ -295,6 +635,10 @@ export const ApprovalBlocker = z.object({
   rule_id: z.string().nullable().optional(),
 });
 export type ApprovalBlocker = z.infer<typeof ApprovalBlocker>;
+
+/** A queue entry's check: its outcome, or STALE when it is not for the current version and active policy. */
+export const ApprovalCheck = z.enum(["PASS", "FAIL", "NEEDS_REVIEW", "STALE"]);
+export type ApprovalCheck = z.infer<typeof ApprovalCheck>;
 
 export const ApprovalDecision = z.enum(["APPROVE", "REJECT", "REQUEST_CHANGES"]);
 export type ApprovalDecision = z.infer<typeof ApprovalDecision>;
@@ -329,7 +673,7 @@ export const ManifestContent = z.object({
 });
 export type ManifestContent = z.infer<typeof ManifestContent>;
 
-export const Channel = z.enum(["facebook"]);
+export const Channel = z.enum(["facebook", "instagram"]);
 export type Channel = z.infer<typeof Channel>;
 
 export const PostFormat = z.enum(["feed_image", "story_image"]);
@@ -504,6 +848,70 @@ export const ApprovalManifestRead = z.object({
 });
 export type ApprovalManifestRead = z.infer<typeof ApprovalManifestRead>;
 
+/** Where a draft, or one version in the review queue, stands with the reviewers. */
+export const ReviewStatus = z.enum(["NOT_SUBMITTED", "PENDING", "APPROVED", "CHANGES_REQUESTED", "REJECTED", "STALE"]);
+export type ReviewStatus = z.infer<typeof ReviewStatus>;
+
+export const CheckOutcome = z.enum(["PASS", "FAIL", "NEEDS_REVIEW"]);
+export type CheckOutcome = z.infer<typeof CheckOutcome>;
+
+export const ApprovalRequestCheck = z.object({
+  outcome: CheckOutcome,
+  is_current: z.boolean(),
+  run_id: z.string(),
+  open_findings: z.number().int().min(0),
+});
+export type ApprovalRequestCheck = z.infer<typeof ApprovalRequestCheck>;
+
+export const ApprovalRequest = z.object({
+  approval_id: z.string(),
+  creative_id: z.string(),
+  creative_version: z.number().int(),
+  study_title: z.string(),
+  caption: z.string(),
+  prompt: z.string(),
+  channel_label: z.string(),
+  submitted_by: z.string(),
+  submitted_at: z.iso.datetime({ offset: true }),
+  due_at: z.iso.datetime({ offset: true }).nullable(),
+  state: ReviewStatus,
+  validation: ApprovalRequestCheck,
+  decided_by: z.string().nullable(),
+  decided_at: z.iso.datetime({ offset: true }).nullable(),
+  reason: z.string().nullable(),
+  is_own: z.boolean(),
+});
+export type ApprovalRequest = z.infer<typeof ApprovalRequest>;
+
+export const ApprovalPage = z.object({
+  total: z.number().int().min(0),
+  page: z.number().int().min(1),
+  page_size: z.number().int().min(1),
+  items: z.array(ApprovalRequest),
+  counts: z.record(z.string(), z.number().int()),
+});
+export type ApprovalPage = z.infer<typeof ApprovalPage>;
+
+/** A search of the review queue. Arrays mean any of these; empty or left out means any. Days are whole UTC days, both ends included. */
+export const ApprovalQuery = z.object({
+  direction: z.enum(["asc", "desc"]),
+  page: z.number().int().min(1).max(1000000),
+  page_size: z.union([z.literal(10), z.literal(20), z.literal(30), z.literal(50)]),
+  q: z.string().max(200).nullable().optional(),
+  sort: z.enum(["submitted_at", "due_at", "creative_id"]),
+  state: z.array(ReviewStatus).optional(),
+  validation: z.array(ApprovalCheck).optional(),
+  submitted_from: z.string().nullable().optional(),
+  submitted_to: z.string().nullable().optional(),
+  exclude_own: z.boolean().optional(),
+  due_before: z.iso.datetime({ offset: true }).nullable().optional(),
+  decided_from: z.string().nullable().optional(),
+});
+export type ApprovalQuery = z.infer<typeof ApprovalQuery>;
+
+export const ApprovalStatus = z.enum(["NOT_REQUESTED"]);
+export type ApprovalStatus = z.infer<typeof ApprovalStatus>;
+
 /** One approved claim or required disclosure, with the approval it carries. */
 export const ApprovedWording = z.object({
   key: z.string(),
@@ -535,7 +943,7 @@ export const ArchiveState = z.object({
 });
 export type ArchiveState = z.infer<typeof ArchiveState>;
 
-export const AssetOrigin = z.enum(["generated", "uploaded"]);
+export const AssetOrigin = z.enum(["generated", "uploaded", "converted"]);
 export type AssetOrigin = z.infer<typeof AssetOrigin>;
 
 /** Whether media authorization is on record. None of these means it was verified. */
@@ -591,6 +999,29 @@ export const AssetRead = z.object({
   archived: AssetArchive.nullable().optional(),
 });
 export type AssetRead = z.infer<typeof AssetRead>;
+
+/** What making an uploaded image ready for Instagram changed, beyond the re-encode itself (always a new baseline JPEG with no metadata). The reviewer approves the result. */
+export const ImageAdjustment = z.enum(["first_frame_only", "rotated_upright", "converted_to_srgb", "converted_to_rgb", "alpha_flattened", "downscaled", "upscaled", "padded", "quality_reduced"]);
+export type ImageAdjustment = z.infer<typeof ImageAdjustment>;
+
+/** The Instagram-ready copy of an upload, now the version's image. This copy is what image validation checks, what the reviewer approves and what is posted, byte for byte. The upload itself is unchanged. */
+export const AttachedMedia = z.object({
+  creative_id: z.string(),
+  creative_version: z.number().int(),
+  asset_id: z.string(),
+  source_asset_id: z.string(),
+  mime_type: z.string(),
+  width_px: z.number().int(),
+  height_px: z.number().int(),
+  size_bytes: z.number().int(),
+  checksum_sha256: z.string(),
+  source_mime_type: z.string(),
+  source_width_px: z.number().int(),
+  source_height_px: z.number().int(),
+  jpeg_quality: z.number().int(),
+  adjustments: z.array(ImageAdjustment),
+});
+export type AttachedMedia = z.infer<typeof AttachedMedia>;
 
 export const BriefField = z.enum(["headline", "call_to_action", "destination_url", "site", "audience", "visual_instructions"]);
 export type BriefField = z.infer<typeof BriefField>;
@@ -692,7 +1123,10 @@ export type BundleRuleRead = z.infer<typeof BundleRuleRead>;
 export const CallToAction = z.enum(["learn_more", "sign_up", "apply_now", "contact_us"]);
 export type CallToAction = z.infer<typeof CallToAction>;
 
-export const Capability = z.enum(["creative:read", "creative:write", "validation:run", "generation:run", "approval:decide", "policy:manage", "policy:approve", "policy:activate", "publication:manage", "membership:manage", "media:archive"]);
+export const CanonicalMetric = z.enum(["views", "impressions", "reach", "reactions", "comments", "shares", "saves", "clicks", "watch_time"]);
+export type CanonicalMetric = z.infer<typeof CanonicalMetric>;
+
+export const Capability = z.enum(["creative:read", "creative:write", "validation:run", "generation:run", "approval:decide", "policy:manage", "policy:approve", "policy:activate", "publication:manage", "membership:manage", "analytics:read", "spend:read", "media:archive"]);
 export type Capability = z.infer<typeof Capability>;
 
 export const CapabilityRegistryRead = z.object({
@@ -749,11 +1183,199 @@ export const ChannelAccountPage = z.object({
 });
 export type ChannelAccountPage = z.infer<typeof ChannelAccountPage>;
 
+export const MetricSupport = z.enum(["supported", "restricted", "unsupported", "unverified"]);
+export type MetricSupport = z.infer<typeof MetricSupport>;
+
+export const MetricCapability = z.object({
+  metric: CanonicalMetric,
+  support: MetricSupport,
+  provider_metrics: z.array(z.string()),
+  note: z.string().nullable().optional(),
+});
+export type MetricCapability = z.infer<typeof MetricCapability>;
+
+export const ChannelCapability = z.object({
+  network: AnalyticsNetwork,
+  api: z.string(),
+  api_version: z.string(),
+  checked_on: z.string(),
+  connector_ticket: z.string(),
+  collecting: z.boolean(),
+  metrics: z.array(MetricCapability),
+  notes: z.array(z.string()),
+  docs: z.array(z.string()),
+});
+export type ChannelCapability = z.infer<typeof ChannelCapability>;
+
 export const CheckCode = z.enum(["EMPTY_BUNDLE", "UNREVIEWED_ITEM", "MISSING_PROVENANCE", "EDGE_TO_UNAPPROVED_NODE", "SUPERSEDES_CYCLE", "SUPERSEDES_CONFLICT", "CONTRADICTORY_WORDING", "UNRESOLVED_EXCEPTION", "UNSUPPORTED_LANGUAGE", "DUPLICATE_OBLIGATION", "EXACT_WORDING_NOT_IN_SOURCE", "INDEX_STALE"]);
 export type CheckCode = z.infer<typeof CheckCode>;
 
+/** Paste a caption, attach NRC-3 uploads (READY, same study), or both. No prompt. */
+export const ClientCreativeCreate = z.object({
+  study_id: z.string(),
+  language: Language,
+  channel: Channel,
+  post_format: PostFormat,
+  caption: z.string().min(1).max(2200).nullable().optional(),
+  media_asset_ids: z.array(z.string()).optional(),
+});
+export type ClientCreativeCreate = z.infer<typeof ClientCreativeCreate>;
+
+export const CreativeOrigin = z.enum(["CLIENT_UPLOAD"]);
+export type CreativeOrigin = z.infer<typeof CreativeOrigin>;
+
+export const WorkflowMode = z.enum(["VALIDATION_ONLY"]);
+export type WorkflowMode = z.infer<typeof WorkflowMode>;
+
+/** How a version came to be. Every change is a new immutable version; none is edited. */
+export const VersionChange = z.enum(["INITIAL", "CORRECTION_ACCEPTED", "MANUAL_REPLACEMENT"]);
+export type VersionChange = z.infer<typeof VersionChange>;
+
+export const ClientMediaRead = z.object({
+  position: z.number().int(),
+  asset_id: z.string(),
+  kind: MediaKind,
+  storage_version_id: z.string().nullable(),
+  checksum_sha256: z.string(),
+});
+export type ClientMediaRead = z.infer<typeof ClientMediaRead>;
+
+/** One immutable version. Earlier versions stay readable after a correction. */
+export const ClientCreativeVersionRead = z.object({
+  creative_id: z.string(),
+  version: z.number().int(),
+  origin: CreativeOrigin,
+  workflow_mode: WorkflowMode,
+  change: VersionChange,
+  parent_version: z.number().int().nullable(),
+  correction_proposal_id: z.string().nullable(),
+  caption: z.string().nullable(),
+  media: z.array(ClientMediaRead),
+  language: Language,
+  channel: Channel,
+  post_format: PostFormat,
+  study_snapshot_version: z.number().int().nullable(),
+  content_sha256: z.string(),
+  created_by: z.string(),
+  created_at: z.iso.datetime({ offset: true }),
+});
+export type ClientCreativeVersionRead = z.infer<typeof ClientCreativeVersionRead>;
+
+/** Where the content stands. Separate from a report's execution state, and never approval. */
+export const ContentStatus = z.enum(["NOT_VALIDATED", "CHECKING", "BLOCKED", "READY_FOR_APPROVAL"]);
+export type ContentStatus = z.infer<typeof ContentStatus>;
+
+/** Execution state of a job. It says nothing about whether content passed validation. */
+export const ExecutionState = z.enum(["QUEUED", "RUNNING", "WAITING_PROVIDER", "NEEDS_REVIEW", "SUCCEEDED", "FAILED", "CANCEL_REQUESTED", "CANCELLED", "UNKNOWN"]);
+export type ExecutionState = z.infer<typeof ExecutionState>;
+
+export const ValidationReportSummary = z.object({
+  report_id: z.string(),
+  creative_version: z.number().int(),
+  state: ExecutionState,
+  outcome: Outcome.nullable(),
+  ready_for_approval: z.boolean(),
+  is_current: z.boolean(),
+  created_at: z.iso.datetime({ offset: true }),
+});
+export type ValidationReportSummary = z.infer<typeof ValidationReportSummary>;
+
+export const ClientCreativeRead = z.object({
+  id: z.string(),
+  study_id: z.string(),
+  origin: CreativeOrigin,
+  workflow_mode: WorkflowMode,
+  version: z.number().int(),
+  current: ClientCreativeVersionRead,
+  content_status: ContentStatus,
+  approval_status: ApprovalStatus,
+  latest_report: ValidationReportSummary.nullable(),
+  created_by: z.string(),
+  created_at: z.iso.datetime({ offset: true }),
+  updated_at: z.iso.datetime({ offset: true }),
+});
+export type ClientCreativeRead = z.infer<typeof ClientCreativeRead>;
+
 export const Command = z.enum(["submit", "return_to_draft", "approve", "reject", "build", "activate", "rollback", "retire"]);
 export type Command = z.infer<typeof Command>;
+
+/** One part of the combined report. Each is filled by its own validator port. */
+export const ComponentKind = z.enum(["caption", "image", "video", "disclosures", "cross_media"]);
+export type ComponentKind = z.infer<typeof ComponentKind>;
+
+/** Whether a component produced a result. Only COMPLETED carries an outcome. */
+export const ComponentStatus = z.enum(["COMPLETED", "PENDING", "EXTRACTION_FAILED", "RULES_MISSING", "NOT_AVAILABLE", "NOT_APPLICABLE"]);
+export type ComponentStatus = z.infer<typeof ComponentStatus>;
+
+export const RuleResult = z.object({
+  rule_id: z.string(),
+  rule_version: z.number().int(),
+  mandatory: z.boolean(),
+  result: RuleResultValue,
+  reason: z.string().nullable().optional(),
+});
+export type RuleResult = z.infer<typeof RuleResult>;
+
+export const SourceReference = z.object({
+  source_id: z.string(),
+  clause: z.string(),
+  excerpt: z.string().nullable().optional(),
+});
+export type SourceReference = z.infer<typeof SourceReference>;
+
+/** Zero-based Unicode code-point offsets into the validated text; end is exclusive. */
+export const TextSpan = z.object({
+  start: z.number().int().min(0),
+  end: z.number().int().min(0),
+});
+export type TextSpan = z.infer<typeof TextSpan>;
+
+/** Fractions (0..1) of the stored image's original width and height, top-left origin. */
+export const ImageRegion = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  width: z.number().max(1),
+  height: z.number().max(1),
+});
+export type ImageRegion = z.infer<typeof ImageRegion>;
+
+/** Where a finding's image_region came from. The frontend branches on it. */
+export const RegionSource = z.enum(["ocr", "model_estimate"]);
+export type RegionSource = z.infer<typeof RegionSource>;
+
+export const Finding = z.object({
+  rule_id: z.string(),
+  rule_version: z.number().int(),
+  severity: Severity,
+  explanation: z.string(),
+  source: SourceReference,
+  text_span: TextSpan.nullable().optional(),
+  image_region: ImageRegion.nullable().optional(),
+  region_source: RegionSource.nullable().optional(),
+  offending_excerpt: z.string().nullable().optional(),
+  suggested_correction: z.string().nullable().optional(),
+  needs_human_decision: z.boolean(),
+});
+export type Finding = z.infer<typeof Finding>;
+
+export const CoverageGap = z.object({
+  rule_id: z.string().nullable().optional(),
+  reason: z.string(),
+});
+export type CoverageGap = z.infer<typeof CoverageGap>;
+
+export const ComponentReport = z.object({
+  component: ComponentKind,
+  mandatory: z.boolean(),
+  status: ComponentStatus,
+  outcome: Outcome.nullable(),
+  detail: z.string().nullable(),
+  waits_on: z.string().nullable(),
+  rule_results: z.array(RuleResult),
+  findings: z.array(Finding),
+  coverage_gaps: z.array(CoverageGap),
+});
+export type ComponentReport = z.infer<typeof ComponentReport>;
 
 export const ConnectCandidate = z.object({
   channel: AccountChannel,
@@ -853,6 +1475,8 @@ export const PostFormatOption = z.object({
   width_px: z.number().int(),
   height_px: z.number().int(),
   link_fields: z.array(BriefField),
+  refused_fields: z.array(BriefField),
+  mime_type: z.string(),
 });
 export type PostFormatOption = z.infer<typeof PostFormatOption>;
 
@@ -890,23 +1514,135 @@ export const ContextRuleRead = z.object({
 });
 export type ContextRuleRead = z.infer<typeof ContextRuleRead>;
 
-/** Zero-based Unicode code-point offsets into the validated text; end is exclusive. */
-export const TextSpan = z.object({
-  start: z.number().int().min(0),
-  end: z.number().int().min(0),
-});
-export type TextSpan = z.infer<typeof TextSpan>;
-
 export const ContextStatementRead = z.object({
   span: TextSpan.nullable(),
 });
 export type ContextStatementRead = z.infer<typeof ContextStatementRead>;
 
-export const CoverageGap = z.object({
-  rule_id: z.string().nullable().optional(),
-  reason: z.string(),
+/** What a correction proposal changes. Only text targets can be applied automatically. */
+export const ProposalTarget = z.enum(["caption", "image_overlay", "video_subtitle", "image_repair", "video_repair"]);
+export type ProposalTarget = z.infer<typeof ProposalTarget>;
+
+/** Exactly which stored object: the upload, its object version and its bytes. */
+export const MediaPinRead = z.object({
+  asset_id: z.string(),
+  storage_version_id: z.string().nullable(),
+  checksum_sha256: z.string(),
 });
-export type CoverageGap = z.infer<typeof CoverageGap>;
+export type MediaPinRead = z.infer<typeof MediaPinRead>;
+
+export const DiffOp = z.object({
+  op: z.enum(["equal", "insert", "delete"]),
+  text: z.string(),
+});
+export type DiffOp = z.infer<typeof DiffOp>;
+
+export const ProposalStatus = z.enum(["PROPOSED", "ACCEPTED", "REJECTED", "SUPERSEDED"]);
+export type ProposalStatus = z.infer<typeof ProposalStatus>;
+
+export const CorrectionProposalRead = z.object({
+  proposal_id: z.string(),
+  creative_id: z.string(),
+  base_version: z.number().int(),
+  report_id: z.string(),
+  target: ProposalTarget,
+  media_position: z.number().int().nullable(),
+  media: MediaPinRead.nullable(),
+  rule_id: z.string().nullable(),
+  reason: z.string(),
+  original_text: z.string().nullable(),
+  proposed_text: z.string().nullable(),
+  diff: z.array(DiffOp),
+  automated_edit_supported: z.boolean(),
+  source: z.string(),
+  status: ProposalStatus,
+  decided_by: z.string().nullable(),
+  decided_at: z.iso.datetime({ offset: true }).nullable(),
+  decision_note: z.string().nullable(),
+  result_version: z.number().int().nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+});
+export type CorrectionProposalRead = z.infer<typeof CorrectionProposalRead>;
+
+/** Why a report is not ready for approval. The UI branches on these values. */
+export const ReportBlockerCode = z.enum(["COMPONENT_PENDING", "COMPONENT_NOT_AVAILABLE", "EXTRACTION_FAILED", "RULES_MISSING", "STUDY_CONTEXT_MISSING", "STORAGE_VERSION_MISSING", "OUTCOME_FAIL", "OUTCOME_NEEDS_REVIEW"]);
+export type ReportBlockerCode = z.infer<typeof ReportBlockerCode>;
+
+export const ReportBlocker = z.object({
+  code: ReportBlockerCode,
+  component: ComponentKind.nullable().optional(),
+  message: z.string(),
+});
+export type ReportBlocker = z.infer<typeof ReportBlocker>;
+
+/** The combined report. A PASS here is not an approval and allows no publication. */
+export const ValidationReportRead = z.object({
+  report_id: z.string(),
+  creative_version: z.number().int(),
+  state: ExecutionState,
+  outcome: Outcome.nullable(),
+  ready_for_approval: z.boolean(),
+  is_current: z.boolean(),
+  created_at: z.iso.datetime({ offset: true }),
+  creative_id: z.string(),
+  content_sha256: z.string(),
+  media: z.array(ClientMediaRead),
+  policy_bundle_version: z.number().int().nullable(),
+  study_snapshot_version: z.number().int().nullable(),
+  components: z.array(ComponentReport),
+  blockers: z.array(ReportBlocker),
+  approval_status: ApprovalStatus,
+  corrections_available: z.boolean(),
+  created_by: z.string(),
+  completed_at: z.iso.datetime({ offset: true }).nullable(),
+  invalidated_at: z.iso.datetime({ offset: true }).nullable(),
+  invalidation_reason: z.string().nullable(),
+});
+export type ValidationReportRead = z.infer<typeof ValidationReportRead>;
+
+export const CorrectionAccepted = z.object({
+  proposal: CorrectionProposalRead,
+  creative: ClientCreativeRead,
+  report: ValidationReportRead,
+});
+export type CorrectionAccepted = z.infer<typeof CorrectionAccepted>;
+
+/** Per checked item (one creative's brief or text): how it got to PASS inside the window. */
+export const CorrectionCycles = z.object({
+  items_checked: z.number().int(),
+  passed_first_run: z.number().int(),
+  passed_after_correction: z.number().int(),
+  not_passed: z.number().int(),
+  revalidation_runs: z.number().int(),
+});
+export type CorrectionCycles = z.infer<typeof CorrectionCycles>;
+
+export const CorrectionDecision = z.object({
+  note: z.string().min(1).max(500).nullable().optional(),
+});
+export type CorrectionDecision = z.infer<typeof CorrectionDecision>;
+
+export const CorrectionProposalPage = z.object({
+  items: z.array(CorrectionProposalRead),
+  available: z.boolean(),
+  unavailable_reason: z.string().nullable(),
+  next_cursor: z.iso.datetime({ offset: true }).nullable().optional(),
+});
+export type CorrectionProposalPage = z.infer<typeof CorrectionProposalPage>;
+
+export const CoverageGapCount = z.object({
+  rule_id: z.string().nullable(),
+  gaps: z.number().int(),
+});
+export type CoverageGapCount = z.infer<typeof CoverageGapCount>;
+
+export const CoverageSummary = z.object({
+  runs_with_gaps: z.number().int(),
+  gaps_total: z.number().int(),
+  runs_without_policy_context: z.number().int(),
+  by_rule: z.array(CoverageGapCount),
+});
+export type CoverageSummary = z.infer<typeof CoverageSummary>;
 
 export const CreativeCreate = z.object({
   study_id: z.string(),
@@ -936,10 +1672,6 @@ export const CreativeJobCreate = z.object({
 });
 export type CreativeJobCreate = z.infer<typeof CreativeJobCreate>;
 
-/** Execution state of a job. It says nothing about whether content passed validation. */
-export const ExecutionState = z.enum(["QUEUED", "RUNNING", "WAITING_PROVIDER", "NEEDS_REVIEW", "SUCCEEDED", "FAILED", "CANCEL_REQUESTED", "CANCELLED", "UNKNOWN"]);
-export type ExecutionState = z.infer<typeof ExecutionState>;
-
 export const ValidationRunSummary = z.object({
   validation_run_id: z.string(),
   input_kind: ValidationInputKind,
@@ -948,6 +1680,7 @@ export const ValidationRunSummary = z.object({
   outcome: Outcome.nullable(),
   is_current: z.boolean(),
   evaluated_at: z.iso.datetime({ offset: true }).nullable(),
+  asset_id: z.string().nullable().optional(),
 });
 export type ValidationRunSummary = z.infer<typeof ValidationRunSummary>;
 
@@ -1008,6 +1741,7 @@ export const CreativeVersionRead = z.object({
   language: Language,
   channel: Channel,
   post_format: PostFormat,
+  asset_id: z.string().nullable(),
   created_by: z.string(),
   created_by_name: z.string().nullable(),
   created_at: z.iso.datetime({ offset: true }),
@@ -1019,6 +1753,19 @@ export const CreativeVersionPage = z.object({
   next_cursor: z.number().int().nullable(),
 });
 export type CreativeVersionPage = z.infer<typeof CreativeVersionPage>;
+
+/** Generation credits (integer units, not money) held for the jobs in scope. */
+export const CreditTotals = z.object({
+  reservations: z.number().int(),
+  reserved: z.number().int(),
+  held: z.number().int(),
+  committed: z.number().int(),
+  released: z.number().int(),
+  units_reserved: z.number().int(),
+  units_committed: z.number().int(),
+  units_outstanding: z.number().int(),
+});
+export type CreditTotals = z.infer<typeof CreditTotals>;
 
 /** What a scheduled post was authorized against. NRC-14 stores it with the publication and hands it back to app.services.dispatch_gate.check_dispatch before sending. */
 export const DispatchAuthorization = z.object({
@@ -1036,6 +1783,62 @@ export type DispatchAuthorization = z.infer<typeof DispatchAuthorization>;
 /** Why a publish check or dispatch was refused. The frontend and NRC-14 branch on these. */
 export const DispatchBlock = z.enum(["ACCOUNT_NOT_FOUND", "ROLE_NOT_ALLOWED", "STUDY_NOT_ALLOWED", "ACCOUNT_NOT_IN_SET", "GROUP_PERMISSION_MISSING", "ACCOUNT_NOT_PUBLISHABLE", "CAPABILITY_CHANGED", "CONTENT_TYPE_NOT_AVAILABLE"]);
 export type DispatchBlock = z.infer<typeof DispatchBlock>;
+
+/** The latest check of a draft's current version, as the drafts list shows it. */
+export const DraftValidation = z.enum(["NOT_RUN", "PASS", "FAIL", "NEEDS_REVIEW", "STALE", "RUNNING"]);
+export type DraftValidation = z.infer<typeof DraftValidation>;
+
+export const DraftSummary = z.object({
+  id: z.string(),
+  study_id: z.string(),
+  study_title: z.string(),
+  version: z.number().int(),
+  prompt_preview: z.string(),
+  updated_at: z.iso.datetime({ offset: true }),
+  created_at: z.iso.datetime({ offset: true }),
+  created_by: z.string(),
+  validation: DraftValidation,
+  review: ReviewStatus,
+  has_image: z.boolean(),
+});
+export type DraftSummary = z.infer<typeof DraftSummary>;
+
+export const DraftPage = z.object({
+  total: z.number().int().min(0),
+  page: z.number().int().min(1),
+  page_size: z.number().int().min(1),
+  items: z.array(DraftSummary),
+  counts: z.record(z.string(), z.number().int()),
+});
+export type DraftPage = z.infer<typeof DraftPage>;
+
+/** A search of the drafts. Arrays mean any of these; empty or left out means any. Days are whole UTC days, both ends included. */
+export const DraftQuery = z.object({
+  direction: z.enum(["asc", "desc"]),
+  page: z.number().int().min(1).max(1000000),
+  page_size: z.union([z.literal(10), z.literal(20), z.literal(30), z.literal(50)]),
+  q: z.string().max(200).nullable().optional(),
+  sort: z.enum(["updated_at", "created_at", "prompt_preview"]),
+  validation: z.array(DraftValidation).optional(),
+  review: z.array(ReviewStatus).optional(),
+  study_id: z.string().nullable().optional(),
+  created_by: z.string().min(1).max(128).nullable().optional(),
+  updated_from: z.string().nullable().optional(),
+  updated_to: z.string().nullable().optional(),
+  created_from: z.string().nullable().optional(),
+  created_to: z.string().nullable().optional(),
+});
+export type DraftQuery = z.infer<typeof DraftQuery>;
+
+/** Created to completed, for succeeded jobs only. Null when there were none. */
+export const DurationStats = z.object({
+  sample_jobs: z.number().int(),
+  mean_ms: z.number().int().nullable(),
+  p50_ms: z.number().int().nullable(),
+  p95_ms: z.number().int().nullable(),
+  max_ms: z.number().int().nullable(),
+});
+export type DurationStats = z.infer<typeof DurationStats>;
 
 export const PolicyEdgeType = z.enum(["supported_by", "requires_disclosure", "except_when", "supersedes", "applies_to"]);
 export type PolicyEdgeType = z.infer<typeof PolicyEdgeType>;
@@ -1080,46 +1883,132 @@ export type ExportManifest = z.infer<typeof ExportManifest>;
 export const ExtractionCode = z.enum(["SOURCE_UNREADABLE", "SOURCE_EMPTY", "SOURCE_TOO_MANY_PAGES", "SOURCE_TOO_MANY_CLAUSES", "SOURCE_TOO_MUCH_TEXT", "SOURCE_STORAGE_UNAVAILABLE", "SOURCE_EXTRACTION_TIMEOUT", "SOURCE_EXTRACTION_FAILED"]);
 export type ExtractionCode = z.infer<typeof ExtractionCode>;
 
-export const SourceReference = z.object({
-  source_id: z.string(),
-  clause: z.string(),
-  excerpt: z.string().nullable().optional(),
+export const FailureCodeCount = z.object({
+  failure_code: z.string(),
+  jobs: z.number().int(),
 });
-export type SourceReference = z.infer<typeof SourceReference>;
-
-/** Fractions (0..1) of the stored image's original width and height, top-left origin. */
-export const ImageRegion = z.object({
-  x: z.number().min(0).max(1),
-  y: z.number().min(0).max(1),
-  width: z.number().max(1),
-  height: z.number().max(1),
-});
-export type ImageRegion = z.infer<typeof ImageRegion>;
-
-/** Where a finding's image_region came from. The frontend branches on it. */
-export const RegionSource = z.enum(["ocr", "model_estimate"]);
-export type RegionSource = z.infer<typeof RegionSource>;
-
-export const Finding = z.object({
-  rule_id: z.string(),
-  rule_version: z.number().int(),
-  severity: Severity,
-  explanation: z.string(),
-  source: SourceReference,
-  text_span: TextSpan.nullable().optional(),
-  image_region: ImageRegion.nullable().optional(),
-  region_source: RegionSource.nullable().optional(),
-  offending_excerpt: z.string().nullable().optional(),
-  suggested_correction: z.string().nullable().optional(),
-  needs_human_decision: z.boolean(),
-});
-export type Finding = z.infer<typeof Finding>;
+export type FailureCodeCount = z.infer<typeof FailureCodeCount>;
 
 export const GateResult = z.object({
   gate: Gate,
   outcome: Outcome,
 });
 export type GateResult = z.infer<typeof GateResult>;
+
+/** A source read directly when the request ran: its figures are current as of as_of. */
+export const LiveSource = z.object({
+  status: z.literal("live").optional(),
+  source: AnalyticsSource,
+  as_of: z.iso.datetime({ offset: true }),
+  latest_record_at: z.iso.datetime({ offset: true }).nullable(),
+  unsettled_records: z.number().int(),
+  complete: z.boolean(),
+});
+export type LiveSource = z.infer<typeof LiveSource>;
+
+export const UnavailableReason = z.enum(["DEPENDENCY_NOT_BUILT", "NOT_PERMITTED", "PROVIDER_ACCESS_PENDING"]);
+export type UnavailableReason = z.infer<typeof UnavailableReason>;
+
+export const UnavailableSource = z.object({
+  status: z.literal("unavailable").optional(),
+  source: AnalyticsSource,
+  reason: UnavailableReason,
+  message: z.string(),
+  depends_on: z.array(z.string()),
+});
+export type UnavailableSource = z.infer<typeof UnavailableSource>;
+
+export const GenerationTotals = z.object({
+  jobs: z.number().int(),
+  succeeded: z.number().int(),
+  failed: z.number().int(),
+  cancelled: z.number().int(),
+  unknown: z.number().int(),
+  needs_review: z.number().int(),
+  in_progress: z.number().int(),
+  failed_attempts: z.number().int(),
+  jobs_with_failed_attempts: z.number().int(),
+  success_rate: z.number().nullable(),
+  assets_generated: z.number().int(),
+});
+export type GenerationTotals = z.infer<typeof GenerationTotals>;
+
+export const StateCount = z.object({
+  state: ExecutionState,
+  jobs: z.number().int(),
+});
+export type StateCount = z.infer<typeof StateCount>;
+
+export const ModelUsage = z.object({
+  provider: z.string().nullable(),
+  model: z.string().nullable(),
+  jobs: z.number().int(),
+  succeeded: z.number().int(),
+  failed: z.number().int(),
+  unknown: z.number().int(),
+});
+export type ModelUsage = z.infer<typeof ModelUsage>;
+
+export const GenerationDay = z.object({
+  day: z.string(),
+  jobs: z.number().int(),
+  succeeded: z.number().int(),
+  failed: z.number().int(),
+});
+export type GenerationDay = z.infer<typeof GenerationDay>;
+
+export const SpendByModel = z.object({
+  provider: z.string().nullable(),
+  model: z.string().nullable(),
+  ledger_committed_usd: z.string(),
+  provider_reported_usd: z.string(),
+  estimate_only_usd: z.string(),
+  reserved_usd: z.string(),
+});
+export type SpendByModel = z.infer<typeof SpendByModel>;
+
+/** A figure the API cannot give. Show the message; never render it as zero. */
+export const Unavailable = z.object({
+  status: z.literal("unavailable").optional(),
+  reason: UnavailableReason,
+  message: z.string(),
+  depends_on: z.array(z.string()),
+});
+export type Unavailable = z.infer<typeof Unavailable>;
+
+/** Provider spend from the NRC-6 spend ledger (jobs.provider_spend_state), as USD decimals. The ledger keeps integer micro-USD; each amount here is that value divided by 1,000,000 exactly. ledger_committed = provider_reported + estimate_only, and summed over every tenant it equals provider_spend.committed_usd_micros. An estimate is never reported as actual cost. */
+export const GenerationSpend = z.object({
+  status: z.literal("available").optional(),
+  currency: z.literal("USD").optional(),
+  ledger_committed_usd: z.string(),
+  ledger_committed_jobs: z.number().int(),
+  provider_reported_usd: z.string(),
+  provider_reported_jobs: z.number().int(),
+  estimate_only_usd: z.string(),
+  estimate_only_jobs: z.number().int(),
+  reserved_usd: z.string(),
+  reserved_jobs: z.number().int(),
+  released_jobs: z.number().int(),
+  unreserved_jobs: z.number().int(),
+  by_model: z.array(SpendByModel),
+  confirmed_billed: Unavailable,
+  cost_per_usable_output: Unavailable,
+});
+export type GenerationSpend = z.infer<typeof GenerationSpend>;
+
+export const GenerationAnalytics = z.object({
+  window: AnalyticsWindow,
+  sources: z.array(z.union([LiveSource, UnavailableSource])),
+  totals: GenerationTotals,
+  by_state: z.array(StateCount),
+  durations: DurationStats,
+  top_failure_codes: z.array(FailureCodeCount),
+  by_model: z.array(ModelUsage),
+  daily: z.array(GenerationDay),
+  credits: CreditTotals,
+  spend: z.union([GenerationSpend, Unavailable]),
+});
+export type GenerationAnalytics = z.infer<typeof GenerationAnalytics>;
 
 /** Whether image generation may start. Only a brief that passed validation is eligible. */
 export const GenerationEligibility = z.object({
@@ -1156,6 +2045,20 @@ export const GrantRequest = z.object({
 });
 export type GrantRequest = z.infer<typeof GrantRequest>;
 
+export const InputKindOutcomes = z.object({
+  runs: z.number().int(),
+  finished: z.number().int(),
+  passed: z.number().int(),
+  failed: z.number().int(),
+  needs_review: z.number().int(),
+  pass_rate: z.number().nullable(),
+  fail_rate: z.number().nullable(),
+  needs_review_rate: z.number().nullable(),
+  status: z.literal("available").optional(),
+  input_kind: ValidationInputKind,
+});
+export type InputKindOutcomes = z.infer<typeof InputKindOutcomes>;
+
 export const JobAccepted = z.object({
   job_id: z.string(),
   state: ExecutionState,
@@ -1186,6 +2089,81 @@ export type JobRead = z.infer<typeof JobRead>;
 export const LimitName = z.enum(["max_connected_accounts", "max_social_sets", "max_accounts_per_set"]);
 export type LimitName = z.infer<typeof LimitName>;
 
+export const LinkedInAccountKind = z.enum(["organization", "member"]);
+export type LinkedInAccountKind = z.infer<typeof LinkedInAccountKind>;
+
+/** Which statistics this connection may read. Not granted means unknown, never zero. */
+export const LinkedInMetrics = z.object({
+  post_ids_available: z.boolean(),
+  organization_statistics: z.boolean(),
+  member_statistics: z.boolean(),
+});
+export type LinkedInMetrics = z.infer<typeof LinkedInMetrics>;
+
+export const LinkedInAccountRead = z.object({
+  account: ChannelAccountRead,
+  kind: LinkedInAccountKind,
+  author_urn: z.string(),
+  api_version: z.string(),
+  metrics: LinkedInMetrics,
+  reconcilable: z.boolean(),
+});
+export type LinkedInAccountRead = z.infer<typeof LinkedInAccountRead>;
+
+export const LinkedInSelection = z.object({
+  provider_account_id: z.string(),
+});
+export type LinkedInSelection = z.infer<typeof LinkedInSelection>;
+
+export const LinkedInBindRequest = z.object({
+  accounts: z.array(LinkedInSelection),
+});
+export type LinkedInBindRequest = z.infer<typeof LinkedInBindRequest>;
+
+export const LinkedInCandidate = z.object({
+  kind: LinkedInAccountKind,
+  provider_account_id: z.string(),
+  name: z.string(),
+  handle: z.string().nullable(),
+  role: z.string().nullable(),
+  can_publish: z.boolean(),
+  missing_permissions: z.array(z.string()),
+  already_connected: z.boolean(),
+});
+export type LinkedInCandidate = z.infer<typeof LinkedInCandidate>;
+
+export const LinkedInConnectStart = z.object({
+  return_path: z.string().max(200).optional(),
+});
+export type LinkedInConnectStart = z.infer<typeof LinkedInConnectStart>;
+
+export const LinkedInConnectStarted = z.object({
+  connection_id: z.string(),
+  authorization_url: z.string(),
+  expires_at: z.iso.datetime({ offset: true }),
+});
+export type LinkedInConnectStarted = z.infer<typeof LinkedInConnectStarted>;
+
+export const LinkedInConnectStatus = z.enum(["WAITING_FOR_LINKEDIN", "AWAITING_SELECTION", "COMPLETED", "FAILED"]);
+export type LinkedInConnectStatus = z.infer<typeof LinkedInConnectStatus>;
+
+export const LinkedInConnectionRead = z.object({
+  connection_id: z.string(),
+  status: LinkedInConnectStatus,
+  error_code: z.string().nullable(),
+  expires_at: z.iso.datetime({ offset: true }),
+  candidates: z.array(LinkedInCandidate),
+});
+export type LinkedInConnectionRead = z.infer<typeof LinkedInConnectionRead>;
+
+/** A new version made by hand: a new caption and/or replacement uploads. Omitted fields keep their value; send caption: null to remove the caption. */
+export const ManualReplacement = z.object({
+  caption: z.string().min(1).max(2200).nullable().optional(),
+  media_asset_ids: z.array(z.string()).nullable().optional(),
+  note: z.string().min(1).max(500).nullable().optional(),
+});
+export type ManualReplacement = z.infer<typeof ManualReplacement>;
+
 export const TenantMembershipRead = z.object({
   tenant_id: z.string(),
   tenant_name: z.string(),
@@ -1200,6 +2178,11 @@ export const MeRead = z.object({
   memberships: z.array(TenantMembershipRead),
 });
 export type MeRead = z.infer<typeof MeRead>;
+
+export const MediaAttach = z.object({
+  asset_id: z.string(),
+});
+export type MediaAttach = z.infer<typeof MediaAttach>;
 
 export const MediaAuthorizationInput = z.object({
   identifiable_person: IdentifiablePerson,
@@ -1321,6 +2304,18 @@ export const NodeUpdate = z.object({
   required_study_fact: z.string().min(1).max(64).nullable().optional(),
 });
 export type NodeUpdate = z.infer<typeof NodeUpdate>;
+
+export const OutcomeCounts = z.object({
+  runs: z.number().int(),
+  finished: z.number().int(),
+  passed: z.number().int(),
+  failed: z.number().int(),
+  needs_review: z.number().int(),
+  pass_rate: z.number().nullable(),
+  fail_rate: z.number().nullable(),
+  needs_review_rate: z.number().nullable(),
+});
+export type OutcomeCounts = z.infer<typeof OutcomeCounts>;
 
 /** Usage above a configured limit. Nothing is deleted; only new additions are refused. */
 export const Overage = z.object({
@@ -1670,6 +2665,9 @@ export const PolicyUploadRead = z.object({
 });
 export type PolicyUploadRead = z.infer<typeof PolicyUploadRead>;
 
+export const PrivacyLevel = z.enum(["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY"]);
+export type PrivacyLevel = z.infer<typeof PrivacyLevel>;
+
 /** Where a publication is. Shown to the UI, so the values are part of the API. QUEUED/SCHEDULED wait for dispatch; VALIDATING re-checks everything from the source tables; SUBMITTING means the provider call may be in flight; PROCESSING means the provider accepted it and has not confirmed it yet. PUBLISHED is set only on the provider's confirmation. BLOCKED means a check refused dispatch (nothing was sent). UNKNOWN means the provider may have the post: it is reconciled by recorded ids or by an operator, never sent again blindly. */
 export const PublicationState = z.enum(["QUEUED", "SCHEDULED", "VALIDATING", "SUBMITTING", "PROCESSING", "PUBLISHED", "FAILED", "CANCELLED", "BLOCKED", "UNKNOWN"]);
 export type PublicationState = z.infer<typeof PublicationState>;
@@ -1686,6 +2684,9 @@ export const PublicationAttemptRead = z.object({
   due_to_submit_ms: z.number().int().nullable(),
   provider_post_id: z.string().nullable(),
   provider_media_id: z.string().nullable(),
+  provider_container_id: z.string().nullable(),
+  provider_child_ids: z.array(z.string()),
+  publish_requested_at: z.iso.datetime({ offset: true }).nullable(),
   provider_trace_id: z.string().nullable(),
   simulated: z.boolean(),
   failure_code: z.string().nullable(),
@@ -1697,8 +2698,8 @@ export const PublicationAttemptRead = z.object({
 });
 export type PublicationAttemptRead = z.infer<typeof PublicationAttemptRead>;
 
-/** What this app can publish to a Facebook Page now (values of NRC-31's ContentType). */
-export const PublicationContentType = z.enum(["text", "image", "short_video"]);
+/** What this app can publish now (values of NRC-31's ContentType). Which ones a given account takes is in its capabilities: Facebook Pages text, image, short video, multi-photo posts and Page Stories; Instagram image, short video (a Reel), carousels and Stories. */
+export const PublicationContentType = z.enum(["text", "image", "multi_image", "short_video", "story"]);
 export type PublicationContentType = z.infer<typeof PublicationContentType>;
 
 export const PublicationCreate = z.object({
@@ -1712,8 +2713,41 @@ export const PublicationCreate = z.object({
   channel_account_id: z.string(),
   content_type: PublicationContentType,
   asset_id: z.string().nullable().optional(),
+  asset_ids: z.array(z.string()).nullable().optional(),
 });
 export type PublicationCreate = z.infer<typeof PublicationCreate>;
+
+/** The publication states the web app knows (workspace.ts PublicationState). The backend's own states are folded into these (app.services.publication_search DISPLAY_STATE). PARTIAL and MANUAL are part of the UI's set but never sent today: a publication goes to one account, and every account publishes through the API. */
+export const PublicationDisplayState = z.enum(["SCHEDULED", "QUEUED", "PROCESSING", "PUBLISHED", "PARTIAL", "FAILED", "BLOCKED", "CANCELLED", "UNKNOWN", "MANUAL"]);
+export type PublicationDisplayState = z.infer<typeof PublicationDisplayState>;
+
+/** The one channel account a publication goes to (a backend publication has one target). */
+export const PublicationTargetRead = z.object({
+  account_id: z.string(),
+  channel: AccountChannel,
+  account_name: z.string(),
+  format: z.string(),
+  state: PublicationDisplayState,
+  permalink: z.string().nullable(),
+  error: z.string().nullable(),
+});
+export type PublicationTargetRead = z.infer<typeof PublicationTargetRead>;
+
+export const PublicationListItem = z.object({
+  publication_id: z.string(),
+  creative_id: z.string(),
+  creative_version: z.number().int(),
+  study_title: z.string(),
+  caption: z.string(),
+  publish_at: z.string().nullable(),
+  timezone: z.string(),
+  state: PublicationDisplayState,
+  state_reason: z.string().nullable(),
+  created_by: z.string(),
+  created_at: z.iso.datetime({ offset: true }),
+  channels: z.array(PublicationTargetRead),
+});
+export type PublicationListItem = z.infer<typeof PublicationListItem>;
 
 export const PublicationSummary = z.object({
   publication_id: z.string(),
@@ -1725,6 +2759,7 @@ export const PublicationSummary = z.object({
   channel: AccountChannel,
   content_type: ContentType,
   asset_id: z.string().nullable(),
+  asset_ids: z.array(z.string()),
   state: PublicationState,
   state_code: z.string().nullable(),
   state_message: z.string().nullable(),
@@ -1761,6 +2796,7 @@ export const PublicationRead = z.object({
   channel: AccountChannel,
   content_type: ContentType,
   asset_id: z.string().nullable(),
+  asset_ids: z.array(z.string()),
   state: PublicationState,
   state_code: z.string().nullable(),
   state_message: z.string().nullable(),
@@ -1800,6 +2836,52 @@ export const PublicationReschedule = z.object({
 });
 export type PublicationReschedule = z.infer<typeof PublicationReschedule>;
 
+/** The tabs of the Publications page. Every publication is in exactly one view. */
+export const PublicationView = z.enum(["upcoming", "attention", "history"]);
+export type PublicationView = z.infer<typeof PublicationView>;
+
+/** Networks the UI can filter on (workspace.ts SocialChannel). Only Facebook and Instagram accounts exist today; the others are accepted and match nothing. */
+export const SocialNetwork = z.enum(["facebook", "instagram", "threads", "tiktok", "linkedin", "youtube", "pinterest", "snapchat"]);
+export type SocialNetwork = z.infer<typeof SocialNetwork>;
+
+export const PublicationSort = z.enum(["publish_at", "created_at", "creative_id"]);
+export type PublicationSort = z.infer<typeof PublicationSort>;
+
+export const SortDirection = z.enum(["asc", "desc"]);
+export type SortDirection = z.infer<typeof SortDirection>;
+
+/** Filters, sort and page of the Publications page. Arrays mean "any of these"; an empty or missing array means no filter. */
+export const PublicationSearch = z.object({
+  view: PublicationView.nullable().optional(),
+  state: z.array(PublicationDisplayState).nullable().optional(),
+  channel: z.array(SocialNetwork).nullable().optional(),
+  publish_from: z.string().nullable().optional(),
+  publish_to: z.string().nullable().optional(),
+  q: z.string().max(200).nullable().optional(),
+  sort: PublicationSort,
+  direction: SortDirection,
+  page: z.number().int().min(1).max(100000),
+  page_size: z.union([z.literal(10), z.literal(20), z.literal(30), z.literal(50)]),
+});
+export type PublicationSearch = z.infer<typeof PublicationSearch>;
+
+export const PublicationViewCounts = z.object({
+  upcoming: z.number().int().min(0),
+  attention: z.number().int().min(0),
+  history: z.number().int().min(0),
+});
+export type PublicationViewCounts = z.infer<typeof PublicationViewCounts>;
+
+export const PublicationSearchPage = z.object({
+  items: z.array(PublicationListItem),
+  total: z.number().int().min(0),
+  page: z.number().int().min(1),
+  page_size: z.number().int(),
+  counts: PublicationViewCounts,
+  by_day: z.record(z.string(), z.number().int()),
+});
+export type PublicationSearchPage = z.infer<typeof PublicationSearchPage>;
+
 export const PublishCheckRead = z.object({
   allowed: z.boolean(),
   reason: DispatchBlock.nullable(),
@@ -1830,6 +2912,38 @@ export const PublishingPauseCreate = z.object({
   reason: z.string().min(3).max(500),
 });
 export type PublishingPauseCreate = z.infer<typeof PublishingPauseCreate>;
+
+export const RegenerationAccepted = z.object({
+  creative_id: z.string(),
+  creative_version: z.number().int(),
+  handoff_ref: z.string(),
+  accepted_estimate_max_usd: z.string(),
+});
+export type RegenerationAccepted = z.infer<typeof RegenerationAccepted>;
+
+/** What a paid regeneration may cost. Shown before any opt-in; no provider was called. */
+export const RegenerationEstimate = z.object({
+  provider: z.string(),
+  estimate_max_usd: z.string(),
+  requires_confirmation: z.literal(true),
+  available: z.boolean(),
+  unavailable_reason: z.string().nullable(),
+});
+export type RegenerationEstimate = z.infer<typeof RegenerationEstimate>;
+
+/** Explicit opt-in to a paid generation. Validation-only never starts one by itself. */
+export const RegenerationRequestCreate = z.object({
+  confirm: z.literal(true),
+  accepted_estimate_max_usd: z.union([z.number().min(0), z.string()]),
+  prompt: z.string().min(1).max(4000),
+  media_position: z.number().int().min(0),
+});
+export type RegenerationRequestCreate = z.infer<typeof RegenerationRequestCreate>;
+
+export const ReportCreate = z.object({
+  version: z.number().int().min(1),
+});
+export type ReportCreate = z.infer<typeof ReportCreate>;
 
 export const RetrievalMode = z.enum(["graph_only", "lexical_only", "full"]);
 export type RetrievalMode = z.infer<typeof RetrievalMode>;
@@ -1869,14 +2983,14 @@ export const RuleCreate = z.object({
 });
 export type RuleCreate = z.infer<typeof RuleCreate>;
 
-export const RuleResult = z.object({
+export const RuleIssue = z.object({
   rule_id: z.string(),
-  rule_version: z.number().int(),
   mandatory: z.boolean(),
-  result: RuleResultValue,
-  reason: z.string().nullable().optional(),
+  failed: z.number().int(),
+  needs_review: z.number().int(),
+  unable_to_assess: z.number().int(),
 });
-export type RuleResult = z.infer<typeof RuleResult>;
+export type RuleIssue = z.infer<typeof RuleIssue>;
 
 export const RuleUpdate = z.object({
   title: z.string().min(1).max(200).nullable().optional(),
@@ -1896,6 +3010,18 @@ export const SetAccountBinding = z.object({
   added_at: z.iso.datetime({ offset: true }),
 });
 export type SetAccountBinding = z.infer<typeof SetAccountBinding>;
+
+export const SocialAnalytics = z.object({
+  window: AnalyticsWindow,
+  sources: z.array(z.union([LiveSource, UnavailableSource])),
+  approvals: Unavailable,
+  publications: Unavailable,
+  engagement: Unavailable,
+  per_post_usage: Unavailable,
+  cost_per_published_post: Unavailable,
+  channel_capabilities: z.array(ChannelCapability),
+});
+export type SocialAnalytics = z.infer<typeof SocialAnalytics>;
 
 export const SocialLimits = z.object({
   max_connected_accounts: z.number().int().nullable(),
@@ -1946,6 +3072,24 @@ export const SocialSetUpdate = z.object({
   description: z.string().max(500).nullable().optional(),
 });
 export type SocialSetUpdate = z.infer<typeof SocialSetUpdate>;
+
+export const StudyAdSettingsRead = z.object({
+  study_id: z.string(),
+  irb_number: z.string(),
+  monthly_spend_cap: z.number().int(),
+  currency: z.string(),
+  version: z.number().int(),
+  updated_by: z.string(),
+  updated_at: z.iso.datetime({ offset: true }),
+});
+export type StudyAdSettingsRead = z.infer<typeof StudyAdSettingsRead>;
+
+export const StudyAdSettingsWrite = z.object({
+  irb_number: z.string(),
+  monthly_spend_cap: z.number().int().min(100).max(100000000),
+  currency: z.string(),
+});
+export type StudyAdSettingsWrite = z.infer<typeof StudyAdSettingsWrite>;
 
 export const StudyAvailability = z.enum(["recruiting", "not_yet_recruiting", "recruitment_ended", "closed", "no_approved_snapshot"]);
 export type StudyAvailability = z.infer<typeof StudyAvailability>;
@@ -2018,9 +3162,9 @@ export const ValidationRunRead = z.object({
   outcome: Outcome.nullable(),
   is_current: z.boolean(),
   evaluated_at: z.iso.datetime({ offset: true }).nullable(),
+  asset_id: z.string().nullable(),
   job_id: z.string(),
   input_hash: z.string(),
-  asset_id: z.string().nullable(),
   study_snapshot_version: z.number().int(),
   policy_bundle_version: z.number().int().nullable(),
   gates: z.array(GateResult),
@@ -2063,6 +3207,110 @@ export const TextSetRead = z.object({
   suggestions: TextSuggestions,
 });
 export type TextSetRead = z.infer<typeof TextSetRead>;
+
+export const ThreadsConfirmRequest = z.object({
+  threads_user_id: z.string(),
+});
+export type ThreadsConfirmRequest = z.infer<typeof ThreadsConfirmRequest>;
+
+export const ThreadsConnectStart = z.object({
+  return_path: z.string().max(200).optional(),
+});
+export type ThreadsConnectStart = z.infer<typeof ThreadsConnectStart>;
+
+export const ThreadsConnectStarted = z.object({
+  connection_id: z.string(),
+  authorization_url: z.string(),
+  expires_at: z.iso.datetime({ offset: true }),
+});
+export type ThreadsConnectStarted = z.infer<typeof ThreadsConnectStarted>;
+
+export const ThreadsProfileCandidate = z.object({
+  threads_user_id: z.string(),
+  username: z.string().nullable(),
+  name: z.string().nullable(),
+  can_publish: z.boolean(),
+  missing_permissions: z.array(z.string()),
+  already_connected: z.boolean(),
+});
+export type ThreadsProfileCandidate = z.infer<typeof ThreadsProfileCandidate>;
+
+export const ThreadsConnectionRead = z.object({
+  connection_id: z.string(),
+  status: ConnectStatus,
+  error_code: z.string().nullable(),
+  expires_at: z.iso.datetime({ offset: true }),
+  profile: ThreadsProfileCandidate.nullable(),
+});
+export type ThreadsConnectionRead = z.infer<typeof ThreadsConnectionRead>;
+
+export const TikTokModeStatus = z.enum(["AVAILABLE", "PRIVATE_ONLY", "NOT_GRANTED", "BLOCKED"]);
+export type TikTokModeStatus = z.infer<typeof TikTokModeStatus>;
+
+export const TikTokModeCapability = z.object({
+  status: TikTokModeStatus,
+  reason: z.string().nullable(),
+});
+export type TikTokModeCapability = z.infer<typeof TikTokModeCapability>;
+
+/** What the post screen must offer for this creator (format limits: GET /channel-accounts/{id}/capabilities). TikTok's rules for that screen: show the nickname; no default privacy (the user picks one of privacy_level_options); interaction toggles off by default and greyed out when disabled here; commercial-content disclosure off by default; the Music Usage Confirmation before the post button. */
+export const TikTokCreatorOptions = z.object({
+  nickname: z.string().nullable(),
+  username: z.string().nullable(),
+  app_audit: z.enum(["unaudited", "audited"]),
+  privacy_level_options: z.array(PrivacyLevel),
+  comment_disabled: z.boolean(),
+  duet_disabled: z.boolean(),
+  stitch_disabled: z.boolean(),
+  max_video_post_duration_sec: z.number().int().nullable(),
+  direct_post: TikTokModeCapability,
+  upload: TikTokModeCapability,
+  pull_from_url: z.boolean(),
+  checked_at: z.iso.datetime({ offset: true }).nullable(),
+});
+export type TikTokCreatorOptions = z.infer<typeof TikTokCreatorOptions>;
+
+export const TikTokAccountRead = z.object({
+  account: ChannelAccountRead,
+  tiktok: TikTokCreatorOptions,
+});
+export type TikTokAccountRead = z.infer<typeof TikTokAccountRead>;
+
+export const TikTokCandidate = z.object({
+  nickname: z.string().nullable(),
+  username: z.string().nullable(),
+  state: AccountState,
+  permissions: z.array(z.string()),
+  missing_permissions: z.array(z.string()),
+  already_connected: z.boolean(),
+  direct_post: TikTokModeCapability,
+  upload: TikTokModeCapability,
+});
+export type TikTokCandidate = z.infer<typeof TikTokCandidate>;
+
+export const TikTokConnectStart = z.object({
+  return_path: z.string().max(200).optional(),
+});
+export type TikTokConnectStart = z.infer<typeof TikTokConnectStart>;
+
+export const TikTokConnectStarted = z.object({
+  connection_id: z.string(),
+  authorization_url: z.string(),
+  expires_at: z.iso.datetime({ offset: true }),
+});
+export type TikTokConnectStarted = z.infer<typeof TikTokConnectStarted>;
+
+export const TikTokConnectStatus = z.enum(["WAITING_FOR_TIKTOK", "AWAITING_CONFIRMATION", "COMPLETED", "FAILED"]);
+export type TikTokConnectStatus = z.infer<typeof TikTokConnectStatus>;
+
+export const TikTokConnectionRead = z.object({
+  connection_id: z.string(),
+  status: TikTokConnectStatus,
+  error_code: z.string().nullable(),
+  expires_at: z.iso.datetime({ offset: true }),
+  candidate: TikTokCandidate.nullable(),
+});
+export type TikTokConnectionRead = z.infer<typeof TikTokConnectionRead>;
 
 export const TransitionCommandRequest = z.object({
   reason: z.string().min(1).max(1000).nullable().optional(),
@@ -2133,6 +3381,29 @@ export const ValidationAccepted = z.object({
 });
 export type ValidationAccepted = z.infer<typeof ValidationAccepted>;
 
+export const ValidationDay = z.object({
+  day: z.string(),
+  runs: z.number().int(),
+  passed: z.number().int(),
+  failed: z.number().int(),
+  needs_review: z.number().int(),
+});
+export type ValidationDay = z.infer<typeof ValidationDay>;
+
+export const ValidationAnalytics = z.object({
+  window: AnalyticsWindow,
+  sources: z.array(z.union([LiveSource, UnavailableSource])),
+  totals: OutcomeCounts,
+  by_input_kind: z.array(InputKindOutcomes),
+  image: z.union([InputKindOutcomes, Unavailable]),
+  rule_issues: z.array(RuleIssue),
+  rules_with_issues: z.number().int(),
+  coverage: CoverageSummary,
+  corrections: CorrectionCycles,
+  daily: z.array(ValidationDay),
+});
+export type ValidationAnalytics = z.infer<typeof ValidationAnalytics>;
+
 /** The policy context stored for one validation run: which rules it had to use and why. Evidence only for now: the run's outcome comes from the rule checks until NRC-7's judge uses this context. A code in missing_context means the context is incomplete, never a pass. */
 export const ValidationContextRead = z.object({
   validation_run_id: z.string(),
@@ -2178,6 +3449,45 @@ export const WordingCreate = z.object({
 });
 export type WordingCreate = z.infer<typeof WordingCreate>;
 
+export const YouTubeBindRequest = z.object({
+  channel_id: z.string(),
+});
+export type YouTubeBindRequest = z.infer<typeof YouTubeBindRequest>;
+
+export const YouTubeChannelCandidate = z.object({
+  channel_id: z.string(),
+  title: z.string(),
+  handle: z.string().nullable(),
+  can_publish: z.boolean(),
+  missing_permissions: z.array(z.string()),
+  already_connected: z.boolean(),
+});
+export type YouTubeChannelCandidate = z.infer<typeof YouTubeChannelCandidate>;
+
+export const YouTubeConnectStart = z.object({
+  return_path: z.string().max(200).optional(),
+});
+export type YouTubeConnectStart = z.infer<typeof YouTubeConnectStart>;
+
+export const YouTubeConnectStarted = z.object({
+  connection_id: z.string(),
+  authorization_url: z.string(),
+  expires_at: z.iso.datetime({ offset: true }),
+});
+export type YouTubeConnectStarted = z.infer<typeof YouTubeConnectStarted>;
+
+export const YouTubeConnectStatus = z.enum(["WAITING_FOR_GOOGLE", "AWAITING_SELECTION", "COMPLETED", "FAILED"]);
+export type YouTubeConnectStatus = z.infer<typeof YouTubeConnectStatus>;
+
+export const YouTubeConnectionRead = z.object({
+  connection_id: z.string(),
+  status: YouTubeConnectStatus,
+  error_code: z.string().nullable(),
+  expires_at: z.iso.datetime({ offset: true }),
+  candidates: z.array(YouTubeChannelCandidate),
+});
+export type YouTubeConnectionRead = z.infer<typeof YouTubeConnectionRead>;
+
 /** Every schema type by name, as `components["schemas"]` was in the OpenAPI types. */
 export interface Schemas {
   AccessEventAction: AccessEventAction;
@@ -2209,13 +3519,58 @@ export interface Schemas {
   SocialSetAdAccountRead: SocialSetAdAccountRead;
   RejectedAdRead: RejectedAdRead;
   AdAccountHealthRead: AdAccountHealthRead;
+  AdAudienceInput: AdAudienceInput;
+  AdAudienceRead: AdAudienceRead;
+  AdBudgetChangeCreate: AdBudgetChangeCreate;
+  SpendWindow: SpendWindow;
+  FreshnessStatus: FreshnessStatus;
+  SyncOutcome: SyncOutcome;
+  SyncTrigger: SyncTrigger;
+  SyncErrorCode: SyncErrorCode;
+  AdSpendFreshness: AdSpendFreshness;
+  app__models__ad_spend__BudgetType: app__models__ad_spend__BudgetType;
+  BudgetLevel: BudgetLevel;
+  BudgetRead: BudgetRead;
+  PacingState: PacingState;
+  PacingRead: PacingRead;
+  SpendMetrics: SpendMetrics;
+  AdCampaignRead: AdCampaignRead;
+  AdCampaignPage: AdCampaignPage;
+  AdPauseOutcome: AdPauseOutcome;
+  AdControlsRead: AdControlsRead;
+  AdOperation: AdOperation;
+  AdRead: AdRead;
+  AdPage: AdPage;
+  AdRunAction: AdRunAction;
+  BudgetType_Input: BudgetType_Input;
+  AdRunCreate: AdRunCreate;
+  AdRunEventRead: AdRunEventRead;
+  AdRunEventList: AdRunEventList;
+  AdRunState: AdRunState;
+  PauseReason: PauseReason;
+  AdStep: AdStep;
+  app__models__ad_runs__BudgetType: app__models__ad_runs__BudgetType;
+  PendingBudgetRead: PendingBudgetRead;
+  MetaIdsRead: MetaIdsRead;
+  AdRunRead: AdRunRead;
+  AdRunPage: AdRunPage;
+  SpendDay: SpendDay;
+  PacingAlertRead: PacingAlertRead;
+  PendingFigure: PendingFigure;
+  AdSpendSummaryRead: AdSpendSummaryRead;
+  AdSpendSyncRequestRead: AdSpendSyncRequestRead;
+  AdStopCreate: AdStopCreate;
   ValidationInputKind: ValidationInputKind;
   RuleResultValue: RuleResultValue;
   Adjudication: Adjudication;
   AdjudicationCreate: AdjudicationCreate;
+  AnalyticsNetwork: AnalyticsNetwork;
+  AnalyticsSource: AnalyticsSource;
+  AnalyticsWindow: AnalyticsWindow;
   Applicability: Applicability;
   BlockerCode: BlockerCode;
   ApprovalBlocker: ApprovalBlocker;
+  ApprovalCheck: ApprovalCheck;
   ApprovalDecision: ApprovalDecision;
   ApprovalCreate: ApprovalCreate;
   ManifestCreative: ManifestCreative;
@@ -2243,6 +3598,13 @@ export interface Schemas {
   ApprovalHistory: ApprovalHistory;
   RequiredAdjudication: RequiredAdjudication;
   ApprovalManifestRead: ApprovalManifestRead;
+  ReviewStatus: ReviewStatus;
+  CheckOutcome: CheckOutcome;
+  ApprovalRequestCheck: ApprovalRequestCheck;
+  ApprovalRequest: ApprovalRequest;
+  ApprovalPage: ApprovalPage;
+  ApprovalQuery: ApprovalQuery;
+  ApprovalStatus: ApprovalStatus;
   ApprovedWording: ApprovedWording;
   ArchiveRequest: ArchiveRequest;
   AssetArchive: AssetArchive;
@@ -2253,6 +3615,8 @@ export interface Schemas {
   MediaKind: MediaKind;
   VideoInfo: VideoInfo;
   AssetRead: AssetRead;
+  ImageAdjustment: ImageAdjustment;
+  AttachedMedia: AttachedMedia;
   BriefField: BriefField;
   BriefIssueCode: BriefIssueCode;
   BriefIssue: BriefIssue;
@@ -2268,14 +3632,38 @@ export interface Schemas {
   RuleExceptionRead: RuleExceptionRead;
   BundleRuleRead: BundleRuleRead;
   CallToAction: CallToAction;
+  CanonicalMetric: CanonicalMetric;
   Capability: Capability;
   CapabilityRegistryRead: CapabilityRegistryRead;
   ChannelCapabilities: ChannelCapabilities;
   ChannelAccountRead: ChannelAccountRead;
   ChannelAccountList: ChannelAccountList;
   ChannelAccountPage: ChannelAccountPage;
+  MetricSupport: MetricSupport;
+  MetricCapability: MetricCapability;
+  ChannelCapability: ChannelCapability;
   CheckCode: CheckCode;
+  ClientCreativeCreate: ClientCreativeCreate;
+  CreativeOrigin: CreativeOrigin;
+  WorkflowMode: WorkflowMode;
+  VersionChange: VersionChange;
+  ClientMediaRead: ClientMediaRead;
+  ClientCreativeVersionRead: ClientCreativeVersionRead;
+  ContentStatus: ContentStatus;
+  ExecutionState: ExecutionState;
+  ValidationReportSummary: ValidationReportSummary;
+  ClientCreativeRead: ClientCreativeRead;
   Command: Command;
+  ComponentKind: ComponentKind;
+  ComponentStatus: ComponentStatus;
+  RuleResult: RuleResult;
+  SourceReference: SourceReference;
+  TextSpan: TextSpan;
+  ImageRegion: ImageRegion;
+  RegionSource: RegionSource;
+  Finding: Finding;
+  CoverageGap: CoverageGap;
+  ComponentReport: ComponentReport;
   ConnectCandidate: ConnectCandidate;
   ConnectStatus: ConnectStatus;
   PolicyNodeType: PolicyNodeType;
@@ -2291,41 +3679,79 @@ export interface Schemas {
   PolicySummary: PolicySummary;
   ContextRead: ContextRead;
   ContextRuleRead: ContextRuleRead;
-  TextSpan: TextSpan;
   ContextStatementRead: ContextStatementRead;
-  CoverageGap: CoverageGap;
+  ProposalTarget: ProposalTarget;
+  MediaPinRead: MediaPinRead;
+  DiffOp: DiffOp;
+  ProposalStatus: ProposalStatus;
+  CorrectionProposalRead: CorrectionProposalRead;
+  ReportBlockerCode: ReportBlockerCode;
+  ReportBlocker: ReportBlocker;
+  ValidationReportRead: ValidationReportRead;
+  CorrectionAccepted: CorrectionAccepted;
+  CorrectionCycles: CorrectionCycles;
+  CorrectionDecision: CorrectionDecision;
+  CorrectionProposalPage: CorrectionProposalPage;
+  CoverageGapCount: CoverageGapCount;
+  CoverageSummary: CoverageSummary;
   CreativeCreate: CreativeCreate;
   JobKind: JobKind;
   CreativeJobCreate: CreativeJobCreate;
-  ExecutionState: ExecutionState;
   ValidationRunSummary: ValidationRunSummary;
   CreativeRead: CreativeRead;
   CreativeUpdate: CreativeUpdate;
   CreativeVersionRead: CreativeVersionRead;
   CreativeVersionPage: CreativeVersionPage;
+  CreditTotals: CreditTotals;
   DispatchAuthorization: DispatchAuthorization;
   DispatchBlock: DispatchBlock;
+  DraftValidation: DraftValidation;
+  DraftSummary: DraftSummary;
+  DraftPage: DraftPage;
+  DraftQuery: DraftQuery;
+  DurationStats: DurationStats;
   PolicyEdgeType: PolicyEdgeType;
   EdgeCreate: EdgeCreate;
   EligibilityReason: EligibilityReason;
   ErrorBody: ErrorBody;
   ExportManifest: ExportManifest;
   ExtractionCode: ExtractionCode;
-  SourceReference: SourceReference;
-  ImageRegion: ImageRegion;
-  RegionSource: RegionSource;
-  Finding: Finding;
+  FailureCodeCount: FailureCodeCount;
   GateResult: GateResult;
+  LiveSource: LiveSource;
+  UnavailableReason: UnavailableReason;
+  UnavailableSource: UnavailableSource;
+  GenerationTotals: GenerationTotals;
+  StateCount: StateCount;
+  ModelUsage: ModelUsage;
+  GenerationDay: GenerationDay;
+  SpendByModel: SpendByModel;
+  Unavailable: Unavailable;
+  GenerationSpend: GenerationSpend;
+  GenerationAnalytics: GenerationAnalytics;
   GenerationEligibility: GenerationEligibility;
   GenerationModel: GenerationModel;
   GenerationModelList: GenerationModelList;
   GrantRequest: GrantRequest;
+  InputKindOutcomes: InputKindOutcomes;
   JobAccepted: JobAccepted;
   JobStage: JobStage;
   JobRead: JobRead;
   LimitName: LimitName;
+  LinkedInAccountKind: LinkedInAccountKind;
+  LinkedInMetrics: LinkedInMetrics;
+  LinkedInAccountRead: LinkedInAccountRead;
+  LinkedInSelection: LinkedInSelection;
+  LinkedInBindRequest: LinkedInBindRequest;
+  LinkedInCandidate: LinkedInCandidate;
+  LinkedInConnectStart: LinkedInConnectStart;
+  LinkedInConnectStarted: LinkedInConnectStarted;
+  LinkedInConnectStatus: LinkedInConnectStatus;
+  LinkedInConnectionRead: LinkedInConnectionRead;
+  ManualReplacement: ManualReplacement;
   TenantMembershipRead: TenantMembershipRead;
   MeRead: MeRead;
+  MediaAttach: MediaAttach;
   MediaAuthorizationInput: MediaAuthorizationInput;
   MediaItem: MediaItem;
   MediaPage: MediaPage;
@@ -2338,6 +3764,7 @@ export interface Schemas {
   MissingContextRead: MissingContextRead;
   NodeCreate: NodeCreate;
   NodeUpdate: NodeUpdate;
+  OutcomeCounts: OutcomeCounts;
   Overage: Overage;
   TextLimits: TextLimits;
   PlatformCapabilities: PlatformCapabilities;
@@ -2376,27 +3803,43 @@ export interface Schemas {
   UploadScan: UploadScan;
   UploadTarget: UploadTarget;
   PolicyUploadRead: PolicyUploadRead;
+  PrivacyLevel: PrivacyLevel;
   PublicationState: PublicationState;
   PublicationAttemptRead: PublicationAttemptRead;
   PublicationContentType: PublicationContentType;
   PublicationCreate: PublicationCreate;
+  PublicationDisplayState: PublicationDisplayState;
+  PublicationTargetRead: PublicationTargetRead;
+  PublicationListItem: PublicationListItem;
   PublicationSummary: PublicationSummary;
   PublicationPage: PublicationPage;
   PublicationRead: PublicationRead;
   ReconcileResolution: ReconcileResolution;
   PublicationReconcile: PublicationReconcile;
   PublicationReschedule: PublicationReschedule;
+  PublicationView: PublicationView;
+  SocialNetwork: SocialNetwork;
+  PublicationSort: PublicationSort;
+  SortDirection: SortDirection;
+  PublicationSearch: PublicationSearch;
+  PublicationViewCounts: PublicationViewCounts;
+  PublicationSearchPage: PublicationSearchPage;
   PublishCheckRead: PublishCheckRead;
   PublishCheckRequest: PublishCheckRequest;
   PublishingControlsRead: PublishingControlsRead;
   PublishingPauseCreate: PublishingPauseCreate;
+  RegenerationAccepted: RegenerationAccepted;
+  RegenerationEstimate: RegenerationEstimate;
+  RegenerationRequestCreate: RegenerationRequestCreate;
+  ReportCreate: ReportCreate;
   RetrievalMode: RetrievalMode;
   ReviewItemKind: ReviewItemKind;
   ReviewDecisionRequest: ReviewDecisionRequest;
   RuleCreate: RuleCreate;
-  RuleResult: RuleResult;
+  RuleIssue: RuleIssue;
   RuleUpdate: RuleUpdate;
   SetAccountBinding: SetAccountBinding;
+  SocialAnalytics: SocialAnalytics;
   SocialLimits: SocialLimits;
   SocialUsage: SocialUsage;
   SocialLimitsRead: SocialLimitsRead;
@@ -2404,6 +3847,8 @@ export interface Schemas {
   SocialSetRead: SocialSetRead;
   SocialSetPage: SocialSetPage;
   SocialSetUpdate: SocialSetUpdate;
+  StudyAdSettingsRead: StudyAdSettingsRead;
+  StudyAdSettingsWrite: StudyAdSettingsWrite;
   StudyAvailability: StudyAvailability;
   StudyRead: StudyRead;
   StudyPage: StudyPage;
@@ -2419,13 +3864,35 @@ export interface Schemas {
   TextSuggestionItem: TextSuggestionItem;
   TextSuggestions: TextSuggestions;
   TextSetRead: TextSetRead;
+  ThreadsConfirmRequest: ThreadsConfirmRequest;
+  ThreadsConnectStart: ThreadsConnectStart;
+  ThreadsConnectStarted: ThreadsConnectStarted;
+  ThreadsProfileCandidate: ThreadsProfileCandidate;
+  ThreadsConnectionRead: ThreadsConnectionRead;
+  TikTokModeStatus: TikTokModeStatus;
+  TikTokModeCapability: TikTokModeCapability;
+  TikTokCreatorOptions: TikTokCreatorOptions;
+  TikTokAccountRead: TikTokAccountRead;
+  TikTokCandidate: TikTokCandidate;
+  TikTokConnectStart: TikTokConnectStart;
+  TikTokConnectStarted: TikTokConnectStarted;
+  TikTokConnectStatus: TikTokConnectStatus;
+  TikTokConnectionRead: TikTokConnectionRead;
   TransitionCommandRequest: TransitionCommandRequest;
   UploadCreate: UploadCreate;
   UploadLimits: UploadLimits;
   UploadRead: UploadRead;
   UploadPage: UploadPage;
   ValidationAccepted: ValidationAccepted;
+  ValidationDay: ValidationDay;
+  ValidationAnalytics: ValidationAnalytics;
   ValidationContextRead: ValidationContextRead;
   ValidationCreate: ValidationCreate;
   WordingCreate: WordingCreate;
+  YouTubeBindRequest: YouTubeBindRequest;
+  YouTubeChannelCandidate: YouTubeChannelCandidate;
+  YouTubeConnectStart: YouTubeConnectStart;
+  YouTubeConnectStarted: YouTubeConnectStarted;
+  YouTubeConnectStatus: YouTubeConnectStatus;
+  YouTubeConnectionRead: YouTubeConnectionRead;
 }

@@ -4,6 +4,7 @@
 //
 // Mapping (OpenAPI 3.1 → zod 4):
 //   enum                     → z.enum([...])            closed: an unknown value fails loudly
+//   numeric enum             → z.union([z.literal(10), ...])
 //   anyOf [X, {type: null}]  → X.nullable()
 //   not in `required`        → .optional()
 //   integer / minimum / max  → z.number().int().min().max()
@@ -21,6 +22,8 @@ const doc = JSON.parse(readFileSync(SRC, 'utf8'));
 const schemas = doc.components.schemas;
 
 const refName = (ref) => ref.replace('#/components/schemas/', '');
+// Pydantic names a model used both ways BudgetType-Input / -Output; '-' is not valid in an identifier.
+const ident = (name) => name.replace(/[^A-Za-z0-9_$]/g, '_');
 const isNull = (s) => s && s.type === 'null';
 
 function deps(s, out = new Set()) {
@@ -32,12 +35,16 @@ function deps(s, out = new Set()) {
 }
 
 function zod(s, outerDescription = '') {
-  if (s.$ref) return refName(s.$ref);
+  if (s.$ref) return ident(refName(s.$ref));
   if (s.anyOf || s.oneOf) {
     const parts = s.anyOf ?? s.oneOf;
     const nonNull = parts.filter((p) => !isNull(p));
     const inner = nonNull.length === 1 ? zod(nonNull[0], s.description ?? outerDescription) : `z.union([${nonNull.map(zod).join(', ')}])`;
     return nonNull.length < parts.length ? `${inner}.nullable()` : inner;
+  }
+  // z.enum takes strings only; a numeric enum (page_size: 10 | 20 | 30 | 50) is a union of literals.
+  if (s.enum && s.enum.some((v) => typeof v !== 'string')) {
+    return s.enum.length === 1 ? `z.literal(${JSON.stringify(s.enum[0])})` : `z.union([${s.enum.map((v) => `z.literal(${JSON.stringify(v)})`).join(', ')}])`;
   }
   if (s.enum) return `z.enum([${s.enum.map((v) => JSON.stringify(v)).join(', ')}])`;
   if (s.const !== undefined) return `z.literal(${JSON.stringify(s.const)})`;
@@ -100,13 +107,13 @@ const lines = [
 for (const name of order) {
   const s = schemas[name];
   if (s.description) lines.push(`/** ${s.description.replace(/\*\//g, '*\\/').replace(/\s*\n\s*/g, ' ')} */`);
-  lines.push(`export const ${name} = ${zod(s)};`);
-  lines.push(`export type ${name} = z.infer<typeof ${name}>;`);
+  lines.push(`export const ${ident(name)} = ${zod(s)};`);
+  lines.push(`export type ${ident(name)} = z.infer<typeof ${ident(name)}>;`);
   lines.push('');
 }
 lines.push('/** Every schema type by name, as `components["schemas"]` was in the OpenAPI types. */');
 lines.push('export interface Schemas {');
-for (const name of order) lines.push(`  ${name}: ${name};`);
+for (const name of order) lines.push(`  ${ident(name)}: ${ident(name)};`);
 lines.push('}');
 lines.push('');
 writeFileSync(OUT, lines.join('\n'));
