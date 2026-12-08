@@ -37,7 +37,13 @@ test('a creator sees each study, whether it takes drafts, its approved facts and
   await expect(page).not.toHaveURL(/[?&]study=/);
 });
 
-test('the studies list has a search, an availability filter, an order and a total, kept in the address', async ({ page }) => {
+test('the studies list has a search, an availability filter, an order and a total, kept in the address', async ({ page }, info) => {
+  // A phone folds the filters behind one "Filters" button: open it when the control is not on screen.
+  const reveal = async (name: string) => {
+    const control = page.getByRole('combobox', { name });
+    if (info.project.name === 'mobile' && !(await control.isVisible())) await page.getByRole('button', { name: 'Filters', exact: true }).click();
+    return control;
+  };
   await signInAt(page, '/marketing/studies', 'creator');
   const table = page.locator('[data-tour="studies-list"]');
   await expect(seen(page, /^Showing 1–\d+ of \d+ studies$/)).toBeVisible();
@@ -48,7 +54,7 @@ test('the studies list has a search, an availability filter, an order and a tota
   await expect(table.getByText('Study C (simulation)')).toHaveCount(0);
   await page.getByRole('searchbox', { name: 'Search studies' }).fill('');
 
-  await page.getByRole('combobox', { name: 'Availability' }).click();
+  await (await reveal('Availability')).click();
   await page.getByRole('option', { name: 'Closed', exact: true }).click();
   await expect(page).toHaveURL(/[?&]availability=closed/);
   await expect(table.getByText('Study A (simulation)')).toHaveCount(0);
@@ -58,7 +64,7 @@ test('the studies list has a search, an availability filter, an order and a tota
   await expect(page).not.toHaveURL(/availability=/);
   await expect(table.getByText('Study A (simulation)')).toBeVisible();
 
-  await page.getByRole('combobox', { name: 'Order' }).click();
+  await (await reveal('Order')).click();
   await page.getByRole('option', { name: 'Study, Z to A' }).click();
   await expect(page).toHaveURL(/[?&]order=title-desc/);
   await expect(table.locator('tbody tr').first()).not.toContainText('Study A (simulation)');
