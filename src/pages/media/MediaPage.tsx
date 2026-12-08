@@ -45,7 +45,8 @@ const KINDS = ['all', 'image', 'video'] as const;
 type Kind = (typeof KINDS)[number];
 type Layout = 'grid' | 'table';
 
-const ORIGIN: Record<MediaItem['origin'], string> = { generated: 'Generated', uploaded: 'Uploaded' };
+// 'converted' is an upload re-encoded for Instagram (API #50); the library lists the upload, not the copy.
+const ORIGIN: Record<MediaItem['origin'], string> = { generated: 'Generated', uploaded: 'Uploaded', converted: 'Converted for Instagram' };
 const author = (m: MediaItem): string => m.created_by_name ?? m.created_by;
 
 /**

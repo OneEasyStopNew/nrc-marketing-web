@@ -1945,6 +1945,8 @@ function libraryFile(req: MockRequest, assetId: string): { asset_id: string; cre
 const versionOf = (c: MockCreative) => ({
   ...briefFieldsOf(c), version: c.version, current_prompt: c.current_prompt, caption: c.caption, image_text: c.image_text ?? null, study_snapshot_id: c.study_snapshot_id,
   language: c.language, channel: c.channel, post_format: c.post_format, created_by: c.created_by, created_by_name: null, created_at: c.updated_at,
+  // The newest image of the version (API #69); the simulation keeps no per-version image.
+  asset_id: null,
 });
 
 /** The display name of a user in the simulation, or null when there is none (as the API answers). */
@@ -2273,6 +2275,7 @@ function newAttempt(number: number, trigger: 'create' | 'retry', state: Schemas[
   return {
     attempt_id: crypto.randomUUID(), number, state, trigger, due_at: dueAt, validating_at: null, submitted_at: null, finished_at: null, due_to_submit_ms: null,
     provider_post_id: null, provider_media_id: null, provider_trace_id: null, simulated: false, failure_code: null, failure_message: null,
+    provider_container_id: null, provider_child_ids: [], publish_requested_at: null,
     outcome_source: null, resolved_by: null, resolution_note: null, created_at: createdAt,
   };
 }
@@ -2309,7 +2312,7 @@ function publicationOf(req: MockRequest, a: ApprovalRead, o: { id: string; at: s
   const asset = a.manifest.asset?.asset_id ?? null;
   return {
     publication_id: o.id, creative_id: a.creative_id, creative_version: a.creative_version, approval_id: a.approval_id, approval_manifest_hash: a.manifest_sha256,
-    channel_account_id: a.manifest.placement.channel_account_id ?? '', channel: 'facebook', content_type: asset ? 'image' : 'text', asset_id: asset,
+    channel_account_id: a.manifest.placement.channel_account_id ?? '', channel: 'facebook', content_type: asset ? 'image' : 'text', asset_id: asset, asset_ids: asset ? [asset] : [],
     state: o.state, state_code: null, state_message: null, version: 1, publish_now: o.publish_now, scheduled_local_time: o.local, timezone: o.timezone,
     dispatch_at: o.dispatch_at, provider_post_id: null, permalink_url: null, simulated: false, published_at: null, unknown_since: null,
     created_by: req.user.user_id, created_at: o.at, updated_at: o.at, cancelled_at: null, residual_risk: null,
