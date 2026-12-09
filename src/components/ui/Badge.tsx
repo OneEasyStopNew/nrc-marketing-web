@@ -1,5 +1,6 @@
 import type { ComponentProps, HTMLAttributes, ReactNode, ReactElement } from 'react';
 import { Badge as AxBadge } from '@astryxdesign/core/Badge';
+import { useTr } from '@/context/LanguageContext';
 import { Icon, type IconName } from './Icon';
 
 /**
@@ -30,11 +31,12 @@ const AX: Record<BadgeVariant, NonNullable<ComponentProps<typeof AxBadge>['varia
 };
 
 export function Badge({ variant = 'neutral', icon, dot: _dot, mono: _mono, children, className: _className, ...props }: BadgeProps): ReactElement {
+  const tr = useTr();
   return (
     <AxBadge
       {...(props as object)}
       variant={AX[variant]}
-      label={children}
+      label={tr(children)}
       icon={icon ? <Icon name={icon} size={16} /> : undefined}
     />
   );

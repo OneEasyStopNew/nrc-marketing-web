@@ -2,6 +2,9 @@ import { forwardRef, type AnchorHTMLAttributes, type ReactNode, type ReactElemen
 import { Link as RouterLink } from 'react-router-dom';
 import { Theme } from '@astryxdesign/core/theme';
 import { LinkProvider } from '@astryxdesign/core/Link';
+import { InternationalizationProvider } from '@astryxdesign/core/i18n';
+import esES from '@astryxdesign/core/locales/es-ES.generated.js';
+import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
 import { nrcTheme } from './nrcTheme';
 import { isAppPath, safeExternalHref } from '@/lib/safeUrl';
@@ -27,12 +30,19 @@ const AppLink = forwardRef<HTMLAnchorElement, LinkProps>(({ href, to, target, re
 });
 AppLink.displayName = 'AppLink';
 
-/** NRC Connect theme for every Astryx component, following the app's light/dark choice. */
+const SPANISH = { 'es-US': esES };
+
+/** NRC Connect theme for every Astryx component, following the app's light/dark choice and language. */
 export function AstryxProvider({ children }: { children: ReactNode }): ReactElement {
   const { resolved } = useTheme();
+  const { language } = useLanguage();
+  // Astryx's own words (page buttons, calendar, "Open navigation", relative times) follow the
+  // language too. US Spanish for dates and numbers, with Astryx's shipped Spanish words.
   return (
     <Theme theme={nrcTheme} mode={resolved}>
-      <LinkProvider component={AppLink}>{children}</LinkProvider>
+      <InternationalizationProvider locale={language === 'es' ? 'es-US' : 'en'} messages={SPANISH}>
+        <LinkProvider component={AppLink}>{children}</LinkProvider>
+      </InternationalizationProvider>
     </Theme>
   );
 }

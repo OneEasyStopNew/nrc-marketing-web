@@ -20,6 +20,7 @@ import { simToolsOn } from '@/lib/simTools';
 import { inDevelopmentNow, type InDevelopmentFeature } from '@/config/inDevelopment';
 import { useAuth } from '@/auth/AuthProvider';
 import { UI_LOCALE } from '@/lib/utils';
+import { useT } from '@/context/LanguageContext';
 
 /* ---------- Status badges: one word each, never colour alone ---------- */
 
@@ -80,11 +81,14 @@ export function StatCard({ label, value, note, action, info, 'data-tour': tour }
   /** The name a page tour step uses to light up this tile (config/help). */
   'data-tour'?: string;
 }): ReactElement {
+  const t = useT();
+  label = t(label);
+  note = note && t(note);
   return (
     <AxCard padding={5} data-tour={tour}>
       <VStack gap={1}>
         {info
-          ? <HStack gap={1} vAlign="center"><Text type="label" color="secondary">{label}</Text><InfoTip text={info} label={`What "${label}" means`} /></HStack>
+          ? <HStack gap={1} vAlign="center"><Text type="label" color="secondary">{label}</Text><InfoTip text={info} label={t('What "{label}" means', { label })} /></HStack>
           : <Text type="label" color="secondary">{label}</Text>}
         <Heading level={2} accessibilityLevel={3}>{value}</Heading>
         {note && <Text type="supporting" color="secondary">{note}</Text>}
@@ -109,20 +113,22 @@ export function QueryState<T>({ query, children, what, empty }: {
   /** Shown when the data is an empty list. */
   empty?: ReactNode;
 }): ReactElement {
-  if (query.isPending) return <><SkeletonRows rows={4} /><VisuallyHidden><span role="status">Loading {what}</span></VisuallyHidden></>;
+  const t = useT();
+  what = t(what);
+  if (query.isPending) return <><SkeletonRows rows={4} /><VisuallyHidden><span role="status">{t('Loading {what}', { what })}</span></VisuallyHidden></>;
   if (query.isError) {
     const e = query.error;
     // These are lists: a 404 means the API has no such endpoint yet, the same as 405 or 501.
     if (isApiError(e) && (e.kind === 'not_implemented' || e.kind === 'not_found')) {
-      return <EmptyState icon="clock" title="Not available yet" description={`The backend does not provide ${what} yet. It appears here once it is connected.`} />;
+      return <EmptyState icon="clock" title="Not available yet" description={t('The backend does not provide {what} yet. It appears here once it is connected.', { what })} />;
     }
     if (isApiError(e) && e.kind === 'forbidden') {
-      return <EmptyState kind="locked" title="No permission" description={`Your role cannot see ${what} in this organisation.`} />;
+      return <EmptyState kind="locked" title="No permission" description={t('Your role cannot see {what} in this organisation.', { what })} />;
     }
     return (
-      <Alert tone="blocked" title={`Could not load ${what}`}
+      <Alert tone="blocked" title={t('Could not load {what}', { what })}
         action={<Button size="sm" variant="secondary" icon="refresh" onClick={() => void query.refetch()}>Try again</Button>}>
-        {isApiError(e) ? e.message : 'Try again in a moment.'}
+        {isApiError(e) ? e.message : t('Try again in a moment.')}
       </Alert>
     );
   }
@@ -133,11 +139,12 @@ export function QueryState<T>({ query, children, what, empty }: {
 
 /** Section heading inside a page, with a hint and optional actions at the end. */
 export function SectionTitle({ title, description, actions, 'data-tour': tour }: { title: string; description?: string; actions?: ReactNode; 'data-tour'?: string }): ReactElement {
+  const t = useT();
   return (
     <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap" data-tour={tour}>
       <VStack gap={1}>
-        <Heading level={2}>{title}</Heading>
-        {description && <Text type="supporting" color="secondary">{description}</Text>}
+        <Heading level={2}>{t(title)}</Heading>
+        {description && <Text type="supporting" color="secondary">{t(description)}</Text>}
       </VStack>
       {actions && <HStack gap={2} vAlign="center" wrap="wrap">{actions}</HStack>}
     </HStack>
@@ -180,12 +187,13 @@ export function SimulationNote({ children }: { children: ReactNode }): ReactElem
  * own code stays in place for when it is planned.
  */
 export function InDevelopment({ feature, description }: { feature: string; description?: string }): ReactElement {
+  const t = useT();
   return (
     <VStack padding={6} hAlign="center">
       <AxEmptyState
         icon={<InDevelopmentAnimation />}
-        title={`In development: ${feature}`}
-        description={description ?? 'This feature is being built and will be available soon.'}
+        title={t('In development: {feature}', { feature: t(feature) })}
+        description={t(description ?? 'This feature is being built and will be available soon.')}
         headingLevel={2}
       />
     </VStack>

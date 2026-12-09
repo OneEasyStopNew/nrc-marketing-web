@@ -8,6 +8,7 @@ import { VStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Icon } from '@/components/ui/Icon';
 import { AuthFrame } from './AuthFrame';
+import { useT } from '@/context/LanguageContext';
 
 interface SimIdentity { id: string; label: string; sub: string; hidden?: boolean }
 
@@ -42,6 +43,7 @@ const REASON: Record<Exclude<SignedOutReason, 'none'>, { tone: 'info' | 'waiting
 
 export default function SignIn({ reason }: { reason: SignedOutReason }): ReactElement {
   const { signIn, mode } = useAuth();
+  const t = useT();
   const [busy, setBusy] = useState<string | null>(null);
   const { list: identities, missing } = useSimIdentities(mode === 'simulation');
   const r = reason === 'none' ? null : REASON[reason];
@@ -51,9 +53,9 @@ export default function SignIn({ reason }: { reason: SignedOutReason }): ReactEl
   if (mode === 'simulation') {
     content = (
       <>
-        <Text type="supporting" color="secondary">Pick a fixture identity. These are not real accounts and nothing here counts as live evidence.</Text>
+        <Text type="supporting" color="secondary">{t('Pick a fixture identity. These are not real accounts and nothing here counts as live evidence.')}</Text>
         {missing && <Alert tone="blocked">No local dummy data. Create <Text type="code">src/mocks/data.ts</Text> (shape in <Text type="code">src/mocks/types.ts</Text>), or switch to Cognito sign-in.</Alert>}
-        {r && <Alert tone={r.tone}>{r.text}</Alert>}
+        {r && <Alert tone={r.tone}>{t(r.text)}</Alert>}
       </>
     );
   } else if (DEVTOKEN_BUILD && mode === 'devtoken') {
@@ -62,28 +64,28 @@ export default function SignIn({ reason }: { reason: SignedOutReason }): ReactEl
         <Text type="body" color="secondary" justify="center">Development sign-in against the real Marketing API. The dev server adds the development token to each request; this browser never holds it.</Text>
         {reason === 'expired'
           ? <Alert tone="blocked" title="The development token was refused">Put a new DEV_API_TOKEN in .env, restart npm run dev, then continue.</Alert>
-          : r && <Alert tone={r.tone}>{r.text}</Alert>}
-        <Button variant="primary" size="lg" block loading={busy === 'cognito'} onClick={() => go()}>Continue</Button>
+          : r && <Alert tone={r.tone}>{t(r.text)}</Alert>}
+        <Button variant="primary" size="lg" block loading={busy === 'cognito'} onClick={() => go()}>{t('Continue')}</Button>
       </>
     );
   } else {
     content = (
       <>
         {/* "Signed out" is already the heading; other reasons (session ended, failed) still say what happened. */}
-        {r && reason !== 'signed_out' && <Alert tone={r.tone}>{r.text}</Alert>}
-        <Button variant="primary" size="lg" block loading={busy === 'cognito'} onClick={() => go()}>Sign in</Button>
+        {r && reason !== 'signed_out' && <Alert tone={r.tone}>{t(r.text)}</Alert>}
+        <Button variant="primary" size="lg" block loading={busy === 'cognito'} onClick={() => go()}>{t('Sign in')}</Button>
       </>
     );
   }
 
   return (
     <AuthFrame
-      title={reason === 'signed_out' ? 'Signed out' : 'Sign in'}
+      title={t(reason === 'signed_out' ? 'Signed out' : 'Sign in')}
       simulation={mode === 'simulation'}
       below={mode === 'simulation' && (
         <Card padding={6} width="100%">
           <VStack gap={3}>
-            <Heading level={2}>Simulation identities</Heading>
+            <Heading level={2}>{t('Simulation identities')}</Heading>
             <List>
             {identities.map((u) => (
               <ListItem key={u.id} onClick={busy ? undefined : () => go(u.id)} chevron

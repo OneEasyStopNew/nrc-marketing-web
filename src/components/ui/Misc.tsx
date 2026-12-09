@@ -21,6 +21,7 @@ import { InfoTip } from './InfoTip';
 import { trackScrollEdges } from './scrollFade';
 import { listHref } from '@/lib/urlState';
 import { PAGE_SIZES } from '@/lib/listState';
+import { useT, useTr } from '@/context/LanguageContext';
 import { UI_LOCALE } from '@/lib/utils';
 
 /**
@@ -42,10 +43,11 @@ export interface Tab<T extends string> {
 
 /** Tabs that switch content on the page. A count shows as a Badge after the label. */
 export function Tabs<T extends string>({ tabs, value, onChange, 'data-tour': tour }: { tabs: Tab<T>[]; value: T; onChange: (v: T) => void; pill?: boolean; className?: string; 'data-tour'?: string }): ReactElement {
+  const tr = useTr();
   return (
     <TabList value={value} onChange={(v) => onChange(v as T)} role="tablist" hasDivider data-tour={tour}>
       {tabs.map((t) => (
-        <AxTab key={t.id} value={t.id} label={t.label}
+        <AxTab key={t.id} value={t.id} label={tr(t.label)}
           icon={t.icon ? <Icon name={t.icon} /> : undefined} selectedIcon={t.icon ? selectedIcon(t.icon) : undefined}
           endContent={t.count !== undefined ? <AxBadge variant={t.attention ? 'blue' : 'neutral'} label={t.count} /> : undefined} />
       ))}
@@ -55,9 +57,10 @@ export function Tabs<T extends string>({ tabs, value, onChange, 'data-tour': tou
 
 /** Segmented control for a view switch. */
 export function Seg<T extends string>({ options, value, onChange, label = 'View', 'data-tour': tour }: { options: { id: T; label: string }[]; value: T; onChange: (v: T) => void; className?: string; label?: string; 'data-tour'?: string }): ReactElement {
+  const tr = useTr();
   return (
-    <SegmentedControl label={label} value={value} onChange={(v) => onChange(v as T)} data-tour={tour}>
-      {options.map((o) => <SegmentedControlItem key={o.id} value={o.id} label={o.label} />)}
+    <SegmentedControl label={tr(label)} value={value} onChange={(v) => onChange(v as T)} data-tour={tour}>
+      {options.map((o) => <SegmentedControlItem key={o.id} value={o.id} label={tr(o.label)} />)}
     </SegmentedControl>
   );
 }
@@ -98,6 +101,8 @@ export function ListPager({ page, pageSize, total, shown, hasMore, sizes = PAGE_
   onPage: (page: number) => void; onPageSize: (size: number) => void;
 }): ReactElement | null {
   const narrow = useMediaQuery('(max-width: 640px)');
+  const t = useT();
+  what = t(what);
   const counted = total !== undefined;
   if (counted ? total === 0 : !shown && page === 1) return null;
   const first = (page - 1) * pageSize + 1;
@@ -106,16 +111,18 @@ export function ListPager({ page, pageSize, total, shown, hasMore, sizes = PAGE_
   return (
     <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap" data-tour="list-pager">
       <Text type="supporting" color="secondary" hasTabularNumbers>
-        {counted ? `Showing ${n(first)}–${n(last)} of ${n(total)} ${what}` : `Showing ${n(first)}–${n(last)} ${what} · page ${n(page)}`}
+        {counted
+          ? t('Showing {first}–{last} of {total} {what}', { first: n(first), last: n(last), total: n(total), what })
+          : t('Showing {first}–{last} {what} · page {page}', { first: n(first), last: n(last), what, page: n(page) })}
       </Text>
       {counted
         ? <Pagination page={page} onChange={onPage} totalItems={total} pageSize={pageSize}
             pageSizeOptions={[...sizes]} onPageSizeChange={onPageSize}
-            variant={narrow ? 'compact' : 'pages'} label={`Pages of ${what}`} />
+            variant={narrow ? 'compact' : 'pages'} label={t('Pages of {what}', { what })} />
         // Without a total the API can only step: back, or on to the next page.
         : <Pagination page={page} onChange={onPage} hasMore={!!hasMore} pageSize={pageSize}
             pageSizeOptions={[...sizes]} onPageSizeChange={onPageSize}
-            variant="none" label={`Pages of ${what}`} />}
+            variant="none" label={t('Pages of {what}', { what })} />}
     </HStack>
   );
 }
@@ -126,13 +133,16 @@ export function ListPager({ page, pageSize, total, shown, hasMore, sizes = PAGE_
 export function EmptyState({ icon = 'info', title, description, action, kind = 'first', 'data-tour': tour }: {
   icon?: IconName; title: string; description?: ReactNode; action?: ReactNode; kind?: 'first' | 'none' | 'locked'; className?: string; 'data-tour'?: string;
 }): ReactElement {
+  const tr = useTr();
+  title = tr(title);
+  description = tr(description);
   const text = typeof description === 'string';
   const rich = !!description && !text;
   return (
     <AxEmptyState
       data-tour={tour}
       title={title}
-      description={text ? description : undefined}
+      description={typeof description === 'string' ? description : undefined}
       icon={<Icon name={kind === 'locked' ? 'lock' : icon} size={24} color="secondary" />}
       actions={rich || action ? (
         <VStack gap={3} hAlign="center">
@@ -150,7 +160,8 @@ export function Spinner({ size = 'md' }: { size?: 'sm' | 'md' | 'lg'; className?
 
 /** Whole-page load. Always says what is loading. */
 export function PageLoader({ label = 'Loading' }: { label?: string }): ReactElement {
-  return <span data-loading=""><Center minHeight={256}><AxSpinner size="lg" label={label} /></Center></span>;
+  const tr = useTr();
+  return <span data-loading=""><Center minHeight={256}><AxSpinner size="lg" label={tr(label)} /></Center></span>;
 }
 
 export function Skeleton({ style }: { className?: string; style?: React.CSSProperties }): ReactElement {
@@ -180,6 +191,9 @@ const TONE_STATUS: Record<Tone, 'info' | 'success' | 'warning' | 'error'> = {
  * Blocked messages are announced (role="alert").
  */
 export function Alert({ tone = 'info', icon, title, children, action, 'data-tour': tour }: { tone?: Tone; icon?: IconName; title?: ReactNode; children?: ReactNode; action?: ReactNode; className?: string; 'data-tour'?: string }): ReactElement {
+  const tr = useTr();
+  title = tr(title);
+  children = tr(children);
   return (
     <div role={tone === 'blocked' ? 'alert' : undefined} data-tour={tour}>
       <Banner
@@ -255,15 +269,19 @@ export function PageHeader({ crumbs, title, description, status, actions, badge,
   /** A line of its own under the title, for a result or a running state (an icon, a word, a note). */
   status?: ReactNode;
 }): ReactElement {
+  const tr = useTr();
+  const t = useT();
+  title = tr(title);
+  description = tr(description);
   return (
     <VStack gap={2}>
-      {crumbs && <Breadcrumbs items={crumbs} />}
+      {crumbs && <Breadcrumbs items={crumbs.map((c) => ({ ...c, label: tr(c.label) }))} />}
       <HStack gap={3} vAlign="center" wrap="wrap">
         <StackItem size="fill">
           <VStack gap={1}>
             <HStack gap={3} vAlign="center" wrap="wrap">
               <Heading level={1}>{title}</Heading>
-              {info && <InfoTip text={info} label={typeof title === 'string' ? `About ${title}` : undefined} />}
+              {info && <InfoTip text={info} label={typeof title === 'string' ? t('About {title}', { title }) : undefined} />}
               {badge}
             </HStack>
             {description && <Text type="body" color="secondary">{description}</Text>}

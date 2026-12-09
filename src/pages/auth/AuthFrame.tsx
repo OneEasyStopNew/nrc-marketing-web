@@ -6,6 +6,7 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { Badge } from '@/components/ui/Badge';
 import { RingLoader } from '@/components/ui/RingLoader';
 import { useTheme } from '@/context/ThemeContext';
+import { useT } from '@/context/LanguageContext';
 import nrcLogo from '@/assets/nrc-logo.png';
 import nrcLogoDark from '@/assets/nrc-logo-dark.png';
 
@@ -17,6 +18,7 @@ import nrcLogoDark from '@/assets/nrc-logo-dark.png';
  */
 export function AuthFrame({ title, children, simulation, below }: { title: string; children: ReactNode; simulation?: boolean; below?: ReactNode }): ReactElement {
   const { resolved } = useTheme();
+  const t = useT();
   const heading = useRef<HTMLDivElement>(null);
   // When the state changes (e.g. "Sign in" → "Signed out"), move focus to the heading so
   // screen readers announce it. Not on first load: the page is read from the top anyway,
@@ -33,7 +35,7 @@ export function AuthFrame({ title, children, simulation, below }: { title: strin
     <main>
       <Center axis="both" padding={6} minHeight="100dvh">
         <VStack gap={4} hAlign="center" width="100%" maxWidth={480}>
-          {simulation && <Badge variant="waiting">Simulation sign-in</Badge>}
+          {simulation && <Badge variant="waiting">{t('Simulation sign-in')}</Badge>}
           <Card padding={8} width="100%">
             <VStack gap={4} hAlign="stretch">
               {/* The NRC logo inside the card, light or dark to match the theme (same files as the top bar). */}
@@ -55,6 +57,7 @@ export function AuthFrame({ title, children, simulation, below }: { title: strin
 
 /** Whole-screen wait that always says what it is waiting for. */
 export function AuthWait({ label }: { label: string }): ReactElement {
+  const t = useT();
   useEffect(() => { document.title = 'NRC Marketing'; }, []);
   return (
     // aria-busy: the page is still loading (the Astryx Spinner used to say this; the ring is decorative).
@@ -63,7 +66,7 @@ export function AuthWait({ label }: { label: string }): ReactElement {
         <VStack gap={4} hAlign="center">
           <RingLoader />
           {/* Light text under the ring; still the page's one heading for screen readers. */}
-          <Text as="h1" type="body" color="secondary" weight="normal">{label}</Text>
+          <Text as="h1" type="body" color="secondary" weight="normal">{t(label)}</Text>
         </VStack>
       </Center>
     </main>

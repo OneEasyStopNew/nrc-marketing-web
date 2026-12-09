@@ -1,5 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode, type ReactElement } from 'react';
 import { isLanguage, translate, type Language, type Vars } from '@/i18n/translate';
+import { SIMULATION_BUILD } from '@/config/env';
+import { inDevelopmentNow } from '@/config/inDevelopment';
+
+/** While the Spanish is unchecked, a real build stays English even if this browser kept Spanish from a test build. */
+const spanishHidden = inDevelopmentNow('spanish', SIMULATION_BUILD);
 
 export interface LanguageValue {
   language: Language;
@@ -16,6 +21,7 @@ const Ctx = createContext<LanguageValue | null>(null);
  */
 export function LanguageProvider({ children }: { children: ReactNode }): ReactElement {
   const [language, setLanguage] = useState<Language>(() => {
+    if (spanishHidden) return 'en';
     try { const v = localStorage.getItem('language'); return isLanguage(v) ? v : 'en'; } catch { return 'en'; }
   });
 
@@ -38,4 +44,14 @@ export function useLanguage(): LanguageValue {
 export function useT(): LanguageValue['t'] {
   const c = useContext(Ctx);
   return c?.t ?? ((text, vars) => translate('en', text, vars));
+}
+
+/**
+ * For the shared building blocks (headings, buttons, badges, empty states): a plain text is
+ * translated, anything else (a name, a link, an icon) is shown as it is. Screens then read in the
+ * chosen language as soon as their sentences are in i18n/es.ts.
+ */
+export function useTr(): <N extends ReactNode>(node: N) => N {
+  const t = useT();
+  return <N extends ReactNode>(node: N): N => (typeof node === 'string' ? t(node) as N : node);
 }

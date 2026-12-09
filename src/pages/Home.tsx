@@ -25,6 +25,10 @@ import { Button } from '@/components/ui/Button';
 import { TERMS } from '@/config/help';
 import { EmptyState, PageHeader } from '@/components/ui/Misc';
 import { ROLE_LABELS } from '@/components/layout/AppLayout';
+import { useT } from '@/context/LanguageContext';
+import type { Vars } from '@/i18n/translate';
+
+type T = (text: string, vars?: Vars) => string;
 import type { BundleState } from '@/api/policyAdmin';
 import { RULEBOOKS_PATH, rulebookHref } from '@/pages/rules/admin/paths';
 import { useCanReadRulebooks, useRulebookPage } from '@/pages/rules/admin/useRulebooks';
@@ -68,12 +72,13 @@ export default function Home(): ReactElement {
   const roles = context.roles;
   const has = (r: (typeof roles)[number]) => roles.includes(r) || roles.includes('admin');
   const first = me.display_name.split(' ')[0];
+  const t = useT();
 
   return (
     <VStack gap={10}>
-      <section aria-label="Welcome" data-tour="welcome">
-        <PageHeader title={`Welcome, ${first}`}
-          description={`${roles.map((r) => ROLE_LABELS[r]).join(', ') || 'No role'} in ${context.tenant.name}.`} />
+      <section aria-label={t('Welcome')} data-tour="welcome">
+        <PageHeader title={t('Welcome, {name}', { name: first })}
+          description={t('{roles} in {organisation}.', { roles: roles.map((r) => t(ROLE_LABELS[r])).join(', ') || t('No role'), organisation: context.tenant.name })} />
       </section>
 
       {/* The role dashboards and the activity feed are in no ticket yet (config/inDevelopment.ts). */}
@@ -85,7 +90,7 @@ export default function Home(): ReactElement {
 
       {roles.length === 0 && (
         <EmptyState kind="locked" title="Nothing to open yet"
-          description={`${me.display_name}, your role here does not include any Marketing section. Ask an administrator for the role you need.`} />
+          description={t('{name}, your role here does not include any Marketing section. Ask an administrator for the role you need.', { name: me.display_name })} />
       )}
 
       {!dashboardsInDev && (
@@ -104,12 +109,13 @@ export default function Home(): ReactElement {
 
 /** A card with a heading row and its content, as in the Astryx dashboard templates. */
 function Panel({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  const t = useT();
   return (
     <Card padding={6}>
       <VStack gap={4}>
         <VStack gap={1}>
-          <Heading level={3}>{title}</Heading>
-          {hint && <Text type="supporting" color="secondary">{hint}</Text>}
+          <Heading level={3}>{t(title)}</Heading>
+          {hint && <Text type="supporting" color="secondary">{t(hint)}</Text>}
         </VStack>
         {children}
       </VStack>
@@ -131,6 +137,7 @@ function CreatorDashboard() {
   const waiting = useDraftSearch({ ...mine, review: ['PENDING'] });
   const c = drafts.data?.counts;
   // Failed checks, plus changes requested on a draft whose check did not fail (so none is counted twice).
+  const t = useT();
   const needFixes = c && changes.data ? (c.FAIL ?? 0) + changes.data.total - (changes.data.counts.FAIL ?? 0) : undefined;
   return (
     <VStack gap={6}>
@@ -150,7 +157,7 @@ function CreatorDashboard() {
               {rows.length
                 ? (
                   <VStack gap={3}>
-                    <Table<DraftSummary> data={rows.slice(0, 6)} columns={draftColumns} idKey="id" density="balanced" dividers="rows" hasHover />
+                    <Table<DraftSummary> data={rows.slice(0, 6)} columns={draftColumns(t)} idKey="id" density="balanced" dividers="rows" hasHover />
                     <ViewAll shown={Math.min(6, rows.length)} total={drafts.data?.total ?? 0} what="drafts" href="/marketing/validation?show=all" />
                   </VStack>
                 )
@@ -166,19 +173,19 @@ function CreatorDashboard() {
   );
 }
 
-const draftColumns: TableColumn<DraftSummary>[] = [
+const draftColumns = (t: T): TableColumn<DraftSummary>[] => [
   {
-    key: 'prompt_preview', header: 'Brief', width: proportional(3, { minWidth: 240 }),
+    key: 'prompt_preview', header: t('Brief'), width: proportional(3, { minWidth: 240 }),
     renderCell: (d) => (
       <VStack gap={0.5}>
         <Link href={`/marketing/create/${encodeURIComponent(d.id)}`}>{d.prompt_preview}</Link>
-        <Text type="supporting" color="secondary">{d.study_title} · version {d.version}</Text>
+        <Text type="supporting" color="secondary">{d.study_title} · {t('version {n}', { n: d.version })}</Text>
       </VStack>
     ),
   },
-  { key: 'validation', header: 'Validation', width: pixel(160), renderCell: (d) => <ValidationBadge value={d.validation} /> },
-  { key: 'review', header: 'Review', width: pixel(180), renderCell: (d) => <ReviewBadge value={d.review} /> },
-  { key: 'updated_at', header: 'Updated', width: pixel(130), renderCell: (d) => <Timestamp value={d.updated_at} format="relative" type="supporting" color="secondary" /> },
+  { key: 'validation', header: t('Validation'), width: pixel(160), renderCell: (d) => <ValidationBadge value={d.validation} /> },
+  { key: 'review', header: t('Review'), width: pixel(180), renderCell: (d) => <ReviewBadge value={d.review} /> },
+  { key: 'updated_at', header: t('Updated'), width: pixel(130), renderCell: (d) => <Timestamp value={d.updated_at} format="relative" type="supporting" color="secondary" /> },
 ];
 
 /* ---------- Reviewer ---------- */
@@ -198,6 +205,7 @@ function ReviewerDashboard() {
   const overdue = useApprovalSearch({ ...base, state: ['PENDING'], due_before: now });
   const all = useApprovalSearch(base);
   const decided = useApprovalSearch({ ...base, state: ['APPROVED', 'CHANGES_REQUESTED', 'REJECTED'], decided_from: weekAgo });
+  const t = useT();
   return (
     <VStack gap={6}>
       <SectionTitle data-tour="review-queue" title="Review queue" description="Posts waiting for your decision. Only a version that passed its checks can be approved."
@@ -216,7 +224,7 @@ function ReviewerDashboard() {
               {rows.length
                 ? (
                   <VStack gap={3}>
-                    <Table<ApprovalRequest> data={rows.slice(0, 5)} columns={approvalColumns} idKey="approval_id" density="balanced" dividers="rows" hasHover />
+                    <Table<ApprovalRequest> data={rows.slice(0, 5)} columns={approvalColumns(t)} idKey="approval_id" density="balanced" dividers="rows" hasHover />
                     <ViewAll shown={Math.min(5, rows.length)} total={forMe.data?.total ?? 0} what="requests" href="/marketing/approvals" />
                   </VStack>
                 )
@@ -229,20 +237,20 @@ function ReviewerDashboard() {
   );
 }
 
-const approvalColumns: TableColumn<ApprovalRequest>[] = [
+const approvalColumns = (t: T): TableColumn<ApprovalRequest>[] => [
   {
-    key: 'caption', header: 'Post', width: proportional(3, { minWidth: 240 }),
+    key: 'caption', header: t('Post'), width: proportional(3, { minWidth: 240 }),
     renderCell: (a) => (
       <VStack gap={0.5}>
-        <Link href={reviewHref(a.creative_id)}>{a.creative_id} · version {a.creative_version}</Link>
+        <Link href={reviewHref(a.creative_id)}>{a.creative_id} · {t('version {n}', { n: a.creative_version })}</Link>
         <Text type="supporting" color="secondary" maxLines={1}>{a.caption}</Text>
       </VStack>
     ),
   },
-  { key: 'validation', header: 'Validation', width: pixel(160), renderCell: (a) => <ValidationBadge value={a.validation.is_current ? a.validation.outcome : 'STALE'} /> },
+  { key: 'validation', header: t('Validation'), width: pixel(160), renderCell: (a) => <ValidationBadge value={a.validation.is_current ? a.validation.outcome : 'STALE'} /> },
   {
-    key: 'due_at', header: 'Due', width: pixel(140),
-    renderCell: (a) => (a.due_at ? <Timestamp value={a.due_at} format="relative" type="supporting" color="secondary" /> : <Text type="supporting" color="secondary">No due date</Text>),
+    key: 'due_at', header: t('Due'), width: pixel(140),
+    renderCell: (a) => (a.due_at ? <Timestamp value={a.due_at} format="relative" type="supporting" color="secondary" /> : <Text type="supporting" color="secondary">{t('No due date')}</Text>),
   },
 ];
 
@@ -258,16 +266,17 @@ function PolicyDashboard() {
   const count = (s: BundleState) => rows.filter((b) => b.lifecycle_state === s).length;
   const active = rows.find((b) => b.lifecycle_state === 'ACTIVE');
   const waiting = rows.filter((b) => b.lifecycle_state === 'REVIEW' || b.lifecycle_state === 'READY');
+  const t = useT();
   return (
-    <section aria-label="Policy rulebooks"><VStack gap={6}>
+    <section aria-label={t('Policy rulebooks')}><VStack gap={6}>
       <SectionTitle data-tour="policy-rulebooks" title="Policy rulebooks" description="The rulebook every brief, caption and image is checked against, and the versions waiting for review or activation."
         actions={<Button variant="secondary" href={RULEBOOKS_PATH} tip="Open every rulebook version">Rulebooks</Button>} />
       <QueryState query={{ isPending: list.isPending, isError: list.isError, error: list.error, data: rows, refetch: list.refetch }} what="the rulebooks">
         {() => (
           <>
             <Tiles>
-              <StatCard label="Active rulebook" info={TERMS.home.activeRulebook.meaning} value={active ? `Version ${active.version}` : 'None'}
-                note={active ? countOf(active.rule_count, 'rule', 'rules') : 'Validation cannot pass anything until one is activated'} />
+              <StatCard label="Active rulebook" info={TERMS.home.activeRulebook.meaning} value={active ? t('Version {n}', { n: active.version }) : t('None')}
+                note={active ? t(countOf(active.rule_count, 'rule', 'rules').replace(/^[\d,]+/, '{n}'), { n: active.rule_count.toLocaleString() }) : 'Validation cannot pass anything until one is activated'} />
               <StatCard label="Waiting for review" value={count('REVIEW')} note="The policy owner approves or rejects" />
               <StatCard label="Ready to activate" value={count('READY')} note="Approved and built, not in use yet" />
               <StatCard label="Drafts" value={count('DRAFT')} note="Being written" />
@@ -276,8 +285,8 @@ function PolicyDashboard() {
               {waiting.length ? (
                 <List hasDividers>
                   {waiting.map((b) => (
-                    <ListItem key={b.id} label={`Version ${b.version}`} description={b.name} href={rulebookHref(b.id)}
-                      endContent={<Text type="supporting" color="secondary">{b.lifecycle_state === 'REVIEW' ? 'Waiting for review' : 'Ready to activate'}</Text>} />
+                    <ListItem key={b.id} label={t('Version {n}', { n: b.version })} description={b.name} href={rulebookHref(b.id)}
+                      endContent={<Text type="supporting" color="secondary">{t(b.lifecycle_state === 'REVIEW' ? 'Waiting for review' : 'Ready to activate')}</Text>} />
                   ))}
                 </List>
               ) : <EmptyState icon="check" title="Nothing is waiting" description="No rulebook version is waiting for review or activation." />}
@@ -339,22 +348,24 @@ function PublisherDashboard() {
 
 /** Under a short preview: how many of how many are shown, and a link to the whole list. */
 function ViewAll({ shown, total, what, href }: { shown: number; total: number; what: string; href: string }) {
+  const t = useT();
   return (
     <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
-      <Text type="supporting" color="secondary" hasTabularNumbers>{shown} of {total.toLocaleString()} {what}</Text>
-      {total > shown && <Link href={href}>View all {total.toLocaleString()}</Link>}
+      <Text type="supporting" color="secondary" hasTabularNumbers>{t('{shown} of {total} {what}', { shown, total: total.toLocaleString(), what: t(what) })}</Text>
+      {total > shown && <Link href={href}>{t('View all {total}', { total: total.toLocaleString() })}</Link>}
     </HStack>
   );
 }
 
 function PublicationList({ rows }: { rows: Publication[] }) {
+  const t = useT();
   return (
     <List hasDividers>
       {rows.map((p) => (
         <ListItem key={p.publication_id}
           label={`${p.creative_id} · v${p.creative_version}`}
           startContent={<HStack gap={1}>{[...new Set(p.channels.map((c) => c.channel))].map((ch) => <PlatformLogo key={ch} platform={ch} size={16} />)}</HStack>}
-          description={`${p.channels.map((c) => c.account_name).join(', ')} · ${p.publish_at ? `${p.publish_at.replace('T', ' ')} ${p.timezone}` : 'As soon as possible'}`}
+          description={`${p.channels.map((c) => c.account_name).join(', ')} · ${p.publish_at ? `${p.publish_at.replace('T', ' ')} ${p.timezone}` : t('As soon as possible')}`}
           endContent={<PublicationBadge value={p.state} />} />
       ))}
     </List>
@@ -362,6 +373,7 @@ function PublicationList({ rows }: { rows: Publication[] }) {
 }
 
 function AccountWarnings({ rows }: { rows: SocialAccount[] }) {
+  const t = useT();
   return (
     <Panel title="Accounts that cannot publish">
       <List hasDividers>
@@ -370,7 +382,7 @@ function AccountWarnings({ rows }: { rows: SocialAccount[] }) {
             endContent={(
               <HStack gap={3} vAlign="center">
                 <AccountBadge value={a.state} />
-                <Button size="sm" variant="secondary" href="/marketing/integrations" aria-label={`Fix ${a.name}`} tip={`Open Connected accounts to fix ${a.name}`}>Fix</Button>
+                <Button size="sm" variant="secondary" href="/marketing/integrations" aria-label={t('Fix {name}', { name: a.name })} tip={t('Open Connected accounts to fix {name}', { name: a.name })}>Fix</Button>
               </HStack>
             )} />
         ))}
@@ -388,19 +400,20 @@ function AdminOverview() {
   const approvals = useApprovalSearch({ state: ['PENDING'], sort: 'due_at', direction: 'asc', ...FIRST });
   const pubs = usePublicationSearch({ state: ['SCHEDULED'], sort: 'publish_at', direction: 'asc', ...FIRST });
   /** A count once the list has loaded; a dash until then (never a made-up zero). */
-  const count = <T,>(rows: T[] | undefined, p: (x: T) => boolean = () => true) => (rows ? rows.filter(p).length : '—');
+  const count = <R,>(rows: R[] | undefined, p: (x: R) => boolean = () => true) => (rows ? rows.filter(p).length : '—');
+  const t = useT();
   return (
     <VStack gap={6}>
       <SectionTitle data-tour="org-overview" title="Organisation overview" description="People, work in progress and publishing across this organisation."
         actions={<Button variant="secondary" href="/marketing/team">Manage team</Button>} />
       <Tiles>
-        <StatCard label="Active members" value={count(members.data, (m) => m.status === 'ACTIVE')} note={members.data ? `${members.data.filter((m) => m.status === 'INVITED').length} invited` : undefined} />
+        <StatCard label="Active members" value={count(members.data, (m) => m.status === 'ACTIVE')} note={members.data ? t('{n} invited', { n: members.data.filter((m) => m.status === 'INVITED').length }) : undefined} />
         <StatCard label="Drafts" value={loaded(drafts.data?.total)} />
         <StatCard label="Waiting for review" value={loaded(approvals.data?.total)} />
         <StatCard label="Scheduled posts" value={loaded(pubs.data?.total)} />
       </Tiles>
       {members.data && members.data.some((m) => !m.mfa && m.status === 'ACTIVE') && (
-        <Text type="supporting" color="secondary">Some active members have not set up two-step sign-in.</Text>
+        <Text type="supporting" color="secondary">{t('Some active members have not set up two-step sign-in.')}</Text>
       )}
     </VStack>
   );
@@ -422,18 +435,19 @@ function RecentActivity() {
   const active = choice.from ? 1 : 0;
   const filtered = !!settled.trim() || active > 0;
   const clearFilters = () => { setSearch(''); choose({ from: undefined, to: undefined }); };
+  const t = useT();
   return (
     <VStack gap={6}>
       <SectionTitle data-tour="recent-activity" title="Recent activity" description="What changed in this organisation." />
       <Card padding={6}>
         <VStack gap={4}>
           <ListFilters data-tour="activity-filters" active={active} onClear={filtered ? clearFilters : undefined}
-            search={<TextInput label="Search activity" type="search" placeholder="Person, action or item" value={search} onChange={setSearch} hasClear
+            search={<TextInput label={t('Search activity')} type="search" placeholder={t('Person, action or item')} value={search} onChange={setSearch} hasClear
               startIcon={<Icon name="search" />} />}>
-            <DateRangeInput label="When" width="100%" placeholder="Any date" presets={DATE_PRESETS}
+            <DateRangeInput label={t('When')} width="100%" placeholder={t('Any date')} presets={DATE_PRESETS}
               value={rangeOf(choice.from, choice.to)} onChange={(r) => choose({ from: r?.start, to: r?.end })} />
-            <Selector label="Order" width="100%" value={choice.order}
-              options={[{ value: 'newest', label: 'Newest first' }, { value: 'oldest', label: 'Oldest first' }]}
+            <Selector label={t('Order')} width="100%" value={choice.order}
+              options={[{ value: 'newest', label: t('Newest first') }, { value: 'oldest', label: t('Oldest first') }]}
               onChange={(v) => choose({ order: v === 'oldest' ? 'oldest' : 'newest' })} />
           </ListFilters>
           <QueryState query={activity} what="recent activity">
@@ -461,8 +475,9 @@ function RecentActivity() {
 }
 
 function ActivityList({ items }: { items: ActivityItem[] }) {
+  const t = useT();
   return (
-    <List hasDividers aria-label="Recent activity">
+    <List hasDividers aria-label={t('Recent activity')}>
       {items.map((a) => (
         <ListItem key={a.id}
           label={<>{a.actor} {a.action} {a.href ? <Link href={a.href}>{a.target}</Link> : a.target}</>}
