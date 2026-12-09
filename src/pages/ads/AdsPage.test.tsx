@@ -141,6 +141,20 @@ describe('Ads page in a real build', () => {
     expect(within(settings).getByDisplayValue('1500.00')).toBeTruthy();
   });
 
+  it('saves the study ad settings with an empty IRB number, sent as null (NRC-65)', async () => {
+    account = { status: 200, body: fx.ad_account_bound_test_only.body };
+    server.use(mock.put(`${BASE}/studies/:id/ad-settings`, async ({ request }) => {
+      sent.push({ method: 'PUT', path: new URL(request.url).pathname, body: await request.json(), key: null });
+      return HttpResponse.json({ ...runs.study_ad_settings.body, irb_number: null, version: 3 });
+    }));
+    show();
+    const settings = screen.getByLabelText('Study ad settings');
+    const irb = await within(settings).findByDisplayValue('IRB-2026-0417');
+    fireEvent.change(irb, { target: { value: '' } });
+    fireEvent.click(within(settings).getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(sent.find((s) => s.method === 'PUT')?.body).toMatchObject({ irb_number: null, monthly_spend_cap: 150000 }));
+  });
+
   it('Connect starts the ads login with the set page as return path and sends the browser to Meta', async () => {
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Connect ad account' }));

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { ApiError } from './errors';
 import { http, requestWithMeta } from './http';
 import * as S from './schemas.gen';
@@ -20,8 +21,14 @@ export type AdRunState = S.AdRunState;
 export type AdRunCreate = S.AdRunCreate;
 export type AdRunEvent = S.AdRunEventList['items'][number];
 export type AdControls = S.AdControlsRead;
-export type StudyAdSettings = S.StudyAdSettingsRead;
-export type StudyAdSettingsWrite = S.StudyAdSettingsWrite;
+/**
+ * NRC-65 (Dinesh's API branch feature/NRC-65-irb-optional, not merged yet): the IRB number is
+ * optional, so a study may have null. Read leniently now; the write sends null when it is blank.
+ * An API before that change refuses a blank IRB number, and the page shows its message.
+ */
+const StudyAdSettingsRead = S.StudyAdSettingsRead.extend({ irb_number: z.string().nullable() });
+export type StudyAdSettings = z.infer<typeof StudyAdSettingsRead>;
+export type StudyAdSettingsWrite = Omit<S.StudyAdSettingsWrite, 'irb_number'> & { irb_number: string | null };
 export type AdSpendSummary = S.AdSpendSummaryRead;
 export type AdCampaignPage = S.AdCampaignPage;
 export type AdCampaign = S.AdCampaignPage['items'][number];
@@ -96,10 +103,10 @@ export const adControlsApi = {
 export const studyAdSettingsApi = {
   /** 404 when none are set yet: an ad cannot run until an administrator sets them. */
   get: async (studyId: string, signal?: AbortSignal): Promise<StudyAdSettings> =>
-    (await requestWithMeta('GET', `/studies/${idOf(studyId)}/ad-settings`, S.StudyAdSettingsRead, { signal })).data,
+    (await requestWithMeta('GET', `/studies/${idOf(studyId)}/ad-settings`, StudyAdSettingsRead, { signal })).data,
   /** The first write has no version; later ones send the version the form was opened with. */
   put: async (studyId: string, body: StudyAdSettingsWrite, version: number | null): Promise<StudyAdSettings> =>
-    requestWithMeta('PUT', `/studies/${idOf(studyId)}/ad-settings`, S.StudyAdSettingsRead, { body, ...(version == null ? {} : { etag: ifMatch(version) }) })
+    requestWithMeta('PUT', `/studies/${idOf(studyId)}/ad-settings`, StudyAdSettingsRead, { body, ...(version == null ? {} : { etag: ifMatch(version) }) })
       .then((r) => r.data),
 };
 
