@@ -12,6 +12,7 @@ import { Alert, SkeletonRows } from '@/components/ui/Misc';
 import { Selector } from '@/components/ui/Selector';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
+import { useInDevelopment } from '@/pages/shared/ui';
 import { fmtCents, toCents } from './adRunRules';
 import { AdProblem } from './parts';
 import { useAdsMutation, useStudyAdSettings } from './useAdRuns';
@@ -19,9 +20,15 @@ import { useAdsMutation, useStudyAdSettings } from './useAdRuns';
 /** The IRB number is optional (NRC-65); when given, it is what the API accepts. */
 const IRB = /^[A-Za-z0-9][A-Za-z0-9 ./_-]{1,63}$/;
 const irbOk = (v: string): boolean => !v.trim() || IRB.test(v.trim());
+/** The apply page is optional (NRC-63); when given it must be an https link. The API also checks its host. */
+const applyOk = (v: string): boolean => {
+  if (!v.trim()) return true;
+  try { return new URL(v.trim()).protocol === 'https:'; } catch { return false; }
+};
 
 /**
- * A study's monthly ad spend cap and optional IRB number (NRC-52, NRC-65), set by an administrator.
+ * A study's monthly ad spend cap, optional IRB number and optional apply page (NRC-52, NRC-65, NRC-63 on
+ * API PR #86), set by an administrator.
  * No ad of the study can run until the cap is set; the IRB number never blocks an ad. The cap counts
  * the committed budgets of the study's runs, not Meta's spend.
  */
@@ -54,14 +61,21 @@ function SettingsForm({ studyId, current }: { studyId: string; current: StudyAdS
   const { toast } = useToast();
   const [irb, setIrb] = useState(current?.irb_number ?? '');
   const [cap, setCap] = useState(current ? (current.monthly_spend_cap / 100).toFixed(2) : '');
+  const [apply, setApply] = useState(current?.apply_url ?? '');
   const [error, setError] = useState<unknown>(null);
   const save = useAdsMutation(studyAdSettingsApi.put);
+  // NRC-63 (API PR #86): hidden in real builds until Vishnu's link checks pass on the matched build.
+  const applyField = !useInDevelopment('applyLink');
   const cents = toCents(cap);
   const capOk = cents != null && cents >= 100 && cents <= 100_000_000;
-  const changed = (irb.trim() || null) !== (current?.irb_number ?? null) || cents !== current?.monthly_spend_cap;
+  const changed = (irb.trim() || null) !== (current?.irb_number ?? null) || cents !== current?.monthly_spend_cap
+    || (apply.trim() || null) !== (current?.apply_url ?? null);
   const submit = () => {
     setError(null);
-    save.mutate([studyId, { irb_number: irb.trim() || null, monthly_spend_cap: cents!, currency: current?.currency ?? 'USD' }, current?.version ?? null], {
+    // apply_url only when there is one to set or clear: an API before PR #86 refuses unknown fields.
+    const link = apply.trim() || null;
+    const withLink = link != null || current?.apply_url != null ? { apply_url: link } : {};
+    save.mutate([studyId, { irb_number: irb.trim() || null, monthly_spend_cap: cents!, currency: current?.currency ?? 'USD', ...withLink }, current?.version ?? null], {
       onSuccess: () => toast('Study ad settings saved', 'done', 'New ads of this study are checked against them.'),
       onError: setError,
     });
@@ -77,9 +91,12 @@ function SettingsForm({ studyId, current }: { studyId: string; current: StudyAdS
           help="Counts the budgets of every ad of the study that can still spend, per calendar month (UTC)."
           error={cap.trim() && !capOk ? 'Enter 1.00 to 1,000,000.00.' : undefined} />
       </Grid>
+      {applyField && <Input label="Apply page (optional)" type="url" value={apply} onChange={(e) => setApply(e.target.value)} placeholder="https://apply.example.org/studies/…"
+        help="The study's page on NRC's Apply to Study site. Ads send people there with a campaign code. Without it, ads promote the post without a link."
+        error={!applyOk(apply) ? 'Enter an https link.' : undefined} />}
       {!!error && <AdProblem error={error} />}
       <HStack gap={3} vAlign="center" wrap="wrap">
-        <Button variant="secondary" loading={save.isPending} disabled={!irbOk(irb) || !capOk || !changed} onClick={submit}>Save settings</Button>
+        <Button variant="secondary" loading={save.isPending} disabled={!irbOk(irb) || !capOk || !applyOk(apply) || !changed} onClick={submit}>Save settings</Button>
         {current && (
           <Text type="supporting" color="secondary">
             Now {current.irb_number ?? 'no IRB number'}, {fmtCents(current.monthly_spend_cap, current.currency)} a month · changed {fmtDateTime(current.updated_at)} by {current.updated_by}

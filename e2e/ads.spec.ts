@@ -224,3 +224,39 @@ test('the ad account card warns about Meta payments and links to Meta billing (A
   await card.getByRole('button', { name: 'Payments fine' }).click();
   await expect(card.getByText('Close to the account spending limit', { exact: true })).toHaveCount(0);
 });
+
+test('an apply page on the study turns its ads into link ads with a campaign code and results (API PR #86)', async ({ page }) => {
+  // NRC-63: Vishnu's three checks in simulation: a rejected host, a link ad, and an ad without a link.
+  await signInAt(page, '/marketing/ads', 'admin');
+  const settings = page.getByLabel('Study ad settings');
+  const apply = settings.getByRole('textbox', { name: /Apply page/ });
+  await apply.fill('https://not-allowed.example.com/study');
+  await settings.getByRole('button', { name: 'Save settings' }).click();
+  await expect(settings.getByText('This apply link is not on an allowed site')).toBeVisible();
+  await apply.fill('https://apply.example.org/studies/sim-study-a');
+  await settings.getByRole('button', { name: 'Save settings' }).click();
+  await expect(seen(page, 'Study ad settings saved').first()).toBeVisible();
+
+  await visit(page, '/marketing/ads/new');
+  await page.getByRole('row').filter({ hasText: 'Can run as an ad' }).first().getByRole('button', { name: 'Choose' }).click();
+  await page.getByRole('textbox', { name: /Study site/ }).fill('sim-doral');
+  await page.getByRole('textbox', { name: /Budget a day/ }).fill('25');
+  await page.getByRole('button', { name: 'Create paused ad' }).click();
+  await expect(page).toHaveURL(/\/marketing\/ads\/runs\/sim-adrun-/);
+  const details = page.getByLabel('Ad run details');
+  await expect(details.getByRole('link', { name: 'https://apply.example.org/studies/sim-study-a' })).toBeVisible();
+  await expect(details.getByText(/^nrc-/)).toBeVisible();
+  await expect(page.getByLabel('Results').getByText(/No figures yet/)).toBeVisible();
+
+  // An ad from before the apply page has no link; once it runs, its figures show.
+  await visit(page, '/marketing/ads/runs/sim-adrun-0008');
+  await expect(page.getByLabel('Ad run details').getByText('No link: the ad promotes the post for engagement')).toBeVisible();
+  await page.getByRole('button', { name: 'Activate' }).click();
+  await expect(seen(page, 'Running').first()).toBeVisible();
+  const figures = page.getByLabel('Ad results');
+  await expect(figures.getByText('$10.35')).toBeVisible();
+  await expect(figures.getByText(/31 · 1\.4% of impressions/)).toBeVisible();
+  await expect(figures.getByText(/Not known yet/)).toBeVisible();
+  await settle(page);
+  await shoot(page, '6-ad-results');
+});
