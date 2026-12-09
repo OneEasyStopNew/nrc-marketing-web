@@ -163,6 +163,35 @@ describe('PostReview', () => {
     expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything());
   });
 
+  it('says the ad choice was not kept when the reply keeps only some IRB details, instead of a plain success', async () => {
+    // Sent: reference and note. The reply keeps the reference and drops the note.
+    decision = { status: 201, body: { ...samples.approved.body, post_for_ad: true, irb: { reference: 'IRB-0042', board_name: null, approval_date: null, note: null } } };
+    show();
+    await screen.findByText(/Preview:/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'IRB reference' }), { target: { value: 'IRB-0042' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'IRB note' }), { target: { value: 'Approved for Facebook ads.' } });
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    expect(await screen.findByText('Approved, but the ad choice was not kept')).toBeTruthy();
+    expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything());
+  });
+
+  it('shows the plain success when every IRB detail comes back as sent', async () => {
+    decision = { status: 201, body: { ...samples.approved.body, post_for_ad: true, irb: { reference: 'IRB-0042', board_name: null, approval_date: null, note: 'Approved for Facebook ads.' } } };
+    show();
+    await screen.findByText(/Preview:/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'IRB reference' }), { target: { value: ' IRB-0042 ' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'IRB note' }), { target: { value: 'Approved for Facebook ads.' } });
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything()));
+    expect(screen.queryByText('Approved, but the ad choice was not kept')).toBeNull();
+  });
+
   it('with Yes, sends post_for_ad and the IRB details filled in (API #81)', async () => {
     show();
     await screen.findByText(/Preview:/);
