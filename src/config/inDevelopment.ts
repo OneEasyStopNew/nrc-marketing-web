@@ -12,6 +12,10 @@ export const IN_DEVELOPMENT = {
   /**
    * The approvals queue (NRC-23): live on POST /approvals/search (NRC-12, in API main). A row
    * opens the post's review page, where the decision is recorded (POST /approvals).
+   * Safe before API #70 (gap acknowledgements) ships: the page asks for gap notes only when the
+   * manifest lists gap_acknowledgements_required, which only #70 sends. Without #70 a coverage gap
+   * is a VALIDATION_INCOMPLETE blocker, so Approve stays off and the API refuses the approval
+   * (tests in pages/approvals/PostReview.test.tsx, "on an API without PR 70").
    */
   approvals: false,
   /**

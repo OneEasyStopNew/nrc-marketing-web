@@ -152,6 +152,66 @@ describe('PostReview', () => {
     ]);
   });
 
+  /*
+   * An API without PR 70 (API main today). It has no gap acknowledgements: a coverage gap is a
+   * VALIDATION_INCOMPLETE blocker, a failed check VALIDATION_FAILED and a mandatory rule that
+   * could not be assessed RULE_UNABLE_TO_ASSESS (approval_gate.py), each with Approve off and the
+   * approval refused. The messages are the API's own.
+   */
+  const OLDER_API = {
+    gap: { code: 'VALIDATION_INCOMPLETE', message: 'The validation is missing evidence that no rule result covers (for example no policy context, or a simulated model check). It cannot be adjudicated: validate again once the evidence can be gathered.' },
+    failed: { code: 'VALIDATION_FAILED', message: 'The validation failed. Fix the content and validate again.' },
+    unsupported: { code: 'RULE_UNABLE_TO_ASSESS', message: 'A mandatory rule could not be assessed. It cannot be adjudicated: the evidence must exist first.' },
+  };
+  /** The unclear-image post as an API without PR 70 answers it: blockers, and no gap list at all. */
+  const olderApiManifest = (...blockers: { code: string; message: string }[]) => {
+    const { gap_acknowledgements_required: gaps, ...older } = samples.manifest_needs_gap_acknowledgement.body;
+    const run = gaps[0].validation_run_id;
+    return { ...older, approvable: false, blockers: blockers.map((b) => ({ ...b, input_kind: 'image', validation_run_id: run, rule_id: null })) };
+  };
+
+  it('on an API without PR 70, a coverage gap is a blocker: no gap notes are asked, Approve stays off and the reason shows', async () => {
+    manifest = olderApiManifest(OLDER_API.gap);
+    show();
+    await screen.findByText(/Preview:/);
+    expect(screen.queryByRole('region', { name: 'Parts of the image to look at' })).toBeNull();
+    await waitFor(() => expect(isOff(approve())).toBe(true));
+    expect(screen.getByText(/Approve is not available/).textContent).toContain(OLDER_API.gap.message);
+    expect(posts).toHaveLength(0);
+  });
+
+  it('on an API without PR 70, failed and unsupported checks are shown to the reviewer and keep Approve off', async () => {
+    manifest = olderApiManifest(OLDER_API.failed, OLDER_API.unsupported);
+    show();
+    await screen.findByText(/Preview:/);
+    await waitFor(() => expect(isOff(approve())).toBe(true));
+    // Next to Approve: the first reason. The blockers card lists every one of them.
+    expect(screen.getByText(/Approve is not available/).textContent).toContain(OLDER_API.failed.message);
+    await waitFor(() => expect(document.querySelector('[data-toast-id]')?.textContent).toContain('This post cannot be approved yet'));
+    const toastEl = document.querySelector<HTMLElement>('[data-toast-id]')!;
+    fireEvent.click(within(toastEl).getByText('Read more'));
+    const card = await waitFor(() => {
+      const text = document.querySelector('[data-toast-id]')?.textContent ?? '';
+      expect(text).toContain(OLDER_API.unsupported.message);
+      return text;
+    });
+    expect(card).toContain(OLDER_API.failed.message);
+    expect(card).toContain(OLDER_API.unsupported.message);
+  });
+
+  it('on an API without PR 70, a refused approval says nothing was recorded and never shows Approved', async () => {
+    // The page had a manifest without blockers, but the API finds the gap when the decision arrives.
+    decision = { status: 409, body: { ...samples.not_allowed.body, details: { ...samples.not_allowed.body.details, missing_adjudications: [], blockers: olderApiManifest(OLDER_API.gap).blockers } } };
+    show();
+    await screen.findByText(/Preview:/);
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    expect(await screen.findByText('The decision was not recorded')).toBeTruthy();
+    expect(screen.getByText(/This creative version cannot be approved yet/)).toBeTruthy();
+    expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything());
+  });
+
   it('sends no gap_acknowledgements field when nothing needs looking at, so an API without PR 70 accepts it', async () => {
     show();
     await screen.findByText(/Preview:/);
