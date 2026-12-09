@@ -13,6 +13,7 @@ import { APPROVAL_SORTS, DRAFT_SORTS, PUBLICATION_SORTS, type ActivityQuery, typ
 import { listQueryProblem, searchList, within } from './listSearch';
 import { searchDraftRows } from './draftSearch';
 import { ADS_ROUTES } from './ads';
+import { actsAlone, onePerson } from './onePerson';
 import { CLIENT_CREATIVE_ROUTES } from './clientCreatives';
 import { META_ROUTES, channelAccountsOf } from './metaAccounts';
 import { META_ADS_ROUTES } from './metaAdAccounts';
@@ -54,6 +55,7 @@ type Handler = (req: MockRequest) => Response | Promise<Response>;
 const hasActivePolicy = (data: MockData, tenantId: string | null | undefined): boolean =>
   !!tenantId && !(data.NO_ACTIVE_POLICY_TENANTS ?? []).includes(tenantId);
 
+
 const ROUTES: Record<string, Handler> = {
   /* Meta ads (NRC-52/54): see mocks/ads.ts. */
   ...ADS_ROUTES,
@@ -75,7 +77,7 @@ const ROUTES: Record<string, Handler> = {
       username: user.id,
       memberships: Object.values(data.TENANTS)
         .filter((t) => user.grants[t.tenant_id])
-        .map((t) => ({ tenant_id: t.tenant_id, tenant_name: t.name, ...user.grants[t.tenant_id] })),
+        .map((t) => ({ tenant_id: t.tenant_id, tenant_name: t.name, roles: user.grants[t.tenant_id].roles, capabilities: user.grants[t.tenant_id].capabilities, ...onePerson(user.grants[t.tenant_id]) })),
     };
     return json(200, me);
   },
@@ -85,7 +87,7 @@ const ROUTES: Record<string, Handler> = {
     const grant = tenantId ? user.grants[tenantId] : undefined;
     if (!tenant || !grant) return problem(403, 'FORBIDDEN', 'This account cannot work in that organisation.');
     const ctx: ContextWire = {
-      tenant_id: tenant.tenant_id, tenant_name: tenant.name, roles: grant.roles, capabilities: grant.capabilities,
+      tenant_id: tenant.tenant_id, tenant_name: tenant.name, roles: grant.roles, capabilities: grant.capabilities, ...onePerson(grant),
       studies: (data.STUDIES[tenant.tenant_id] ?? []).map(studyWire),
       languages: data.LANGUAGES,
       post_formats: data.POST_FORMATS.map((f) => ({
@@ -1100,7 +1102,8 @@ const ROUTES: Record<string, Handler> = {
         : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This key was used for a different request.');
     }
     if (!['APPROVE', 'REJECT', 'REQUEST_CHANGES'].includes(b.decision ?? '')) return fieldsProblem([{ loc: ['body', 'decision'], msg: 'Choose a decision.', type: 'missing' }]);
-    if (reviewAuthors(c).includes(req.user.user_id)) return problem(403, 'SELF_APPROVAL_NOT_ALLOWED', 'You wrote or generated part of this content, so you cannot approve it.');
+    const selfApproved = reviewAuthors(c).includes(req.user.user_id);
+    if (selfApproved && !actsAlone(req)) return problem(403, 'SELF_APPROVAL_NOT_ALLOWED', 'You wrote or generated part of this content, so you cannot approve it.');
     const m = reviewManifest(req, c, b.channel_account_id ?? null);
     if (m instanceof Response) return m;
     if (b.creative_version !== c.version || b.manifest_sha256 !== m.manifest_sha256) {
@@ -1143,7 +1146,11 @@ const ROUTES: Record<string, Handler> = {
         const need = m.gap_acknowledgements_required.find((a) => a.validation_run_id === g.validation_run_id && a.gap_id === g.gap_id)!;
         return { validation_run_id: g.validation_run_id, input_kind: need.input_kind, gap_id: g.gap_id, code: need.code, reason: need.reason, note: g.note.trim(), acknowledged_by: req.user.user_id, acknowledged_at: new Date(now).toISOString() };
       }),
-      permission_policy: { policy: 'approval-permissions-v1', capability: 'approval:decide', approver_roles: ['reviewer'], separation_required: true, validity_days: sim.validity_hours / 24 },
+      // One-person mode drops the separation and says so on the record (API PR #89).
+      permission_policy: {
+        policy: 'approval-permissions-v1', capability: 'approval:decide', approver_roles: ['reviewer'], separation_required: !actsAlone(req), validity_days: sim.validity_hours / 24,
+        ...(actsAlone(req) ? { one_person_mode: true, self_approved: selfApproved } : {}),
+      },
       expires_at: new Date(now + sim.validity_hours * 3600_000).toISOString(), created_at: new Date(now).toISOString(),
       fresh: null, stale_reasons: [], invalidations: [],
     };

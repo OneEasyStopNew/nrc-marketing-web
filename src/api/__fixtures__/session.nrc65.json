@@ -1,0 +1,208 @@
+{
+  "_note": "From the API PR #89 (NRC-65, one-person mode), contracts/examples/d1.json: GET /me and GET /context.",
+  "me": {
+    "request": "GET /v1/marketing/me",
+    "status": 200,
+    "schema": "MeRead",
+    "body": {
+      "sub": "3c8f1a2b-4d5e-4f60-8a7b-9c0d1e2f3a05",
+      "username": "creator.demo",
+      "memberships": [
+        {
+          "tenant_id": "7b0e6a52-3c1d-4c8e-9a51-2f4d8e6b1a01",
+          "tenant_name": "NRC Demo (synthetic)",
+          "roles": [
+            "creator"
+          ],
+          "capabilities": [
+            "creative:read",
+            "creative:write",
+            "generation:run",
+            "validation:run"
+          ],
+          "one_person_mode": false,
+          "acts_alone": false
+        },
+        {
+          "tenant_id": "2a6c9e14-8b3d-4f57-a0c2-5d7e9f1b3c08",
+          "tenant_name": "NRC One-Person (synthetic)",
+          "roles": [
+            "admin",
+            "creator",
+            "policy_admin",
+            "policy_approver",
+            "publisher",
+            "reviewer"
+          ],
+          "capabilities": [
+            "analytics:read",
+            "approval:decide",
+            "creative:read",
+            "creative:write",
+            "generation:run",
+            "media:archive",
+            "membership:manage",
+            "policy:activate",
+            "policy:approve",
+            "policy:manage",
+            "publication:manage",
+            "spend:read",
+            "validation:run"
+          ],
+          "one_person_mode": true,
+          "acts_alone": true
+        }
+      ]
+    }
+  },
+  "context": {
+    "request": "GET /v1/marketing/context  (X-Tenant-Id: 7b0e6a52-...)",
+    "status": 200,
+    "schema": "ContextRead",
+    "body": {
+      "tenant_id": "7b0e6a52-3c1d-4c8e-9a51-2f4d8e6b1a01",
+      "tenant_name": "NRC Demo (synthetic)",
+      "roles": [
+        "creator"
+      ],
+      "capabilities": [
+        "creative:read",
+        "creative:write",
+        "generation:run",
+        "validation:run"
+      ],
+      "one_person_mode": false,
+      "acts_alone": false,
+      "studies": [
+        {
+          "study_id": "c3a1f9d2-5b7e-4f10-8d2a-6e9b4c7a2b02",
+          "study_title": "[SYNTHETIC] Demo study",
+          "study_title_source": "source",
+          "study_external_ref": null,
+          "snapshot_id": "e5d2a8c4-1f3b-4a6d-9c7e-8b2f5d1a3c03",
+          "version": 1,
+          "recruitment_status": "recruiting",
+          "recruitment_starts_at": "2026-11-04T00:00:00Z",
+          "recruitment_ends_at": null,
+          "language": "en",
+          "facts": {
+            "condition": "high blood pressure",
+            "eligibility_summary": "Adults aged 18 to 75 who have been told they have high blood pressure.",
+            "min_age": 18,
+            "max_age": 75,
+            "sites": [
+              "Synthetic Demo Site"
+            ],
+            "approved_claims": [
+              "The study is testing an investigational treatment for blood pressure."
+            ],
+            "required_disclosures": [
+              "This is a research study. Taking part is voluntary."
+            ],
+            "approved_claim_records": [
+              {
+                "key": "claim-1",
+                "text": "The study is testing an investigational treatment for blood pressure.",
+                "language": "en",
+                "version": 1,
+                "text_sha256": "9d11219d3db0a3abd2d02491808e1f5dd95fdfb3ad6f32f427b7dd9fd096c468",
+                "approved_by": "synthetic-fixture",
+                "approved_at": "2026-11-01T00:00:00Z"
+              }
+            ],
+            "required_disclosure_records": [
+              {
+                "key": "disclosure-1",
+                "text": "This is a research study. Taking part is voluntary.",
+                "language": "en",
+                "version": 1,
+                "text_sha256": "151b5365280672fd1c77cd20844959a39fcd3b7bb4b56c88e5677d4ede4c9395",
+                "approved_by": "synthetic-fixture",
+                "approved_at": "2026-11-01T00:00:00Z"
+              }
+            ],
+            "compensation_statement": null,
+            "contact_url": "https://example.org/synthetic-demo-study"
+          },
+          "source_ref": "synthetic:demo-seed-v1",
+          "approved_by": "synthetic-fixture",
+          "approved_at": "2026-11-04T09:00:00Z",
+          "is_synthetic": true
+        }
+      ],
+      "languages": [
+        "en"
+      ],
+      "post_formats": [
+        {
+          "channel": "facebook",
+          "post_format": "feed_image",
+          "aspect_ratio": "1:1",
+          "width_px": 1080,
+          "height_px": 1080,
+          "link_fields": [
+            "headline",
+            "call_to_action",
+            "destination_url"
+          ],
+          "refused_fields": [],
+          "mime_type": "image/png"
+        },
+        {
+          "channel": "facebook",
+          "post_format": "story_image",
+          "aspect_ratio": "9:16",
+          "width_px": 1080,
+          "height_px": 1920,
+          "link_fields": [
+            "call_to_action",
+            "destination_url"
+          ],
+          "refused_fields": [],
+          "mime_type": "image/png"
+        },
+        {
+          "channel": "instagram",
+          "post_format": "feed_image",
+          "aspect_ratio": "1:1",
+          "width_px": 1080,
+          "height_px": 1080,
+          "link_fields": [],
+          "refused_fields": [
+            "headline",
+            "call_to_action",
+            "destination_url"
+          ],
+          "mime_type": "image/jpeg"
+        },
+        {
+          "channel": "instagram",
+          "post_format": "story_image",
+          "aspect_ratio": "9:16",
+          "width_px": 1080,
+          "height_px": 1920,
+          "link_fields": [],
+          "refused_fields": [
+            "headline",
+            "call_to_action",
+            "destination_url"
+          ],
+          "mime_type": "image/jpeg"
+        }
+      ],
+      "call_to_actions": [
+        "learn_more",
+        "sign_up",
+        "apply_now",
+        "contact_us"
+      ],
+      "active_policy": {
+        "policy_bundle_id": "a1d4c7e2-8b3f-4e6a-9c5d-2f7b1e8a4c06",
+        "version": 1,
+        "name": "[SYNTHETIC] Demo recruitment advertising rules",
+        "is_synthetic": true,
+        "rule_count": 9
+      }
+    }
+  }
+}
