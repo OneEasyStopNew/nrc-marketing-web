@@ -25,12 +25,18 @@ vi.mock('@/auth/AuthProvider', () => ({
   useAuth: () => ({ can: () => true }),
 }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast }) }));
+// "Post for ad?" waits for API #81 in real builds (config/inDevelopment.ts); these tests run with #81 unless one says otherwise.
+const flags = vi.hoisted(() => ({ postForAdInDev: false }));
+vi.mock('@/pages/shared/ui', async (orig) => ({
+  ...(await orig<typeof import('@/pages/shared/ui')>()),
+  useInDevelopment: (f: string) => (f === 'postForAd' ? flags.postForAdInDev : false),
+}));
 // The picture is drawn through the assets API; the page's own words are what is tested here.
 vi.mock('@/pages/create/parts', () => ({ PostPreview: ({ caption }: { caption: string }) => <p>{`Preview: ${caption}`}</p> }));
 
 const server = setupServer();
 beforeAll(() => { server.listen({ onUnhandledRequest: 'error' }); configureHttp({ baseUrl: BASE, fetch: (...a) => fetch(...a), tokens: null, tenantId: null }); });
-afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); });
+afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); flags.postForAdInDev = false; });
 afterAll(() => server.close());
 
 type Body = Record<string, unknown>;
@@ -126,6 +132,35 @@ describe('PostReview', () => {
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].body).not.toHaveProperty('post_for_ad');
     expect(posts[0].body).not.toHaveProperty('irb');
+  });
+
+  it('does not ask "Post for ad?" in a real build before API #81, and sends nothing for it', async () => {
+    flags.postForAdInDev = true;
+    show();
+    await screen.findByText(/Preview:/);
+    expect(screen.queryByRole('region', { name: 'Post for ad' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Yes' })).toBeNull();
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).not.toHaveProperty('post_for_ad');
+    expect(posts[0].body).not.toHaveProperty('irb');
+  });
+
+  it('says the ad choice was not kept when the reply leaves it out, instead of a plain success', async () => {
+    const { post_for_ad: _p, irb: _i, ...older } = samples.approved.body as Record<string, unknown>;
+    decision = { status: 201, body: older };
+    show();
+    await screen.findByText(/Preview:/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'IRB reference' }), { target: { value: 'IRB-0042' } });
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    expect(await screen.findByText('Approved, but the ad choice was not kept')).toBeTruthy();
+    expect(screen.getByText(/Do not run this post as an ad/)).toBeTruthy();
+    expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything());
   });
 
   it('with Yes, sends post_for_ad and the IRB details filled in (API #81)', async () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/errors';
 import * as S from '@/api/schemas.gen';
 import samples from '@/api/__fixtures__/approvals.nrc12.json';
-import { adBody, adjudicationBody, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, NO_AD, staleWord, todayUtc, type AdAnswer, type Answers } from './reviewRules';
+import { adBody, adNotSaved, adjudicationBody, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, NO_AD, staleWord, todayUtc, type AdAnswer, type Answers } from './reviewRules';
 
 const ready = S.ApprovalManifestRead.parse(samples.manifest_ready.body);
 const noAccount = S.ApprovalManifestRead.parse(samples.manifest_no_account.body);
@@ -240,6 +240,25 @@ describe('Post for ad and IRB (API #81)', () => {
       message: 'This approval is already recorded with other ad details, so nothing changed. The history has been loaded again: check what is on file. Reference req-2.',
       reload: true,
     });
+  });
+
+  it('explains an API from before #81 that refuses the ad fields: nothing was recorded', () => {
+    const e = new ApiError(422, { code: 'VALIDATION_FAILED', message: 'The request has invalid fields.', request_id: 'req-4', details: { fields: [{ loc: ['body', 'post_for_ad'], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' }] } });
+    expect(decisionProblem(e)).toEqual({
+      message: 'This version of the service does not take "Post for ad" yet, so nothing was recorded. Choose No for "Post for ad?" and approve again. Reference req-4.',
+      reload: false,
+    });
+  });
+
+  it('finds an approval whose ad answer the API did not keep', () => {
+    const sent = buildDecision(ready, 'APPROVE', '', {}, {}, yes({ reference: 'IRB-0042' }));
+    const kept = { post_for_ad: true, irb: { reference: 'IRB-0042', board_name: null, approval_date: null, note: null } };
+    expect(adNotSaved(sent, kept)).toBe(false);
+    // An older API answers without the fields; approvals.ts reads that as false and null.
+    expect(adNotSaved(sent, { post_for_ad: false, irb: null })).toBe(true);
+    expect(adNotSaved(sent, { post_for_ad: true, irb: null })).toBe(true);
+    expect(adNotSaved(buildDecision(ready, 'APPROVE', '', {}, {}, yes()), { post_for_ad: true, irb: null })).toBe(false);
+    expect(adNotSaved(buildDecision(ready, 'APPROVE', '', {}, {}, NO_AD), { post_for_ad: false, irb: null })).toBe(false);
   });
 
   it('explains an IRB date the API found in the future', () => {

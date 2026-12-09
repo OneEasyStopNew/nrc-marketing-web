@@ -1108,7 +1108,13 @@ const ROUTES: Record<string, Handler> = {
         : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This key was used for a different request.');
     }
     if (!['APPROVE', 'REJECT', 'REQUEST_CHANGES'].includes(b.decision ?? '')) return fieldsProblem([{ loc: ['body', 'decision'], msg: 'Choose a decision.', type: 'missing' }]);
-    const ad = adDetailsOf(b);
+    const olderApi = simApprovalsApi();
+    if (olderApi === 'before-81') {
+      // The real API refuses body fields it does not know (RequestModel, extra="forbid").
+      const extra = (['post_for_ad', 'irb'] as const).filter((k) => k in b);
+      if (extra.length) return fieldsProblem(extra.map((k) => ({ loc: ['body', k], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' })));
+    }
+    const ad = olderApi === 'drops-ad' ? { post_for_ad: false, irb: null } : adDetailsOf(b);
     if (ad instanceof Response) return ad;
     if (reviewAuthors(c).includes(req.user.user_id)) return problem(403, 'SELF_APPROVAL_NOT_ALLOWED', 'You wrote or generated part of this content, so you cannot approve it.');
     const m = reviewManifest(req, c, b.channel_account_id ?? null);
@@ -1171,6 +1177,11 @@ const ROUTES: Record<string, Handler> = {
     list.push({ key, payload: JSON.stringify(b), approval });
     mockServer.decisions.set(`${req.tenantId}:${c.id}`, list);
     queueDecision(req, c, approval);
+    if (olderApi === 'drops-ad') {
+      // An API that takes the approval but answers without the #81 fields at all.
+      const { post_for_ad: _p, irb: _i, ...older } = reviewRead(req, c, approval) as unknown as Record<string, unknown>;
+      return json(201, older);
+    }
     return json(201, reviewRead(req, c, approval));
   },
 
@@ -1519,6 +1530,18 @@ function checkImageText(text: string | null | undefined): FieldError[] {
   if (codePoints(text) > 300) return [{ loc: ['body', 'image_text'], msg: 'Shorten the text on the image to 300 characters.', type: 'string_too_long' }];
   if (lines.length > 6 || lines.some((l) => !l.trim())) return [{ loc: ['body', 'image_text'], msg: 'Use up to 6 lines, with no empty lines.', type: 'value_error' }];
   return [];
+}
+
+/**
+ * Makes POST /approvals answer like an API without #81 while sessionStorage holds the mode (the
+ * e2e tests set it): 'before-81' refuses the ad fields with 422, as every API before #81 does;
+ * 'drops-ad' records the approval and leaves the ad answer out of the reply. Anything else: #81.
+ */
+export const SIM_APPROVALS_API = 'nrc.sim.approvalsApi';
+function simApprovalsApi(): 'before-81' | 'drops-ad' | null {
+  let mode: string | null = null;
+  try { mode = sessionStorage.getItem(SIM_APPROVALS_API); } catch { /* storage blocked */ }
+  return mode === 'before-81' || mode === 'drops-ad' ? mode : null;
 }
 
 const fieldsProblem = (fields: FieldError[]) => problem(422, 'VALIDATION_FAILED', 'Some fields need a fix.', false, { fields });

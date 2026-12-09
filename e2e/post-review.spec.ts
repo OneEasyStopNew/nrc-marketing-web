@@ -131,3 +131,38 @@ test('the reviewer approves a post for an ad with its IRB reference, and the que
   await page.getByRole('searchbox', { name: 'Search the queue' }).fill('Curious about research studies');
   await expect(page.getByRole('region', { name: 'Review queue' }).getByText('For ad').first()).toBeVisible();
 });
+
+/**
+ * An API from before #81 (Vishnu's review of web PR #23). Real builds do not ask "Post for ad?"
+ * until #81 ships (config/inDevelopment.ts, postForAd); these tests prove that a web build which
+ * does ask still never shows a silently lost ad choice as a success. The simulation answers like
+ * the older API while sessionStorage holds the mode (mocks/api.ts, SIM_APPROVALS_API).
+ */
+async function approveForAdAgainst(page: Page, mode: 'before-81' | 'drops-ad', caption: string) {
+  test.setTimeout(120_000);
+  await page.addInitScript((m) => { try { sessionStorage.setItem('nrc.sim.approvalsApi', m); } catch { /* no storage here */ } }, mode);
+  await unclearDraftUnderReview(page, caption);
+  await page.getByRole('region', { name: 'Parts of the image to look at' })
+    .getByRole('textbox', { name: /What you checked/ }).fill('The words read "Join our study" and match the approved caption.');
+  const ad = page.getByRole('region', { name: 'Post for ad' });
+  await ad.getByRole('radio', { name: 'Yes' }).click();
+  await ad.getByRole('textbox', { name: 'IRB reference' }).fill('SIM-IRB-0077');
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await page.getByRole('button', { name: 'Record decision' }).click();
+}
+
+test('an API from before #81 refuses Post for ad: the reviewer sees nothing was recorded, not an approval', async ({ page }) => {
+  await approveForAdAgainst(page, 'before-81', 'Thinking about joining a study? The study team can explain each step.');
+  await expect(page.getByText('The decision was not recorded')).toBeVisible();
+  await expect(page.getByText(/does not take "Post for ad" yet, so nothing was recorded/)).toBeVisible();
+  await expect(seen(page, 'Version 1 approved')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Decision history' }).getByText(/^Post for ad: yes/)).toHaveCount(0);
+});
+
+test('an API that drops the ad answer: the page says the ad choice was not kept instead of a plain success', async ({ page }) => {
+  await approveForAdAgainst(page, 'drops-ad', 'Wondering what a research study involves? Ask the study team about each visit.');
+  await expect(page.getByText('Approved, but the ad choice was not kept')).toBeVisible();
+  await expect(page.getByText(/Do not run this post as an ad/)).toBeVisible();
+  await expect(seen(page, 'Version 1 approved')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Decision history' }).getByText(/^Post for ad: yes/)).toHaveCount(0);
+});

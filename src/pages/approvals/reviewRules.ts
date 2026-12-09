@@ -87,6 +87,15 @@ export function adBody(ad: AdAnswer): Pick<ApprovalCreate, 'post_for_ad' | 'irb'
 }
 
 /**
+ * An approval sent with "Post for ad: yes" whose answer did not come back: the decision is on file
+ * but the ad choice or the IRB details are not. approvals.ts reads missing fields as false and null.
+ */
+export function adNotSaved(sent: Pick<ApprovalCreate, 'post_for_ad' | 'irb'>, kept: { post_for_ad: boolean; irb: unknown }): boolean {
+  if (sent.post_for_ad !== true) return false;
+  return kept.post_for_ad !== true || (sent.irb != null && kept.irb == null);
+}
+
+/**
  * Approve is allowed when nothing blocks the manifest, every required adjudication has a reason
  * and every gap a person must look at has a note. `me` is the signed-in person: the API refuses
  * anyone who wrote the post (SELF_APPROVAL_NOT_ALLOWED), so say it first.
@@ -160,6 +169,11 @@ export function decisionProblem(e: unknown): { message: string; reload: boolean 
     case 'VALIDATION_FAILED': {
       const fields = (e.details as { fields?: { type?: string }[] } | null | undefined)?.fields ?? [];
       if (fields.some((f) => f.type === 'irb_date_in_future')) return { message: `${IRB_DATE_WHY}${ref(e.requestId)}`, reload: false };
+      // An API from before #81 refuses the ad fields it does not know, and records nothing.
+      const unknownAd = (f: { type?: string; loc?: unknown[] }) => f.type === 'extra_forbidden' && ['post_for_ad', 'irb'].includes(String(f.loc?.[1]));
+      if ((fields as { type?: string; loc?: unknown[] }[]).some(unknownAd)) {
+        return { message: `This version of the service does not take "Post for ad" yet, so nothing was recorded. Choose No for "Post for ad?" and approve again.${ref(e.requestId)}`, reload: false };
+      }
       return { message: `${e.message}${ref(e.requestId)}`, reload: false };
     }
     case 'APPROVAL_NOT_ALLOWED': {

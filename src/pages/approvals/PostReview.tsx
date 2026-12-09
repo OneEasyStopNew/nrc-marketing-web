@@ -28,9 +28,9 @@ import { listHref } from '@/lib/urlState';
 import { fmtDateTime } from '@/lib/utils';
 import { PostPreview } from '@/pages/create/parts';
 import NoPermission from '@/pages/NoPermission';
-import { QueryState, ValidationBadge, accountWord } from '@/pages/shared/ui';
+import { QueryState, ValidationBadge, accountWord, useInDevelopment } from '@/pages/shared/ui';
 import { DecisionBar } from './DecisionBar';
-import { answerKey, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, IRB_LIMITS, MIN_GAP_NOTE_CHARS, NO_AD, staleWord, todayUtc, type AdAnswer, type Answers, type GapNotes } from './reviewRules';
+import { adNotSaved, answerKey, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, IRB_LIMITS, MIN_GAP_NOTE_CHARS, NO_AD, staleWord, todayUtc, type AdAnswer, type Answers, type GapNotes } from './reviewRules';
 
 /**
  * Review of one post, opened by its creative id (/marketing/approvals/post/:creativeId), from the
@@ -64,7 +64,12 @@ function Review(): ReactElement {
   const [answers, setAnswers] = useState<Answers>({});
   const [notes, setNotes] = useState<GapNotes>({});
   const [ad, setAd] = useState<AdAnswer>(NO_AD);
+  // "Post for ad?" waits for API #81 in real builds (config/inDevelopment.ts): nothing is asked or sent.
+  const adInDev = useInDevelopment('postForAd');
+  const adNow = adInDev ? NO_AD : ad;
   const [problem, setProblem] = useState<string | null>(null);
+  /** Approved, but the reply came back without the ad answer that was sent (an API without #81). */
+  const [adLost, setAdLost] = useState(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
 
   const accounts = useQuery({
@@ -100,7 +105,7 @@ function Review(): ReactElement {
     );
   }
 
-  const gate = approveGate(m, answers, me.user_id, notes, ad);
+  const gate = approveGate(m, answers, me.user_id, notes, adNow);
   const effective = history.data?.pages[0]?.effective;
   const decisions = history.data?.pages.flatMap((p) => p.items) ?? [];
   const status = effective ? effectiveView(effective) : undefined;
@@ -110,17 +115,20 @@ function Review(): ReactElement {
 
   const pick = (id: string | null) => {
     setProblem(null);
+    setAdLost(false);
     setParams(id ? { account: id } : {}, { replace: true });
   };
 
   /** Records the decision. The same Idempotency-Key is kept while the same decision is retried. */
   const record = async (d: S.ApprovalDecision, reason: string): Promise<void> => {
-    const body = buildDecision(m, d, reason, answers, notes, ad);
+    const body = buildDecision(m, d, reason, answers, notes, adNow);
     const payload = JSON.stringify(body);
     if (attempt.current?.payload !== payload) attempt.current = { payload, key: newApprovalKey() };
     setProblem(null);
+    setAdLost(false);
     try {
-      await decide.mutateAsync({ body, key: attempt.current.key });
+      const saved = await decide.mutateAsync({ body, key: attempt.current.key });
+      const lost = adNotSaved(body, saved);
       attempt.current = null;
       setAnswers({});
       setNotes({});
@@ -128,6 +136,8 @@ function Review(): ReactElement {
       await reload();
       // The queue, the drafts list and the activity read the same decision.
       for (const k of ['approvals', 'drafts', 'activity']) void client.invalidateQueries({ queryKey: ['ws', tenant, k] });
+      // Never a plain success when the ad answer was dropped: the warning below says what to do.
+      if (lost) { setAdLost(true); return; }
       toast(d === 'APPROVE' ? `Version ${m.creative_version} approved` : d === 'REJECT' ? 'Post rejected' : 'Changes requested', 'done',
         d === 'APPROVE' ? 'A publisher can now schedule it. Approval is not publication.' : 'The creator sees your reason on the draft.');
     } catch (err) {
@@ -221,11 +231,16 @@ function Review(): ReactElement {
 
       {m.adjudications_required.length > 0 && <Adjudications manifest={m} answers={answers} onChange={setAnswers} />}
       {m.gap_acknowledgements_required.length > 0 && <GapAcknowledgements manifest={m} notes={notes} onChange={setNotes} />}
-      <AdDetails ad={ad} onChange={setAd} />
+      {!adInDev && <AdDetails ad={ad} onChange={setAd} />}
 
       <Card aria-label="Your decision">
         {problem && (
           <Alert tone="blocked" title="The decision was not recorded">{problem}</Alert>
+        )}
+        {adLost && (
+          <Alert tone="blocked" title="Approved, but the ad choice was not kept">
+            {`The approval of version ${m.creative_version} is on file, but the service did not keep "Post for ad" or the IRB details. Do not run this post as an ad. Ask an admin to check that the service is up to date.`}
+          </Alert>
         )}
         <DecisionBar version={m.creative_version} canApprove={gate.canApprove} approveBlockedWhy={gate.why}
           blocked={false} busy={decide.isPending} onSubmit={record} />
