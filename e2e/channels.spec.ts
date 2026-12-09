@@ -2,10 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { lightTheme, seen, signInAt } from './helpers';
 
 /**
- * Social sets, eight networks, multichannel scheduling and the calendar
- * (NRC-39), in simulation against the proposed contracts (api/workspace.ts).
- * Unsupported formats cannot be sent, limits never remove anything, and an
- * account with no publishing API is handed off, never shown as published.
+ * The publishing planner (NRC-39, NRC-24) in simulation. Schedule a post picks an approved post and
+ * opens its Publish page; the approval decides the accounts. The calendar moves and fills in times.
  */
 
 let pageErrors: string[] = [];
@@ -16,62 +14,28 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 
-const choose = async (page: Page, box: RegExp, option: RegExp) => {
-  await page.getByRole('dialog').getByRole('combobox', { name: box }).click();
-  await page.getByRole('option', { name: option }).click();
+const pickApproved = async (page: Page, id: string) => {
+  const box = page.getByRole('dialog', { name: 'Schedule a post' }).getByRole('combobox', { name: /Approved post/ });
+  await box.click();
+  await box.fill(id);
+  await page.getByRole('option', { name: new RegExp(id) }).first().click();
 };
 
-test('each account shows what it receives, and one that cannot take the post says why', async ({ page }) => {
+test('Schedule a post only picks an approved post, then opens its Publish page with the accounts the reviewer approved', async ({ page }) => {
   await signInAt(page, '/marketing/publications/planner', 'publisher');
   await page.getByRole('button', { name: 'Schedule a post' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a post' });
-  await choose(page, /Approved version/, /sim-cr-0001 · version 3/);
-  await choose(page, /Social set/, /Spanish/);
-  for (const n of [/^nrc_estudios_sim$/, /^NRC Estudios \(simulation\)$/, /Snapchat/]) await dialog.getByRole('checkbox', { name: n }).check();
-
-  const tiktok = dialog.getByLabel('What nrc_estudios_sim receives');
-  const pin = dialog.getByLabel('What NRC Estudios (simulation) receives');
-  const snap = dialog.getByLabel('What nrc_estudios_sim (Snapchat) receives');
-  // TikTok takes video only; this post is an image.
-  await expect(tiktok.getByText('this post is an image', { exact: false })).toBeVisible();
-  // The approved caption is longer than this Snapchat account takes.
-  await expect(snap.getByText('this account takes 80', { exact: false })).toBeVisible();
-  // Pinterest needs a title before it is ready.
-  await expect(pin.getByText('Add a title.')).toBeVisible();
-  await pin.getByRole('textbox', { name: /Title/ }).fill('Research study (simulation)');
-  await expect(pin.getByText('Ready', { exact: true })).toBeVisible();
-
-  // Blocked accounts stop the whole schedule until they are left out.
-  await dialog.getByRole('button', { name: 'Schedule post' }).click();
-  await expect(seen(page, 'Fix the accounts marked below, or leave them out.')).toBeVisible();
-  await dialog.getByRole('checkbox', { name: /^nrc_estudios_sim$/ }).uncheck();
-  await dialog.getByRole('checkbox', { name: /Snapchat/ }).uncheck();
-  await dialog.getByRole('radio', { name: 'As soon as possible' }).check();
-  await dialog.getByRole('button', { name: 'Queue post' }).click();
-  await expect(seen(page, 'Post queued')).toBeVisible();
-  await page.getByRole('row').filter({ hasText: 'NRC Estudios (simulation)' }).getByRole('button', { name: /sim-cr-0001 · version 3/ }).click();
-  await expect(page.getByRole('list', { name: 'Result per account' })).toContainText('Pinterest · Pin');
-});
-
-test('an account with no publishing API is handed off to post by hand, never published', async ({ page }) => {
-  await signInAt(page, '/marketing/publications/planner', 'publisher');
-  await page.getByRole('button', { name: 'Schedule a post' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Schedule a post' });
-  await choose(page, /Approved version/, /sim-cr-0005 · version 3/);
-  await choose(page, /Social set/, /Spanish/);
-  await dialog.getByRole('checkbox', { name: /Snapchat/ }).check();
-  await expect(dialog.getByText('never as published', { exact: false })).toBeVisible();
-  await dialog.getByRole('radio', { name: 'As soon as possible' }).check();
-  await dialog.getByRole('button', { name: 'Queue post' }).click();
-  await expect(seen(page, 'posted by hand', { exact: false }).first()).toBeVisible();
-
-  await page.getByRole('tab', { name: /Needs attention/ }).click();
-  await page.getByRole('row').filter({ hasText: 'Snapchat' }).getByRole('button', { name: /sim-cr-0005 · version 3/ }).click();
-  await expect(page.getByRole('list', { name: 'Result per account' }).getByText('Post by hand')).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Result per account' }).getByText('Published')).toHaveCount(0);
-  const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download for posting by hand' }).click();
-  expect((await download).suggestedFilename()).toMatch(/^post-by-hand-sim-pub-/);
+  // Accounts are no longer chosen here: the approval decides them.
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await expect(seen(page, 'Choose an approved post.')).toBeVisible();
+  await pickApproved(page, 'sim-cr-0003');
+  await expect(dialog.getByLabel(/^Chosen post sim-cr-0003/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await page.waitForURL(/\/marketing\/publications\/publish\/sim-cr-0003$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Publish post' })).toBeVisible();
+  await expect(page.getByLabel('What will be published')).toContainText('NRC Research (simulation page)');
+  await expect(page.getByLabel('When').getByRole('radio', { name: 'Now' })).toBeChecked();
 });
 
 test('the calendar shows a day\'s posts, and a scheduled post can be moved', async ({ page }) => {
@@ -121,7 +85,7 @@ test('the calendar month holds the posts in its days; a scheduled post is dragge
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
 });
 
-test('the calendar week shows the hours, and a free day opens Schedule a post with its date filled in', async ({ page }) => {
+test('the calendar week shows the hours, and a free day opens Schedule a post and the Publish page has its date filled in', async ({ page }) => {
   await signInAt(page, '/marketing/publications/planner', 'publisher');
   await page.getByRole('tab', { name: /Calendar/ }).click();
   await page.getByRole('radio', { name: 'Week' }).click();
@@ -132,10 +96,13 @@ test('the calendar week shows the hours, and a free day opens Schedule a post wi
   // A day next month: the panel offers to schedule on it, with the day already filled in.
   await page.getByRole('button', { name: /^\w+day, \w{3} 10, \d+ posts?$/ }).first().click();
   await page.getByRole('button', { name: 'Schedule a post on this day' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Schedule a post' });
-  await expect(dialog).toBeVisible();
+  await pickApproved(page, 'sim-cr-0003');
+  await page.getByRole('dialog', { name: 'Schedule a post' }).getByRole('button', { name: 'Continue' }).click();
+  await page.waitForURL(/\/marketing\/publications\/publish\/sim-cr-0003\?at=/);
+  const when = page.getByLabel('When');
+  await expect(when.getByRole('radio', { name: 'At a set time' })).toBeChecked();
   // Desktop shows the Astryx date field; small screens show the native date picker.
-  const field = dialog.getByRole('combobox', { name: /Date and time/ });
+  const field = when.getByRole('combobox', { name: /Date and time/ });
   if (await field.count()) await expect(field).toHaveValue(/\w+ 10, \d{4}/);
-  else await expect(dialog.locator('input[type="date"]').first()).toHaveValue(/-10$/);
+  else await expect(when.locator('input[type="date"]').first()).toHaveValue(/-10$/);
 });

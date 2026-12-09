@@ -1042,6 +1042,7 @@ const ROUTES: Record<string, Handler> = {
     const bad = listQueryProblem(body, APPROVAL_SORTS);
     if (bad) return fieldsProblem([bad]);
     syncReviewQueue(req);
+    queueSeededApprovals(req);
     const q = body as ApprovalQuery;
     const checkOf = (a: MockWorkspace['approvals'][number]): ApprovalCheck => (a.validation.is_current ? a.validation.outcome : 'STALE');
     const rows = ws(req).approvals.map((a) => ({ ...a, is_own: a.submitted_by === req.user.user_id }));
@@ -2538,6 +2539,35 @@ function queueDecision(req: MockRequest, c: MockCreative, approval: ApprovalRead
   entry.decided_at = approval.created_at;
   entry.reason = approval.reason;
   logActivity(req, entry.state === 'APPROVED' ? 'approved' : entry.state === 'REJECTED' ? 'rejected' : 'requested changes on', `${c.id} v${approval.creative_version}`, `/marketing/approvals/post/${encodeURIComponent(c.id)}`);
+}
+
+/**
+ * The posts PUBLISH_SIM approves are approved in the queue too, as in the real API, where both read
+ * one store: Schedule a post (planner) lists them, and their Publish page can send them. Added once,
+ * quietly (no activity entry), only while the approval still holds.
+ */
+function queueSeededApprovals(req: MockRequest) {
+  const queue = ws(req).approvals;
+  let changed = false;
+  for (const seed of req.data.PUBLISH_SIM?.approvals ?? []) {
+    const c = [...store(req).values()].find((x) => x.id === seed.creative_id && x.tenant_id === req.tenantId);
+    if (!c) continue;
+    const effective = reviewEffective(req, c);
+    const approval = reviewDecisions(req, c).find((d) => d.approval.approval_id === effective.approval_id)?.approval;
+    if (effective.state !== 'APPROVED' || !effective.fresh || !approval) continue;
+    if (queue.some((a) => a.approval_id === approval.approval_id)) continue;
+    const study = (req.data.STUDIES[c.tenant_id] ?? []).find((st) => st.study_id === c.study_id);
+    queue.unshift({
+      approval_id: approval.approval_id, creative_id: c.id, creative_version: approval.creative_version,
+      study_title: study?.study_title ?? c.study_id, caption: c.caption ?? '', prompt: c.current_prompt,
+      channel_label: `${c.channel === 'instagram' ? 'Instagram' : 'Facebook'} · Feed image`,
+      submitted_by: c.created_by, submitted_at: approval.created_at, due_at: null, state: 'APPROVED',
+      validation: { outcome: 'PASS', is_current: true, run_id: readyForReview(req, c) ?? '', open_findings: 0 },
+      decided_by: approval.approver_sub, decided_at: approval.created_at, reason: approval.reason,
+    });
+    changed = true;
+  }
+  if (changed) saveWorkspaces();
 }
 
 function logActivity(req: MockRequest, action: string, target: string, href: string | null) {
