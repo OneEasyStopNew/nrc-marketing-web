@@ -1,0 +1,152 @@
+{
+  "_note": "Copied from Prabhu's API PR 84 (branch feature/ad-account-payment-state, commit 85b60ca), contracts/examples/meta_ad_accounts.json. Synthetic ids.",
+  "ad_account_bound_test_only": {
+    "ad_account_id": "2235656277295249",
+    "name": "NRC Staging Sandbox",
+    "currency": "USD",
+    "timezone_name": "America/New_York",
+    "account_status": 1,
+    "account_status_name": "ACTIVE",
+    "disable_reason": 0,
+    "disable_reason_name": "NONE",
+    "spend_cap": null,
+    "amount_spent": 0,
+    "business_id": "800000000000001",
+    "business_name": "NRC Business Portfolio",
+    "id": "3f9a1b2c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+    "social_set_id": "0e4c2a18-7d6b-4f3e-9a8c-5b1d2e3f4a6b",
+    "state": "TEST_ONLY",
+    "state_reason": "The Meta app is in development mode: only ad accounts of people with a role on the app can be used.",
+    "permissions": [
+      "ads_management",
+      "ads_read"
+    ],
+    "missing_permissions": [],
+    "connected_by": "cognito-sub-admin-1",
+    "connected_at": "2026-12-04T09:31:12Z",
+    "expires_at": "2027-02-02T09:31:12Z",
+    "last_checked_at": "2026-12-04T09:31:12Z",
+    "disconnected_at": null,
+    "capabilities": {
+      "read_ads": true,
+      "manage_ads": true,
+      "can_deliver": true,
+      "reasons": []
+    },
+    "payment": {
+      "state": "OK",
+      "message": null,
+      "spend_cap": null,
+      "amount_spent": 0,
+      "remaining_before_cap": null,
+      "cap_used_pct": null,
+      "near_cap": false,
+      "billing_url": "https://business.facebook.com/billing_hub/payment_settings/?asset_id=2235656277295249"
+    }
+  },
+  "ad_account_permission_missing": {
+    "ad_account_id": "2235656277295249",
+    "name": "NRC Staging Sandbox",
+    "currency": "USD",
+    "timezone_name": "America/New_York",
+    "account_status": 1,
+    "account_status_name": "ACTIVE",
+    "disable_reason": 0,
+    "disable_reason_name": "NONE",
+    "spend_cap": null,
+    "amount_spent": 0,
+    "business_id": "800000000000001",
+    "business_name": "NRC Business Portfolio",
+    "id": "3f9a1b2c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+    "social_set_id": "0e4c2a18-7d6b-4f3e-9a8c-5b1d2e3f4a6b",
+    "state": "PERMISSION_MISSING",
+    "state_reason": "Meta did not grant: ads_management. Connect the ad account again and allow them.",
+    "permissions": [
+      "ads_read"
+    ],
+    "missing_permissions": [
+      "ads_management"
+    ],
+    "connected_by": "cognito-sub-admin-1",
+    "connected_at": "2026-12-04T09:31:12Z",
+    "expires_at": "2027-02-02T09:31:12Z",
+    "last_checked_at": "2026-12-04T09:31:12Z",
+    "disconnected_at": null,
+    "capabilities": {
+      "read_ads": false,
+      "manage_ads": false,
+      "can_deliver": false,
+      "reasons": [
+        "The ad account is PERMISSION_MISSING.",
+        "Meta did not grant ads_management."
+      ]
+    },
+    "payment": {
+      "state": "OK",
+      "message": null,
+      "spend_cap": null,
+      "amount_spent": 0,
+      "remaining_before_cap": null,
+      "cap_used_pct": null,
+      "near_cap": false,
+      "billing_url": "https://business.facebook.com/billing_hub/payment_settings/?asset_id=2235656277295249"
+    }
+  },
+  "ad_account_health_with_rejection": {
+    "ad_account": {
+      "ad_account_id": "2235656277295249",
+      "name": "NRC Staging Sandbox",
+      "currency": "USD",
+      "timezone_name": "America/New_York",
+      "account_status": 1,
+      "account_status_name": "ACTIVE",
+      "disable_reason": 0,
+      "disable_reason_name": "NONE",
+      "spend_cap": null,
+      "amount_spent": 0,
+      "business_id": "800000000000001",
+      "business_name": "NRC Business Portfolio",
+      "id": "3f9a1b2c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+      "social_set_id": "0e4c2a18-7d6b-4f3e-9a8c-5b1d2e3f4a6b",
+      "state": "TEST_ONLY",
+      "state_reason": "The Meta app is in development mode: only ad accounts of people with a role on the app can be used.",
+      "permissions": [
+        "ads_management",
+        "ads_read"
+      ],
+      "missing_permissions": [],
+      "connected_by": "cognito-sub-admin-1",
+      "connected_at": "2026-12-04T09:31:12Z",
+      "expires_at": "2027-02-02T09:31:12Z",
+      "last_checked_at": "2026-12-04T10:05:40Z",
+      "disconnected_at": null,
+      "capabilities": {
+        "read_ads": true,
+        "manage_ads": true,
+        "can_deliver": true,
+        "reasons": []
+      },
+      "payment": {
+        "state": "OK",
+        "message": null,
+        "spend_cap": null,
+        "amount_spent": 0,
+        "remaining_before_cap": null,
+        "cap_used_pct": null,
+        "near_cap": false,
+        "billing_url": "https://business.facebook.com/billing_hub/payment_settings/?asset_id=2235656277295249"
+      }
+    },
+    "checked": true,
+    "recent_rejections": [
+      {
+        "ad_id": "120000000000001",
+        "name": "Sleep study recruitment - draft A",
+        "effective_status": "DISAPPROVED",
+        "reasons": [
+          "Personal Health: Ads must not imply knowledge of a person's health condition."
+        ]
+      }
+    ]
+  }
+}

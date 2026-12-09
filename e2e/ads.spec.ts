@@ -192,3 +192,35 @@ test('an unconfirmed pause says the ad may still spend, and Pause again settles 
   await expect(page.getByText('Meta did not confirm the pause')).toHaveCount(0);
   await expect(page.getByText('Pause not confirmed')).toHaveCount(0);
 });
+
+test('the ad account card warns about Meta payments and links to Meta billing (API PR 84)', async ({ page }, testInfo) => {
+  await signInAt(page, '/marketing/ads/sets/sim-set-us?simtools=1', 'admin');
+  const card = page.getByLabel('Ad account', { exact: true });
+  await card.getByRole('button', { name: 'Connect ad account' }).click();
+  await signInAgain(page, 'admin');
+  const dialog = page.getByRole('dialog', { name: 'Choose the ad account' });
+  await dialog.getByRole('button', { name: 'Connect this ad account' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await card.getByRole('button', { name: 'Make Meta report a failed payment' }).click();
+  await expect(card.getByText('Meta could not take the payment', { exact: true })).toBeVisible();
+  const billing = card.getByRole('link', { name: 'Open Meta billing' });
+  await expect(billing).toHaveAttribute('href', /^https:\/\/business\.facebook\.com\/billing_hub\//);
+  await expect(billing).toHaveAttribute('target', '_blank');
+  await settle(page);
+  await shoot(page, '6-ad-account-payment-failed');
+
+  await card.getByRole('button', { name: 'Make the spending limit nearly reached' }).click();
+  await expect(card.getByText('Close to the account spending limit', { exact: true })).toBeVisible();
+  await expect(card.getByText(/85% of the limit set in Meta is spent\. \$15\.00 left\./)).toBeVisible();
+  await settle(page);
+  await shoot(page, '7-ad-account-near-limit');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const audit = await auditLayout(page, testInfo, `ad-account-payment-${width}`);
+    expect(audit.issues, `layout at ${width}`).toEqual([]);
+  }
+
+  await card.getByRole('button', { name: 'Payments fine' }).click();
+  await expect(card.getByText('Close to the account spending limit', { exact: true })).toHaveCount(0);
+});

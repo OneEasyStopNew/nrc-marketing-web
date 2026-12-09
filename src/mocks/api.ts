@@ -451,6 +451,12 @@ const ROUTES: Record<string, Handler> = {
     return json(200, { ok: true });
   },
 
+  'POST /__sim/ad-account-payment': (req) => {
+    const mode = (req.body as { mode?: unknown } | undefined)?.mode;
+    mockServer.adAccountPayment = mode === 'OK' || mode === 'NEAR_CAP' || mode === 'PAYMENT_FAILED' ? mode : null;
+    return json(200, { ok: true });
+  },
+
   'POST /__sim/fail-next-validation': (req) => {
     const mode = (req.body as { mode?: string } | undefined)?.mode;
     mockServer.nextValidationFailure = mode === 'extraction' ? 'extraction' : 'timeout';

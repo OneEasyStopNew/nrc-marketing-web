@@ -84,6 +84,11 @@ function secondPerson(req: AdsRequest, a: TenantAds, r: Run, resume: boolean): R
   if (denied) return denied;
   if (r.created_by === req.user.user_id) return problem(403, 'SECOND_PERSON_REQUIRED', 'Someone other than the person who created this ad must activate it.');
   if (a.controls.stopped) return problem(409, 'ADS_STOPPED', 'The emergency stop is on. Lift it first.');
+  if (mockServer.adAccountPayment === 'PAYMENT_FAILED') {
+    return problem(409, 'AD_ACCOUNT_NOT_READY', 'Meta could not charge the payment method. Update it in Meta\'s billing settings.', {
+      payment_state: 'PAYMENT_FAILED', billing_url: `https://business.facebook.com/billing_hub/payment_settings/?asset_id=${r.meta.ad_account_id}`,
+    });
+  }
   if (r.state !== 'PAUSED' || r.pending_operation || (resume ? !r.activated_at : !!r.activated_at)) {
     return problem(409, 'AD_RUN_STATE_CONFLICT', `This ad is ${r.state.toLowerCase()} and cannot be ${resume ? 'resumed' : 'activated'}.`, { state: r.state, pending_operation: r.pending_operation });
   }
