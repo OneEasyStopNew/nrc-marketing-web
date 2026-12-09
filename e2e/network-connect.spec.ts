@@ -113,3 +113,14 @@ test('a publisher who cannot connect accounts can still read what each network s
   await dialog.getByRole('button', { name: 'Close' }).first().click();
   await expect(dialog).toHaveCount(0);
 });
+
+test('each network says whether publishing works there, and X waits for approval (NRC-31)', async ({ page }) => {
+  await signInAt(page, PAGE, 'publisher');
+  await page.getByRole('button', { name: 'What each network supports' }).click();
+  const dialog = page.getByRole('dialog', { name: 'What each network supports' });
+  await expect(dialog.getByRole('heading', { level: 3, name: 'X' })).toBeVisible();
+  await expect(dialog.getByText('Waiting for platform approval', { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/X developer access and the app's OAuth 2\.0 credentials are not set up yet/)).toBeVisible();
+  await expect(dialog.getByText('Publishing works', { exact: true })).toHaveCount(2);
+  await expect(dialog.getByText('Not built yet', { exact: true }).first()).toBeVisible();
+});
