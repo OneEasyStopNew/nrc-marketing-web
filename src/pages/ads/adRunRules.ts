@@ -2,6 +2,7 @@ import type { AdControls, AdRun } from '@/api/adRuns';
 import { isApiError } from '@/api/errors';
 import type { Capability } from '@/api/session';
 import type { BadgeVariant } from '@/components/ui/Badge';
+import { billingLink } from './adAccountRules';
 
 /**
  * Words and checks for running a post as a Meta ad (NRC-55 on the backend's NRC-52 and NRC-54).
@@ -157,6 +158,7 @@ const TITLE: Record<string, string> = {
   AD_RUN_EXISTS: 'This post already runs as an ad',
   AD_INPUT_INVALID: 'Check the audience, budget and dates',
   META_REFUSED: 'Meta refused the change',
+  AD_ACCOUNT_NOT_READY: 'The ad account cannot run ads now',
   NOT_IMPLEMENTED: 'Ads are switched off here',
   PRECONDITION_REQUIRED: 'Reload the ad and try again',
 };
@@ -164,7 +166,7 @@ const TITLE: Record<string, string> = {
 interface CapDetails { month?: string; cap?: number; committed?: number; requested?: number; currency?: string }
 
 /** A refused ad command: a title, the server's own words (with the figures of a cap refusal) and the reference. */
-export function adRunProblem(e: unknown): { title: string; text: string; reference?: string } {
+export function adRunProblem(e: unknown): { title: string; text: string; reference?: string; billing?: string } {
   if (!isApiError(e)) return { title: 'The change was not made', text: 'Try again in a moment.' };
   let text = e.message;
   if (e.code === 'SPEND_CAP_EXCEEDED') {
@@ -173,5 +175,10 @@ export function adRunProblem(e: unknown): { title: string; text: string; referen
       text += ` Cap for ${d.month ?? 'this month'}: ${fmtCents(d.cap, d.currency)}. Already committed: ${fmtCents(d.committed, d.currency)}. This asks for ${fmtCents(d.requested, d.currency)}.`;
     }
   }
-  return { title: TITLE[e.code] ?? (e.status === 501 ? TITLE.NOT_IMPLEMENTED : 'The change was not made'), text, reference: e.requestId };
+  // AD_ACCOUNT_NOT_READY (PR 84) carries billing_url when the fix is a payment in Meta.
+  const billing = e.code === 'AD_ACCOUNT_NOT_READY' ? billingLink((e.details as { billing_url?: unknown } | undefined)?.billing_url) : null;
+  return {
+    title: TITLE[e.code] ?? (e.status === 501 ? TITLE.NOT_IMPLEMENTED : 'The change was not made'), text, reference: e.requestId,
+    ...(billing ? { billing } : {}),
+  };
 }

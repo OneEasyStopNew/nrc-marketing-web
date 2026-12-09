@@ -1,6 +1,6 @@
 import type { Schemas } from '@/api/schemas.gen';
 import type { DummyUser, MockChannelMeta, MockData, MockMetaConnection, MockWorkspace } from './types';
-import { saveWorkspaces, workspaceFor } from './server';
+import { mockServer, saveWorkspaces, workspaceFor } from './server';
 
 /**
  * Fake ads login and ad account of a social set (NRC-51, API PR #55), following the PR's contract
@@ -47,6 +47,27 @@ const ACTIVE = 1;
 const TEST_ONLY_REASON = 'The Meta app is in development mode (simulation): only ad accounts of people with a role on the app can be used.';
 
 /** What Marketing may do with the ad account now, worked out as the API does (meta_ads.capabilities). */
+/** The payment block of Prabhu's PR 84, from the simulation tools; absent like an API before PR 84. */
+export function withPayment<T extends { ad_account_id: string; spend_cap: number | null; amount_spent: number }>(row: T): T {
+  const mode = mockServer.adAccountPayment;
+  if (!mode) return row;
+  const billing_url = `https://business.facebook.com/billing_hub/payment_settings/?asset_id=${row.ad_account_id}`;
+  const near = mode === 'NEAR_CAP';
+  const cap = near ? 10000 : row.spend_cap;
+  const spent = near ? 8500 : row.amount_spent;
+  return {
+    ...row,
+    payment: {
+      state: mode === 'PAYMENT_FAILED' ? 'PAYMENT_FAILED' : 'OK',
+      message: mode === 'PAYMENT_FAILED' ? 'Meta could not charge the payment method. Update it in Meta\'s billing settings.' : null,
+      spend_cap: cap, amount_spent: spent,
+      remaining_before_cap: cap == null ? null : cap - spent,
+      cap_used_pct: cap == null ? null : Math.round((spent / cap) * 100),
+      near_cap: near, billing_url,
+    },
+  };
+}
+
 function capabilitiesOf(row: Pick<Schemas['SocialSetAdAccountRead'], 'state' | 'permissions' | 'account_status' | 'account_status_name'>): Schemas['AdAccountCapabilities'] {
   const usable = row.state === 'CONNECTED' || row.state === 'TEST_ONLY';
   const reasons: string[] = [];
@@ -110,7 +131,7 @@ export const META_ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     if (denied) return denied;
     if (!setOf(req)) return problem(404, 'NOT_FOUND', 'Social set not found.');
     const row = wsOf(req).ad_accounts?.[req.params.id];
-    return row ? json(200, row) : problem(404, 'NOT_FOUND', 'This social set has no ad account.');
+    return row ? json(200, withPayment(row)) : problem(404, 'NOT_FOUND', 'This social set has no ad account.');
   },
 
   'PUT /social-sets/:id/ad-account': (req) => {
@@ -159,7 +180,7 @@ export const META_ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     row.last_checked_at = new Date().toISOString();
     saveWorkspaces();
     const rejections = row.permissions.includes(READ) ? req.data.META_ADS_SIM?.rejections ?? [] : [];
-    return json(200, { ad_account: row, checked: true, recent_rejections: rejections });
+    return json(200, { ad_account: withPayment(row), checked: true, recent_rejections: rejections });
   },
 
   'POST /social-sets/:id/ad-account/disconnect': (req) => {
