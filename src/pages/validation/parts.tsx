@@ -224,8 +224,8 @@ export function Verdict({ run, stale }: { run: ValidationRun; stale: boolean }):
 /* ---------- Findings ---------- */
 
 /** What a run checked, as a word for sentences. */
-export const KIND_WORD: Record<ValidationRun['input_kind'], string> = { brief: 'brief', image_text: 'text on the image', text: 'caption', image: 'image' };
-const CHECKED_LABEL: Record<ValidationRun['input_kind'], string> = { brief: 'Brief', image_text: 'Text on the image', text: 'Caption', image: 'Image' };
+export const KIND_WORD: Record<ValidationRun['input_kind'], string> = { brief: 'brief', image_text: 'text on the image', text: 'caption', image: 'image', video: 'video' };
+const CHECKED_LABEL: Record<ValidationRun['input_kind'], string> = { brief: 'Brief', image_text: 'Text on the image', text: 'Caption', image: 'Image', video: 'Video' };
 
 type Region = NonNullable<Finding['image_region']>;
 const pct = (n: number) => `${Math.round(n * 100)}%`;

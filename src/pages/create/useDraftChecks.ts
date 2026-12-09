@@ -105,7 +105,9 @@ export function useDraftChecks(creative: Creative | undefined, editing: boolean,
     // In the order the checklist shows them; the words on the image are listed only when the version has them.
     ? (['brief', 'image_text', 'text', 'image'] as const).filter((kind) => kind !== 'image_text' || !!creative.image_text?.trim()).map((kind) => {
         const fromApi = currentValidation(creative, kind);
-        const fetched = { brief, image_text: imageText, text, image }[kind].data;
+        const run = { brief, image_text: imageText, text, image }[kind].data;
+        // These ids were remembered for the draft's own parts, so a video check (NRC-9) is never one of them.
+        const fetched = run && run.input_kind !== 'video' ? { ...run, input_kind: run.input_kind } : undefined;
         const older = fromApi ? undefined : latestValidation(creative, kind) ?? (() => {
           const o = olderRef(kind);
           return o ? { validation_run_id: o.id, input_kind: kind, creative_version: o.version, state: 'SUCCEEDED' as const, outcome: null, is_current: false, evaluated_at: null } : undefined;
