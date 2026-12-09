@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { lightTheme, seen, signInAt, simTools } from './helpers';
 
 /**
@@ -51,17 +51,12 @@ test('a creator cannot open the review page', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Not available with your role' })).toBeVisible();
 });
 
-/**
- * Gap acknowledgements (Dinesh's PR 70): an image check that read some words with low OCR
- * confidence holds the post at NEEDS_REVIEW; the reviewer looks at the image, writes what they
- * checked, and only then may approve. The note is kept with the approval.
- */
-test('unclear words on the image need a note from the reviewer before Approve', async ({ page }) => {
-  test.setTimeout(120_000);
+/** A draft whose image check read some words with low OCR confidence, opened for review with an account chosen. */
+async function unclearDraftUnderReview(page: Page, caption: string) {
   await simTools(page);
   await signInAt(page, '/marketing/create', 'creator');
   await page.getByRole('textbox', { name: /^Brief/ }).fill('A calm clinic waiting room where a nurse welcomes an adult visitor, for a research study post.');
-  await page.getByRole('textbox', { name: /^Caption/ }).fill('Thinking about joining a research study? Talk to the study team to learn more.');
+  await page.getByRole('textbox', { name: /^Caption/ }).fill(caption);
   await page.getByRole('button', { name: 'Create draft' }).click();
   await expect(page).toHaveURL(/\/marketing\/create\/[^/]+$/, { timeout: 15_000 });
   const id = new URL(page.url()).pathname.split('/').pop()!;
@@ -82,6 +77,17 @@ test('unclear words on the image need a note from the reviewer before Approve', 
   if (await org.count()) await org.click();
   await page.getByRole('combobox', { name: /Channel account/ }).click();
   await page.getByRole('option').first().click();
+  return id;
+}
+
+/**
+ * Gap acknowledgements (Dinesh's PR 70): an image check that read some words with low OCR
+ * confidence holds the post at NEEDS_REVIEW; the reviewer looks at the image, writes what they
+ * checked, and only then may approve. The note is kept with the approval.
+ */
+test('unclear words on the image need a note from the reviewer before Approve', async ({ page }) => {
+  test.setTimeout(120_000);
+  await unclearDraftUnderReview(page, 'Thinking about joining a research study? Talk to the study team to learn more.');
   const look = page.getByRole('region', { name: 'Parts of the image to look at' });
   await expect(look.getByText(/read below the minimum OCR confidence/)).toBeVisible();
   const approve = page.getByRole('button', { name: 'Approve', exact: true });
@@ -93,4 +99,35 @@ test('unclear words on the image need a note from the reviewer before Approve', 
   await page.getByRole('button', { name: 'Record decision' }).click();
   await expect(seen(page, 'Version 1 approved')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Decision history' }).getByText('Looked at the image: The words read "Join our study" and match the approved caption.')).toBeVisible();
+});
+
+/**
+ * "Post for ad?" (Dinesh's PR 81): asked with every approval, No by default. The reviewer says Yes
+ * and gives the IRB reference; the history repeats it and the queue marks the post "For ad".
+ */
+test('the reviewer approves a post for an ad with its IRB reference, and the queue marks it For ad', async ({ page }) => {
+  test.setTimeout(120_000);
+  const caption = 'Curious about research studies near you? Ask the study team how taking part works.';
+  await unclearDraftUnderReview(page, caption);
+  const look = page.getByRole('region', { name: 'Parts of the image to look at' });
+  await look.getByRole('textbox', { name: /What you checked/ }).fill('The words read "Join our study" and match the approved caption.');
+
+  const ad = page.getByRole('region', { name: 'Post for ad' });
+  await expect(ad.getByRole('textbox', { name: 'IRB reference' })).toHaveCount(0);
+  await ad.getByRole('radio', { name: 'Yes' }).click();
+  await ad.getByRole('textbox', { name: 'IRB reference' }).fill('SIM-IRB-0042');
+  await ad.getByRole('textbox', { name: 'Board name' }).fill('Simulation Review Board');
+
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await page.getByRole('button', { name: 'Record decision' }).click();
+  await expect(seen(page, 'Version 1 approved')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Decision history' })
+    .getByText('Post for ad: yes. IRB reference SIM-IRB-0042, board Simulation Review Board.')).toBeVisible();
+
+  // In-app link: a full reload would sign out, because the session lives in memory only.
+  await page.getByRole('link', { name: 'Back to the queue' }).click();
+  await expect(page).toHaveURL(/\/marketing\/approvals$/);
+  await page.getByRole('tab', { name: /^Decided/ }).click();
+  await page.getByRole('searchbox', { name: 'Search the queue' }).fill('Curious about research studies');
+  await expect(page.getByRole('region', { name: 'Review queue' }).getByText('For ad').first()).toBeVisible();
 });

@@ -115,6 +115,34 @@ describe('PostReview', () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything()));
   });
 
+  it('asks "Post for ad?" with No by default, and sends nothing for it then', async () => {
+    show();
+    await screen.findByText(/Preview:/);
+    expect(screen.getByRole('radio', { name: 'No' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByRole('textbox', { name: 'IRB reference' })).toBeNull();
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).not.toHaveProperty('post_for_ad');
+    expect(posts[0].body).not.toHaveProperty('irb');
+  });
+
+  it('with Yes, sends post_for_ad and the IRB details filled in (API #81)', async () => {
+    show();
+    await screen.findByText(/Preview:/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'IRB reference' }), { target: { value: ' IRB-0042 ' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'IRB note' }), { target: { value: 'Approved for Facebook ads.' } });
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toMatchObject({
+      decision: 'APPROVE', post_for_ad: true, irb: { reference: 'IRB-0042', board_name: null, approval_date: null, note: 'Approved for Facebook ads.' },
+    });
+  });
+
   it('asks for a reason for each rule that needs a person, and sends it with the decision', async () => {
     manifest = samples.manifest_needs_adjudication.body;
     show();
