@@ -64,6 +64,16 @@ export const typeWords = (types: readonly string[]): string => {
   return words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}` : (words[0] ?? '');
 };
 
+/** The upload field's one-line hint: "PNG or JPEG up to 20 MB, or MP4 up to 100 MB and 90 seconds." */
+export function uploadLimitWords(limits: UploadLimits, withVideo: boolean): string {
+  const image = `${typeWords(limits.image_types)} up to ${megabytes(limits.image_max_bytes)}`;
+  const types = withVideo ? limits.video_types ?? [] : [];
+  if (!types.length) return `${image}.`;
+  const size = limits.video_max_bytes != null ? ` up to ${megabytes(limits.video_max_bytes)}` : '';
+  const length = limits.video_max_seconds != null ? ` and ${limits.video_max_seconds} seconds` : '';
+  return `${image}, or ${typeWords(types)}${size}${length}.`;
+}
+
 /**
  * Why this file cannot be uploaded here, or null. A helpful early check from
  * the server's own limits; the server still inspects the real file.

@@ -17,12 +17,12 @@ test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Upload media' });
 
-async function openUpload(page: Page, fileName: string) {
+async function openUpload(page: Page, fileName: string, mimeType = 'image/png') {
   await signInAt(page, '/marketing/media', 'creator');
   await page.getByRole('button', { name: 'Upload', exact: true }).click();
   // The file field follows the server's limits once they are read.
-  await expect(dialog(page).getByText(/PNG or JPEG, up to 20 MB/)).toBeVisible();
-  await dialog(page).locator('input[type=file]').setInputFiles({ name: fileName, mimeType: 'image/png', buffer: Buffer.from('placeholder png bytes') });
+  await expect(dialog(page).getByText('PNG or JPEG up to 20 MB, or MP4 up to 100 MB and 90 seconds.')).toBeVisible();
+  await dialog(page).locator('input[type=file]').setInputFiles({ name: fileName, mimeType, buffer: Buffer.from('placeholder file bytes') });
   await dialog(page).getByRole('combobox', { name: /Study/ }).click();
   await page.getByRole('option', { name: /Study A/ }).click();
 }
@@ -83,4 +83,21 @@ test('a file the server refuses says why and stays listed under uploads in progr
   await expect(inProgress.getByText('sim-reject-photo.png')).toBeVisible();
   await expect(inProgress.getByText('Rejected', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'sim-reject-photo.png. Open details' })).toHaveCount(0);
+});
+
+test('a video is uploaded, found under Videos, and plays from its details without sound', async ({ page }) => {
+  await openUpload(page, 'sim-walkthrough.mp4', 'video/mp4');
+  await dialog(page).getByRole('radio', { name: 'No', exact: true }).check();
+  await send(page);
+  await expect(seen(page, 'Uploaded and checked')).toBeVisible({ timeout: 20_000 });
+
+  await page.getByRole('radio', { name: 'Videos' }).click();
+  await expect(page.getByRole('button', { name: 'sim-walkthrough.mp4. Open details' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /\.png\. Open details$/ })).toHaveCount(0);
+
+  await openFile(page, 'sim-walkthrough.mp4');
+  const video = page.getByLabel('Video sim-walkthrough.mp4');
+  await expect(video).toHaveJSProperty('muted', true);
+  await expect(video).toHaveJSProperty('autoplay', false);
+  await expect(seen(page, '0:24').first()).toBeVisible();
 });

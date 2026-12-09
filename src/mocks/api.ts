@@ -620,7 +620,7 @@ const ROUTES: Record<string, Handler> = {
       if (!c || version == null) return [];
       const { download_url, download_url_expires_at } = assetRead(a);
       return [{
-        asset_id: a.asset_id, creative_id: a.creative_id, creative_version: version, origin: a.origin, mime_type: a.mime_type,
+        asset_id: a.asset_id, creative_id: a.creative_id, creative_version: version, origin: a.origin, mime_type: a.mime_type, kind: 'image' as const, video: null,
         width_px: a.width_px, height_px: a.height_px, size_bytes: a.size_bytes, created_at: a.created_at,
         created_by: c.created_by, created_by_name: displayName(req, c.created_by), download_url, download_url_expires_at,
       }];
@@ -630,11 +630,15 @@ const ROUTES: Record<string, Handler> = {
       return {
         asset_id: a.asset_id, creative_id: null, creative_version: null, origin: a.origin, study_id: a.study_id, name: a.name, authorization: a.authorization,
         mime_type: a.mime_type, width_px: a.width_px, height_px: a.height_px, size_bytes: a.size_bytes, created_at: a.created_at,
+        // As the API's media inspection reports a video (VideoInfo); the simulation has no real file to read.
+        kind: a.mime_type.startsWith('video/') ? 'video' as const : 'image' as const,
+        video: a.mime_type.startsWith('video/') ? { duration_ms: 24_000, frame_rate: 30, container: 'mp4', video_codec: 'h264', audio_codec: 'aac', has_audio: true, inspector: 'simulation', inspector_version: '1' } : null,
         created_by: u.created_by, created_by_name: displayName(req, u.created_by),
         download_url: placeholderImage(a.width_px, a.height_px, u.name, 'Simulation upload'), download_url_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
       };
     });
-    const items = [...generated, ...uploaded].filter((m) => !archivedAssets.has(`${req.tenantId}:${m.asset_id}`))
+    const kind = req.query.get('kind');
+    const items = [...generated, ...uploaded].filter((m) => !archivedAssets.has(`${req.tenantId}:${m.asset_id}`) && (!kind || m.kind === kind))
       .sort((x, y) => y.created_at.localeCompare(x.created_at));
     const cursor = req.query.get('cursor');
     const limit = Math.max(1, Math.min(50, Number(req.query.get('limit') ?? 20)));

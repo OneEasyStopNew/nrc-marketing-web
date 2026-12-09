@@ -48,10 +48,11 @@ const MediaPageChecked = S.MediaPage.extend({ items: z.array(mediaItemSchema(BUI
 export const assetsApi = {
   get: (assetId: string, signal?: AbortSignal): Promise<Asset> =>
     http.get(`/assets/${encodeURIComponent(assetId)}`, AssetReadChecked, { signal }),
-  /** Finished generated images in this tenant, newest first. Uploads are not supported yet. */
-  media: (cursor: string | null, limit: number, signal?: AbortSignal): Promise<MediaPage> => {
+  /** Generated images and checked uploads in this tenant, newest first; `kind` keeps to images or videos. */
+  media: (cursor: string | null, limit: number, signal?: AbortSignal, kind?: S.MediaKind): Promise<MediaPage> => {
     const q = new URLSearchParams({ limit: String(limit) });
     if (cursor) q.set('cursor', cursor);
+    if (kind) q.set('kind', kind);
     return http.get(`/media?${q.toString()}`, MediaPageChecked, { signal });
   },
   exportDraft: (creativeId: string, signal?: AbortSignal): Promise<ExportManifest> =>
@@ -105,11 +106,11 @@ export function useAsset(assetId: string | null | undefined): UseQueryResult<Ass
  * The links in it are short-lived, so the page is fetched again shortly before
  * the first one expires. While the next page loads, this one stays on screen.
  */
-export function useMediaPage(cursor: string | null, limit: number): UseQueryResult<MediaPage> {
+export function useMediaPage(cursor: string | null, limit: number, kind?: S.MediaKind): UseQueryResult<MediaPage> {
   const { context } = useSession();
   return useQuery({
-    queryKey: [...assetKeys.mediaLibrary(context.tenant.tenant_id), cursor, limit],
-    queryFn: ({ signal }) => assetsApi.media(cursor, limit, signal),
+    queryKey: [...assetKeys.mediaLibrary(context.tenant.tenant_id), cursor, limit, kind ?? 'all'],
+    queryFn: ({ signal }) => assetsApi.media(cursor, limit, signal, kind),
     placeholderData: keepPreviousData,
     staleTime: MEDIA_STALE_MS,
     refetchInterval: (q) => refreshBefore((q.state.data?.items ?? []).map((m) => m.download_url_expires_at)),

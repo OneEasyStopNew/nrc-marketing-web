@@ -20,7 +20,7 @@ import { useAuth, useSession } from '@/auth/AuthProvider';
 import { MEDIA_PAGE_SIZES, useMediaPage, type MediaItem } from '@/api/assets';
 import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { isApiError } from '@/api/errors';
-import { mediaFileProblem, typeWords, type Upload } from '@/api/uploads';
+import { clientFileProblem, mediaFileProblem, uploadLimitWords, type Upload } from '@/api/uploads';
 import { workspaceApi } from '@/api/workspace';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -35,7 +35,7 @@ import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
 import { useWorkspaceMutation } from '@/pages/shared/queries';
 import { InDevelopment, InDevelopmentDialog, QueryState, fmtBytes, useInDevelopment } from '@/pages/shared/ui';
-import { AUTHORIZATION, IDENTIFIABLE_WORD, UPLOAD_STATE, authorizationBlocks, mediaDraftHref, mediaName, mediaSource } from './mediaLabels';
+import { AUTHORIZATION, IDENTIFIABLE_WORD, UPLOAD_STATE, authorizationBlocks, mediaDraftHref, mediaName, mediaSource, videoLength } from './mediaLabels';
 import { ReleaseQuestions } from './ReleaseQuestions';
 import { NO_RELEASE_ANSWERS, authorizationOf, releaseErrors, type ReleaseAnswers } from './releaseRules';
 import { UPLOAD_STEP_WORD, useMediaUpload, useUploadLimits, useUploads } from './useUploads';
@@ -59,9 +59,11 @@ export default function MediaPage(): ReactElement {
   // GET /media pages with a cursor and sends no total: the cursors of the pages seen so far, the first is null.
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const [limit, setLimit] = useState<number>(DEFAULT_PAGE_SIZE);
-  const media = useMediaPage(cursors[cursors.length - 1], limit);
+  const [kind, setKindRaw] = useUrlChoice<Kind>('type', 'all', KINDS);
+  // The server keeps to one kind (GET /media?kind=); a new kind starts again at the newest page.
+  const media = useMediaPage(cursors[cursors.length - 1], limit, kind === 'all' ? undefined : kind);
+  const setKind = (k: Kind) => { setKindRaw(k); setCursors([null]); };
   const [search, setSearch] = useState('');
-  const [kind, setKind] = useUrlChoice<Kind>('type', 'all', KINDS);
   const [layout, setLayout] = useState<Layout>('grid');
   const [openId, setOpenId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -80,8 +82,8 @@ export default function MediaPage(): ReactElement {
 
   return (
     <VStack gap={8}>
-      <PageHeader title="Media" description="Images generated from your drafts and pictures your team uploaded, newest first."
-        actions={can('creative:write') ? <Button variant="primary" icon="up" data-tour="upload-media" tip="Add an image from your computer to the library" onClick={() => setUploading(true)}>Upload</Button> : undefined} />
+      <PageHeader title="Media" description="Generated images and your team's uploads, newest first."
+        actions={can('creative:write') ? <Button variant="primary" icon="up" data-tour="upload-media" tip={mediaVideoInDev ? 'Add an image from your computer to the library' : 'Add an image or video from your computer'} onClick={() => setUploading(true)}>Upload</Button> : undefined} />
 
       <UploadsInProgress />
 
@@ -135,7 +137,10 @@ function MediaTile({ m, onOpen }: { m: MediaItem; onOpen: () => void }) {
   return (
     <ClickableCard label={`${mediaName(m)}. Open details`} onClick={onOpen} padding={0}>
       <AspectRatio ratio={4 / 3} fit="cover">
-        {m.download_url
+        {m.kind === 'video'
+          // A frame per tile would load every video on the page; the player is in the details.
+          ? <Center axis="both" height="100%"><Icon name="play" size={24} color="secondary" /></Center>
+          : m.download_url
           ? <img src={m.download_url} alt="" />
           : <Center axis="both" height="100%"><Icon name="img" size={24} color="secondary" /></Center>}
       </AspectRatio>
@@ -143,7 +148,7 @@ function MediaTile({ m, onOpen }: { m: MediaItem; onOpen: () => void }) {
         <VStack gap={1}>
           <Text type="body" weight="semibold" maxLines={1}>{mediaName(m)}</Text>
           <Text type="supporting" color="secondary" maxLines={1}>
-            {author(m)} · <Timestamp value={m.created_at} format="relative" type="supporting" color="secondary" />
+            {m.video ? `Video · ${videoLength(m.video.duration_ms)} · ` : ''}{author(m)} · <Timestamp value={m.created_at} format="relative" type="supporting" color="secondary" />
           </Text>
           {m.authorization && release && authorizationBlocks(m.authorization.status) && (
             <HStack><Badge variant={release.tone}>{release.word}</Badge></HStack>
@@ -162,7 +167,7 @@ function mediaColumns(onOpen: (m: MediaItem) => void): TableColumn<MediaItem>[] 
       key: 'authorization', header: 'Release', width: pixel(170),
       renderCell: (m) => (m.authorization ? <Badge variant={AUTHORIZATION[m.authorization.status].tone}>{AUTHORIZATION[m.authorization.status].word}</Badge> : <Text type="body" color="secondary">Not needed</Text>),
     },
-    { key: 'width_px', header: 'Size', width: pixel(160), renderCell: (m) => `${m.width_px}×${m.height_px} · ${fmtBytes(m.size_bytes)}` },
+    { key: 'width_px', header: 'Size', width: pixel(160), renderCell: (m) => `${m.video ? `${videoLength(m.video.duration_ms)} · ` : ''}${m.width_px}×${m.height_px} · ${fmtBytes(m.size_bytes)}` },
     { key: 'created_by', header: 'Made by', width: pixel(180), renderCell: (m) => author(m) },
     { key: 'created_at', header: 'Made', width: pixel(160), renderCell: (m) => <Timestamp value={m.created_at} format="relative" /> },
   ];
@@ -181,10 +186,15 @@ function MediaDrawer({ m, onClose }: { m: MediaItem; onClose: () => void }) {
   const study = m.study_id ? context.studies.find((s) => s.study_id === m.study_id) : undefined;
   const a = m.authorization;
   return (
-    <Drawer open onClose={onClose} title={mediaName(m)} subtitle={`Image · ${m.width_px}×${m.height_px} · ${fmtBytes(m.size_bytes)}`}
+    <Drawer open onClose={onClose} title={mediaName(m)} subtitle={`${m.video ? `Video · ${videoLength(m.video.duration_ms)}` : 'Image'} · ${m.width_px}×${m.height_px} · ${fmtBytes(m.size_bytes)}`}
       footer={can('media:archive') ? <Button variant="danger-outline" tip="Take this file out of the library so new posts cannot use it" onClick={() => setConfirm(true)}>Remove from library</Button> : undefined}
       // The image fills the panel edge to edge, at most 420px tall (a tall one is cropped); Preview shows it whole.
-      media={m.download_url ? (
+      media={m.download_url && m.kind === 'video' ? (
+        // Never plays by itself and starts without sound (NRC-18).
+        <AspectRatio ratio={m.width_px / m.height_px} fit="contain">
+          <video src={m.download_url} controls muted preload="metadata" playsInline aria-label={`Video ${mediaName(m)}`} />
+        </AspectRatio>
+      ) : m.download_url ? (
         <ImageFrame ratio={m.width_px / m.height_px} fillWidth={DRAWER_WIDTH}
           preview={{ src: m.download_url, alt: uploaded ? `Uploaded file ${mediaName(m)}` : `Generated for ${mediaName(m)}`, caption: `${mediaName(m)} · ${m.width_px}×${m.height_px}` }}>
           <img src={m.download_url} alt={uploaded ? `Uploaded file ${mediaName(m)}` : `Generated for ${mediaName(m)}`} />
@@ -195,6 +205,8 @@ function MediaDrawer({ m, onClose }: { m: MediaItem; onClose: () => void }) {
         <MetadataList title="File">
           <MetadataListItem label="Origin">{ORIGIN[m.origin]}</MetadataListItem>
           <MetadataListItem label="Type">{m.mime_type}</MetadataListItem>
+          {m.video && <MetadataListItem label="Length">{videoLength(m.video.duration_ms)}</MetadataListItem>}
+          {m.video && <MetadataListItem label="Sound">{m.video.has_audio ? 'Yes' : 'No'}</MetadataListItem>}
           <MetadataListItem label={uploaded ? 'Uploaded' : 'Made'}>{author(m)} · {fmtDateTime(m.created_at)}</MetadataListItem>
           {uploaded && <MetadataListItem label="Study">{study?.study_title ?? 'A study you cannot see'}</MetadataListItem>}
           <MetadataListItem label="From">
@@ -286,6 +298,7 @@ function UploadsInProgress(): ReactElement | null {
 }
 
 function UploadDialog({ onClose }: { onClose: () => void }) {
+  const withVideo = !useInDevelopment('mediaVideo');
   const { toast } = useToast();
   const { context } = useSession();
   const limits = useUploadLimits();
@@ -303,7 +316,7 @@ function UploadDialog({ onClose }: { onClose: () => void }) {
     const e: Record<string, string> = {};
     const lim = limits.data;
     if (!file) e.file = 'Choose a file to upload.';
-    else if (lim) { const p = mediaFileProblem(file, lim); if (p) e.file = p; }
+    else if (lim) { const p = withVideo ? clientFileProblem(file, lim) : mediaFileProblem(file, lim); if (p) e.file = p; }
     if (!studyId) e.study = 'Choose the study the file is for.';
     Object.assign(e, releaseErrors(release));
     setErrors(e);
@@ -332,11 +345,9 @@ function UploadDialog({ onClose }: { onClose: () => void }) {
       footer={(<><Button variant="ghost" onClick={onClose}>{running ? 'Close' : 'Cancel'}</Button><Button variant="primary" icon="up" loading={running} disabled={!lim} onClick={() => void submit()}>Upload</Button></>)}>
       <VStack gap={5}>
         {limits.isError && <Alert tone="blocked" title="Upload is not available">The upload limits could not be read. Close this and try again.</Alert>}
-        <FileInput label="File" mode="dropzone" accept={lim?.image_types.join(',')} maxSize={lim?.image_max_bytes} isRequired isDisabled={running}
+        <FileInput label="File" mode="dropzone" accept={lim ? [...lim.image_types, ...(withVideo ? lim.video_types ?? [] : [])].join(',') : undefined} isRequired isDisabled={running}
           value={file} onChange={(f) => { setFile(Array.isArray(f) ? f[0] ?? null : f); clear('file'); setRefused(null); }}
-          description={lim
-            ? `${typeWords(lim.image_types)}, up to ${Math.floor(lim.image_max_bytes / 1_048_576)} MB. Images only for now.`
-            : 'Reading what this environment accepts…'}
+          description={lim ? uploadLimitWords(lim, withVideo) : 'Reading what this environment accepts…'}
           status={status('file')} statusVariant="detached" />
         <Select label="Study" required value={studyId} disabled={running} onChange={(ev) => { setStudyId(ev.target.value); clear('study'); }}
           help="Decides who can see and use the file." error={errors.study || undefined}>
