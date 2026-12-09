@@ -90,10 +90,19 @@ export function adBody(ad: AdAnswer): Pick<ApprovalCreate, 'post_for_ad' | 'irb'
  * An approval sent with "Post for ad: yes" whose answer did not come back: the decision is on file
  * but the ad choice or the IRB details are not. approvals.ts reads missing fields as false and null.
  */
-export function adNotSaved(sent: Pick<ApprovalCreate, 'post_for_ad' | 'irb'>, kept: { post_for_ad: boolean; irb: unknown }): boolean {
+export function adNotSaved(sent: Pick<ApprovalCreate, 'post_for_ad' | 'irb'>, kept: { post_for_ad: boolean; irb: IrbFields | null }): boolean {
   if (sent.post_for_ad !== true) return false;
-  return kept.post_for_ad !== true || (sent.irb != null && kept.irb == null);
+  if (kept.post_for_ad !== true) return true;
+  // Every IRB field must come back as sent: a field left out, an older value, or details the
+  // reviewer never gave all mean the reply is not what was approved.
+  return IRB_FIELDS.some((k) => irbText(sent.irb?.[k]) !== irbText(kept.irb?.[k]));
 }
+
+type IrbFields = Partial<Record<(typeof IRB_FIELDS)[number], string | null | undefined>>;
+const IRB_FIELDS = ['reference', 'board_name', 'approval_date', 'note'] as const;
+/** An IRB value as the API stores it: NFC, line breaks as \n, trimmed, blank as null (API #81, optional_text). */
+const irbText = (v: string | null | undefined): string | null =>
+  v == null ? null : v.normalize('NFC').replace(/\r\n?/g, '\n').trim() || null;
 
 /**
  * Approve is allowed when nothing blocks the manifest, every required adjudication has a reason
