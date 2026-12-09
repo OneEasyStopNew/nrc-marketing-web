@@ -32,7 +32,8 @@ import { InDevelopment, QueryState, ReviewBadge, StatCard, ValidationBadge, relT
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Icon } from '@/components/ui/Icon';
 import { Drawer } from '@/components/ui/Overlay';
-import { EvidenceText, FindingsList, KIND_WORD, regionWords, RunSummary, useSelectedFinding, Verdict } from './parts';
+import { EvidenceText, FindingsList, KIND_WORD, RunSummary, useSelectedFinding, Verdict } from './parts';
+import { RegionImage, RegionList, regionMarks } from './RegionImage';
 import { VerdictLine } from './ResultParts';
 import { DraftCheckBody, type DraftCheck } from './DraftCheck';
 import { DRAFT_DATE_KEYS, DRAFT_FILTER_KEYS, draftQueryOf, latestRunId, tabCount, TAB_STATES, VALIDATION_FILTER_IDS, VALIDATION_FILTERS, type ValidationFilter } from './draftList';
@@ -358,6 +359,8 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
   const checkedText = checked.data ? checkedTextOf(checked.data, r.input_kind) : null;
   // The exact picture an image run checked, and the rules its findings cite.
   const image = useAsset(r.input_kind === 'image' ? r.asset_id : null);
+  // The areas the findings point to, drawn as numbered boxes over the checked image and listed under it.
+  const marks = regionMarks(r.findings);
   const policy = useActivePolicy();
   const active = context.active_policy;
   const policyName = active?.version === r.policy_bundle_version ? active.name : undefined;
@@ -408,8 +411,11 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
                     {image.data?.download_url && (
                       <ImageFrame ratio={image.data.width_px / image.data.height_px} fit="contain"
                         preview={{ src: image.data.download_url, alt: `The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}` }}>
-                        <img src={image.data.download_url}
-                          alt={`The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}`} />
+                        {marks.length
+                          ? <RegionImage src={image.data.download_url} widthPx={image.data.width_px} heightPx={image.data.height_px} marks={marks}
+                              alt={`The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}`} />
+                          : <img src={image.data.download_url}
+                              alt={`The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}`} />}
                       </ImageFrame>
                     )}
                     {image.data && (
@@ -418,11 +424,7 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
                         {isPlaceholderImage(image.data) && ' · placeholder picture from the staging service, not a generated image'}
                       </Text>
                     )}
-                    {r.findings.filter((f) => f.image_region).map((f, i) => (
-                      <Text key={i} type="body" wordBreak="break-word">
-                        <Text type="body" weight="semibold">{f.rule_id}</Text> points to this {f.region_source === 'model_estimate' ? 'approximate area (estimated by the model)' : 'area'}: {regionWords(f.image_region!)}
-                      </Text>
-                    ))}
+                    <RegionList marks={marks} />
                   </VStack>
                 )
                 : checked.isError

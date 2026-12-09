@@ -441,6 +441,11 @@ const ROUTES: Record<string, Handler> = {
     return json(200, { ok: true });
   },
 
+  'POST /__sim/next-image-regions': () => {
+    mockServer.nextImageRegions = true;
+    return json(200, { ok: true });
+  },
+
   'POST /__sim/fail-next-validation': (req) => {
     const mode = (req.body as { mode?: string } | undefined)?.mode;
     mockServer.nextValidationFailure = mode === 'extraction' ? 'extraction' : 'timeout';
@@ -1620,6 +1625,8 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
   mockServer.nextValidationFailure = null;
   const lowOcr = inputKind === 'image' && mockServer.nextImageLowOcr;
   if (lowOcr) mockServer.nextImageLowOcr = false;
+  const regions = inputKind === 'image' && mockServer.nextImageRegions;
+  if (regions) mockServer.nextImageRegions = false;
   const id = `sim-run-${crypto.randomUUID().slice(0, 8)}`;
   const result = failure
     ? {
@@ -1632,6 +1639,7 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
         }],
       }
     : lowOcr ? IMAGE_LOW_OCR_RESULT
+    : regions ? IMAGE_REGIONS_RESULT
     : inputKind === 'image' ? IMAGE_RESULT
       // A few words on an image are never "too short to assess": only the phrase rules apply to them.
       : evaluate(text, inputKind === 'image_text' ? req.data.VALIDATION_RULES.filter((r) => r.check.kind === 'phrases') : req.data.VALIDATION_RULES);
@@ -2491,6 +2499,34 @@ const IMAGE_LOW_OCR_RESULT: typeof IMAGE_RESULT = {
   outcome: 'NEEDS_REVIEW',
   gates: [{ gate: 'media', outcome: 'NEEDS_REVIEW' }],
   coverage_gaps: [{ rule_id: null, code: 'LOW_OCR_CONFIDENCE', reason: '2 words on the image were read below the minimum OCR confidence (simulation). Look at the image to confirm what they say.' }],
+};
+
+/**
+ * The image check pointing to two areas of the picture (9 Dec 2026), as the real image validator
+ * (NRC-8) sends them: image_region as fractions of the image from its top-left corner, with
+ * region_source. One area read by OCR (exact), one estimated by the vision model (approximate).
+ */
+const IMAGE_REGIONS_RESULT: typeof IMAGE_RESULT = {
+  outcome: 'NEEDS_REVIEW',
+  gates: [{ gate: 'media', outcome: 'NEEDS_REVIEW' }],
+  rule_results: [{ rule_id: 'SIM-IMG-1', rule_version: 1, mandatory: false, result: 'FAIL', reason: null }],
+  findings: [
+    {
+      rule_id: 'SIM-IMG-1', rule_version: 1, severity: 'minor', needs_human_decision: true,
+      explanation: 'Words on the image put emphasis on payment (simulation finding).',
+      source: { source_id: 'SIM-SOURCE', clause: 'Sim 4.2 (simulation)', excerpt: '[Placeholder clause text]' },
+      text_span: null, image_region: { x: 0.08, y: 0.06, width: 0.42, height: 0.12 }, region_source: 'ocr',
+      offending_excerpt: 'Paid study', suggested_correction: 'Use the approved compensation wording from the study facts.',
+    },
+    {
+      rule_id: 'SIM-IMG-1', rule_version: 1, severity: 'minor', needs_human_decision: true,
+      explanation: 'A shape in the picture may look like a medical device (simulation finding).',
+      source: { source_id: 'SIM-SOURCE', clause: 'Sim 4.2 (simulation)', excerpt: '[Placeholder clause text]' },
+      text_span: null, image_region: { x: 0.55, y: 0.5, width: 0.3, height: 0.32 }, region_source: 'model_estimate',
+      offending_excerpt: null, suggested_correction: null,
+    },
+  ],
+  coverage_gaps: [],
 };
 
 /** The asset with a short-lived link: a labelled placeholder picture, clearly not a real generated image. */
