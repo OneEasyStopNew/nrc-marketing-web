@@ -4,7 +4,7 @@ import { ApiError } from '@/api/errors';
 import type { Capability } from '@/api/session';
 import runs from '@/api/__fixtures__/adRuns.nrc52.json';
 import {
-  actorWord, adRunProblem, budgetWords, fmtCents, fmtDecimal, runActions, runStateLook, runWindow, toCents,
+  actorWord, adRunProblem, budgetWords, fmtCents, fmtDecimal, runActions, runStateLook, runWindow, toCents, unknownWords,
 } from './adRunRules';
 
 const paused = runs.ad_run_created_paused.body as unknown as AdRun;
@@ -61,6 +61,39 @@ describe('runStateLook', () => {
     expect(runStateLook(unknown)).toEqual({ label: 'Outcome not known', variant: 'waiting' });
     expect(runStateLook({ ...paused, state: 'CREATING' })).toEqual({ label: 'Being created', variant: 'waiting' });
   });
+
+  // NRC-55: the API marks a lost Meta answer UNKNOWN with a code saying which step was not confirmed.
+  it('names the step Meta did not confirm', () => {
+    const live = { ...unknown, activated_at: '2026-12-15T13:55:42Z' };
+    expect(runStateLook({ ...live, state_code: 'PAUSE_UNCONFIRMED' })).toEqual({ label: 'Pause not confirmed', variant: 'waiting' });
+    expect(runStateLook({ ...live, state_code: 'ACTIVATION_UNCONFIRMED' })).toEqual({ label: 'Activation not confirmed', variant: 'waiting' });
+    expect(runStateLook({ ...live, state_code: 'BUDGET_UNCONFIRMED' })).toEqual({ label: 'Budget change not confirmed', variant: 'waiting' });
+    expect(runStateLook({ ...live, state_code: 'SOMETHING_NEW' }).label).toBe('Outcome not known');
+  });
+});
+
+describe('unknownWords', () => {
+  it('says an unconfirmed pause may still spend, and what to do', () => {
+    expect(unknownWords('PAUSE_UNCONFIRMED')).toEqual({
+      title: 'Meta did not confirm the pause',
+      text: 'The ad may still be running and spending. Pause again to send the pause once more, or Check with Meta to look it up.',
+    });
+  });
+
+  it('explains an unconfirmed activation and budget change', () => {
+    expect(unknownWords('ACTIVATION_UNCONFIRMED').title).toBe('Meta did not confirm the activation');
+    expect(unknownWords('ACTIVATION_UNCONFIRMED').text).toBe('The ad may already be running. Check with Meta looks it up and never sends it twice. Pause stops it either way.');
+    expect(unknownWords('BUDGET_UNCONFIRMED')).toEqual({
+      title: 'Meta did not confirm the budget change',
+      text: 'Meta may still be using the old budget. Check with Meta looks it up and never sends the change twice.',
+    });
+  });
+
+  it('keeps the general words for a lost answer while creating, or a code it does not know', () => {
+    const general = { title: "Meta's answer was lost", text: 'Check with Meta looks the ad up again and never sends it twice.' };
+    expect(unknownWords('OUTCOME_UNKNOWN')).toEqual(general);
+    expect(unknownWords(null)).toEqual(general);
+  });
 });
 
 describe('runActions', () => {
@@ -100,6 +133,16 @@ describe('runActions', () => {
     expect(runActions({ ...paused, state: 'FAILED', pending_operation: null }, live, publisher).retry).toBe(true);
     expect(runActions(unknown, live, publisher)).toMatchObject({ reconcile: true, retry: false, activate: false });
     expect(runActions(unknown, live, reviewer).reconcile).toBe(false);
+  });
+
+  // The API: pause is "always allowed while something may deliver"; an unknown run may.
+  it('offers Pause again on an unknown run that may be delivering, not on one that never ran', () => {
+    const ran = { ...unknown, activated_at: '2026-12-15T13:55:42Z', pending_operation: null };
+    expect(runActions({ ...ran, state_code: 'PAUSE_UNCONFIRMED' }, live, reviewer).pause).toBe(true);
+    expect(runActions({ ...ran, state_code: 'PAUSE_UNCONFIRMED' }, live, publisher)).toMatchObject({ pause: true, reconcile: true });
+    expect(runActions({ ...unknown, state_code: 'ACTIVATION_UNCONFIRMED', activated_at: null }, live, reviewer).pause).toBe(true);
+    expect(runActions(unknown, live, publisher).pause).toBe(false);
+    expect(runActions({ ...ran, state_code: 'PAUSE_UNCONFIRMED' }, live, who('x', [])).pause).toBe(false);
   });
 
   it('a change still in flight keeps only Pause', () => {

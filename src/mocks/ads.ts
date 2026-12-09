@@ -226,8 +226,9 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
   'POST /ad-runs/:id/pause': (req) => withRun(req, (a, r) => {
     const denied = need(req, 'publication:manage', 'approval:decide') ?? off(a);
     if (denied) return denied;
-    if (r.state === 'ACTIVE') {
-      Object.assign(r, { state: 'PAUSED', pause_reason: 'MANUAL', pending_operation: null, paused_by: req.user.user_id, paused_at: now() });
+    // The API pauses whatever may deliver: a running ad, or an unknown one that ran or whose activation was not confirmed.
+    if (r.state === 'ACTIVE' || (r.state === 'UNKNOWN' && (r.activated_at || r.state_code === 'ACTIVATION_UNCONFIRMED'))) {
+      Object.assign(r, { state: 'PAUSED', state_code: null, state_message: null, pause_reason: 'MANUAL', pending_operation: null, pending_step: null, paused_by: req.user.user_id, paused_at: now() });
       touch(r);
       log(a, r, req, 'PAUSED', { campaign_id: r.meta.campaign_id });
     }
@@ -246,7 +247,9 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     const denied = need(req, 'publication:manage') ?? off(a);
     if (denied) return denied;
     if (r.state !== 'UNKNOWN') return problem(409, 'AD_RUN_STATE_CONFLICT', 'Only an ad whose outcome is not known is checked with Meta.', { state: r.state, pending_operation: r.pending_operation });
-    Object.assign(r, { state: r.activated_at ? 'ACTIVE' : 'PAUSED', state_code: null, state_message: null, pending_operation: null, pending_step: null });
+    // An unconfirmed pause is found paused; anything else as it was before the lost answer.
+    const paused = r.state_code === 'PAUSE_UNCONFIRMED';
+    Object.assign(r, { state: r.activated_at && !paused ? 'ACTIVE' : 'PAUSED', state_code: null, state_message: null, pending_operation: null, pending_step: null, ...(paused ? { pause_reason: 'MANUAL' } : {}) });
     touch(r);
     log(a, r, req, 'RECONCILED', {});
     return json(200, r);

@@ -11,7 +11,7 @@ export const runHref = (id: string): string => `${ADS_PATH}/runs/${encodeURIComp
 export const runAsAdHref = (publicationId: string): string => `${ADS_PATH}/new?post=${encodeURIComponent(publicationId)}`;
 
 /** The run's state as a word and a colour; "Simulated" next to it in the ads simulator. */
-export function RunStateBadge({ run }: { run: Pick<AdRun, 'state' | 'pause_reason' | 'activated_at' | 'simulated'> }): ReactElement {
+export function RunStateBadge({ run }: { run: Pick<AdRun, 'state' | 'state_code' | 'pause_reason' | 'activated_at' | 'simulated'> }): ReactElement {
   const { label, variant } = runStateLook(run);
   return (
     <>

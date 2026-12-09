@@ -67,12 +67,45 @@ const PAUSE_WORD: Record<NonNullable<AdRun['pause_reason']>, string> = {
   RECRUITMENT_ENDED: 'Paused: the study stopped recruiting',
 };
 
-export function runStateLook(r: Pick<AdRun, 'state' | 'pause_reason' | 'activated_at'>): { label: string; variant: BadgeVariant } {
+/**
+ * A lost Meta answer leaves the run UNKNOWN with a code naming the step Meta did not confirm
+ * (API main, app/services/ad_runs.py); reconcile settles it. OUTCOME_UNKNOWN is the lost answer
+ * while creating. A code not listed here keeps the general words.
+ */
+const UNCONFIRMED: Record<string, { label: string; title: string; text: string }> = {
+  PAUSE_UNCONFIRMED: {
+    label: 'Pause not confirmed',
+    title: 'Meta did not confirm the pause',
+    text: 'The ad may still be running and spending. Pause again to send the pause once more, or Check with Meta to look it up.',
+  },
+  ACTIVATION_UNCONFIRMED: {
+    label: 'Activation not confirmed',
+    title: 'Meta did not confirm the activation',
+    text: 'The ad may already be running. Check with Meta looks it up and never sends it twice. Pause stops it either way.',
+  },
+  BUDGET_UNCONFIRMED: {
+    label: 'Budget change not confirmed',
+    title: 'Meta did not confirm the budget change',
+    text: 'Meta may still be using the old budget. Check with Meta looks it up and never sends the change twice.',
+  },
+};
+
+/** The heading and the next step for an UNKNOWN run, by its state code. */
+export function unknownWords(code: string | null): { title: string; text: string } {
+  const known = code ? UNCONFIRMED[code] : undefined;
+  return known ? { title: known.title, text: known.text } : { title: "Meta's answer was lost", text: 'Check with Meta looks the ad up again and never sends it twice.' };
+}
+
+/** Something on Meta may be delivering: the API always accepts Pause then. */
+const mayDeliver = (r: Pick<AdRun, 'state' | 'state_code' | 'activated_at'>): boolean =>
+  r.state === 'ACTIVE' || (r.state === 'UNKNOWN' && (!!r.activated_at || r.state_code === 'ACTIVATION_UNCONFIRMED'));
+
+export function runStateLook(r: Pick<AdRun, 'state' | 'pause_reason' | 'activated_at'> & { state_code?: string | null }): { label: string; variant: BadgeVariant } {
   switch (r.state) {
     case 'ACTIVE': return { label: 'Running', variant: 'done' };
     case 'CREATING': return { label: 'Being created', variant: 'waiting' };
     case 'FAILED': return { label: 'Failed', variant: 'blocked' };
-    case 'UNKNOWN': return { label: 'Outcome not known', variant: 'waiting' };
+    case 'UNKNOWN': return { label: (r.state_code && UNCONFIRMED[r.state_code]?.label) || 'Outcome not known', variant: 'waiting' };
     case 'PAUSED':
       if (!r.activated_at && !r.pause_reason) return { label: 'Paused, waiting for activation', variant: 'waiting' };
       return { label: PAUSE_WORD[r.pause_reason ?? 'MANUAL'], variant: 'neutral' };
@@ -99,7 +132,7 @@ export function runActions(r: AdRun, controls: AdControls, v: Viewer): Record<Ru
   return {
     activate: free && r.state === 'PAUSED' && !r.activated_at && second,
     resume: free && r.state === 'PAUSED' && !!r.activated_at && second,
-    pause: on && r.state === 'ACTIVE' && (publisher || approver),
+    pause: on && mayDeliver(r) && (publisher || approver),
     retry: free && r.state === 'FAILED' && publisher,
     reconcile: on && r.state === 'UNKNOWN' && publisher,
     requestBudget: free && (r.state === 'ACTIVE' || r.state === 'PAUSED') && !pending && publisher,

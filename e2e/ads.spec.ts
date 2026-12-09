@@ -177,3 +177,18 @@ test('a linked post that may not run as an ad says so and offers the list', asyn
   await page.getByRole('button', { name: 'Choose another post' }).click();
   await expect(seen(page, '1. Choose the post')).toBeVisible();
 });
+
+// NRC-55: Meta did not confirm a pause. The run says so in words, warns it may still spend, and
+// offers Pause again; pausing settles it.
+test('an unconfirmed pause says the ad may still spend, and Pause again settles it', async ({ page }) => {
+  await signInAt(page, '/marketing/ads/runs/sim-adrun-0007', 'admin');
+  await expect(page.getByText('Pause not confirmed').first()).toBeVisible();
+  await expect(page.getByText('Meta did not confirm the pause')).toBeVisible();
+  await expect(page.getByText(/The ad may still be running and spending\./)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check with Meta' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(seen(page, 'Ad paused')).toBeVisible();
+  await expect(page.getByText('Meta did not confirm the pause')).toHaveCount(0);
+  await expect(page.getByText('Pause not confirmed')).toHaveCount(0);
+});

@@ -15,7 +15,7 @@ import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState } from '@/pages/shared/ui';
-import { actorWord, budgetWords, fmtCents, runActions, toCents, type RunAction } from './adRunRules';
+import { actorWord, budgetWords, fmtCents, runActions, toCents, unknownWords, type RunAction } from './adRunRules';
 import { ADS_PATH, AdProblem, RunStateBadge } from './parts';
 import { useAdControls, useAdRun, useAdRunEvents, useAdsMutation } from './useAdRuns';
 
@@ -81,10 +81,16 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
   return (
     <VStack gap={6}>
       {!!error && <AdProblem error={error} />}
-      {(r.state === 'FAILED' || r.state === 'UNKNOWN') && (
-        <Alert tone={r.state === 'FAILED' ? 'blocked' : 'waiting'} title={r.state === 'FAILED' ? 'Meta refused a step' : 'Meta\'s answer was lost'}>
+      {r.state === 'FAILED' && (
+        <Alert tone="blocked" title="Meta refused a step">
           {r.state_message ?? r.state_code}
-          {r.state === 'FAILED' ? ' Retry continues from that step; what Meta already made is kept.' : ' Check with Meta looks the ad up again and never sends it twice.'}
+          {' Retry continues from that step; what Meta already made is kept.'}
+        </Alert>
+      )}
+      {r.state === 'UNKNOWN' && (
+        <Alert tone="waiting" title={unknownWords(r.state_code).title}>
+          {unknownWords(r.state_code).text}
+          {r.state_message ? ` Meta's last answer: ${r.state_message}.` : ''}
         </Alert>
       )}
       {r.state === 'PAUSED' && !r.activated_at && !allowed.activate && (
