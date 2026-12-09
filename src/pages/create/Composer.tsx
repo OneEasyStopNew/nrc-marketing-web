@@ -36,6 +36,7 @@ import { GenerationStep } from './Generation';
 import { modelsFor, useGenerationModels } from './ModelChoice';
 import { useTextLimits } from './useTextLimits';
 import { UseUploadedImage } from './UseUploadedImage';
+import { CheckVideo } from './CheckVideo';
 import { canUseUpload } from './uploadedImageRules';
 import { useInDevelopment, useSimTools } from '@/pages/shared/ui';
 import { PostCost } from '@/pages/usage/PostCost';
@@ -164,6 +165,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   const fixProps = (field: FixField) => (canFix ? { onUse: fixOne(field), onUseAll: fixAll(field) } : {});
   // One "Validate version" for the brief, caption and image (NRC-7 one click) while it is in development.
   const oneClickInDev = useInDevelopment('oneClickValidation');
+  const videoChecks = !useInDevelopment('videoValidation');
   const checksStart = useStartChecks();
   const lastSet = creative ? lastCheckSet(context.tenant.tenant_id, creative.id) : null;
   // The reviewer queue (simulation only until the backend lists drafts ready for review): asked
@@ -430,6 +432,9 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
         {creative && ed.base && canUseUpload(creative) && can('creative:write') && !disabled && (
           <UseUploadedImage creative={creative} etag={ed.base.etag} onAttached={ed.adopt}
             disabled={ed.state.kind !== 'saved' || gen.active || gen.starting} />
+        )}
+        {creative && videoChecks && can('validation:run') && !disabled && (
+          <CheckVideo creative={creative} disabled={ed.state.kind !== 'saved'} />
         )}
       </Step>
 

@@ -181,7 +181,7 @@ function validation(req: Req): Response {
   const stored = [...mockServer.runs(req.data.VALIDATION_RUNS).values()]
     .filter((r: MockValidationRun) => r.tenant_id === req.tenantId && s.creatives.has(r.creative_id) && s.inWindow(new Date(r.started_ms).toISOString()));
   const runs = stored.map((r) => r.final);
-  const textRuns = runs.filter((r) => r.input_kind === 'brief' || r.input_kind === 'text');
+  const textRuns = runs.filter((r): r is typeof r & { input_kind: 'brief' | 'text' } => r.input_kind === 'brief' || r.input_kind === 'text');
   const issues = new Map<string, Schemas['RuleIssue']>();
   for (const r of textRuns) for (const x of r.rule_results) {
     if (x.result !== 'FAIL' && x.result !== 'NEEDS_REVIEW' && x.result !== 'UNABLE_TO_ASSESS') continue;

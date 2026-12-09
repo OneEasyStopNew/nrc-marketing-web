@@ -16,8 +16,54 @@ import { ChannelOption } from './session';
  * (replacement_text, proposed for the correction service, NRC-11).
  * suggested_correction stays advice; only replacement_text is ever applied.
  */
+/**
+ * Video checks (NRC-9, Firoz's API branch feature/NRC-9-video-validation, not merged yet). A video
+ * finding says when it happens (milliseconds from the start of the file) and whether it was on
+ * screen, spoken or in a scene; the run says what was and was not examined. Both are left out (not
+ * null) on text and image runs, so they are optional here.
+ */
+const CheckOutcome = z.enum(['MET', 'BELOW_VALUE', 'UNDETERMINED', 'MISSING', 'NOT_CHECKED']);
+export type VideoCheckOutcome = z.infer<typeof CheckOutcome>;
+const TimeSpan = z.object({ start_ms: z.number().int(), end_ms: z.number().int() });
+export type TimeSpan = z.infer<typeof TimeSpan>;
+const VideoEvidence = z.object({
+  start_ms: z.number().int(),
+  end_ms: z.number().int(),
+  source: z.enum(['OVERLAY', 'AUDIO', 'VISUAL']),
+  frame_ms: z.array(z.number().int()),
+  transcript_text: z.string().nullable().optional(),
+  region: S.ImageRegion.nullable().optional(),
+});
+export type VideoEvidence = z.infer<typeof VideoEvidence>;
+const VideoCoverage = z.object({
+  duration_ms: z.number().int(),
+  audio: z.object({
+    status: z.enum(['PROCESSED', 'NO_AUDIO', 'LANGUAGE_NOT_SUPPORTED', 'TRANSCRIPT_FAILED', 'AUDIO_UNDECODABLE']),
+    processed_ms: z.number().int(),
+    languages: z.array(z.string()),
+  }),
+  frames: z.object({
+    interval_ms: z.number().int(), sampled: z.number().int(), skipped: z.number().int(),
+    covered_ms: z.number().int(), ocr_read: z.number().int(), ocr_failed: z.number().int(),
+  }),
+  unreadable_spans: z.array(TimeSpan),
+  unexamined_spans: z.array(TimeSpan),
+  disclosure: z.object({
+    value_source: z.enum(['DEMO', 'APPROVED']),
+    min_visible_ms: z.number().int(),
+    min_contrast_ratio: z.number().nullable().optional(),
+    min_text_height_fraction: z.number().nullable().optional(),
+    complete_coverage: z.boolean(),
+    duration: CheckOutcome, height: CheckOutcome, contrast: CheckOutcome, overall: CheckOutcome,
+    appearances: z.array(z.object({ first_ms: z.number().int(), last_ms: z.number().int(), lower_ms: z.number().int(), upper_ms: z.number().int() })),
+  }).nullable().optional(),
+  sampling_note: z.string(),
+});
+export type VideoCoverage = z.infer<typeof VideoCoverage>;
+
 const FindingWithFix = S.Finding.extend({
   replacement_text: z.string().nullable().optional(),
+  video: VideoEvidence.optional(),
 });
 
 /**
@@ -26,7 +72,10 @@ const FindingWithFix = S.Finding.extend({
  * branch checks them yet (config/inDevelopment.ts, imageTextValidation).
  */
 export const InputKind = z.enum([...S.ValidationInputKind.options, 'image_text']);
-const RunWithFixes = S.ValidationRunRead.extend({ input_kind: InputKind, findings: z.array(FindingWithFix) });
+/** A run can also be a video check (NRC-9); the composer's own parts stay the four above. */
+export const RunKind = z.enum([...InputKind.options, 'video']);
+export type RunKind = z.infer<typeof RunKind>;
+const RunWithFixes = S.ValidationRunRead.extend({ input_kind: RunKind, findings: z.array(FindingWithFix), video_coverage: VideoCoverage.optional() });
 
 export type ValidationRun = z.infer<typeof RunWithFixes>;
 export type ValidationAccepted = S.ValidationAccepted;
@@ -64,7 +113,7 @@ const isSafeId = (id: string): boolean => id.trim() !== '' && !id.includes('/') 
 
 export const validationsApi = {
   /** Only from an explicit "Validate" action, for a saved version. */
-  start: async (body: { creative_id: string; creative_version: number; input_kind: ValidationInputKind; asset_id?: string }, idempotencyKey: string): Promise<ValidationAccepted> =>
+  start: async (body: { creative_id: string; creative_version: number; input_kind: RunKind; asset_id?: string }, idempotencyKey: string): Promise<ValidationAccepted> =>
     (await requestWithMeta('POST', '/validations', S.ValidationAccepted, { body, idempotencyKey })).data,
 
   get: async (runId: string, signal?: AbortSignal): Promise<ValidationRun> => {

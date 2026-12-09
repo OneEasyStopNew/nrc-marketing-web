@@ -7,7 +7,7 @@ import {
   type Outcome,
   type RuleResult,
   type Severity,
-  type ValidationInputKind,
+  type RunKind,
   type ValidationRun,
 } from '@/api/validations';
 import type { RuleResultValue } from '@/api/schemas.gen';
@@ -123,11 +123,12 @@ const STATE_LABEL: Record<ExecutionState, string> = {
   UNKNOWN: 'Unknown',
 };
 
-const INPUT_KIND_LABEL: Record<ValidationInputKind, string> = {
+const INPUT_KIND_LABEL: Record<RunKind, string> = {
   brief: 'Brief',
   image_text: 'Text on the image',
   text: 'Text',
   image: 'Image',
+  video: 'Video',
 };
 
 /**

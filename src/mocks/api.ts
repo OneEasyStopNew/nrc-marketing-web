@@ -26,6 +26,7 @@ import { fitForInstagram } from './instagramCopy';
 import type { ApprovalManifestRead, ApprovalRead, ChannelAccountRead } from '@/api/approvals';
 import type { PublicationRead } from '@/api/publications';
 import { zonedToUtc } from './publishing';
+import nrc9 from '@/api/__fixtures__/validations.nrc9.json';
 
 /**
  * Fake Marketing API for simulation mode, following the backend's published
@@ -310,8 +311,8 @@ const ROUTES: Record<string, Handler> = {
     }
     const c = store(req).get(body.creative_id ?? '');
     if (c?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
-    if (body.input_kind !== 'brief' && body.input_kind !== 'text' && body.input_kind !== 'image') {
-      return fieldsProblem([{ loc: ['body', 'input_kind'], msg: "Input should be 'brief', 'text' or 'image'", type: 'enum' }]);
+    if (body.input_kind !== 'brief' && body.input_kind !== 'text' && body.input_kind !== 'image' && body.input_kind !== 'video') {
+      return fieldsProblem([{ loc: ['body', 'input_kind'], msg: "Input should be 'brief', 'text', 'image' or 'video'", type: 'enum' }]);
     }
     if (body.creative_version !== c.version) {
       return problem(409, 'VERSION_CONFLICT', 'The creative changed since you loaded it. Reload and validate the latest version.', false, { current_version: c.version });
@@ -322,6 +323,10 @@ const ROUTES: Record<string, Handler> = {
     const inputKind = body.input_kind;
     if (inputKind === 'image' && !findAsset(req, body.asset_id ?? '')) {
       return fieldsProblem([{ loc: ['body', 'asset_id'], msg: 'Send the asset_id of an image of this draft.', type: 'value_error' }]);
+    }
+    // NRC-9 (Firoz's branch): a video of the draft's study; a 404 for one that is not, as the API does.
+    if (inputKind === 'video' && !body.asset_id) {
+      return fieldsProblem([{ loc: ['body', 'asset_id'], msg: 'Send the asset_id of a video of this study.', type: 'missing' }]);
     }
     const run = makeRun(req, c, inputKind, body.asset_id ?? null);
     const id = run.final.validation_run_id;
@@ -409,7 +414,7 @@ const ROUTES: Record<string, Handler> = {
     const c = run?.tenant_id === req.tenantId ? store(req).get(run.creative_id) : undefined;
     if (!run || !c) return problem(404, 'NOT_FOUND', 'This validation run does not exist or is not available to you.');
     const read = readRun(run, c);
-    if (read.state !== 'SUCCEEDED' || read.input_kind === 'image') {
+    if (read.state !== 'SUCCEEDED' || read.input_kind === 'image' || read.input_kind === 'video') {
       return problem(404, 'CONTEXT_NOT_AVAILABLE', 'No policy context was stored for this validation run.');
     }
     const rules = req.data.VALIDATION_RULES;
@@ -1608,7 +1613,7 @@ function applyEdit(c: MockCreative, prompt: string, caption: string | null, imag
 /** Strips the internal tenant_id and sends the ETag header. */
 function versioned(req: MockRequest, status: number, c: MockCreative, headers: Record<string, string> = {}) {
   const { tenant_id: _tenant, history: _history, ...rest } = c;
-  const creative: Creative = { ...rest, ...briefFieldsOf(c), current_version: c.version, validation_runs: runsFor(req, c).map((r) => summaryOf(readRun(r, c))) };
+  const creative: Creative = { ...rest, ...briefFieldsOf(c), current_version: c.version, validation_runs: ownPartRuns(runsFor(req, c).map((r) => readRun(r, c))) };
   return json(status, creative, { ETag: etagOf(c), ...headers });
 }
 
@@ -1622,7 +1627,7 @@ function olderVersion(req: MockRequest, c: MockCreative, v: NonNullable<MockCrea
   const { created_by_name: _name, created_at: savedAt, ...saved } = v;
   const creative: Creative = {
     ...rest, ...briefFieldsOf(c), ...saved, current_version: c.version, updated_at: savedAt,
-    validation_runs: runsFor(req, c).filter((r) => r.final.creative_version === v.version).map((r) => summaryOf(readRun(r, c))),
+    validation_runs: ownPartRuns(runsFor(req, c).filter((r) => r.final.creative_version === v.version).map((r) => readRun(r, c))),
   };
   return json(200, creative, { ETag: etagOf(c) });
 }
@@ -1662,8 +1667,8 @@ const textOfKind = (c: MockCreative, kind: MockTextKind): string =>
 
 const KIND_WORD: Record<MockTextKind, string> = { brief: 'brief', text: 'caption', image_text: 'text on the image' };
 
-function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'image', assetId: string | null): MockValidationRun {
-  const text = inputKind === 'image' ? '' : textOfKind(c, inputKind);
+function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'image' | 'video', assetId: string | null): MockValidationRun {
+  const text = inputKind === 'image' || inputKind === 'video' ? '' : textOfKind(c, inputKind);
   const failure = mockServer.nextValidationFailure;
   mockServer.nextValidationFailure = null;
   const lowOcr = inputKind === 'image' && mockServer.nextImageLowOcr;
@@ -1684,6 +1689,7 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
     : lowOcr ? IMAGE_LOW_OCR_RESULT
     : regions ? IMAGE_REGIONS_RESULT
     : inputKind === 'image' ? IMAGE_RESULT
+    : inputKind === 'video' ? VIDEO_RESULT
       // A few words on an image are never "too short to assess": only the phrase rules apply to them.
       : evaluate(text, inputKind === 'image_text' ? req.data.VALIDATION_RULES.filter((r) => r.check.kind === 'phrases') : req.data.VALIDATION_RULES);
   const run: MockValidationRun = {
@@ -1691,7 +1697,7 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
     final: {
       validation_run_id: id, job_id: `sim-job-${id.slice(8)}`, input_kind: inputKind,
       creative_version: c.version, state: failure ? 'FAILED' : 'SUCCEEDED', is_current: true,
-      evaluated_at: null, input_hash: `sim-${text.length}`, asset_id: inputKind === 'image' ? assetId : null,
+      evaluated_at: null, input_hash: `sim-${text.length}`, asset_id: inputKind === 'image' || inputKind === 'video' ? assetId : null,
       study_snapshot_version: c.study_snapshot_version, policy_bundle_version: req.data.POLICY_BUNDLE_VERSION,
       ...result,
     },
@@ -1784,6 +1790,12 @@ function readTextSet(req: MockRequest, set: MockTextSet, c: MockCreative) {
     },
   };
 }
+
+/** A draft lists its own parts' checks; a video check (NRC-9) is read on its own page. */
+const ownPartRuns = (runs: ValidationRunRead[]) => runs.flatMap((r) => {
+  const s = summaryOf(r);
+  return s.input_kind === 'video' ? [] : [{ ...s, input_kind: s.input_kind }];
+});
 
 const summaryOf = (r: ValidationRunRead) => ({
   validation_run_id: r.validation_run_id, input_kind: r.input_kind, creative_version: r.creative_version,
@@ -2541,6 +2553,12 @@ function eligibilityOf(req: MockRequest, c: MockCreative, version = c.version): 
  * inspected; the simulation lets images pass so the steps after validation
  * (such as sending the post for review) can be tried.
  */
+/** A video run's result: Firoz's own sample (contracts/examples/nrc9.json, a spoken claim at 0:04 and an unexamined stretch). */
+const VIDEO_RESULT: Pick<ValidationRunRead, 'outcome' | 'gates' | 'rule_results' | 'findings' | 'coverage_gaps' | 'video_coverage'> = (() => {
+  const b = nrc9.video_validation_run_fail_spoken_claim.body as unknown as ValidationRunRead;
+  return { outcome: b.outcome, gates: b.gates, rule_results: b.rule_results, findings: b.findings, coverage_gaps: b.coverage_gaps, video_coverage: b.video_coverage };
+})();
+
 const IMAGE_RESULT: Pick<ValidationRunRead, 'outcome' | 'gates' | 'rule_results' | 'findings' | 'coverage_gaps'> = {
   outcome: 'PASS',
   gates: [{ gate: 'media', outcome: 'PASS' }],

@@ -12,7 +12,7 @@ import { creativesApi, type BriefText, type Creative } from '@/api/creatives';
 import { ruleLookup, useActivePolicy } from '@/api/policy';
 import { isApiError } from '@/api/errors';
 import { http } from '@/api/http';
-import { isInProgress, type ValidationInputKind, type ValidationRun } from '@/api/validations';
+import { isInProgress, type RunKind, type ValidationInputKind, type ValidationRun } from '@/api/validations';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { Alert, EmptyState, PageHeader, SkeletonRows, TwoColumn } from '@/components/ui/Misc';
@@ -34,6 +34,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Drawer } from '@/components/ui/Overlay';
 import { EvidenceText, FindingsList, KIND_WORD, RunSummary, useSelectedFinding, Verdict } from './parts';
 import { RegionImage, RegionList, regionMarks } from './RegionImage';
+import { VideoResult } from './VideoResult';
 import { VerdictLine } from './ResultParts';
 import { DraftCheckBody, type DraftCheck } from './DraftCheck';
 import { DRAFT_DATE_KEYS, DRAFT_FILTER_KEYS, draftQueryOf, latestRunId, tabCount, TAB_STATES, VALIDATION_FILTER_IDS, VALIDATION_FILTERS, type ValidationFilter } from './draftList';
@@ -50,7 +51,9 @@ import { useStartValidation, useValidationContext, useValidationRun } from './us
 export const checkedTextOf = (t: BriefText, kind: ValidationInputKind): string =>
   kind === 'text' ? t.caption : kind === 'image_text' ? t.imageText : t.prompt;
 
-const REVISE_LABEL: Record<ValidationInputKind, string> = { brief: 'Revise the brief', image_text: 'Revise the text on the image', text: 'Revise the caption', image: 'Back to the draft' };
+const REVISE_LABEL: Record<RunKind, string> = { brief: 'Revise the brief', image_text: 'Revise the text on the image', text: 'Revise the caption', image: 'Back to the draft', video: 'Back to the draft' };
+/** The text a run checked, or null for a picture or a video (they have none). */
+const textKindOf = (kind: RunKind): ValidationInputKind | null => (kind === 'image' || kind === 'video' ? null : kind);
 
 /** /marketing/validation (how to start) and /marketing/validation/:creativeId/:runId (one run's results). */
 export default function ValidationPage(): ReactElement {
@@ -207,7 +210,7 @@ function DraftCheckDrawer({ draft, now, onClose }: { draft: DraftSummary; now: n
         : !r || (r.input_kind !== 'image' && textQuery.isPending) ? { kind: 'loading' }
           : {
               kind: 'ready', run: r, stale: !r.is_current || r.creative_version !== creative.version,
-              text: r.input_kind === 'image' || !textQuery.data ? null : checkedTextOf(textQuery.data, r.input_kind),
+              text: textKindOf(r.input_kind) == null || !textQuery.data ? null : checkedTextOf(textQuery.data, textKindOf(r.input_kind)!),
             };
 
   const study = creative && context.studies.find((s) => s.study_id === creative.study_id);
@@ -353,10 +356,11 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
   const checked = useQuery({
     queryKey: ['creative-version-text', context.tenant.tenant_id, creativeId, r.creative_version],
     queryFn: ({ signal }) => creativesApi.versionText(creative, r.creative_version, signal),
-    enabled: r.input_kind !== 'image',
+    enabled: textKindOf(r.input_kind) != null,
     staleTime: Infinity,
   });
-  const checkedText = checked.data ? checkedTextOf(checked.data, r.input_kind) : null;
+  const textKind = textKindOf(r.input_kind);
+  const checkedText = checked.data && textKind ? checkedTextOf(checked.data, textKind) : null;
   // The exact picture an image run checked, and the rules its findings cite.
   const image = useAsset(r.input_kind === 'image' ? r.asset_id : null);
   // The areas the findings point to, drawn as numbered boxes over the checked image and listed under it.
@@ -366,7 +370,7 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
   const policyName = active?.version === r.policy_bundle_version ? active.name : undefined;
 
   // The rules and source text a finished brief or caption run was checked against (an image run stores none).
-  const hasEvidence = finished && r.input_kind !== 'image';
+  const hasEvidence = finished && textKind != null;
   const evidenceQuery = useValidationContext(runId, hasEvidence);
   const evidence = evidencePanel(evidenceQuery);
 
@@ -403,7 +407,9 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
           <Card data-tour="checked-item">
             <CardHead title={`Checked ${KIND_WORD[r.input_kind]}`} />
             <CardBody>
-              {r.input_kind === 'image'
+              {r.input_kind === 'video'
+                ? <VideoResult run={r} />
+                : r.input_kind === 'image'
                 ? (
                   <VStack gap={3}>
                     {image.isPending && <SkeletonRows rows={4} />}
@@ -445,7 +451,7 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
             </Card>
           )}
           {/* While the run is going the card is already there, with placeholders where its rules will be. */}
-          {!finished && r.input_kind !== 'image' && (
+          {!finished && textKind != null && (
             <Card data-tour="policy-evidence">
               <CardHead title="Policy evidence" icon="doc" regulatory info={TERMS.validation.policyEvidence.meaning} />
               <CardBody><SkeletonRows rows={5} /></CardBody>

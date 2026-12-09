@@ -85,6 +85,12 @@ export const IN_DEVELOPMENT = {
    * in the deploy that ships API #81 with this web build (Vishnu's review of web PR #23).
    */
   postForAd: true,
+  /**
+   * "Check a video" in the composer and the video results (NRC-19 on Firoz's NRC-9, API branch
+   * feature/NRC-9-video-validation, not merged). Today's API refuses input_kind video (422). Set to
+   * false in the deploy that ships NRC-9.
+   */
+  videoValidation: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;
