@@ -2,17 +2,20 @@ import { useUrlFilters } from '@/lib/urlState';
 import { useMemo, useState, type ReactElement } from 'react';
 import { DateInput } from '@astryxdesign/core/DateInput';
 import { Grid } from '@astryxdesign/core/Grid';
-import { VStack } from '@astryxdesign/core/Layout';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { useSession } from '@/auth/AuthProvider';
-import { isApiError } from '@/api/errors';
+import { useQueryClient } from '@tanstack/react-query';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { useAuth, useSession } from '@/auth/AuthProvider';
+import { fieldMessagesOf, isApiError } from '@/api/errors';
+import { Modal } from '@/components/ui/Overlay';
 import {
-  fmtUsd, fromMicros, toMicros, usageApi, type Attempt, type AttemptFilter, type Balance, type Price, type PriceList,
+  fmtUsd, fromMicros, toMicros, usageApi, type Attempt, type AttemptFilter, type Balance, type BalanceEntry, type Price, type PriceList,
 } from '@/api/usage';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
@@ -70,6 +73,8 @@ export function spendable(b: Balance): bigint | null {
 }
 
 function BalanceSection({ balance: b }: { balance: Balance }) {
+  const { can } = useAuth();
+  const [recording, setRecording] = useState(false);
   const free = spendable(b);
   const low = free != null && free < toMicros(b.low_threshold);
   const exhausted = b.allocation != null && toMicros(b.allocation.remaining) <= 0n;
@@ -112,12 +117,59 @@ function BalanceSection({ balance: b }: { balance: Balance }) {
           info={TERMS.usage.spendable.meaning} />
       </Grid>
       {b.provider_tokens != null && <Text type="supporting" color="secondary">{b.provider} also reports {b.provider_tokens} tokens. Tokens are the provider's own unit, not dollars.</Text>}
-      {b.recharge_url && (
-        <Text type="body">
-          To add funds, an administrator uses the <Link href={b.recharge_url} target="_blank">provider console</Link>. Funds are never added from this page.
-        </Text>
+      {(b.recharge_url || can('membership:manage')) && (
+        <HStack gap={3} vAlign="center" wrap="wrap">
+          {b.recharge_url && (
+            <Text type="body">Funds are added in the <Link href={b.recharge_url} target="_blank">provider console</Link>, not here.</Text>
+          )}
+          {can('membership:manage') && <Button variant="secondary" size="sm" onClick={() => setRecording(true)}>Record balance</Button>}
+        </HStack>
       )}
+      {recording && <RecordBalance onClose={() => setRecording(false)} />}
     </VStack>
+  );
+}
+
+/** The provider has no balance API, so an admin copies the console figure here (API PR 83). */
+function RecordBalance({ onClose }: { onClose: () => void }) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const t = useSession().context.tenant.tenant_id;
+  const [kind, setKind] = useState<BalanceEntry['kind']>('SNAPSHOT');
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    if (!/^\d+(\.\d{1,2})?$/.test(amount.trim())) { setError('Enter an amount in dollars, like 50.00.'); return; }
+    setSaving(true);
+    try {
+      await usageApi.recordBalance({ kind, amount: amount.trim(), note: note.trim() || null });
+      await qc.invalidateQueries({ queryKey: ['usage', t] });
+      toast('Balance recorded', 'done');
+      onClose();
+    } catch (e) {
+      setError(fieldMessagesOf(e).amount ?? (isApiError(e) ? e.message : 'The balance was not recorded.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal open onClose={onClose} title="Record balance"
+      footer={(<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={saving} onClick={() => void save()}>Record</Button></>)}>
+      <VStack gap={4}>
+        <SegmentedControl label="What you are recording" value={kind} onChange={(v) => setKind(v as BalanceEntry['kind'])}>
+          <SegmentedControlItem value="SNAPSHOT" label="Console balance" />
+          <SegmentedControlItem value="TOP_UP" label="Funds added" />
+        </SegmentedControl>
+        <Input label="Amount (USD)" required value={amount} placeholder="50.00" error={error || undefined}
+          help={kind === 'SNAPSHOT' ? 'The balance the provider console shows now.' : 'Added since the last console balance.'}
+          onChange={(e) => { setAmount(e.target.value); setError(''); }} />
+        <Input label="Note" value={note} onChange={(e) => setNote(e.target.value)} />
+      </VStack>
+    </Modal>
   );
 }
 

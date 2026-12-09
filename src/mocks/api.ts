@@ -1458,6 +1458,23 @@ const ROUTES: Record<string, Handler> = {
     });
   },
 
+  // API PR 83: an admin records the console balance (SNAPSHOT) or funds added (TOP_UP); the balance follows it.
+  'POST /usage/balance-entries': (req) => {
+    const denied = needCap(req, 'membership:manage');
+    if (denied) return denied;
+    const b = (req.body ?? {}) as { kind?: string; amount?: string; note?: string | null };
+    if (b.kind !== 'SNAPSHOT' && b.kind !== 'TOP_UP') return fieldsProblem([{ loc: ['body', 'kind'], msg: 'Choose what you are recording.', type: 'missing' }]);
+    const amount = Number(b.amount);
+    if (!b.amount || !Number.isFinite(amount) || amount < 0) return fieldsProblem([{ loc: ['body', 'amount'], msg: 'Enter an amount in dollars, 0 or more.', type: 'value_error' }]);
+    const usage = (req.data.USAGE ??= {});
+    const u = (usage[req.tenantId ?? ''] ??= { attempts: [] } as unknown as NonNullable<MockData['USAGE']>[string]);
+    const at = new Date().toISOString();
+    const before = u.balance?.amount != null ? Number(u.balance.amount) : 0;
+    const now = b.kind === 'SNAPSHOT' ? amount : before + amount;
+    u.balance = { ...u.balance, source: 'LIVE', amount: now.toFixed(2), as_of: at };
+    return json(201, { id: `sim-entry-${crypto.randomUUID()}`, provider: 'higgsfield', kind: b.kind, amount: amount.toFixed(6), as_of: at, note: b.note ?? null, recorded_by: req.user.user_id, created_at: at });
+  },
+
   'GET /usage/attempts': (req) => {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;

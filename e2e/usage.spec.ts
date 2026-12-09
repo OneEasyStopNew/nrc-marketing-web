@@ -88,3 +88,13 @@ test('a draft shows what its generation cost across attempts', async ({ page }) 
   await expect(seen(page, 'Rejected by validation', { exact: false }).first()).toBeVisible();
   await expect(seen(page, '$0.08')).toBeVisible();
 });
+
+test('an administrator records the console balance and the page shows it', async ({ page }) => {
+  await signInAt(page, '/marketing/usage', 'admin');
+  await page.getByRole('button', { name: 'Record balance' }).click();
+  const form = page.getByRole('dialog', { name: 'Record balance' });
+  await form.getByRole('textbox', { name: /Amount/ }).fill('42');
+  await form.getByRole('button', { name: 'Record' }).click();
+  await expect(seen(page, 'Balance recorded')).toBeVisible();
+  await expect(seen(page, '$42.00').first()).toBeVisible();
+});

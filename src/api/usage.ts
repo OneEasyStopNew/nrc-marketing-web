@@ -137,8 +137,13 @@ const qs = (f: AttemptFilter): string => {
   return s ? `?${s}` : '';
 };
 
+/** A figure an admin copies from the provider console (API PR 83): the balance shown, or funds added since. */
+export interface BalanceEntry { kind: 'SNAPSHOT' | 'TOP_UP'; amount: string; note: string | null }
+const BalanceEntryRead = z.object({ id: z.string(), kind: z.enum(['SNAPSHOT', 'TOP_UP']), amount: z.string() }).passthrough();
+
 export const usageApi = {
   balance: (signal?: AbortSignal): Promise<Balance> => http.get('/usage/balance', BalanceSchema, { signal }),
+  recordBalance: async (entry: BalanceEntry): Promise<void> => { await http.post('/usage/balance-entries', BalanceEntryRead, entry); },
   attempts: (filter: AttemptFilter, signal?: AbortSignal): Promise<AttemptPage> =>
     http.get(`/usage/attempts${qs(filter)}`, AttemptPageSchema, { signal }),
   prices: (signal?: AbortSignal): Promise<PriceList> => http.get('/usage/prices', PriceListSchema, { signal }),
