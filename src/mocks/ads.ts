@@ -23,7 +23,7 @@ interface AdsRequest {
 }
 type Run = Schemas['AdRunRead'];
 type Controls = Schemas['AdControlsRead'];
-type Settings = Schemas['StudyAdSettingsRead'];
+type Settings = Omit<Schemas['StudyAdSettingsRead'], 'irb_number'> & { irb_number: string | null };
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -196,7 +196,7 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     const creative = mockServer.creatives(req.data.CREATIVES).get(pub.creative_id);
     const studyId = creative?.study_id ?? '';
     const settings = a.settings.find((s) => s.study_id === studyId);
-    if (!settings) return problem(409, 'AD_NOT_ALLOWED', 'This study has no IRB number or monthly cap yet. An administrator sets them on the Ads page.', { reason: 'IRB_NUMBER_MISSING' });
+    if (!settings) return problem(409, 'AD_NOT_ALLOWED', 'This study has no monthly ad spend cap yet. An administrator sets it on the Ads page.', { reason: 'SPEND_CAP_MISSING' });
     const amount = Number(b.budget_amount);
     const days = Math.max(1, Math.ceil((Date.parse(b.end_at ?? '') - Date.parse(b.start_at ?? '')) / 86_400_000));
     if (b.budget_type === 'DAILY' && (amount < 500 || amount > 50_000)) return invalid('budget_amount', 'A daily budget is $5.00 to $500.00.', { min: 500, max: 50_000 });
@@ -307,16 +307,17 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     if (!a) return problem(404, 'NOT_FOUND', 'No ads here.');
     const denied = need(req, 'membership:manage');
     if (denied) return denied;
-    const b = (req.body ?? {}) as Partial<Schemas['StudyAdSettingsWrite']>;
-    if (!b.irb_number?.trim() || !Number.isInteger(b.monthly_spend_cap) || b.monthly_spend_cap! < 100 || b.monthly_spend_cap! > 100_000_000 || !/^[A-Z]{3}$/.test(b.currency ?? '')) {
-      return problem(422, 'VALIDATION_FAILED', 'Send the IRB number, a monthly cap of 100 to 100,000,000 cents and the currency.');
+    const b = (req.body ?? {}) as { irb_number?: string | null; monthly_spend_cap?: number; currency?: string };
+    const irb = typeof b.irb_number === 'string' && b.irb_number.trim() ? b.irb_number.trim() : null;
+    if ((irb != null && !/^[A-Za-z0-9][A-Za-z0-9 ./_-]{1,63}$/.test(irb)) || !Number.isInteger(b.monthly_spend_cap) || b.monthly_spend_cap! < 100 || b.monthly_spend_cap! > 100_000_000 || !/^[A-Z]{3}$/.test(b.currency ?? '')) {
+      return problem(422, 'VALIDATION_FAILED', 'Send a monthly cap of 100 to 100,000,000 cents and the currency; the IRB number is optional.');
     }
     const cur = a.settings.find((s) => s.study_id === req.params.id);
     if (cur) {
       const v = versionCheck(req, cur.version);
       if (v) return v;
     }
-    const next: Settings = { study_id: req.params.id, irb_number: b.irb_number.trim(), monthly_spend_cap: b.monthly_spend_cap!, currency: b.currency!, version: (cur?.version ?? 0) + 1, updated_by: req.user.user_id, updated_at: now() };
+    const next: Settings = { study_id: req.params.id, irb_number: irb, monthly_spend_cap: b.monthly_spend_cap!, currency: b.currency!, version: (cur?.version ?? 0) + 1, updated_by: req.user.user_id, updated_at: now() };
     a.settings = [...a.settings.filter((s) => s.study_id !== req.params.id), next];
     return json(200, next, { ETag: `"${next.version}"` });
   },
