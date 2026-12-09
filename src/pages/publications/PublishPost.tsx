@@ -1,7 +1,7 @@
 import { PLATFORM_NAME } from '@/components/ui/PlatformLogo';
 import { reviewHref } from '@/pages/approvals/queueList';
 import { useRef, useState, type ReactElement } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { DateTimeInput, type ISODateTimeString } from '@astryxdesign/core/DateTimeInput';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -51,8 +51,11 @@ function Publish(): ReactElement {
   const tenant = context.tenant.tenant_id;
   const navigate = useNavigate();
   const { toast } = useToast();
-  const [when, setWhen] = useState<'now' | 'later'>('now');
-  const [localTime, setLocalTime] = useState('');
+  // A calendar day in the planner opens this page with its time (?at=2026-12-14T09:00), already filled in.
+  const [params] = useSearchParams();
+  const at = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(params.get('at') ?? '') ? params.get('at') ?? '' : '';
+  const [when, setWhen] = useState<'now' | 'later'>(at ? 'later' : 'now');
+  const [localTime, setLocalTime] = useState(at);
   const [timezone, setTimezone] = useState(defaultZone);
   const [problem, setProblem] = useState<PublishProblem | null>(null);
   const [whenProblem, setWhenProblem] = useState<string | null>(null);

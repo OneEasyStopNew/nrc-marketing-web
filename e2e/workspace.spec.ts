@@ -85,30 +85,23 @@ test('approve is not offered when validation did not pass', async ({ page }) => 
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveAttribute('aria-disabled', 'true');
 });
 
-test('a publisher queues an approved post; it is never shown as published', async ({ page }) => {
+test('a publisher picks an approved post in the planner and goes on to its Publish page', async ({ page }) => {
   test.skip(IN_DEVELOPMENT.publishingPlanner, 'the publishing planner is in development (config/inDevelopment.ts)');
   await signInAt(page, '/marketing/publications/planner', 'publisher');
   await expect(h1(page)).toHaveText('Publishing planner');
   await page.getByRole('button', { name: 'Schedule a post' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a post' });
 
-  await dialog.getByRole('button', { name: 'Schedule post' }).click();
-  await expect(seen(page, 'Choose an approved version.')).toBeVisible();
-  await expect(seen(page, 'Choose a social set.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await expect(seen(page, 'Choose an approved post.')).toBeVisible();
 
-  await dialog.getByRole('combobox', { name: /Approved version/ }).click();
-  await page.getByRole('option', { name: /sim-cr-0001 · version 3/ }).click();
-  await dialog.getByRole('combobox', { name: /Social set/ }).click();
-  await page.getByRole('option', { name: /NRC US/ }).click();
-  // Accounts that cannot publish are not selectable.
-  await expect(dialog.getByRole('checkbox', { name: /NRC Community/ })).toBeDisabled();
-  await dialog.getByRole('checkbox', { name: /^nrc_research_sim$/ }).check();
-  await dialog.getByRole('radio', { name: 'As soon as possible' }).check();
-  await dialog.getByRole('button', { name: 'Queue post' }).click();
-  await expect(seen(page, 'Post queued')).toBeVisible();
-  await expect(dialog).toHaveCount(0);
-  // The new post heads the upcoming list (as soon as possible), marked Queued. Not the Status filter's own option.
-  await expect(page.getByRole('row').filter({ hasText: 'As soon as possible' }).getByRole('cell', { name: 'Queued' }).first()).toBeVisible();
+  const box = dialog.getByRole('combobox', { name: /Approved post/ });
+  await box.click();
+  await box.fill('sim-cr-0003');
+  await page.getByRole('option', { name: /sim-cr-0003/ }).first().click();
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await page.waitForURL(/\/marketing\/publications\/publish\/sim-cr-0003$/);
+  await expect(h1(page)).toHaveText('Publish post');
 });
 
 test('an administrator invites someone and changes roles; a role is always required', async ({ page }) => {

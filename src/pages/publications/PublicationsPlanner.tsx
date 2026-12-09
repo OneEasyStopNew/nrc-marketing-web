@@ -1,32 +1,28 @@
 import { useUrlChoice } from '@/lib/urlState';
 import { useMemo, useState, type ReactElement } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useNow } from '@/lib/useNow';
 import { PLATFORM_NAME, PlatformLogo } from '@/components/ui/PlatformLogo';
-import { Card as AxCard } from '@astryxdesign/core/Card';
-import { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList';
 import { DateTimeInput, type ISODateTimeString } from '@astryxdesign/core/DateTimeInput';
 import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { Selector } from '@/components/ui/Selector';
 import { Table, pixel, proportional, useTableSortable, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Divider } from '@astryxdesign/core/Divider';
-import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { useAuth } from '@/auth/AuthProvider';
 import { fieldMessagesOf, isApiError } from '@/api/errors';
-import { PUBLICATION_SORTS, SocialChannel, workspaceApi, type ApprovalRequest, type Publication, type PublicationRequest, type PublicationSort, type PublicationTarget, type PublicationView, type SocialAccount } from '@/api/workspace';
+import { PUBLICATION_SORTS, SocialChannel, workspaceApi, type ApprovalRequest, type Publication, type PublicationSort, type PublicationView } from '@/api/workspace';
 import { DEFAULT_PAGE_SIZE, useUrlList, type SortEntry } from '@/lib/listState';
 import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
 import { Icon } from '@/components/ui/Icon';
 import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
 import { Typeahead, type SearchSource } from '@astryxdesign/core/Typeahead';
 import { PUB_DATE_KEYS, PUB_FILTER_KEYS, publicationQueryOf, VIEW_STATES } from './pubList';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Alert, EmptyState, ListPager, PageHeader, Tabs } from '@/components/ui/Misc';
 import { Drawer, Modal } from '@/components/ui/Overlay';
@@ -34,10 +30,9 @@ import { useToast } from '@/components/ui/Toast';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { TERMS } from '@/config/help';
 import { saveFile } from '@/lib/download';
-import { charCount, fmtDateTime } from '@/lib/utils';
-import { useAccounts, usePublicationSearch, useSocialSets, useWorkspaceMutation } from '@/pages/shared/queries';
-import { AccountBadge, InDevelopment, PublicationBadge, QueryState, publicationWord, relTime, useInDevelopment } from '@/pages/shared/ui';
-import { FIELD_LABEL } from '@/pages/accounts/accountRules';
+import { fmtDateTime } from '@/lib/utils';
+import { usePublicationSearch, useWorkspaceMutation } from '@/pages/shared/queries';
+import { InDevelopment, PublicationBadge, QueryState, publicationWord, useInDevelopment } from '@/pages/shared/ui';
 import { PublicationsCalendar } from './PublicationsCalendar';
 import { ChosenPost } from './ChosenPost';
 
@@ -47,8 +42,6 @@ const VIEWS = ['upcoming', 'calendar', 'attention', 'history'] as const;
 type View = (typeof VIEWS)[number];
 
 const TIMEZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'Asia/Kolkata', 'UTC'];
-const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'UTC'; } };
-const defaultZone = () => (TIMEZONES.includes(localZone()) ? localZone() : 'America/New_York');
 
 /** "2026-11-12T09:00" (wall time in the post's zone) shown as written, with its zone. */
 const wallTime = (p: Pick<Publication, 'publish_at' | 'timezone'>) => (p.publish_at ? `${p.publish_at.replace('T', ' ')} (${p.timezone})` : 'As soon as possible');
@@ -341,27 +334,6 @@ function RescheduleDialog({ pub, onClose }: { pub: Publication; onClose: () => v
 
 /* ---------- Schedule ---------- */
 
-type Settings = Omit<PublicationTarget, 'account_id'>;
-
-/** Formats that carry the approved post's picture. Approved posts are image posts; video-only formats cannot take one. */
-const IMAGE_FORMATS = ['Feed image', 'Carousel', 'Pin', 'Story'];
-const formatsFor = (a: SocialAccount): string[] => a.formats.filter((f) => IMAGE_FORMATS.includes(f));
-
-/** Why this account cannot take the post as approved, or null when it can. */
-function blockOf(a: SocialAccount, caption: string, s: Settings | undefined): string | null {
-  if (a.state !== 'CONNECTED' && a.state !== 'TEST_ONLY') return a.state_reason ?? 'Reconnect it first.';
-  if (!a.formats.length) return 'It cannot post anything until it is fixed.';
-  if (!formatsFor(a).length) return `${PLATFORM_NAME[a.channel]} here takes ${a.formats.join(', ')} only, and this post is an image. Make a video version of the post for it.`;
-  if (a.caption_max != null && charCount(caption) > a.caption_max) {
-    return `The caption is ${charCount(caption)} characters; this account takes ${a.caption_max}. Shorten it in the draft and have it approved again.`;
-  }
-  if (!s) return null;
-  if (a.required_fields.includes('title') && !s.title?.trim()) return 'Add a title.';
-  if (a.required_fields.includes('privacy') && !s.privacy) return 'Choose who can see it.';
-  if (a.required_fields.includes('ai_disclosure') && s.ai_disclosure == null) return 'Say whether it was made with AI.';
-  return null;
-}
-
 /** An approved version in the picker; the request itself rides along. */
 interface ApprovedItem { id: string; label: string; auxiliaryData: ApprovalRequest }
 
@@ -381,168 +353,40 @@ function approvedSource(): SearchSource<ApprovedItem> {
   return { search: (q: string) => find(q), bootstrap: () => find(''), cancel: () => inFlight?.abort() };
 }
 
-/** `initialAt` is a wall time ("2026-12-08T09:30") from a calendar day or time slot. */
+/**
+ * Schedule a post (agreed 9 Dec 2026): pick the approved post here, then publish it on its
+ * Publish page, the one place that sends to the API. The approval names the account(s) it goes
+ * to, so they are not chosen here. A calendar day passes its time on (?at=), already filled in.
+ */
 function ScheduleDialog({ initialAt, onClose }: { initialAt?: string; onClose: () => void }) {
-  const now = useNow();
-  const { toast } = useToast();
-  const accounts = useAccounts();
-  const sets = useSocialSets();
+  const navigate = useNavigate();
   const [chosenItem, setChosenItem] = useState<ApprovedItem | null>(null);
   const [source] = useState(approvedSource);
-  const [setId, setSetId] = useState('');
-  const [accountIds, setAccountIds] = useState<string[]>([]);
-  const [settings, setSettings] = useState<Record<string, Settings>>({});
-  const [when, setWhen] = useState<'now' | 'later'>('later');
-  const [publishAt, setPublishAt] = useState<ISODateTimeString | undefined>(initialAt as ISODateTimeString | undefined);
-  const [timezone, setTimezone] = useState(defaultZone);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const schedule = useWorkspaceMutation((body: PublicationRequest) => workspaceApi.schedule(body), ['publications']);
+  const [problem, setProblem] = useState('');
   const chosen = chosenItem?.auxiliaryData;
-  const caption = chosen?.caption ?? '';
-  const inSet = (accounts.data ?? []).filter((a) => a.social_set_id === setId);
-  const selected = inSet.filter((a) => accountIds.includes(a.account_id));
-  const settingsOf = (a: SocialAccount): Settings => settings[a.account_id] ?? { format: formatsFor(a)[0] ?? '' };
-  const patch = (id: string, p: Partial<Settings>, a: SocialAccount) => setSettings((s) => ({ ...s, [id]: { ...settingsOf(a), ...s[id], ...p } }));
 
-  const submit = async () => {
-    const e: Record<string, string> = {};
-    if (!chosen) e.version = 'Choose an approved version.';
-    if (!setId) e.social_set = 'Choose a social set.';
-    else if (!selected.length) e.targets = 'Choose at least one account.';
-    else if (selected.some((a) => blockOf(a, caption, settingsOf(a)))) e.targets = 'Fix the accounts marked below, or leave them out.';
-    if (when === 'later' && !publishAt) e.publish_at = 'Choose a date and time.';
-    setErrors(e);
-    if (Object.keys(e).length || !chosen) return;
-    try {
-      const pub = await schedule.mutateAsync([{
-        creative_id: chosen.creative_id, creative_version: chosen.creative_version,
-        targets: selected.map((a) => ({ account_id: a.account_id, ...settingsOf(a) })),
-        publish_at: when === 'later' ? publishAt! : null, timezone,
-      }]);
-      const manual = pub.channels.filter((c) => c.state === 'MANUAL').length;
-      toast(pub.state === 'SCHEDULED' ? 'Post scheduled' : 'Post queued', 'done',
-        `${pub.state === 'SCHEDULED' ? `${wallTime(pub)}.` : 'It is sent next; check its result here.'}${manual ? ` ${manual} posted by hand: download it from the post.` : ''}`);
-      onClose();
-    } catch (err) {
-      const f = fieldMessagesOf(err);
-      if (Object.keys(f).length) setErrors(f);
-      else toast(isApiError(err) ? err.message : 'The post could not be scheduled', 'blocked');
-    }
+  const next = () => {
+    if (!chosen) { setProblem('Choose an approved post.'); return; }
+    const at = initialAt ? `?at=${encodeURIComponent(initialAt)}` : '';
+    void navigate(`/marketing/publications/publish/${encodeURIComponent(chosen.creative_id)}${at}`);
   };
 
   return (
-    <Modal open onClose={onClose} title="Schedule a post" size="xl"
+    <Modal open onClose={onClose} title="Schedule a post" size="lg"
       footer={(
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" loading={schedule.isPending} onClick={() => void submit()}>{when === 'now' ? 'Queue post' : 'Schedule post'}</Button>
+          <Button variant="primary" onClick={next}>Continue</Button>
         </>
       )}>
-      <VStack gap={5}>
-        <Typeahead<ApprovedItem> label="Approved version" isRequired value={chosenItem} placeholder="Search approved posts by id, caption or study"
+      <VStack gap={4}>
+        <Typeahead<ApprovedItem> label="Approved post" isRequired value={chosenItem} placeholder="Search by id, caption or study"
           searchSource={source} hasEntriesOnFocus hasClear
-          emptySearchText="No approved version matches. A reviewer must approve a post first."
-          onChange={(v) => { setChosenItem(v); setErrors((x) => ({ ...x, version: '' })); }}
-          status={errors.version ? { type: 'error', message: errors.version } : undefined} statusVariant="detached" />
+          emptySearchText="No approved post matches. A reviewer must approve a post first."
+          onChange={(v) => { setChosenItem(v); setProblem(''); }}
+          status={problem ? { type: 'error', message: problem } : undefined} statusVariant="detached" />
         {chosen && <ChosenPost key={chosenItem?.id} approval={chosen} />}
-
-        <Selector label="Social set" labelTooltip={TERMS.publications.socialSet.meaning} isRequired width="100%" value={setId || undefined} placeholder="Choose a brand or region"
-          isLoading={sets.isPending}
-          options={(sets.data ?? []).map((s) => ({ value: s.social_set_id, label: s.name, description: s.region }))}
-          onChange={(v) => { setSetId(v ?? ''); setAccountIds([]); setErrors((x) => ({ ...x, social_set: '' })); }}
-          status={errors.social_set ? { type: 'error', message: errors.social_set } : undefined} statusVariant="detached" />
-
-        {setId && (
-          <QueryState query={accounts} what="connected accounts">
-            {() => (
-              <CheckboxList label="Accounts" isRequired value={accountIds} onChange={(v) => { setAccountIds(v); setErrors((x) => ({ ...x, targets: '' })); }}
-                status={errors.targets ? { type: 'error', message: errors.targets } : undefined}
-                description="Accounts that cannot take this post say why." hasDividers>
-                {inSet.map((a) => {
-                  const usable = (a.state === 'CONNECTED' || a.state === 'TEST_ONLY') && a.formats.length > 0;
-                  return (
-                    <CheckboxListItem key={a.account_id} value={a.account_id} isDisabled={!usable}
-                      label={<HStack gap={2} vAlign="center"><PlatformLogo platform={a.channel} size={16} decorative />{a.name}</HStack>}
-                      description={usable
-                        ? `${PLATFORM_NAME[a.channel]} · ${a.formats.join(', ')}${a.publish_mode === 'MANUAL' ? ' · posted by hand' : ''}`
-                        : a.state_reason ?? 'Cannot publish'}
-                      endContent={<AccountBadge value={a.state} />} />
-                  );
-                })}
-              </CheckboxList>
-            )}
-          </QueryState>
-        )}
-
-        {selected.length > 0 && (
-          <VStack gap={3}>
-            <Heading level={3}>What each account receives</Heading>
-            <Text type="supporting" color="secondary">
-              Every account gets the approved caption unchanged. Changing the caption or the picture means a new version that must be checked and approved again.
-            </Text>
-            {selected.map((a) => {
-              const s = settingsOf(a);
-              const block = chosen ? blockOf(a, caption, s) : null;
-              return (
-                <AxCard key={a.account_id} padding={4} aria-label={`What ${a.name} receives`}>
-                  <VStack gap={3}>
-                    <HStack gap={2} vAlign="center" wrap="wrap">
-                      <PlatformLogo platform={a.channel} size={20} decorative />
-                      <Text type="body" weight="semibold">{a.name}</Text>
-                      <Text type="supporting" color="secondary">{PLATFORM_NAME[a.channel]}</Text>
-                      {block ? <Badge variant="blocked">Cannot send</Badge> : <Badge variant="done">Ready</Badge>}
-                    </HStack>
-                    {block && <Alert tone="blocked" title={block} />}
-                    {a.publish_mode === 'MANUAL' && (
-                      <Text type="supporting" color="secondary">No publishing API: after scheduling, download the post and post it by hand. It shows as "Post by hand", never as published.</Text>
-                    )}
-                    <Grid columns={{ minWidth: 200 }} gap={3}>
-                      <Selector label="Format" width="100%" value={s.format || undefined} placeholder="No image format" options={formatsFor(a)} onChange={(v) => v && patch(a.account_id, { format: v }, a)} />
-                      {a.required_fields.includes('title') && (
-                        <TextInput label="Title" isRequired width="100%" value={s.title ?? ''} onChange={(v) => patch(a.account_id, { title: v }, a)} />
-                      )}
-                      {a.required_fields.includes('privacy') && (
-                        <Selector label="Who can see it" isRequired width="100%" value={s.privacy} placeholder="Choose"
-                          options={[{ value: 'public', label: 'Everyone' }, { value: 'followers', label: 'Followers only' }, { value: 'private', label: 'Only the account' }]}
-                          onChange={(v) => patch(a.account_id, { privacy: v as Settings['privacy'] }, a)} />
-                      )}
-                    </Grid>
-                    {a.required_fields.includes('ai_disclosure') && (
-                      <RadioList label="Was the picture or video made with AI?" isRequired orientation="horizontal"
-                        value={s.ai_disclosure == null ? '' : s.ai_disclosure ? 'yes' : 'no'}
-                        description={`${PLATFORM_NAME[a.channel]} labels AI-made content when you say yes.`}
-                        onChange={(v) => patch(a.account_id, { ai_disclosure: v === 'yes' }, a)}>
-                        <RadioListItem value="yes" label="Yes" />
-                        <RadioListItem value="no" label="No" />
-                      </RadioList>
-                    )}
-                    {chosen && (
-                      <Text type="supporting" color="secondary">
-                        Caption {charCount(caption)}{a.caption_max != null ? ` of ${a.caption_max}` : ''} characters · {s.format || 'no format'}
-                      </Text>
-                    )}
-                  </VStack>
-                </AxCard>
-              );
-            })}
-            <Text type="supporting" color="secondary">Required: {[...new Set(selected.flatMap((a) => a.required_fields))].map((f) => FIELD_LABEL[f]).join(', ') || 'nothing extra'}.</Text>
-          </VStack>
-        )}
-
-        <RadioList label="When" value={when} onChange={(v) => setWhen(v as 'now' | 'later')} orientation="horizontal">
-          <RadioListItem value="later" label="At a set time" />
-          <RadioListItem value="now" label="As soon as possible" />
-        </RadioList>
-        {when === 'later' && (
-          <Grid columns={{ minWidth: 220 }} gap={4}>
-            <DateTimeInput label="Date and time" isRequired value={publishAt}
-              status={errors.publish_at ? { type: 'error', message: errors.publish_at } : undefined} onChange={(v) => { setPublishAt(v); setErrors((x) => ({ ...x, publish_at: '' })); }}
-              min={new Date(now + 5 * 60_000).toISOString().slice(0, 16) as ISODateTimeString}
-              description="In the time zone you choose. Daylight-saving changes are handled by the time zone." />
-            <Selector label="Time zone" value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
-          </Grid>
-        )}
-        {chosen && <Text type="supporting" color="secondary">Approved by {chosen.decided_by} {chosen.decided_at ? relTime(chosen.decided_at, now) : ''}. If the draft changes, this schedule stops before sending.</Text>}
+        <Text type="supporting" color="secondary">Next, choose when it is sent. It goes to the accounts the reviewer approved.</Text>
       </VStack>
     </Modal>
   );
