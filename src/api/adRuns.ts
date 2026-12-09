@@ -26,9 +26,41 @@ export type AdControls = S.AdControlsRead;
  * optional, so a study may have null. Read leniently now; the write sends null when it is blank.
  * An API before that change refuses a blank IRB number, and the page shows its message.
  */
-const StudyAdSettingsRead = S.StudyAdSettingsRead.extend({ irb_number: z.string().nullable() });
+/**
+ * NRC-63 (Dinesh's API PR #86, feature/NRC-63-apply-link, not merged yet): a study may have an apply
+ * page (`apply_url`) that its ads send people to with a campaign code. Missing on an API before #86,
+ * so it reads as null. The write sends it only when there is one to set or clear: an API before #86
+ * refuses unknown fields (RequestModel, extra="forbid").
+ */
+const StudyAdSettingsRead = S.StudyAdSettingsRead.extend({
+  irb_number: z.string().nullable(),
+  apply_url: z.string().nullable().default(null),
+});
 export type StudyAdSettings = z.infer<typeof StudyAdSettingsRead>;
-export type StudyAdSettingsWrite = Omit<S.StudyAdSettingsWrite, 'irb_number'> & { irb_number: string | null };
+export type StudyAdSettingsWrite = Omit<S.StudyAdSettingsWrite, 'irb_number'> & { irb_number: string | null; apply_url?: string | null };
+
+/**
+ * What one ad brought in (NRC-63, PR #86: GET /ad-runs/{id}/results), from NRC-54's synced Meta
+ * figures. `spend` is a decimal string in major units ("10.35"). `leads` stays null until NRC's apply
+ * form passes the campaign code through; read leniently so a later number does not break the page.
+ * An API before #86 answers 404.
+ */
+const AdRunResultsRead = z.object({
+  ad_run_id: z.string(),
+  publication_id: z.string(),
+  apply_url: z.string().nullable(),
+  campaign_code: z.string().nullable(),
+  currency: z.string(),
+  spend: z.union([z.string(), z.number()]).transform(String),
+  impressions: z.number().int().nonnegative(),
+  clicks: z.number().int().nonnegative(),
+  days_synced: z.number().int().nonnegative(),
+  first_day: z.string().nullable(),
+  last_day: z.string().nullable(),
+  last_synced_at: z.string().nullable(),
+  leads: z.number().int().nonnegative().nullable().catch(null),
+});
+export type AdRunResults = z.infer<typeof AdRunResultsRead>;
 export type AdSpendSummary = S.AdSpendSummaryRead;
 export type AdCampaignPage = S.AdCampaignPage;
 export type AdCampaign = S.AdCampaignPage['items'][number];
@@ -71,6 +103,8 @@ export const adRunsApi = {
   get: async (id: string, signal?: AbortSignal): Promise<AdRun> => http.get(run(id), S.AdRunRead, { signal }),
   /** Who did what and when; a null actor is the system (auto-pause). */
   events: async (id: string, signal?: AbortSignal): Promise<S.AdRunEventList> => http.get(run(id, 'events'), S.AdRunEventList, { signal }),
+  /** NRC-63 (PR #86): spend, impressions and clicks of the run's ad. 404 on an API before #86. */
+  results: async (id: string, signal?: AbortSignal): Promise<AdRunResults> => http.get(run(id, 'results'), AdRunResultsRead, { signal }),
 
   /** Second person, approval:decide, not the creator. */
   activate: versioned('activate'),

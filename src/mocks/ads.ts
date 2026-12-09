@@ -23,7 +23,17 @@ interface AdsRequest {
 }
 type Run = Schemas['AdRunRead'];
 type Controls = Schemas['AdControlsRead'];
-type Settings = Omit<Schemas['StudyAdSettingsRead'], 'irb_number'> & { irb_number: string | null };
+type Settings = Omit<Schemas['StudyAdSettingsRead'], 'irb_number'> & { irb_number: string | null; apply_url?: string | null };
+/** As ADS_APPLY_HOSTS on the API (NRC-63, PR #86): the only hosts an apply link may point to here. */
+const SIM_APPLY_HOSTS = ['apply.example.org'];
+/** null: an allowed https apply link; otherwise the refusal. */
+function applyLinkProblem(url: string): Response | null {
+  let u: URL;
+  try { u = new URL(url); } catch { return problem(422, 'VALIDATION_FAILED', 'The apply page must be an https link.'); }
+  if (u.protocol !== 'https:') return problem(422, 'VALIDATION_FAILED', 'The apply page must be an https link.');
+  return SIM_APPLY_HOSTS.includes(u.hostname) ? null
+    : problem(409, 'APPLY_LINK_NOT_ALLOWED', `Apply links may only point to ${SIM_APPLY_HOSTS.join(', ')}.`, { host: u.hostname });
+}
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -208,13 +218,17 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     }
     const id = `sim-adrun-${crypto.randomUUID().slice(0, 8)}`;
     const at = now();
+    // NRC-63 (PR #86): with the study's apply page the run is a link ad with a campaign code.
+    const applyUrl = settings.apply_url ?? null;
+    if (b.campaign_code && !applyUrl) return problem(422, 'AD_INPUT_INVALID', 'A campaign code needs an apply link.', { field: 'campaign_code' });
+    const campaignCode = applyUrl ? (b.campaign_code ?? `nrc-${id.slice(-8)}`) : null;
     const run: Run = {
       ad_run_id: id, publication_id: pub.publication_id, study_id: studyId, approval_id: pub.approval_id, social_set_id: a.seed.social_set_id,
       state: 'PAUSED', state_code: null, state_message: null, pause_reason: null, pending_operation: null, pending_step: null, version: 1,
-      objective: 'OUTCOME_ENGAGEMENT', optimization_goal: 'POST_ENGAGEMENT',
+      objective: applyUrl ? 'OUTCOME_TRAFFIC' : 'OUTCOME_ENGAGEMENT', optimization_goal: applyUrl ? 'LINK_CLICKS' : 'POST_ENGAGEMENT',
       audience: { site_key: au.site_key, site_label: site, latitude: '0', longitude: '0', radius_miles: au.radius_miles, age_min: au.age_min, age_max: au.age_max },
       budget_type: b.budget_type ?? 'DAILY', budget_amount: amount, currency: settings.currency, start_at: b.start_at ?? at, end_at: b.end_at ?? at,
-      apply_url: null, campaign_code: null, pending_budget: null,
+      apply_url: applyUrl, campaign_code: campaignCode, pending_budget: null,
       meta: { ad_account_id: 'sim-ad-account', campaign_id: `sim-camp-${id.slice(-4)}`, ad_set_id: `sim-adset-${id.slice(-4)}`, creative_id: `sim-adcr-${id.slice(-4)}`, ad_id: `sim-ad-${id.slice(-4)}`, object_story_id: `sim-story-${id.slice(-4)}` },
       simulated: a.controls.ads_mode === 'simulator', created_by: req.user.user_id, created_at: at, activated_by: null, activated_at: null, paused_by: null, paused_at: null, updated_at: at,
     };
@@ -225,6 +239,17 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     return json(201, run);
   },
   'GET /ad-runs/:id': (req) => need(req, 'creative:read') ?? withRun(req, (_a, r) => json(200, r, { ETag: `"${r.version}"` })),
+  // NRC-63 (PR #86): the ad's figures. A run that never ran has none; after activation the simulation
+  // reports two synced days (visibly round sample numbers, as Dinesh's example).
+  'GET /ad-runs/:id/results': (req) => need(req, 'creative:read') ?? withRun(req, (_a, r) => {
+    const ran = !!r.activated_at;
+    return json(200, {
+      ad_run_id: r.ad_run_id, publication_id: r.publication_id, apply_url: r.apply_url, campaign_code: r.campaign_code, currency: r.currency,
+      spend: ran ? '10.35' : '0.00', impressions: ran ? 2200 : 0, clicks: ran ? 31 : 0, days_synced: ran ? 2 : 0,
+      first_day: ran ? r.activated_at!.slice(0, 10) : null, last_day: ran ? now().slice(0, 10) : null,
+      last_synced_at: ran ? now() : null, leads: null,
+    });
+  }),
   'GET /ad-runs/:id/events': (req) => need(req, 'creative:read') ?? withRun(req, (a, r) => json(200, { items: a.events.get(r.ad_run_id) ?? [] })),
   'POST /ad-runs/:id/activate': (req) => withRun(req, (a, r) => secondPerson(req, a, r, false)),
   'POST /ad-runs/:id/resume': (req) => withRun(req, (a, r) => secondPerson(req, a, r, true)),
@@ -307,17 +332,20 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     if (!a) return problem(404, 'NOT_FOUND', 'No ads here.');
     const denied = need(req, 'membership:manage');
     if (denied) return denied;
-    const b = (req.body ?? {}) as { irb_number?: string | null; monthly_spend_cap?: number; currency?: string };
+    const b = (req.body ?? {}) as { irb_number?: string | null; monthly_spend_cap?: number; currency?: string; apply_url?: string | null };
     const irb = typeof b.irb_number === 'string' && b.irb_number.trim() ? b.irb_number.trim() : null;
     if ((irb != null && !/^[A-Za-z0-9][A-Za-z0-9 ./_-]{1,63}$/.test(irb)) || !Number.isInteger(b.monthly_spend_cap) || b.monthly_spend_cap! < 100 || b.monthly_spend_cap! > 100_000_000 || !/^[A-Z]{3}$/.test(b.currency ?? '')) {
       return problem(422, 'VALIDATION_FAILED', 'Send a monthly cap of 100 to 100,000,000 cents and the currency; the IRB number is optional.');
     }
+    const applyUrl = typeof b.apply_url === 'string' && b.apply_url.trim() ? b.apply_url.trim() : null;
+    const linkRefused = applyUrl ? applyLinkProblem(applyUrl) : null;
+    if (linkRefused) return linkRefused;
     const cur = a.settings.find((s) => s.study_id === req.params.id);
     if (cur) {
       const v = versionCheck(req, cur.version);
       if (v) return v;
     }
-    const next: Settings = { study_id: req.params.id, irb_number: irb, monthly_spend_cap: b.monthly_spend_cap!, currency: b.currency!, version: (cur?.version ?? 0) + 1, updated_by: req.user.user_id, updated_at: now() };
+    const next: Settings = { study_id: req.params.id, irb_number: irb, monthly_spend_cap: b.monthly_spend_cap!, currency: b.currency!, apply_url: 'apply_url' in b ? applyUrl : (cur?.apply_url ?? null), version: (cur?.version ?? 0) + 1, updated_by: req.user.user_id, updated_at: now() };
     a.settings = [...a.settings.filter((s) => s.study_id !== req.params.id), next];
     return json(200, next, { ETag: `"${next.version}"` });
   },

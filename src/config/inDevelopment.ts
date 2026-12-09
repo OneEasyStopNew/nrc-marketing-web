@@ -85,6 +85,12 @@ export const IN_DEVELOPMENT = {
    * in the deploy that ships API #81 with this web build (Vishnu's review of web PR #23).
    */
   postForAd: true,
+  /**
+   * The study's apply page on Ads, where an ad sends people, and the ad's results (NRC-55 on
+   * Dinesh's NRC-63, API PR #86, not merged). Vishnu (9 Dec): stays hidden until the matched build
+   * passes the link, no-link and rejected-host checks on staging. Set to false then.
+   */
+  applyLink: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;
