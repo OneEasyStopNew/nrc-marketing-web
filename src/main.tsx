@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { isApiError } from '@/api/errors';
 import { AppCrash } from '@/components/ErrorBoundary';
 import { ThemeProvider } from '@/context/ThemeContext';
+import { LanguageProvider } from '@/context/LanguageContext';
 import { AstryxProvider } from '@/theme/AstryxProvider';
 import { AuthProvider } from '@/auth/AuthProvider';
 import { ToastProvider } from '@/components/ui/Toast';
@@ -28,13 +29,15 @@ function Root() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <AstryxProvider>
-          <ToastProvider>
-            <AuthProvider>
-              <App />
-            </AuthProvider>
-          </ToastProvider>
-        </AstryxProvider>
+        <LanguageProvider>
+          <AstryxProvider>
+            <ToastProvider>
+              <AuthProvider>
+                <App />
+              </AuthProvider>
+            </ToastProvider>
+          </AstryxProvider>
+        </LanguageProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );

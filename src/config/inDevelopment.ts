@@ -97,6 +97,12 @@ export const IN_DEVELOPMENT = {
    * passes the link, no-link and rejected-host checks on staging. Set to false then.
    */
   applyLink: true,
+  /**
+   * The Language choice (English or Spanish) in the account menu (9 Dec 2026, no ticket yet).
+   * The Spanish is a draft that NRC has not checked, and only some screens have it so far
+   * (i18n/es.ts). Set to false when NRC has checked the Spanish of the screens that go live.
+   */
+  spanish: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;

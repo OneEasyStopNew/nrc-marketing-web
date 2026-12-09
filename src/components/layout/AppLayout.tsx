@@ -13,6 +13,9 @@ import { SIMULATION_BUILD } from '@/config/env';
 import { HOME_ITEM, menuItems, titleFor } from '@/config/nav';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { useTheme } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { isLanguage } from '@/i18n/translate';
+import { inDevelopmentNow } from '@/config/inDevelopment';
 import { iconComponent, selectedIcon } from '@/components/ui/Icon';
 import nrcLogo from '@/assets/nrc-logo.png';
 import nrcLogoDark from '@/assets/nrc-logo-dark.png';
@@ -43,6 +46,7 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
   const { signOut, switchTenant, chooseTenant, can, simulation, mode } = useAuth();
   const { me, context } = useSession();
   const { theme, resolved, setTheme } = useTheme();
+  const { language, setLanguage, t } = useLanguage();
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -50,15 +54,17 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
   const pageTop = useRef<HTMLDivElement>(null);
   // Real builds leave out the sections with no backend yet; the simulation lists them all (config/nav.ts).
   const items = menuItems(can, SIMULATION_BUILD && mode === 'simulation');
+  // The Language choice is hidden in real builds until NRC has checked the Spanish (config/inDevelopment.ts).
+  const languageChoice = !inDevelopmentNow('spanish', SIMULATION_BUILD && mode === 'simulation');
   const [year] = useState(() => new Date().getFullYear());
-  const roles = context.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'No role';
+  const roles = context.roles.map((r) => t(ROLE_LABELS[r])).join(', ') || t('No role');
 
   // The page area fades at an edge while there is more to scroll that way (src/index.css).
   useEffect(() => {
     const area = pageTop.current?.closest<HTMLElement>('[data-page-scroll]');
     return area ? trackScrollEdges(area) : undefined;
   }, []);
-  useEffect(() => { document.title = `${titleFor(location.pathname) || 'Marketing'} · NRC Marketing`; }, [location.pathname]);
+  useEffect(() => { document.title = `${t(titleFor(location.pathname) || 'Marketing')} · NRC Marketing`; }, [location.pathname, t]);
   // After navigation, move focus to the page so keyboard and screen-reader users start at the content.
   useEffect(() => {
     if (lastPath.current === location.pathname) return;
@@ -70,9 +76,9 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
 
   const orgSwitcher = me.tenants.length > 1 ? (
     <DropdownMenu
-      button={{ label: `Organisation: ${context.tenant.name}. Change organisation`, children: context.tenant.name, variant: 'ghost', size: 'sm' }}
+      button={{ label: t('Organisation: {name}. Change organisation', { name: context.tenant.name }), children: context.tenant.name, variant: 'ghost', size: 'sm' }}
       menuWidth={260}>
-      <DropdownMenuRadioGroup label="Organisation" value={context.tenant.tenant_id}
+      <DropdownMenuRadioGroup label={t('Organisation')} value={context.tenant.tenant_id}
         onChange={(id) => { if (id !== context.tenant.tenant_id) chooseTenant(id); }}>
         {me.tenants.map((t) => <DropdownMenuRadioItem key={t.tenant_id} value={t.tenant_id} label={t.name} />)}
       </DropdownMenuRadioGroup>
@@ -86,37 +92,47 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
       menuWidth={280}
       alignment="end"
       hasChevron={false}
-      button={{ label: 'Account menu', icon: <AxAvatar name={me.display_name} size="sm" tooltip={false} />, isIconOnly: true, variant: 'ghost' }}
+      button={{ label: t('Account menu'), icon: <AxAvatar name={me.display_name} size="sm" tooltip={false} />, isIconOnly: true, variant: 'ghost' }}
       header={(
         <VStack padding={3} gap={0.5}>
           <Text type="body" weight="semibold" maxLines={1}>{me.display_name}</Text>
           <Text type="supporting" color="secondary" maxLines={1}>{roles} · {context.tenant.name}</Text>
         </VStack>
       )}>
-      <DropdownMenuRadioGroup label="Theme" value={theme} onChange={(t) => setTheme(t as typeof theme)} hasCloseOnSelect={false}>
-        <DropdownMenuRadioItem value="light" label="Light" />
-        <DropdownMenuRadioItem value="dark" label="Dark" />
-        <DropdownMenuRadioItem value="system" label="System" />
+      <DropdownMenuRadioGroup label={t('Theme')} value={theme} onChange={(v) => setTheme(v as typeof theme)} hasCloseOnSelect={false}>
+        <DropdownMenuRadioItem value="light" label={t('Light')} />
+        <DropdownMenuRadioItem value="dark" label={t('Dark')} />
+        <DropdownMenuRadioItem value="system" label={t('System')} />
       </DropdownMenuRadioGroup>
+      {languageChoice && (
+        <>
+          <DropdownMenuDivider />
+          {/* Each language is named in itself, so someone who does not read the current one still finds theirs. */}
+          <DropdownMenuRadioGroup label={t('Language')} value={language} onChange={(v) => { if (isLanguage(v)) setLanguage(v); }} hasCloseOnSelect={false}>
+            <DropdownMenuRadioItem value="en" label="English" />
+            <DropdownMenuRadioItem value="es" label="Español" />
+          </DropdownMenuRadioGroup>
+        </>
+      )}
       {me.tenants.length > 1 && (
         <>
           <DropdownMenuDivider />
-          <DropdownMenuItem icon={iconComponent('globe')} label="Change organisation" onClick={() => switchTenant()} />
+          <DropdownMenuItem icon={iconComponent('globe')} label={t('Change organisation')} onClick={() => switchTenant()} />
         </>
       )}
       {SIMULATION_BUILD && simulation && (
         <>
           <DropdownMenuDivider />
-          <DropdownMenuGroup title="Simulation">
-            <DropdownMenuItem icon={iconComponent('clock')} label="Expire access token"
-              onClick={() => { simulation.expireAccessToken(); toast('Access token expired', 'waiting', 'The next request refreshes it once and retries.'); }} />
-            <DropdownMenuItem icon={iconComponent('lock')} label="End session"
-              onClick={() => { simulation.endSession(); toast('Session ended on the server', 'waiting', 'The next request fails to refresh and signs you out.'); }} />
+          <DropdownMenuGroup title={t('Simulation')}>
+            <DropdownMenuItem icon={iconComponent('clock')} label={t('Expire access token')}
+              onClick={() => { simulation.expireAccessToken(); toast(t('Access token expired'), 'waiting', t('The next request refreshes it once and retries.')); }} />
+            <DropdownMenuItem icon={iconComponent('lock')} label={t('End session')}
+              onClick={() => { simulation.endSession(); toast(t('Session ended on the server'), 'waiting', t('The next request fails to refresh and signs you out.')); }} />
           </DropdownMenuGroup>
         </>
       )}
       <DropdownMenuDivider />
-      <DropdownMenuItem icon={iconComponent('logout')} label="Sign out" onClick={() => signOut()} />
+      <DropdownMenuItem icon={iconComponent('logout')} label={t('Sign out')} onClick={() => signOut()} />
     </DropdownMenu>
   );
 
@@ -128,7 +144,7 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
         variant="elevated"
         topNav={(
           <TopNav
-            label="Top"
+            label={t('Top')}
             heading={(
               <TopNavHeading
                 heading="NRC Connect · Marketing"
@@ -143,14 +159,14 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
           />
         )}
         sideNav={(
-          <SideNav collapsible={{ hasButton: true, buttonLabel: 'Collapse sidebar' }} resizable={{ defaultWidth: MENU_WIDTH, minWidth: MENU_WIDTH, maxWidth: 260 }} aria-label="Main">
-            <SideNavSection title="Overview" isHeaderHidden>
-              <SideNavItem label={HOME_ITEM.name} icon={iconComponent(HOME_ITEM.icon)} selectedIcon={selectedIcon(HOME_ITEM.icon)} href={HOME_ITEM.href} isSelected={isActive(HOME_ITEM.href)} />
+          <SideNav collapsible={{ hasButton: true, buttonLabel: t('Collapse sidebar') }} resizable={{ defaultWidth: MENU_WIDTH, minWidth: MENU_WIDTH, maxWidth: 260 }} aria-label={t('Main')}>
+            <SideNavSection title={t('Overview')} isHeaderHidden>
+              <SideNavItem label={t(HOME_ITEM.name)} icon={iconComponent(HOME_ITEM.icon)} selectedIcon={selectedIcon(HOME_ITEM.icon)} href={HOME_ITEM.href} isSelected={isActive(HOME_ITEM.href)} />
             </SideNavSection>
             {items.length > 0 && (
-              <SideNavSection title="Marketing">
+              <SideNavSection title={t('Marketing')}>
                 {items.map((item) => (
-                  <SideNavItem key={item.href} label={item.name} icon={iconComponent(item.icon)} selectedIcon={selectedIcon(item.icon)} href={item.href} isSelected={isActive(item.href)}
+                  <SideNavItem key={item.href} label={t(item.name)} icon={iconComponent(item.icon)} selectedIcon={selectedIcon(item.icon)} href={item.href} isSelected={isActive(item.href)}
                     onClick={(e) => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); void navigate(item.href); } }} />
                 ))}
               </SideNavSection>
@@ -172,7 +188,7 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
               {/* Same side padding as the page above, so the line starts where the content starts. */}
               <VStack paddingInline={6} paddingBlock={3}>
                 <Text type="supporting" color="secondary">
-                  © {year} National Research Centers · NRC Connect by Octavo Lab AI Technology Solutions
+                  {t('© {year} National Research Centers · NRC Connect by Octavo Lab AI Technology Solutions', { year })}
                 </Text>
               </VStack>
             </LayoutFooter>
