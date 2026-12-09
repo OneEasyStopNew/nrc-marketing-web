@@ -94,6 +94,13 @@ describe('approveGate', () => {
     expect(approveGate(ready, {}, 'someone-else')).toEqual({ canApprove: true });
   });
 
+  // NRC-65/66: in one-person mode a login holding every role (acts_alone) may approve its own post.
+  it('lets a person who acts alone in one-person mode approve their own post', () => {
+    const author = ready.manifest.creative.authors[0];
+    expect(approveGate(ready, {}, author, {}, NO_AD, true)).toEqual({ canApprove: true });
+    expect(approveGate(ready, {}, author, {}, NO_AD, false).canApprove).toBe(false);
+  });
+
   it('keeps Approve off when there is no manifest yet', () => {
     expect(approveGate(undefined, {}).canApprove).toBe(false);
   });

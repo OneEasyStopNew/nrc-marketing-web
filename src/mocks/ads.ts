@@ -2,6 +2,7 @@ import type { Capability } from '@/api/session';
 import type { Schemas } from '@/api/schemas.gen';
 import type { DummyUser, MockAds, MockData } from './types';
 import { mockServer, workspaceFor } from './server';
+import { actsAlone } from './onePerson';
 
 /**
  * Fake Meta ads for simulation mode, following the backend's NRC-52 and NRC-54 contract (API main,
@@ -82,7 +83,7 @@ const withRun = (req: AdsRequest, fn: (a: TenantAds, r: Run) => Response): Respo
 function secondPerson(req: AdsRequest, a: TenantAds, r: Run, resume: boolean): Response {
   const denied = need(req, 'approval:decide') ?? off(a) ?? versionCheck(req, r.version);
   if (denied) return denied;
-  if (r.created_by === req.user.user_id) return problem(403, 'SECOND_PERSON_REQUIRED', 'Someone other than the person who created this ad must activate it.');
+  if (r.created_by === req.user.user_id && !actsAlone(req)) return problem(403, 'SECOND_PERSON_REQUIRED', 'Someone other than the person who created this ad must activate it.');
   if (a.controls.stopped) return problem(409, 'ADS_STOPPED', 'The emergency stop is on. Lift it first.');
   if (r.state !== 'PAUSED' || r.pending_operation || (resume ? !r.activated_at : !!r.activated_at)) {
     return problem(409, 'AD_RUN_STATE_CONFLICT', `This ad is ${r.state.toLowerCase()} and cannot be ${resume ? 'resumed' : 'activated'}.`, { state: r.state, pending_operation: r.pending_operation });
@@ -271,7 +272,7 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     const denied = need(req, 'approval:decide') ?? off(a) ?? versionCheck(req, r.version);
     if (denied) return denied;
     if (!r.pending_budget) return problem(409, 'AD_RUN_STATE_CONFLICT', 'No budget change is waiting.', { state: r.state, pending_operation: r.pending_operation });
-    if (r.pending_budget.requested_by === req.user.user_id) return problem(403, 'SECOND_PERSON_REQUIRED', 'Someone other than who asked approves a budget change.');
+    if (r.pending_budget.requested_by === req.user.user_id && !actsAlone(req)) return problem(403, 'SECOND_PERSON_REQUIRED', 'Someone other than who asked approves a budget change.');
     if (a.controls.stopped) return problem(409, 'ADS_STOPPED', 'The emergency stop is on. Lift it first.');
     r.budget_amount = r.pending_budget.budget_amount;
     r.pending_budget = null;

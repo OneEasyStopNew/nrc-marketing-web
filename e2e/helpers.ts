@@ -48,6 +48,7 @@ const LABELS: Record<string, string> = {
   'no-access': 'No Marketing access', disabled: 'Disabled account', mfa: 'Two-step sign-in missing',
   'creator-no-studies': 'Creator, no studies set up', 'creator-closed': 'Creator, only closed studies',
   publisher: 'Publisher', 'admin-only': 'Administrator only', 'policy-admin': 'Policy administrator', 'policy-approver': 'Policy owner (approver)',
+  solo: 'One-person mode',
 };
 const identityLabel = (id: string) => LABELS[id] ?? id;
 

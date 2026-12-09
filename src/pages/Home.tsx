@@ -20,7 +20,7 @@ import { ListPager } from '@/components/ui/Misc';
 import { rowsOnPage, TEN_A_PAGE } from '@/lib/tenAPage';
 import { activityQuery, type ActivityChoice } from './activityList';
 import { useAuth, useSession } from '@/auth/AuthProvider';
-import type { ActivityItem, ApprovalRequest, DraftSummary, Publication, SocialAccount } from '@/api/workspace';
+import type { ActivityItem, ApprovalQuery, ApprovalRequest, DraftSummary, Publication, SocialAccount } from '@/api/workspace';
 import { Button } from '@/components/ui/Button';
 import { TERMS } from '@/config/help';
 import { EmptyState, PageHeader } from '@/components/ui/Misc';
@@ -183,11 +183,18 @@ const draftColumns: TableColumn<DraftSummary>[] = [
 
 /* ---------- Reviewer ---------- */
 
+/** Posts waiting for this reviewer. The API refuses approving your own post, so they are left out;
+ * unless the person acts alone in one-person mode (acts_alone in /context, NRC-65). */
+export function waitingForMe(actsAlone: boolean): Pick<ApprovalQuery, 'state' | 'exclude_own'> {
+  return actsAlone ? { state: ['PENDING'] } : { state: ['PENDING'], exclude_own: true };
+}
+
 function ReviewerDashboard() {
   const { now, weekAgo } = useOpenedAt();
+  const { context } = useSession();
   // Small questions to the server instead of the whole queue: each answer is one page and a total.
   const base = { sort: 'due_at', direction: 'asc', ...FIRST } as const;
-  const forMe = useApprovalSearch({ ...base, state: ['PENDING'], exclude_own: true });
+  const forMe = useApprovalSearch({ ...base, ...waitingForMe(context.acts_alone) });
   const overdue = useApprovalSearch({ ...base, state: ['PENDING'], due_before: now });
   const all = useApprovalSearch(base);
   const decided = useApprovalSearch({ ...base, state: ['APPROVED', 'CHANGES_REQUESTED', 'REJECTED'], decided_from: weekAgo });

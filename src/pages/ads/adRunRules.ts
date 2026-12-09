@@ -114,7 +114,8 @@ export function runStateLook(r: Pick<AdRun, 'state' | 'pause_reason' | 'activate
 
 /* ---------- What the signed-in person may do ---------- */
 
-export interface Viewer { me: string; can: (c: Capability) => boolean }
+/** actsAlone: one-person mode lets this login activate, resume and approve its own (NRC-65, acts_alone in /context). */
+export interface Viewer { me: string; can: (c: Capability) => boolean; actsAlone?: boolean }
 export type RunAction = 'activate' | 'resume' | 'pause' | 'retry' | 'reconcile' | 'requestBudget' | 'approveBudget' | 'rejectBudget';
 
 /**
@@ -127,7 +128,7 @@ export function runActions(r: AdRun, controls: AdControls, v: Viewer): Record<Ru
   const free = on && !r.pending_operation;
   const publisher = v.can('publication:manage');
   const approver = v.can('approval:decide');
-  const second = approver && r.created_by !== v.me && !controls.stopped;
+  const second = approver && (v.actsAlone === true || r.created_by !== v.me) && !controls.stopped;
   const pending = r.pending_budget;
   return {
     activate: free && r.state === 'PAUSED' && !r.activated_at && second,
@@ -136,7 +137,7 @@ export function runActions(r: AdRun, controls: AdControls, v: Viewer): Record<Ru
     retry: free && r.state === 'FAILED' && publisher,
     reconcile: on && r.state === 'UNKNOWN' && publisher,
     requestBudget: free && (r.state === 'ACTIVE' || r.state === 'PAUSED') && !pending && publisher,
-    approveBudget: free && !!pending && approver && pending.requested_by !== v.me && !controls.stopped,
+    approveBudget: free && !!pending && approver && (v.actsAlone === true || pending.requested_by !== v.me) && !controls.stopped,
     rejectBudget: free && !!pending && (approver || pending.requested_by === v.me),
   };
 }

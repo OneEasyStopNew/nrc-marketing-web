@@ -54,11 +54,11 @@ const ACTION_WORDS: Record<Exclude<RunAction, 'requestBudget'>, { label: string;
 
 function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): ReactElement {
   const { can } = useAuth();
-  const { me } = useSession();
+  const { context, me } = useSession();
   const { toast } = useToast();
   const [error, setError] = useState<unknown>(null);
   const [budgetOpen, setBudgetOpen] = useState(false);
-  const allowed = runActions(r, controls, { me: me.user_id, can });
+  const allowed = runActions(r, controls, { me: me.user_id, can, actsAlone: context.acts_alone });
   const act = useAdsMutation(async (a: Exclude<RunAction, 'requestBudget'>) => {
     switch (a) {
       case 'pause': return adRunsApi.pause(r.ad_run_id);
