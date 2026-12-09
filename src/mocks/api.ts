@@ -446,6 +446,11 @@ const ROUTES: Record<string, Handler> = {
     return json(200, { ok: true });
   },
 
+  'POST /__sim/hide-channel-accounts': (req) => {
+    mockServer.hideChannelAccounts = (req.body as { on?: unknown } | undefined)?.on === true;
+    return json(200, { ok: true });
+  },
+
   'POST /__sim/fail-next-validation': (req) => {
     const mode = (req.body as { mode?: string } | undefined)?.mode;
     mockServer.nextValidationFailure = mode === 'extraction' ? 'extraction' : 'timeout';

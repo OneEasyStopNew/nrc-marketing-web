@@ -28,6 +28,8 @@ export const mockServer = {
   nextImageLowOcr: false,
   /** The next image check points to two areas of the picture (one read by OCR, one a model estimate), for the boxes over the image. */
   nextImageRegions: false,
+  /** NRC-58: GET /channel-accounts lists no account while this is on, so the empty Channel account dropdown can be seen. */
+  hideChannelAccounts: false,
   /** Set by the simulation tools: how the next image requests are answered, one entry per request. */
   nextImageLinks: [] as ('expired' | 'unavailable' | 'other-organisation')[],
   /** Create requests already handled: `${tenant}:${Idempotency-Key}` â†’ payload and the draft it made. */

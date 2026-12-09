@@ -11,13 +11,15 @@ import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { z } from 'zod';
 import { useAuth, useSession } from '@/auth/AuthProvider';
+import { http } from '@/api/http';
 import { approvalsApi, newApprovalKey, type ApprovalManifestRead, type ApprovalRead, type ChannelAccountRead } from '@/api/approvals';
 import { isApiError } from '@/api/errors';
 import type * as S from '@/api/schemas.gen';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
+import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { PageNotice } from '@/components/ui/PageNotice';
 import { Alert, EmptyState, PageHeader } from '@/components/ui/Misc';
@@ -28,7 +30,7 @@ import { listHref } from '@/lib/urlState';
 import { fmtDateTime } from '@/lib/utils';
 import { PostPreview } from '@/pages/create/parts';
 import NoPermission from '@/pages/NoPermission';
-import { QueryState, ValidationBadge, accountWord, useInDevelopment } from '@/pages/shared/ui';
+import { QueryState, ValidationBadge, accountWord, useInDevelopment, useSimTools } from '@/pages/shared/ui';
 import { DecisionBar } from './DecisionBar';
 import { adNotSaved, answerKey, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, IRB_LIMITS, MIN_GAP_NOTE_CHARS, NO_AD, staleWord, todayUtc, type AdAnswer, type Answers, type GapNotes } from './reviewRules';
 
@@ -51,6 +53,47 @@ const DECISION_WORD: Record<S.ApprovalDecision, [string, 'done' | 'blocked']> = 
 const KIND_WORD = { brief: 'Brief', text: 'Caption', image_text: 'Text on the image', image: 'Image' } as const;
 const accountLabel = (a: ChannelAccountRead): string =>
   `${PLATFORM_NAME[a.channel]} · ${a.name}${a.state === 'CONNECTED' ? '' : ` · ${accountWord(a.state)}`}`;
+
+/**
+ * Why the account list is empty (NRC-58). An admin sees every account of the organisation, so an
+ * empty list means none is connected; anyone else sees only the accounts of social sets their
+ * access groups may use (plus those in no set), so either reason is possible. Only an admin can
+ * connect an account, so only an admin gets the link.
+ */
+function NoAccounts({ admin }: { admin: boolean }): ReactElement {
+  if (!admin) {
+    return <Text type="supporting" color="secondary">No account is available to choose. Either none is connected yet, or every connected account is in a social set your access groups cannot use. An administrator connects accounts and gives groups access to social sets.</Text>;
+  }
+  return (
+    <VStack gap={2}>
+      <Text type="supporting" color="secondary">No social account is connected yet. Connect a Facebook Page or Instagram account first, then choose it here.</Text>
+      <div><Button variant="secondary" size="sm" icon="globe" href="/marketing/integrations">Open Connected accounts</Button></div>
+    </VStack>
+  );
+}
+
+/** Simulation only (?simtools=1): empty the account list to see the hint above (NRC-58). */
+function AccountsSimTools({ queryKey }: { queryKey: unknown[] }): ReactElement | null {
+  const simTools = useSimTools();
+  const client = useQueryClient();
+  const { toast } = useToast();
+  const [hidden, setHidden] = useState(false);
+  if (!simTools) return null;
+  const toggle = async () => {
+    await http.post('/__sim/hide-channel-accounts', z.unknown(), { on: !hidden });
+    setHidden(!hidden);
+    await client.invalidateQueries({ queryKey });
+    toast(hidden ? 'The connected accounts are listed again' : 'No connected account is listed now', 'waiting');
+  };
+  return (
+    <Card>
+      <CardHead title="Simulation tools" icon="warn" />
+      <CardBody>
+        <Button variant="ghost" size="sm" onClick={() => void toggle()}>{hidden ? 'List the connected accounts again' : 'List no connected accounts'}</Button>
+      </CardBody>
+    </Card>
+  );
+}
 
 function Review(): ReactElement {
   const { creativeId = '' } = useParams();
@@ -174,15 +217,19 @@ function Review(): ReactElement {
         </Card>
       </section>
 
-      <Card aria-label="Where it goes">
-        <Heading level={3}>Where it goes</Heading>
-        <Selector label="Channel account" width="100%" placeholder="Choose the account this post goes to" hasClear
-          value={accountId || null} isDisabled={accounts.isPending}
-          options={(accounts.data?.items ?? []).map((a) => ({ value: a.id, label: accountLabel(a) }))}
-          onChange={(v) => pick(v ?? null)} />
-        {accounts.isError && <Text type="supporting" color="secondary">The accounts could not be loaded. Reload the page.</Text>}
-        <Text type="supporting" color="secondary">An approval covers the account you choose here, and no other.</Text>
-      </Card>
+      <section aria-label="Where it goes">
+        <Card>
+          <Heading level={3}>Where it goes</Heading>
+          <Selector label="Channel account" width="100%" placeholder="Choose the account this post goes to" hasClear
+            value={accountId || null} isDisabled={accounts.isPending}
+            options={(accounts.data?.items ?? []).map((a) => ({ value: a.id, label: accountLabel(a) }))}
+            onChange={(v) => pick(v ?? null)} />
+          {accounts.isError && <Text type="supporting" color="secondary">The accounts could not be loaded. Reload the page.</Text>}
+          {accounts.isSuccess && accounts.data.items.length === 0 && <NoAccounts admin={can('membership:manage')} />}
+          <Text type="supporting" color="secondary">An approval covers the account you choose here, and no other.</Text>
+        </Card>
+      </section>
+      <AccountsSimTools queryKey={['review', tenant, 'accounts']} />
 
       {/* A card at the bottom-left; the reason also sits next to Approve (DecisionBar). */}
       {m.blockers.length > 0 && (
