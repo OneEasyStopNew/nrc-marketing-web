@@ -21,14 +21,17 @@ import { Alert, EmptyState, PageHeader } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { Selector } from '@/components/ui/Selector';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { fmtDateTime } from '@/lib/utils';
 import NoPermission from '@/pages/NoPermission';
 import { runAsAdHref } from '@/pages/ads/parts';
 import { QueryState } from '@/pages/shared/ui';
 import { PublicationBadge, ProblemText, PublishingControls } from './publishParts';
 import {
-  TIMEZONES, actionsFor, buildReschedule, defaultZone, publicationBlocked, publicationStatus, publishProblem, reconcileProblem, scheduleProblem, type When,
+  TIMEZONES, actionsFor, buildReschedule, defaultZone, publicationBlocked, publicationStatus, publishProblem, reconcileProblem, scheduleProblem, translateMessage, type When,
 } from './publishRules';
+
+type T = ReturnType<typeof useT>;
 
 /**
  * One publication and its attempts (NRC-14, NRC-49): where it stands, why it was blocked or
@@ -45,8 +48,10 @@ export default function PublicationDetail(): ReactElement {
 /** States still moving: the page asks again until it settles. */
 const MOVING = ['QUEUED', 'VALIDATING', 'SUBMITTING', 'PROCESSING'];
 
-const wall = (p: Pick<PublicationRead, 'publish_now' | 'scheduled_local_time' | 'timezone' | 'dispatch_at'>): string =>
-  p.publish_now ? `As soon as possible (due ${fmtDateTime(p.dispatch_at)})` : `${p.scheduled_local_time?.replace('T', ' ').slice(0, 16)} (${p.timezone}), which is ${fmtDateTime(p.dispatch_at)} on this device`;
+const wall = (p: Pick<PublicationRead, 'publish_now' | 'scheduled_local_time' | 'timezone' | 'dispatch_at'>, t: T): string =>
+  p.publish_now
+    ? t('As soon as possible (due {when})', { when: fmtDateTime(p.dispatch_at) })
+    : t('{time} ({zone}), which is {when} on this device', { time: p.scheduled_local_time?.replace('T', ' ').slice(0, 16) ?? '', zone: p.timezone ?? '', when: fmtDateTime(p.dispatch_at) });
 
 type Dialog = null | 'reschedule' | 'cancel' | 'reconcile';
 
@@ -57,6 +62,7 @@ function Detail(): ReactElement {
   const tenant = context.tenant.tenant_id;
   const client = useQueryClient();
   const { toast } = useToast();
+  const t = useT();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [problem, setProblem] = useState<{ message: string; reference?: string } | null>(null);
   const [retrying, setRetrying] = useState(false);
@@ -119,7 +125,7 @@ function Detail(): ReactElement {
       await publicationsApi.retry(p.publication_id, p.version, keyFor('retry'));
       done('retry');
       await reload();
-      toast('Retry queued', 'done', 'The approval is checked again before anything is sent.');
+      toast(t('Retry queued'), 'done', t('The approval is checked again before anything is sent.'));
     } catch (e) {
       const pr = publishProblem(e);
       setProblem({ message: pr.message, reference: pr.reference });
@@ -144,7 +150,7 @@ function Detail(): ReactElement {
     <VStack gap={6}>
       <PageHeader title="Publication" crumbs={[{ label: 'Publications', to: '/marketing/publications' }, { label: p.publication_id, mono: true }]}
         badge={<PublicationBadge p={p} />}
-        description={`Version ${p.creative_version} of the post, sent to one Facebook Page.`}
+        description={t('Version {n} of the post, sent to one Facebook Page.', { n: p.creative_version })}
         actions={<>{retryButton}{reconcileButton}{rescheduleButton}{cancelButton}{runAsAdButton}</>} />
 
       <PublishingControls />
@@ -153,15 +159,15 @@ function Detail(): ReactElement {
 
       {blocked && (
         <Alert tone="blocked" title="Blocked" action={can('approval:decide') ? <Button size="sm" variant="secondary" href={reviewHref(p.creative_id)}>Open the review page</Button> : undefined}>
-          {blocked}
+          {translateMessage(t, blocked)}
         </Alert>
       )}
       {p.state === 'FAILED' && (
-        <Alert tone="blocked" title="Failed">{p.state_message ?? 'Meta did not take the post.'} You can retry it.</Alert>
+        <Alert tone="blocked" title="Failed">{p.state_message ?? t('Meta did not take the post.')} {t('You can retry it.')}</Alert>
       )}
       {p.state === 'UNKNOWN' && (
         <Alert tone="waiting" title="Outcome unknown">
-          {`${p.state_message ?? 'There was no answer from Meta.'} The post may already be on the Page, so it is not sent again. Check the Page, then reconcile it.${p.residual_risk ? ` ${p.residual_risk}` : ''}`}
+          {`${p.state_message ?? t('There was no answer from Meta.')} ${t('The post may already be on the Page, so it is not sent again. Check the Page, then reconcile it.')}${p.residual_risk ? ` ${p.residual_risk}` : ''}`}
         </Alert>
       )}
       {p.simulated && (
@@ -175,29 +181,29 @@ function Detail(): ReactElement {
       {p.state === 'PUBLISHED' && !p.simulated && p.residual_risk && <Text type="supporting" color="secondary">{p.residual_risk}</Text>}
 
       <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={6}>
-        <section aria-label="Publication details"><Card>
-          <Heading level={3}>Details</Heading>
+        <section aria-label={t('Publication details')}><Card>
+          <Heading level={3}>{t('Details')}</Heading>
           <MetadataList>
-            <MetadataListItem label="Status">{status.word}</MetadataListItem>
-            <MetadataListItem label="Post"><Link href={can('approval:decide') ? reviewHref(p.creative_id) : `/marketing/publications/publish/${encodeURIComponent(p.creative_id)}`}>{`Version ${p.creative_version}`}</Link></MetadataListItem>
-            <MetadataListItem label="Channel">{PLATFORM_NAME[p.channel]}</MetadataListItem>
-            <MetadataListItem label="Kind of post">{p.content_type === 'image' ? 'Image post' : p.content_type === 'text' ? 'Text post' : p.content_type}</MetadataListItem>
-            <MetadataListItem label="When">{wall(p)}</MetadataListItem>
-            <MetadataListItem label="Made">{`${fmtDateTime(p.created_at)} by ${p.created_by}`}</MetadataListItem>
-            {p.published_at && <MetadataListItem label="Published">{fmtDateTime(p.published_at)}</MetadataListItem>}
-            {p.cancelled_at && <MetadataListItem label="Cancelled">{fmtDateTime(p.cancelled_at)}</MetadataListItem>}
-            {p.unknown_since && <MetadataListItem label="Unknown since">{fmtDateTime(p.unknown_since)}</MetadataListItem>}
-            {p.state_code && <MetadataListItem label="Reason code">{p.state_code}</MetadataListItem>}
-            {p.provider_post_id && <MetadataListItem label="Meta post id">{p.provider_post_id}</MetadataListItem>}
-            <MetadataListItem label="Version">{String(p.version)}</MetadataListItem>
+            <MetadataListItem label={t('Status')}>{t(status.word)}</MetadataListItem>
+            <MetadataListItem label={t('Post')}><Link href={can('approval:decide') ? reviewHref(p.creative_id) : `/marketing/publications/publish/${encodeURIComponent(p.creative_id)}`}>{t('Version {n}', { n: p.creative_version })}</Link></MetadataListItem>
+            <MetadataListItem label={t('Channel')}>{PLATFORM_NAME[p.channel]}</MetadataListItem>
+            <MetadataListItem label={t('Kind of post')}>{p.content_type === 'image' ? t('Image post') : p.content_type === 'text' ? t('Text post') : p.content_type}</MetadataListItem>
+            <MetadataListItem label={t('When')}>{wall(p, t)}</MetadataListItem>
+            <MetadataListItem label={t('Made')}>{t('{when} by {who}', { when: fmtDateTime(p.created_at), who: p.created_by })}</MetadataListItem>
+            {p.published_at && <MetadataListItem label={t('Published')}>{fmtDateTime(p.published_at)}</MetadataListItem>}
+            {p.cancelled_at && <MetadataListItem label={t('Cancelled')}>{fmtDateTime(p.cancelled_at)}</MetadataListItem>}
+            {p.unknown_since && <MetadataListItem label={t('Unknown since')}>{fmtDateTime(p.unknown_since)}</MetadataListItem>}
+            {p.state_code && <MetadataListItem label={t('Reason code')}>{p.state_code}</MetadataListItem>}
+            {p.provider_post_id && <MetadataListItem label={t('Meta post id')}>{p.provider_post_id}</MetadataListItem>}
+            <MetadataListItem label={t('Version')}>{String(p.version)}</MetadataListItem>
           </MetadataList>
-          {p.permalink_url && !p.simulated && <Link href={p.permalink_url}>Open the post on Facebook</Link>}
-          {p.permalink_url && p.simulated && <Text type="supporting" color="secondary">The link of a simulated post goes nowhere, so it is not offered.</Text>}
+          {p.permalink_url && !p.simulated && <Link href={p.permalink_url}>{t('Open the post on Facebook')}</Link>}
+          {p.permalink_url && p.simulated && <Text type="supporting" color="secondary">{t('The link of a simulated post goes nowhere, so it is not offered.')}</Text>}
         </Card></section>
 
-        <section aria-label="Attempts">
+        <section aria-label={t('Attempts')}>
           <Card>
-            <Heading level={3}>Attempts</Heading>
+            <Heading level={3}>{t('Attempts')}</Heading>
             <VStack gap={4}>
               {[...p.attempts].sort((a, b) => b.number - a.number).map((a) => <Attempt key={a.attempt_id} a={a} />)}
             </VStack>
@@ -208,20 +214,20 @@ function Detail(): ReactElement {
       {dialog === 'reschedule' && (
         <RescheduleDialog p={p} problem={problem} onClose={() => setDialog(null)}
           onSubmit={async (w) => {
-            const ok = await run('reschedule', (k) => publicationsApi.reschedule(p.publication_id, p.version, buildReschedule(w), k), 'Publication rescheduled');
+            const ok = await run('reschedule', (k) => publicationsApi.reschedule(p.publication_id, p.version, buildReschedule(w), k), t('Publication rescheduled'));
             if (ok) setDialog(null);
           }} />
       )}
       {dialog === 'cancel' && (
-        <Modal open onClose={() => setDialog(null)} title="Cancel this publication?" size="md"
+        <Modal open onClose={() => setDialog(null)} title={t('Cancel this publication?')} size="md"
           footer={(
             <>
               <Button variant="ghost" onClick={() => setDialog(null)}>Keep it</Button>
-              <Button variant="danger" onClick={() => { void run('cancel', (k) => publicationsApi.cancel(p.publication_id, p.version, k), 'Publication cancelled', 'Nothing was sent to Meta.').then((ok) => { if (ok) setDialog(null); }); }}>Cancel publication</Button>
+              <Button variant="danger" onClick={() => { void run('cancel', (k) => publicationsApi.cancel(p.publication_id, p.version, k), t('Publication cancelled'), t('Nothing was sent to Meta.')).then((ok) => { if (ok) setDialog(null); }); }}>Cancel publication</Button>
             </>
           )}>
           <VStack gap={3}>
-            <Text type="body">It will not be sent. The approval stays as it is, so the post can be published again later.</Text>
+            <Text type="body">{t('It will not be sent. The approval stays as it is, so the post can be published again later.')}</Text>
             {problem && <Alert tone="blocked" title="It was not cancelled"><ProblemText {...problem} /></Alert>}
           </VStack>
         </Modal>
@@ -229,7 +235,7 @@ function Detail(): ReactElement {
       {dialog === 'reconcile' && (
         <ReconcileDialog p={p} problem={problem} onClose={() => setDialog(null)}
           onSubmit={async (body) => {
-            const ok = await run('reconcile', (k) => publicationsApi.reconcile(p.publication_id, body, k), 'Outcome recorded');
+            const ok = await run('reconcile', (k) => publicationsApi.reconcile(p.publication_id, body, k), t('Outcome recorded'));
             if (ok) setDialog(null);
           }} />
       )}
@@ -239,22 +245,23 @@ function Detail(): ReactElement {
 
 /** One try at sending: when, what happened, and who settled it when a person did. */
 function Attempt({ a }: { a: PublicationAttemptRead }): ReactElement {
+  const t = useT();
   const s = publicationStatus({ state: a.state, state_code: null, simulated: a.simulated });
   return (
     <VStack gap={1}>
       <HStack gap={2} vAlign="center" wrap="wrap">
-        <Text type="body" weight="semibold">{`Attempt ${a.number}`}</Text>
+        <Text type="body" weight="semibold">{t('Attempt {n}', { n: a.number })}</Text>
         <Badge variant={s.tone}>{s.word}</Badge>
-        <Text type="supporting" color="secondary">{a.trigger === 'retry' ? 'Started by a retry' : 'First attempt'}</Text>
+        <Text type="supporting" color="secondary">{a.trigger === 'retry' ? t('Started by a retry') : t('First attempt')}</Text>
       </HStack>
       <Text type="supporting" color="secondary">
-        {[`Due ${fmtDateTime(a.due_at)}`, a.submitted_at && `sent ${fmtDateTime(a.submitted_at)}`, a.finished_at && `finished ${fmtDateTime(a.finished_at)}`].filter(Boolean).join(' · ')}
+        {[t('Due {when}', { when: fmtDateTime(a.due_at) }), a.submitted_at && t('sent {when}', { when: fmtDateTime(a.submitted_at) }), a.finished_at && t('finished {when}', { when: fmtDateTime(a.finished_at) })].filter(Boolean).join(' · ')}
       </Text>
       {a.failure_message && <Text type="body" wordBreak="break-word">{`${a.failure_message}${a.failure_code ? ` (${a.failure_code})` : ''}`}</Text>}
-      {a.simulated && <Text type="supporting" color="secondary">Sent to the simulator, not to Facebook.</Text>}
-      {a.provider_trace_id && !a.simulated && <Text type="supporting" color="secondary">{`Meta trace ${a.provider_trace_id}`}</Text>}
+      {a.simulated && <Text type="supporting" color="secondary">{t('Sent to the simulator, not to Facebook.')}</Text>}
+      {a.provider_trace_id && !a.simulated && <Text type="supporting" color="secondary">{t('Meta trace {id}', { id: a.provider_trace_id })}</Text>}
       {a.outcome_source === 'operator' && (
-        <Text type="supporting" color="secondary" wordBreak="break-word">{`Settled by ${a.resolved_by ?? 'a person'}${a.resolution_note ? `: ${a.resolution_note}` : ''}`}</Text>
+        <Text type="supporting" color="secondary" wordBreak="break-word">{`${t('Settled by {who}', { who: a.resolved_by ?? t('a person') })}${a.resolution_note ? `: ${a.resolution_note}` : ''}`}</Text>
       )}
     </VStack>
   );
@@ -263,6 +270,7 @@ function Attempt({ a }: { a: PublicationAttemptRead }): ReactElement {
 function RescheduleDialog({ p, problem, onClose, onSubmit }: {
   p: PublicationRead; problem: { message: string; reference?: string } | null; onClose: () => void; onSubmit: (w: When) => Promise<void>;
 }): ReactElement {
+  const t = useT();
   const [when, setWhen] = useState<'now' | 'later'>(p.publish_now ? 'now' : 'later');
   const [localTime, setLocalTime] = useState(p.scheduled_local_time?.slice(0, 16) ?? '');
   const [timezone, setTimezone] = useState(p.timezone ?? defaultZone());
@@ -278,7 +286,7 @@ function RescheduleDialog({ p, problem, onClose, onSubmit }: {
     setBusy(false);
   };
   return (
-    <Modal open onClose={onClose} title="Reschedule" size="md"
+    <Modal open onClose={onClose} title={t('Reschedule')} size="md"
       footer={(
         <>
           <Button variant="ghost" onClick={onClose}>Keep the time</Button>
@@ -286,16 +294,16 @@ function RescheduleDialog({ p, problem, onClose, onSubmit }: {
         </>
       )}>
       <VStack gap={4}>
-        <RadioList label="Send" value={when} onChange={(v) => { setWhen(v as 'now' | 'later'); setBad(null); }} orientation="horizontal">
-          <RadioListItem value="now" label="Now" />
-          <RadioListItem value="later" label="At a set time" />
+        <RadioList label={t('Send')} value={when} onChange={(v) => { setWhen(v as 'now' | 'later'); setBad(null); }} orientation="horizontal">
+          <RadioListItem value="now" label={t('Now')} />
+          <RadioListItem value="later" label={t('At a set time')} />
         </RadioList>
         {when === 'later' && (
           <Grid columns={{ minWidth: 200 }} gap={4}>
-            <DateTimeInput label="New date and time" isRequired value={localTime as ISODateTimeString}
-              status={bad ? { type: 'error', message: bad } : undefined} onChange={(v) => { setLocalTime(v ?? ''); setBad(null); }}
-              description="The time on the clock in the time zone you choose." />
-            <Selector label="Time zone" value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
+            <DateTimeInput label={t('New date and time')} isRequired value={localTime as ISODateTimeString}
+              status={bad ? { type: 'error', message: t(bad) } : undefined} onChange={(v) => { setLocalTime(v ?? ''); setBad(null); }}
+              description={t('The time on the clock in the time zone you choose.')} />
+            <Selector label={t('Time zone')} value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
           </Grid>
         )}
         {problem && <Alert tone="blocked" title="It was not moved"><ProblemText {...problem} /></Alert>}
@@ -314,6 +322,7 @@ function ReconcileDialog({ p, problem, onClose, onSubmit }: {
   p: PublicationRead; problem: { message: string; reference?: string } | null; onClose: () => void;
   onSubmit: (body: { resolution: keyof typeof HOW; provider_post_id: string | null; note: string | null }) => Promise<void>;
 }): ReactElement {
+  const t = useT();
   const [how, setHow] = useState<keyof typeof HOW>('lookup');
   const [postId, setPostId] = useState('');
   const [note, setNote] = useState('');
@@ -322,8 +331,8 @@ function ReconcileDialog({ p, problem, onClose, onSubmit }: {
   const person = how !== 'lookup';
   const submit = async () => {
     const issues = {
-      postId: how === 'confirmed_published' && !/^[0-9]{1,64}(_[0-9]{1,64})?$/.test(postId.trim()) ? 'Give the post id from the Page: digits, or digits_digits.' : undefined,
-      note: person && (note.trim().length < 10 || note.trim().length > 500) ? 'Say what you checked, in 10 to 500 characters.' : undefined,
+      postId: how === 'confirmed_published' && !/^[0-9]{1,64}(_[0-9]{1,64})?$/.test(postId.trim()) ? t('Give the post id from the Page: digits, or digits_digits.') : undefined,
+      note: person && (note.trim().length < 10 || note.trim().length > 500) ? t('Say what you checked, in 10 to 500 characters.') : undefined,
     };
     setBad(issues);
     if (issues.postId || issues.note) return;
@@ -332,7 +341,7 @@ function ReconcileDialog({ p, problem, onClose, onSubmit }: {
     setBusy(false);
   };
   return (
-    <Modal open onClose={onClose} title="Reconcile an unknown outcome" size="lg"
+    <Modal open onClose={onClose} title={t('Reconcile an unknown outcome')} size="lg"
       footer={(
         <>
           <Button variant="ghost" onClick={onClose}>Close</Button>
@@ -341,20 +350,22 @@ function ReconcileDialog({ p, problem, onClose, onSubmit }: {
       )}>
       <VStack gap={4}>
         <Text type="body">
-          {`Meta may already show this post${p.provider_post_id ? '' : ', and no Meta id is on record'}. Settle it here; it is never sent again by itself.`}
+          {p.provider_post_id
+            ? t('Meta may already show this post. Settle it here; it is never sent again by itself.')
+            : t('Meta may already show this post, and no Meta id is on record. Settle it here; it is never sent again by itself.')}
         </Text>
-        <RadioList label="How was the outcome found?" value={how} onChange={(v) => { setHow(v as keyof typeof HOW); setBad({}); }}>
-          {(Object.keys(HOW) as (keyof typeof HOW)[]).map((k) => <RadioListItem key={k} value={k} label={HOW[k]} />)}
+        <RadioList label={t('How was the outcome found?')} value={how} onChange={(v) => { setHow(v as keyof typeof HOW); setBad({}); }}>
+          {(Object.keys(HOW) as (keyof typeof HOW)[]).map((k) => <RadioListItem key={k} value={k} label={t(HOW[k])} />)}
         </RadioList>
         {how === 'confirmed_published' && (
-          <TextInput label="Post id on the Page" isRequired value={postId} width="100%" description="It is checked with Meta before it counts."
+          <TextInput label={t('Post id on the Page')} isRequired value={postId} width="100%" description={t('It is checked with Meta before it counts.')}
             status={bad.postId ? { type: 'error', message: bad.postId } : undefined} onChange={(v) => { setPostId(v); setBad((x) => ({ ...x, postId: undefined })); }} />
         )}
         {person && (
-          <TextInput label="What you checked" isRequired value={note} width="100%" description="Kept with the attempt, with your name."
+          <TextInput label={t('What you checked')} isRequired value={note} width="100%" description={t('Kept with the attempt, with your name.')}
             status={bad.note ? { type: 'error', message: bad.note } : undefined} onChange={(v) => { setNote(v); setBad((x) => ({ ...x, note: undefined })); }} />
         )}
-        {how === 'confirmed_not_published' && <Text type="supporting" color="secondary">The attempt ends as failed, and the post can then be retried.</Text>}
+        {how === 'confirmed_not_published' && <Text type="supporting" color="secondary">{t('The attempt ends as failed, and the post can then be retried.')}</Text>}
         {problem && <Alert tone="blocked" title="The outcome was not recorded"><ProblemText {...problem} /></Alert>}
       </VStack>
     </Modal>

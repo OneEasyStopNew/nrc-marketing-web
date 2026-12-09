@@ -14,6 +14,7 @@ import { Icon } from '@/components/ui/Icon';
 import { ListPager } from '@/components/ui/Misc';
 import { PLATFORM_NAME, PlatformLogo } from '@/components/ui/PlatformLogo';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { useNow } from '@/lib/useNow';
 import { useCalendarPublications, usePublicationSearch, useWorkspaceMutation } from '@/pages/shared/queries';
 import { PublicationBadge, QueryState, publicationWord } from '@/pages/shared/ui';
@@ -36,6 +37,9 @@ const DAY_PAGE = 20;
 const localDay = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const localMinute = (ms: number) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); };
 const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+type T = ReturnType<typeof useT>;
+/** A date text from calendarGrid ("Thursday, Dec 3", "December 2026") with its month and weekday names in the chosen language. */
+const dateText = (t: T, s: string): string => s.replace(/[A-Za-z]+/g, (w) => t(w));
 const titleOf = (p: Publication) => p.study_title;
 const postOf = (p: Publication) => `${p.creative_id} v${p.creative_version}`;
 
@@ -57,6 +61,8 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
   const today = localDay(now);
   const nowMin = localMinute(now);
   const { toast } = useToast();
+  const t = useT();
+  const dt = (s: string) => dateText(t, s);
   const [mode, setMode] = useState<CalendarMode>('month');
   const [cursor, setCursor] = useState(today);
   const [selected, setSelected] = useState(today);
@@ -113,16 +119,16 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
     const from = pub.publish_at.slice(0, 16);
     const at = movedAt(pub.publish_at, day, min);
     if (at === from) return;
-    if (day === today && minutesOf(at) <= nowMin) { toast('Choose a time in the future', 'waiting'); return; }
+    if (day === today && minutesOf(at) <= nowMin) { toast(t('Choose a time in the future'), 'waiting'); return; }
     try {
       await move.mutateAsync([pub.publication_id, at, pub.timezone]);
       select(day);
-      toast(`Moved to ${longDay(day)}, ${fmtTime(minutesOf(at))}`, 'done', (
+      toast(t('Moved to {day}, {time}', { day: dt(longDay(day)), time: fmtTime(minutesOf(at)) }), 'done', (
         <Button size="sm" variant="ghost" onClick={() => void move.mutateAsync([pub.publication_id, from, pub.timezone])
-          .then(() => toast('Move undone', 'done'), (e) => toast(isApiError(e) ? e.message : 'The move could not be undone', 'blocked'))}>Undo</Button>
+          .then(() => toast(t('Move undone'), 'done'), (e) => toast(isApiError(e) ? e.message : t('The move could not be undone'), 'blocked'))}>Undo</Button>
       ));
     } catch (e) {
-      toast(isApiError(e) ? e.message : 'The post could not be moved', 'blocked');
+      toast(isApiError(e) ? e.message : t('The post could not be moved'), 'blocked');
     }
   };
   const dropTarget = (day: string, timeOf?: (e: DragEvent<HTMLElement>) => number) => ({
@@ -142,8 +148,8 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
     const min = minutesOf(p.publish_at!);
     return (
       <button key={p.publication_id} type="button" className="pc-chip" data-tone={toneOf(p.state)} data-dragging={dragId === p.publication_id || undefined}
-        title={`${fmtTime(min)} · ${titleOf(p)} · ${publicationWord(p.state)}`}
-        aria-label={`${fmtTime(min)} ${zoneLabel(p.timezone, p.publish_at!.slice(0, 10))}, ${titleOf(p)}, ${postOf(p)}, ${publicationWord(p.state)}`}
+        title={`${fmtTime(min)} · ${titleOf(p)} · ${t(publicationWord(p.state))}`}
+        aria-label={`${fmtTime(min)} ${zoneLabel(p.timezone, p.publish_at!.slice(0, 10))}, ${titleOf(p)}, ${postOf(p)}, ${t(publicationWord(p.state))}`}
         onClick={(e) => { e.stopPropagation(); openDetail(p, e.currentTarget); }} {...dragSource(p)}>
         <span className="pc-chip-time">{shortTime(min)}</span>
         <span className="pc-chip-name">{titleOf(p)}</span>
@@ -155,10 +161,10 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
     <VStack gap={4}>
       <HStack gap={2} vAlign="center" wrap="wrap" data-tour="calendar-toolbar">
         <Button variant="secondary" onClick={() => goTo(today)}>Today</Button>
-        <Button variant="ghost" iconOnly icon="chev-left" aria-label={mode === 'month' ? 'Previous month' : 'Previous week'} onClick={() => setCursor(stepCursor(mode, cursor, -1))} />
-        <Button variant="ghost" iconOnly icon="chev-right" aria-label={mode === 'month' ? 'Next month' : 'Next week'} onClick={() => setCursor(stepCursor(mode, cursor, 1))} />
-        <span className="pc-period"><Heading level={2}>{periodTitle(mode, cursor)}</Heading></span>
-        <HStack gap={1} vAlign="center" wrap="wrap" role="group" aria-label="Show networks">
+        <Button variant="ghost" iconOnly icon="chev-left" aria-label={mode === 'month' ? t('Previous month') : t('Previous week')} onClick={() => setCursor(stepCursor(mode, cursor, -1))} />
+        <Button variant="ghost" iconOnly icon="chev-right" aria-label={mode === 'month' ? t('Next month') : t('Next week')} onClick={() => setCursor(stepCursor(mode, cursor, 1))} />
+        <span className="pc-period"><Heading level={2}>{dt(periodTitle(mode, cursor))}</Heading></span>
+        <HStack gap={1} vAlign="center" wrap="wrap" role="group" aria-label={t('Show networks')}>
           {SocialChannel.options.map((c) => (
             <button key={c} type="button" className="pc-net" aria-pressed={!off.includes(c)} aria-label={PLATFORM_NAME[c]} title={PLATFORM_NAME[c]}
               onClick={() => toggleNet(c)}>
@@ -168,21 +174,21 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
         </HStack>
         <span className="pc-grow" />
         <VStack width={220} maxWidth="100%">
-          <TextInput label="Search posts" isLabelHidden type="search" placeholder="Search posts" value={search} onChange={setSearch} hasClear startIcon={<Icon name="search" />} />
+          <TextInput label={t('Search posts')} isLabelHidden type="search" placeholder={t('Search posts')} value={search} onChange={setSearch} hasClear startIcon={<Icon name="search" />} />
         </VStack>
-        <SegmentedControl label="View" value={mode} onChange={(v) => setMode(v === 'week' ? 'week' : 'month')}>
-          <SegmentedControlItem value="month" label="Month" />
-          <SegmentedControlItem value="week" label="Week" />
+        <SegmentedControl label={t('View')} value={mode} onChange={(v) => setMode(v === 'week' ? 'week' : 'month')}>
+          <SegmentedControlItem value="month" label={t('Month')} />
+          <SegmentedControlItem value="week" label={t('Week')} />
         </SegmentedControl>
       </HStack>
 
       <div className="pc-root">
       <div className="pc-wrap">
-        <section className="pc-cal" aria-label={periodTitle(mode, cursor)} aria-busy={range.isFetching || undefined}>
+        <section className="pc-cal" aria-label={dt(periodTitle(mode, cursor))} aria-busy={range.isFetching || undefined}>
           {mode === 'month' ? (
             <>
-              <div className="pc-dow" aria-hidden="true">{WEEKDAY_SHORT.map((d) => <div key={d}>{d}</div>)}</div>
-              <div className="pc-month" role="list" aria-label={`Days of ${periodTitle('month', cursor)}`}>
+              <div className="pc-dow" aria-hidden="true">{WEEKDAY_SHORT.map((d) => <div key={d}>{t(d)}</div>)}</div>
+              <div className="pc-month" role="list" aria-label={t('Days of {period}', { period: dt(periodTitle('month', cursor)) })}>
                 {days.map((d, i) => {
                   const count = counts[d] ?? 0;
                   const { shown, more } = dayChips(count, byDay.get(d) ?? []);
@@ -192,10 +198,10 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
                       data-selected={d === selected || undefined} data-past={past(d) || undefined} data-drop={dropDay === d || undefined}
                       data-last-row={i >= days.length - 7 || undefined}
                       onClick={() => { setDetail(null); select(d); }} onDoubleClick={() => add(d)} {...dropTarget(d)}>
-                      <button type="button" className="pc-num" aria-pressed={d === selected} aria-label={`${longDay(d)}, ${count} ${count === 1 ? 'post' : 'posts'}`}
+                      <button type="button" className="pc-num" aria-pressed={d === selected} aria-label={t(count === 1 ? '{day}, {n} post' : '{day}, {n} posts', { day: dt(longDay(d)), n: count })}
                         onClick={(e) => { e.stopPropagation(); setDetail(null); select(d); }}>{Number(d.slice(8))}</button>
                       {canAdd(d) && (
-                        <button type="button" className="pc-add" aria-label={`Schedule a post on ${longDay(d)}`} onClick={(e) => { e.stopPropagation(); add(d); }}>
+                        <button type="button" className="pc-add" aria-label={t('Schedule a post on {day}', { day: dt(longDay(d)) })} onClick={(e) => { e.stopPropagation(); add(d); }}>
                           <Icon name="plus" size={16} />
                         </button>
                       )}
@@ -209,7 +215,7 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
                       )}
                       {more > 0 && (
                         <button type="button" className="pc-more" onClick={(e) => { e.stopPropagation(); select(d); }}
-                          aria-label={`${more} more on ${longDay(d)}, shown on the right`}>+{more} more</button>
+                          aria-label={t('{n} more on {day}, shown on the right', { n: more, day: dt(longDay(d)) })}>{t('+{n} more', { n: more })}</button>
                       )}
                     </div>
                   );
@@ -220,15 +226,15 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
             <WeekGrid days={days} today={today} nowMin={nowMin} selected={selected} byDay={byDay} dropDay={dropDay}
               dragSource={dragSource} dropTarget={dropTarget} past={past}
               onBlock={(p, el) => openDetail(p, el)}
-              onSlot={(d, min) => { setDetail(null); select(d); if (past(d)) toast('Past days cannot get new posts', 'info'); else add(d, min); }} />
+              onSlot={(d, min) => { setDetail(null); select(d); if (past(d)) toast(t('Past days cannot get new posts'), 'info'); else add(d, min); }} />
           )}
         </section>
 
-        <aside className="pc-side" aria-label="Chosen day">
+        <aside className="pc-side" aria-label={t('Chosen day')}>
           <AxCard padding={4}>
             <VStack gap={3}>
               <HStack gap={2} vAlign="center" hAlign="between">
-                <Heading level={3}>{longDay(selected)}</Heading>
+                <Heading level={3}>{dt(longDay(selected))}</Heading>
                 {selected === today && <Badge variant="brand">Today</Badge>}
               </HStack>
               <div role="status" aria-live="polite">
@@ -236,11 +242,11 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
                   {(page) => (
                     <VStack gap={3}>
                       <Text type="supporting" color="secondary">
-                        <span className="pc-mono">{none ? 0 : page.total}</span> {page.total === 1 && !none ? 'post' : 'posts'} · times in each post's own zone
+                        <span className="pc-mono">{none ? 0 : page.total}</span> {t(page.total === 1 && !none ? 'post' : 'posts')} · {t("times in each post's own zone")}
                       </Text>
                       {!none && page.items.length ? (
                         <>
-                          <List hasDividers aria-label={`Posts on ${selected}`}>
+                          <List hasDividers aria-label={t('Posts on {day}', { day: selected })}>
                             {page.items.map((p) => (
                               <ListItem key={p.publication_id} align="start"
                                 onClick={(e) => openDetail(p, e.currentTarget as HTMLElement)}
@@ -263,7 +269,7 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
                           )}
                         </>
                       ) : (
-                        <Text type="body" color="secondary">{past(selected) ? 'Nothing was published on this day.' : 'Nothing scheduled on this day.'}</Text>
+                        <Text type="body" color="secondary">{past(selected) ? t('Nothing was published on this day.') : t('Nothing scheduled on this day.')}</Text>
                       )}
                     </VStack>
                   )}
@@ -272,14 +278,14 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
               {canAdd(selected) && <Button variant="secondary" block onClick={() => add(selected)}>Schedule a post on this day</Button>}
             </VStack>
           </AxCard>
-          <div className="pc-keys" aria-label="Status colours">
-            {(Object.keys(TONE_WORD) as Tone[]).map((t) => <span key={t} className="pc-key" data-tone={t}><i aria-hidden="true" />{TONE_WORD[t]}</span>)}
+          <div className="pc-keys" aria-label={t('Status colours')}>
+            {(Object.keys(TONE_WORD) as Tone[]).map((k) => <span key={k} className="pc-key" data-tone={k}><i aria-hidden="true" />{t(TONE_WORD[k])}</span>)}
           </div>
         </aside>
       </div>
       </div>
 
-      <Popover isOpen={!!detail} anchorRef={anchor} width={360} placement="end" label={detail ? `${titleOf(detail)}, ${postOf(detail)}` : 'Post'}
+      <Popover isOpen={!!detail} anchorRef={anchor} width={360} placement="end" label={detail ? `${titleOf(detail)}, ${postOf(detail)}` : t('Post')}
         onOpenChange={(o) => { if (!o) setDetail(null); }}
         content={detail ? (
           <PostDetails pub={detail} canManage={canManage}
@@ -309,6 +315,7 @@ interface WeekGridProps {
 
 /** The week: 6 AM to 10 PM, 48px an hour; posts at their time, the same time side by side; a line at the time now. */
 function WeekGrid({ days, today, nowMin, selected, byDay, dropDay, past, dragSource, dropTarget, onBlock, onSlot }: WeekGridProps): ReactElement {
+  const t = useT();
   const body = useRef<HTMLDivElement>(null);
   // Opens at about 8 AM, like the prototype.
   useEffect(() => { if (body.current) body.current.scrollTop = 86; }, []);
@@ -318,10 +325,10 @@ function WeekGrid({ days, today, nowMin, selected, byDay, dropDay, past, dragSou
   return (
     <div className="pc-week">
       <div className="pc-whead">
-        <div className="pc-tz">Own zone</div>
+        <div className="pc-tz">{t('Own zone')}</div>
         {days.map((d, i) => (
           <div key={d} className="pc-wd" data-today={d === today || undefined} data-selected={d === selected || undefined}>
-            <span>{WEEKDAY_SHORT[i]}</span><b>{Number(d.slice(8))}</b>
+            <span>{t(WEEKDAY_SHORT[i])}</span><b>{Number(d.slice(8))}</b>
           </div>
         ))}
       </div>
@@ -336,7 +343,7 @@ function WeekGrid({ days, today, nowMin, selected, byDay, dropDay, past, dragSou
           const cols = weekColumns(posts.map((p) => ({ id: p.publication_id, publish_at: p.publish_at! })));
           return (
             // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- a mouse shortcut; "Schedule a post" does the same by keyboard
-            <div key={d} className="pc-wcol" role="group" aria-label={longDay(d)} data-past={past(d) || undefined} data-drop={dropDay === d || undefined}
+            <div key={d} className="pc-wcol" role="group" aria-label={dateText(t, longDay(d))} data-past={past(d) || undefined} data-drop={dropDay === d || undefined}
               style={{ height: (LAST_HOUR - FIRST_HOUR) * HOUR_PX }}
               onClick={(e) => onSlot(d, slotMinute(yIn(e)))}
               {...dropTarget(d, (e) => slotMinute(yIn(e) - 20))}>
@@ -345,7 +352,7 @@ function WeekGrid({ days, today, nowMin, selected, byDay, dropDay, past, dragSou
                 const c = cols.get(p.publication_id) ?? { index: 0, of: 1 };
                 return (
                   <button key={p.publication_id} type="button" className="pc-block" data-tone={toneOf(p.state)}
-                    aria-label={`${fmtTime(min)} ${zoneLabel(p.timezone, d)}, ${titleOf(p)}, ${postOf(p)}, ${publicationWord(p.state)}`}
+                    aria-label={`${fmtTime(min)} ${zoneLabel(p.timezone, d)}, ${titleOf(p)}, ${postOf(p)}, ${t(publicationWord(p.state))}`}
                     style={{ top: top(min) + 1, height: 44, left: `calc(${(c.index / c.of) * 100}% + 2px)`, width: `calc(${100 / c.of}% - 4px)` }}
                     onClick={(e) => { e.stopPropagation(); onBlock(p, e.currentTarget); }} {...dragSource(p)}>
                     <b>{titleOf(p)}</b><span>{fmtTime(min)}</span>
@@ -366,6 +373,7 @@ function WeekGrid({ days, today, nowMin, selected, byDay, dropDay, past, dragSou
 /* ---------- Details pop-up ---------- */
 
 function PostDetails({ pub, canManage, onOpen, onReschedule, onCancel }: { pub: Publication; canManage: boolean; onOpen: () => void; onReschedule: () => void; onCancel: () => void }): ReactElement {
+  const t = useT();
   const day = pub.publish_at?.slice(0, 10) ?? '';
   const tone = toneOf(pub.state);
   return (
@@ -377,7 +385,7 @@ function PostDetails({ pub, canManage, onOpen, onReschedule, onCancel }: { pub: 
       <HStack gap={2} vAlign="start">
         <Icon name="clock" color="secondary" />
         <Text type="body">
-          {pub.publish_at ? <><strong>{longDay(day)} · {fmtTime(minutesOf(pub.publish_at))}</strong> {zoneLabel(pub.timezone, day)} ({pub.timezone})</> : 'As soon as possible'}
+          {pub.publish_at ? <><strong>{dateText(t, longDay(day))} · {fmtTime(minutesOf(pub.publish_at))}</strong> {zoneLabel(pub.timezone, day)} ({pub.timezone})</> : t('As soon as possible')}
         </Text>
       </HStack>
       <HStack gap={2} vAlign="start">

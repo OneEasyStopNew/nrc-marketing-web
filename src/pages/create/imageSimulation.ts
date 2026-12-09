@@ -1,4 +1,5 @@
 import type { ToastKind } from '@/components/ui/Toast';
+import { plainTx, type Tx } from './tx';
 
 export interface ImageSimulationDeps {
   /** Tells the fake API how to answer the next image request. */
@@ -6,6 +7,8 @@ export interface ImageSimulationDeps {
   /** Asks for the image again so the new answer shows. */
   refreshImage: () => Promise<void>;
   toast: (title: string, kind: ToastKind, body?: string) => void;
+  /** The translate function, to say it in the chosen language; English without it. */
+  t?: Tx;
 }
 
 /**
@@ -18,6 +21,7 @@ export async function runImageSimulation(deps: ImageSimulationDeps, mode: string
     deps.toast(done, 'waiting');
     await deps.refreshImage();
   } catch {
-    deps.toast('Could not set the simulation', 'blocked', 'Sign in again or reload the page, then try once more.');
+    const t = deps.t ?? plainTx;
+    deps.toast(t('Could not set the simulation'), 'blocked', t('Sign in again or reload the page, then try once more.'));
   }
 }

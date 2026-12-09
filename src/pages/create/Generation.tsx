@@ -21,6 +21,8 @@ import type { RequestProblem } from '@/api/generationModels';
 import type { ImageChoice } from '@/api/jobs';
 import { useInDevelopment } from '@/pages/shared/ui';
 import { generationAnnouncement } from './generationRules';
+import { useT } from '@/context/LanguageContext';
+import type { Tx } from './tx';
 import type { CheckView } from './useDraftChecks';
 import { EMPTY_CHOICE, ModelChoice, choiceToRequest, useGenerationModels } from './ModelChoice';
 
@@ -74,6 +76,7 @@ export function GenerationStep({ creative, editing, canGenerate, eligibility, jo
   onValidateImage?: () => void;
   validatingImage?: boolean;
 }): ReactElement {
+  const t = useT();
   const [confirmStop, setConfirmStop] = useState(false);
   // The step keeps its size while an image is made, so the page never jumps or cuts the step off.
   const narrow = useMediaQuery('(max-width: 640px)');
@@ -87,13 +90,13 @@ export function GenerationStep({ creative, editing, canGenerate, eligibility, jo
   const e = eligibility.data;
   const notConnected = isApiError(eligibility.error) && eligibility.error.kind === 'not_implemented';
   const why = editing
-    ? 'Save your changes, then validate this version. The image is generated from a validated brief.'
+    ? t('Save your changes, then validate this version. The image is generated from a validated brief.')
     : notConnected
-      ? 'Image generation is not connected in this build yet.'
+      ? t('Image generation is not connected in this build yet.')
       : eligibility.isError
-        ? 'Could not check whether this version can be generated. Reload the page to try again.'
+        ? t('Could not check whether this version can be generated. Reload the page to try again.')
         : !e
-          ? 'Checking whether this version can be generated.'
+          ? t('Checking whether this version can be generated.')
           : e.message;
   const eligible = !editing && !!e?.eligible;
   const progress = job ? jobProgress(job) : undefined;
@@ -103,8 +106,8 @@ export function GenerationStep({ creative, editing, canGenerate, eligibility, jo
   const before = editing || e?.reason !== 'NOT_VALIDATED'
     ? why
     : choice.text
-      ? 'Validate the brief and the image text first. The caption isn\'t needed to generate.'
-      : 'Validate the brief first. The caption isn\'t needed to generate.';
+      ? t('Validate the brief and the image text first. The caption isn\'t needed to generate.')
+      : t('Validate the brief first. The caption isn\'t needed to generate.');
   const note = !eligible && !unsettled
     ? <HStack gap={2} vAlign="center"><Icon name="minus-circle" color="secondary" /><Text type="body" color="secondary">{before}</Text></HStack>
     : undefined;
@@ -128,7 +131,7 @@ export function GenerationStep({ creative, editing, canGenerate, eligibility, jo
   return (
     <VStack gap={3} ref={body} minHeight={minHeight}>
       {/* Mounted for the step's whole life, so screen readers hear each change of its text (JS-82). */}
-      <VisuallyHidden><span role="status" aria-live="polite">{generationAnnouncement({ job, starting, pollingStopped })}</span></VisuallyHidden>
+      <VisuallyHidden><span role="status" aria-live="polite">{generationAnnouncement({ job, starting, pollingStopped, t })}</span></VisuallyHidden>
 
       {image && !active && <ImageJourney image={image} version={creative.version} check={imageCheck} />}
       {image && !active && onValidateImage && !imageCheck?.inProgress && imageCheck?.variant !== 'done' && (
@@ -144,12 +147,12 @@ export function GenerationStep({ creative, editing, canGenerate, eligibility, jo
             stop={canGenerate && canStop && onStop
               ? <Button variant="danger" size="sm" icon="stop" loading={stopping} onClick={() => setConfirmStop(true)}>Stop</Button>
               : null} />
-          <Text type="supporting" color="secondary">You can leave this page. The job keeps running.</Text>
+          <Text type="supporting" color="secondary">{t('You can leave this page. The job keeps running.')}</Text>
         </VStack>
       )}
-      <AlertDialog isOpen={confirmStop} onOpenChange={setConfirmStop} title="Stop generating this image?"
-        description="The image service is asked to stop. Credits it has already used may not be returned. Your draft and its brief are kept."
-        actionLabel="Stop generating" cancelLabel="Keep generating" isActionLoading={stopping}
+      <AlertDialog isOpen={confirmStop} onOpenChange={setConfirmStop} title={t('Stop generating this image?')}
+        description={t('The image service is asked to stop. Credits it has already used may not be returned. Your draft and its brief are kept.')}
+        actionLabel={t('Stop generating')} cancelLabel={t('Keep generating')} isActionLoading={stopping}
         onAction={async () => { await onStop?.(); setConfirmStop(false); }} />
 
       {pollingStopped && (
@@ -160,19 +163,19 @@ export function GenerationStep({ creative, editing, canGenerate, eligibility, jo
 
       {!active && job?.state === 'FAILED' && (
         <Alert tone="blocked" title="The image could not be generated">
-          {failureText(job.failure_code, job.failure_message)} Nothing was saved.
+          {`${t(failureText(job.failure_code, job.failure_message))} ${t('Nothing was saved.')}`}
         </Alert>
       )}
       {job?.state === 'UNKNOWN' && (
         <Alert tone="waiting" title="The result is being confirmed">
-          The image service did not confirm whether an image was made. It is being checked with the same request, so you are not charged twice.
-          Generating again is turned off until this is settled. Job reference <Text type="code">{job.job_id}</Text>.
+          {t('The image service did not confirm whether an image was made. It is being checked with the same request, so you are not charged twice.')}{' '}
+          {t('Generating again is turned off until this is settled.')} {t('Job reference')} <Text type="code">{job.job_id}</Text>.
         </Alert>
       )}
       {job?.state === 'NEEDS_REVIEW' && (
         <Alert tone="waiting" title="A person is reviewing this generation">
-          The image service&apos;s answer could not be settled automatically. Generating again is turned off until the review is finished.
-          Job reference <Text type="code">{job.job_id}</Text>.
+          {t('The image service\'s answer could not be settled automatically. Generating again is turned off until the review is finished.')}{' '}
+          {t('Job reference')} <Text type="code">{job.job_id}</Text>.
         </Alert>
       )}
       {!active && job?.state === 'CANCELLED' && <Alert tone="info" title="Stopped">The generation was stopped and no image was saved. You can generate again when you are ready.</Alert>}
@@ -208,6 +211,7 @@ const STEP_MIN_HEIGHT = 188;
  * the reader asked for reduced motion.
  */
 export function JobPanel({ progress, stopRequested, stop, startedWith }: { progress: JobProgress; stopRequested: boolean; stop: ReactNode; startedWith?: string }): ReactElement {
+  const t = useT();
   const narrow = useMediaQuery('(max-width: 640px)');
   const n = JOB_STEPS.length;
   const current = progress.step;
@@ -216,24 +220,24 @@ export function JobPanel({ progress, stopRequested, stop, startedWith }: { progr
       <VStack gap={3}>
         <HStack gap={3} vAlign="center" wrap="wrap">
           {/* The wording sits in its own span so it can still be found exactly; the dots only say "still going". */}
-          <Text type="large"><span className="live-text"><span>{stopRequested ? 'Stop requested' : progress.label}</span>…</span></Text>
-          {!stopRequested && <Text type="body" color="secondary">Step {current + 1} of {n}</Text>}
+          <Text type="large"><span className="live-text"><span>{stopRequested ? t('Stop requested') : t(progress.label)}</span>…</span></Text>
+          {!stopRequested && <Text type="body" color="secondary">{t('Step {a} of {b}', { a: current + 1, b: n })}</Text>}
           <StackItem size="fill">{null}</StackItem>
           {stop}
         </HStack>
-        <Text type="supporting" color="secondary">{progress.detail}</Text>
+        <Text type="supporting" color="secondary">{t(progress.detail)}</Text>
         {startedWith && <Text type="supporting" color="secondary">{startedWith}</Text>}
         {!stopRequested && (
-          <HStack gap={2} role="progressbar" aria-label="Image generation progress" aria-valuemin={1} aria-valuemax={n} aria-valuenow={current + 1}
-            aria-valuetext={`Step ${current + 1} of ${n}: ${JOB_STEPS[current]}`}>
+          <HStack gap={2} role="progressbar" aria-label={t('Image generation progress')} aria-valuemin={1} aria-valuemax={n} aria-valuenow={current + 1}
+            aria-valuetext={t('Step {a} of {b}: {name}', { a: current + 1, b: n, name: t(JOB_STEPS[current]) })}>
             {JOB_STEPS.map((name, i) => (
               <StackItem key={name} size="fill">
                 <VStack gap={1}>
                   {/* One part of the bar. The bar as a whole is what assistive technology reads (role above). */}
                   <span className="job-part" data-part={i < current ? 'done' : i === current ? 'current' : 'upcoming'} aria-hidden="true" />
                   {!narrow && (i === current
-                    ? <Text type="supporting"><span className="live-text">{JOB_STEP_SHORT[i]}…</span></Text>
-                    : <Text type="supporting" color={i < current ? 'primary' : 'secondary'}>{JOB_STEP_SHORT[i]}</Text>)}
+                    ? <Text type="supporting"><span className="live-text">{t(JOB_STEP_SHORT[i])}…</span></Text>
+                    : <Text type="supporting" color={i < current ? 'primary' : 'secondary'}>{t(JOB_STEP_SHORT[i])}</Text>)}
                 </VStack>
               </StackItem>
             ))}
@@ -250,9 +254,10 @@ export function JobPanel({ progress, stopRequested, stop, startedWith }: { progr
  * stays not started, because nothing is approved or published by this screen.
  */
 function ImageJourney({ image, version, check }: { image: Asset; version: number; check: CheckView | undefined }): ReactElement {
+  const t = useT();
   const narrow = useMediaQuery('(max-width: 640px)');
   const passed = check?.variant === 'done';
-  const final = finalValidation(check);
+  const final = finalValidation(check, t);
   const made = isPlaceholderImage(image) ? 'Placeholder' : 'Made';
   // Where the picture came from (NRC-21 provenance): the service and model the backend recorded.
   const source = image.provider ? ` · ${image.provider}${image.model ? ` (${image.model})` : ''}` : '';
@@ -266,12 +271,12 @@ function ImageJourney({ image, version, check }: { image: Asset; version: number
         </AspectRatio>
       </VStack>
       <StackItem size="fill">
-        <Stepper label="Where this post is" activeStep={passed ? 2 : 1} orientation={narrow ? 'vertical' : 'horizontal'} density="compact">
-          <Step step={0} label="Image ready" status="success" description={`${made} for version ${version} · ${image.width_px}×${image.height_px}${source}`} />
+        <Stepper label={t('Where this post is')} activeStep={passed ? 2 : 1} orientation={narrow ? 'vertical' : 'horizontal'} density="compact">
+          <Step step={0} label={t('Image ready')} status="success" description={t('{made} for version {n} · {w}×{h}{source}', { made: t(made), n: version, w: image.width_px, h: image.height_px, source })} />
           {/* Icons, not the Stepper's numbers: its numbers are drawn at 10px, under the 11px minimum. */}
-          <Step step={1} label="Final validation" status={final.status} description={final.text}
+          <Step step={1} label={t('Final validation')} status={final.status} description={final.text}
             indicator={passed ? 'auto' : <Icon name="shield" />} />
-          <Step step={2} label="Review" description="Nothing is approved or published until then" indicator={<Icon name="eye" />} />
+          <Step step={2} label={t('Review')} description={t('Nothing is approved or published until then')} indicator={<Icon name="eye" />} />
         </Stepper>
       </StackItem>
     </Stack>
@@ -279,13 +284,13 @@ function ImageJourney({ image, version, check }: { image: Asset; version: number
 }
 
 /** The final-validation step from the image check: its colour and what it means. */
-function finalValidation(check: CheckView | undefined): { status: StepStatus | undefined; text: string } {
-  if (!check || check.variant === 'neutral') return { status: 'warning', text: 'Needed before review' };
-  if (check.inProgress) return { status: 'accent', text: 'Checking the image…' };
-  if (check.variant === 'done') return { status: 'success', text: 'Passed the assessed checks' };
-  if (check.text === 'Needs review') return { status: 'warning', text: 'A person must decide on the findings' };
-  if (check.text === 'Out of date') return { status: 'warning', text: 'Out of date: check the image again' };
-  if (check.text === 'Could not finish') return { status: 'error', text: 'Did not finish: run the check again' };
-  return { status: 'error', text: 'Failed: fix it before review' };
+function finalValidation(check: CheckView | undefined, t: Tx): { status: StepStatus | undefined; text: string } {
+  if (!check || check.variant === 'neutral') return { status: 'warning', text: t('Needed before review') };
+  if (check.inProgress) return { status: 'accent', text: t('Checking the image…') };
+  if (check.variant === 'done') return { status: 'success', text: t('Passed the assessed checks') };
+  if (check.text === t('Needs review')) return { status: 'warning', text: t('A person must decide on the findings') };
+  if (check.text === t('Out of date')) return { status: 'warning', text: t('Out of date: check the image again') };
+  if (check.text === t('Could not finish')) return { status: 'error', text: t('Did not finish: run the check again') };
+  return { status: 'error', text: t('Failed: fix it before review') };
 }
 

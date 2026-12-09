@@ -20,6 +20,7 @@ import { Textarea } from '@/components/ui/Form';
 import { Alert, SkeletonRows } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { ReleaseQuestions } from '@/pages/media/ReleaseQuestions';
 import { NO_RELEASE_ANSWERS, authorizationOf, releaseErrors, type ReleaseAnswers, type ReleaseErrors } from '@/pages/media/releaseRules';
 import { UPLOAD_STEP_WORD, runUpload, useUploadLimits, type UploadStep } from '@/pages/media/useUploads';
@@ -42,10 +43,11 @@ export function MediaCard({ versioned, media, canEdit, saving, onSave }: {
   saving: boolean;
   onSave: Save;
 }): ReactElement {
+  const t = useT();
   const { can } = useAuth();
   const { creative } = versioned;
   const [dialog, setDialog] = useState<'replace' | 'regenerate' | null>(null);
-  const name = mediaName(media, creative.current.media.length);
+  const name = mediaName(media, creative.current.media.length, t);
 
   return (
     <Card>
@@ -55,7 +57,7 @@ export function MediaCard({ versioned, media, canEdit, saving, onSave }: {
           ? <VideoPreview assetId={media.asset_id} label={name} />
           : <GeneratedImagePreview assetId={media.asset_id} alt={name} provenance={false} />}
         <Text type="supporting" color="secondary">
-          {media.kind === 'video' ? 'Video' : 'Image'} · position {media.position + 1} · checksum {media.checksum_sha256.slice(0, 12)}…
+          {t('{kind} · position {n} · checksum {sum}…', { kind: t(media.kind === 'video' ? 'Video' : 'Image'), n: media.position + 1, sum: media.checksum_sha256.slice(0, 12) })}
         </Text>
         {canEdit && (
           <VStack gap={2} hAlign="start">
@@ -63,7 +65,7 @@ export function MediaCard({ versioned, media, canEdit, saving, onSave }: {
             {can('generation:run') && media.kind === 'image' && (
               <Button variant="ghost" size="sm" icon="wand" onClick={() => setDialog('regenerate')}>Regenerate (paid)</Button>
             )}
-            <Text type="supporting" color="secondary">Nothing is generated while checking.</Text>
+            <Text type="supporting" color="secondary">{t('Nothing is generated while checking.')}</Text>
           </VStack>
         )}
       </CardBody>
@@ -75,9 +77,10 @@ export function MediaCard({ versioned, media, canEdit, saving, onSave }: {
 
 /** A stored video through its short-lived link; the link is used as the src and nowhere else. */
 function VideoPreview({ assetId, label }: { assetId: string; label: string }) {
+  const t = useT();
   const q = useAsset(assetId);
   if (q.isPending) return <SkeletonRows rows={3} />;
-  if (!q.data?.download_url) return <Text type="body" color="secondary">No preview available.</Text>;
+  if (!q.data?.download_url) return <Text type="body" color="secondary">{t('No preview available.')}</Text>;
   const ratio = q.data.width_px && q.data.height_px ? q.data.width_px / q.data.height_px : 9 / 16;
   return (
     <ImageFrame ratio={videoFrameRatio(ratio)} fit="contain">
@@ -97,6 +100,7 @@ function ReplaceDialog({ versioned, media, name, saving, onSave, onClose }: {
   onSave: Save;
   onClose: () => void;
 }) {
+  const t = useT();
   const { creative } = versioned;
   const sim = useIsSimulation();
   const limits = useUploadLimits();
@@ -107,12 +111,11 @@ function ReplaceDialog({ versioned, media, name, saving, onSave, onClose }: {
   const [problem, setProblem] = useState<string | null>(null);
   /** The same file and answers continue the same upload after a failure. */
   const command = useRef<{ fingerprint: string; key: string } | null>(null);
-  const kindWord = media.kind === 'video' ? 'a video' : 'an image';
 
   const submit = async () => {
     const e: ReleaseErrors & { file?: string } = { ...releaseErrors(release) };
-    if (!file) e.file = `Choose ${kindWord}.`;
-    else if (!file.type.startsWith(`${media.kind}/`)) e.file = `Choose ${kindWord}: a replacement is the same kind of file.`;
+    if (!file) e.file = t(media.kind === 'video' ? 'Choose a video.' : 'Choose an image.');
+    else if (!file.type.startsWith(`${media.kind}/`)) e.file = t(media.kind === 'video' ? 'Choose a video: a replacement is the same kind of file.' : 'Choose an image: a replacement is the same kind of file.');
     else if (limits.data) { const p = clientFileProblem(file, limits.data); if (p) e.file = p; }
     setErrors(e);
     const person = release.person;
@@ -126,14 +129,14 @@ function ReplaceDialog({ versioned, media, name, saving, onSave, onClose }: {
           return command.current.key;
         },
       });
-      if (u.status === 'REJECTED') { command.current = null; setProblem(u.reason?.message ?? 'The server refused the file.'); return; }
-      if (u.status !== 'READY') { setProblem('The server is still checking the file. Try again in a moment; the same file continues the same upload.'); return; }
+      if (u.status === 'REJECTED') { command.current = null; setProblem(u.reason?.message ?? t('The server refused the file.')); return; }
+      if (u.status !== 'READY') { setProblem(t('The server is still checking the file. Try again in a moment; the same file continues the same upload.')); return; }
       command.current = null;
       const ids = creative.current.media.map((m) => (m.position === media.position ? u.asset_id : m.asset_id));
-      const saved = await onSave({ media_asset_ids: ids, note: `Replaced ${name.toLowerCase()}` });
+      const saved = await onSave({ media_asset_ids: ids, note: `Replaced ${mediaName(media, creative.current.media.length).toLowerCase()}` });
       if (saved) onClose();
     } catch (err) {
-      setProblem(isApiError(err) ? err.message : 'The upload did not finish. Press Replace again to continue it.');
+      setProblem(isApiError(err) ? err.message : t('The upload did not finish. Press Replace again to continue it.'));
     } finally {
       setStep(null);
     }
@@ -142,19 +145,19 @@ function ReplaceDialog({ versioned, media, name, saving, onSave, onClose }: {
   const busy = step !== null || saving;
   const status = errors.file ? { type: 'error' as const, message: errors.file } : undefined;
   return (
-    <Modal open onClose={onClose} title={`Replace ${name.toLowerCase()}`} icon="up" size="lg"
+    <Modal open onClose={onClose} title={t('Replace {name}', { name: name.toLowerCase() })} icon="up" size="lg"
       footer={(<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" icon="up" loading={busy} onClick={() => void submit()}>Replace and check</Button></>)}>
       <VStack gap={5}>
         <Text type="body" color="secondary">
-          The new file becomes version {creative.version + 1}, which is checked at once. Version {creative.version} and its file stay as they were.
+          {t('The new file becomes version {a}, which is checked at once. Version {b} and its file stay as they were.', { a: creative.version + 1, b: creative.version })}
         </Text>
-        <FileInput label="New file" mode="dropzone" accept={media.kind === 'video' ? 'video/*' : 'image/*'} isRequired isDisabled={busy}
+        <FileInput label={t('New file')} mode="dropzone" accept={media.kind === 'video' ? 'video/*' : 'image/*'} isRequired isDisabled={busy}
           value={file} onChange={(f) => { setFile(Array.isArray(f) ? f[0] ?? null : f); setErrors((x) => ({ ...x, file: undefined })); setProblem(null); }}
-          description={`${media.kind === 'video' ? 'A video' : 'An image'}, the same kind as the file it replaces.`}
+          description={t(media.kind === 'video' ? 'A video, the same kind as the file it replaces.' : 'An image, the same kind as the file it replaces.')}
           status={status} statusVariant="detached" />
         <ReleaseQuestions value={release} disabled={busy} errors={errors}
           onChange={(next) => { setRelease(next); setErrors((x) => ({ ...x, person: undefined, ref: undefined, ends: undefined })); }} />
-        {step && <Text type="body" color="secondary" role="status">{UPLOAD_STEP_WORD[step]}</Text>}
+        {step && <Text type="body" color="secondary" role="status">{t(UPLOAD_STEP_WORD[step])}</Text>}
         {problem && <Alert tone="blocked" title="The file was not used">{problem}</Alert>}
       </VStack>
     </Modal>
@@ -169,6 +172,7 @@ function RegenerateDialog({ versioned, media, name, onClose }: {
   name: string;
   onClose: () => void;
 }) {
+  const t = useT();
   const { creative, etag } = versioned;
   const { toast } = useToast();
   const { context } = useSession();
@@ -189,12 +193,12 @@ function RegenerateDialog({ versioned, media, name, onClose }: {
       await clientCreativesApi.regenerate(creative.id, etag, {
         confirm: true, accepted_estimate_max_usd: est.estimate_max_usd, prompt: prompt.trim(), media_position: media.position,
       }, key.current);
-      toast('Regeneration asked for', 'done', 'The new picture comes back as a new version of this post, which is checked again.');
+      toast(t('Regeneration asked for'), 'done', t('The new picture comes back as a new version of this post, which is checked again.'));
       onClose();
     } catch (e) {
       if (!isApiError(e)) throw e;
       key.current = newClientKey('regenerate');
-      if (e.code === 'ESTIMATE_CHANGED') { setAgreed(false); void estimate.refetch(); setProblem('The cost estimate changed. Check the new estimate and confirm again.'); }
+      if (e.code === 'ESTIMATE_CHANGED') { setAgreed(false); void estimate.refetch(); setProblem(t('The cost estimate changed. Check the new estimate and confirm again.')); }
       else setProblem(e.message);
     } finally {
       setSending(false);
@@ -202,7 +206,7 @@ function RegenerateDialog({ versioned, media, name, onClose }: {
   };
 
   return (
-    <Modal open onClose={onClose} title={`Regenerate ${name.toLowerCase()}`} icon="wand" size="lg"
+    <Modal open onClose={onClose} title={t('Regenerate {name}', { name: name.toLowerCase() })} icon="wand" size="lg"
       subtitle={context.tenant.name}
       footer={(
         <>
@@ -220,12 +224,11 @@ function RegenerateDialog({ versioned, media, name, onClose }: {
             ) : (
               <VStack gap={4}>
                 <Text type="body">
-                  This asks {est.provider} to make a new picture. It costs at most ${est.estimate_max_usd} and is charged to this organisation.
-                  The current version stays as it is.
+                  {t('This asks {provider} to make a new picture. It costs at most {cost} and is charged to this organisation. The current version stays as it is.', { provider: est.provider, cost: `$${est.estimate_max_usd}` })}
                 </Text>
-                <Textarea label="What should change" rows={4} value={prompt} limit={REGENERATION_PROMPT_MAX} required
-                  help="Describe the change, for example: remove the text across the top." onChange={(e) => setPrompt(e.target.value)} />
-                <CheckboxInput label={`I accept a cost of up to $${est.estimate_max_usd}`} value={agreed} onChange={setAgreed} />
+                <Textarea label={t('What should change')} rows={4} value={prompt} limit={REGENERATION_PROMPT_MAX} required
+                  help={t('Describe the change, for example: remove the text across the top.')} onChange={(e) => setPrompt(e.target.value)} />
+                <CheckboxInput label={t('I accept a cost of up to {cost}', { cost: `$${est.estimate_max_usd}` })} value={agreed} onChange={setAgreed} />
               </VStack>
             )}
         {problem && <Alert tone="blocked" title="Nothing was started">{problem}</Alert>}

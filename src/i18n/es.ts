@@ -3,7 +3,18 @@
  * 9 Dec 2026; to be checked by NRC before real users see it (the `spanish` flag in
  * config/inDevelopment.ts hides the language choice until then). Keep each `{name}` as it is.
  */
+import { ES_ADS } from './es/ads';
+import { ES_CREATE } from './es/create';
+import { ES_PUBLISH } from './es/publish';
+import { ES_REVIEW } from './es/review';
+
 export const ES: Readonly<Record<string, string>> = {
+  // Each area keeps its own list (i18n/es/*); the shared words below win when both have one.
+  ...ES_CREATE,
+  ...ES_REVIEW,
+  ...ES_PUBLISH,
+  ...ES_ADS,
+
   // Account menu
   'Account menu': 'Menú de la cuenta',
   Theme: 'Tema',
@@ -73,6 +84,8 @@ export const ES: Readonly<Record<string, string>> = {
   'Checking your sign-in': 'Comprobando tu inicio de sesión',
   'Opening Marketing': 'Abriendo Marketing',
   'Sign in': 'Iniciar sesión',
+  'Read more': 'Leer más',
+  'Show less': 'Mostrar menos',
   'Signed out': 'Sesión cerrada',
   'Sign in again': 'Volver a iniciar sesión',
   Continue: 'Continuar',

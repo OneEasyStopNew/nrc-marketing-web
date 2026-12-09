@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useToast as useAxToast } from '@astryxdesign/core/Toast';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { useT } from '@/context/LanguageContext';
 import { ToastCard, type ToastTone } from './ToastCard';
 
 /**
@@ -24,6 +25,7 @@ export function PageNotice({ id, tone = 'info', title, children }: {
   const phone = useMediaQuery('(max-width: 640px)');
   const [closed, setClosed] = useState(false);
   const show = useAxToast();
+  const t = useT();
   // A toast for the message as it is now; a changed message replaces it.
   const text = typeof children === 'string' ? children : '';
   useEffect(() => {
@@ -34,12 +36,12 @@ export function PageNotice({ id, tone = 'info', title, children }: {
       type: tone === 'blocked' ? 'error' : 'info',
       isAutoHide: false,
       body: title,
-      renderContent: ({ dismiss: close }) => <ToastCard tone={tone} title={title} more={children} onClose={close} />,
+      renderContent: ({ dismiss: close }) => <ToastCard tone={tone} title={title} more={children} onClose={close} t={t} />,
     });
     return dismiss;
     // children is read through text so a new element with the same words does not re-show the toast.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show, id, tone, title, text, phone]);
+  }, [show, id, tone, title, text, phone, t]);
   if (!phone || closed) return null;
   return <ToastCard tone={tone} title={title} more={children} onClose={() => setClosed(true)} />;
 }

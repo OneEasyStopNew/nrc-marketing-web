@@ -10,6 +10,7 @@ import { Alert } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { PageNotice } from '@/components/ui/PageNotice';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { fmtDateTime } from '@/lib/utils';
 import { adRunProblem } from './adRunRules';
 import { useAdsMutation } from './useAdRuns';
@@ -24,28 +25,29 @@ const canStop = (can: (c: 'publication:manage' | 'approval:decide' | 'membership
  */
 export function AdControlsCard({ controls: c }: { controls: AdControls }): ReactElement {
   const { can } = useAuth();
+  const t = useT();
   const { toast } = useToast();
   const [stopping, setStopping] = useState(false);
   const lift = useAdsMutation(adControlsApi.lift);
   const stillPausing = c.pause_results.filter((r) => !r.paused).length;
 
   return (
-    <Card aria-label="Emergency stop" data-tour="ads-emergency-stop">
-      <CardHead title="Emergency stop" icon="stop" />
+    <Card aria-label={t('Emergency stop')} data-tour="ads-emergency-stop">
+      <CardHead title={t('Emergency stop')} icon="stop" />
       <CardBody>
         <VStack gap={4}>
           {/* The ads mode is a card at the bottom-left; the card here keeps one plain line. */}
           {c.ads_mode === 'off' && (
             <>
-              <PageNotice id="ads-mode" tone="info" title="Ads are switched off here">
-                No ad can be created, started or changed in this environment. Ad runs made before stay readable.
+              <PageNotice id="ads-mode" tone="info" title={t('Ads are switched off here')}>
+                {t('No ad can be created, started or changed in this environment. Ad runs made before stay readable.')}
               </PageNotice>
-              <Text type="supporting" color="secondary">Not available while ads are switched off.</Text>
+              <Text type="supporting" color="secondary">{t('Not available while ads are switched off.')}</Text>
             </>
           )}
           {c.ads_mode === 'simulator' && (
-            <PageNotice id="ads-mode" tone="info" title="Ads simulator">
-              Ads here go to a simulator, not to Meta. Nothing is shown to anyone or paid for. Each run is labelled Simulated.
+            <PageNotice id="ads-mode" tone="info" title={t('Ads simulator')}>
+              {t('Ads here go to a simulator, not to Meta. Nothing is shown to anyone or paid for. Each run is labelled Simulated.')}
             </PageNotice>
           )}
           {c.stopped ? (
@@ -53,19 +55,23 @@ export function AdControlsCard({ controls: c }: { controls: AdControls }): React
               action={canStop(can)
                 ? <Button size="sm" variant="secondary" loading={lift.isPending}
                     onClick={() => lift.mutate([], {
-                      onSuccess: () => toast('Emergency stop lifted', 'done', 'Every ad stays paused. A second person activates each one again.'),
-                      onError: (e) => toast(adRunProblem(e).title, 'blocked', adRunProblem(e).text),
+                      onSuccess: () => toast(t('Emergency stop lifted'), 'done', t('Every ad stays paused. A second person activates each one again.')),
+                      onError: (e) => toast(adRunProblem(e, t).title, 'blocked', adRunProblem(e, t).text),
                     })}>Lift the stop</Button>
                 : undefined}>
-              {c.changed_by ?? 'Someone'} stopped every ad{c.changed_at ? ` on ${fmtDateTime(c.changed_at)}` : ''}{c.reason ? `: “${c.reason}”` : ''}.
-              {stillPausing > 0 && ` ${stillPausing} ${stillPausing === 1 ? 'ad is' : 'ads are'} still being paused on Meta.`}
-              {' '}Lifting the stop does not restart any ad.
+              {[
+                (c.changed_at
+                  ? t('{who} stopped every ad on {date}', { who: c.changed_by ?? t('Someone'), date: fmtDateTime(c.changed_at) })
+                  : t('{who} stopped every ad', { who: c.changed_by ?? t('Someone') })) + (c.reason ? `: “${c.reason}”` : '') + '.',
+                stillPausing > 0 ? t(stillPausing === 1 ? '{n} ad is still being paused on Meta.' : '{n} ads are still being paused on Meta.', { n: stillPausing }) : '',
+                t('Lifting the stop does not restart any ad.'),
+              ].filter(Boolean).join(' ')}
             </Alert>
           ) : c.ads_mode !== 'off' && canStop(can) && (
             <HStack gap={3} vAlign="center" wrap="wrap">
               <Button variant="danger-outline" size="sm" icon="stop" onClick={() => setStopping(true)}
                 tip="Pauses every ad of this organisation on Meta at once. No second person is needed.">Emergency stop</Button>
-              <Text type="supporting" color="secondary">Pauses every ad at once. Use it if something is wrong with an ad.</Text>
+              <Text type="supporting" color="secondary">{t('Pauses every ad at once. Use it if something is wrong with an ad.')}</Text>
             </HStack>
           )}
         </VStack>
@@ -76,6 +82,7 @@ export function AdControlsCard({ controls: c }: { controls: AdControls }): React
 }
 
 function StopDialog({ onClose }: { onClose: () => void }): ReactElement {
+  const t = useT();
   const { toast } = useToast();
   const [reason, setReason] = useState('');
   const stop = useAdsMutation(adControlsApi.stop);
@@ -83,20 +90,20 @@ function StopDialog({ onClose }: { onClose: () => void }): ReactElement {
   const submit = () => stop.mutate([r], {
     onSuccess: (c) => {
       const left = c.pause_results.filter((x) => !x.paused).length;
-      toast('Every ad is stopped', 'done', left ? `${left} still being paused on Meta; the system keeps trying.` : 'Nothing runs until the stop is lifted and each ad is activated again.');
+      toast(t('Every ad is stopped'), 'done', left ? t('{n} still being paused on Meta; the system keeps trying.', { n: left }) : t('Nothing runs until the stop is lifted and each ad is activated again.'));
       onClose();
     },
-    onError: (e) => toast(adRunProblem(e).title, 'blocked', `${adRunProblem(e).text} If ads must stop now, pause them in Meta Ads Manager.`),
+    onError: (e) => toast(adRunProblem(e, t).title, 'blocked', `${adRunProblem(e, t).text} ${t('If ads must stop now, pause them in Meta Ads Manager.')}`),
   });
   return (
-    <Modal open onClose={onClose} title="Stop every ad now?" icon="stop"
-      subtitle="Every ad of this organisation is paused on Meta at once. Starting them again needs a second person for each one."
+    <Modal open onClose={onClose} title={t('Stop every ad now?')} icon="stop"
+      subtitle={t('Every ad of this organisation is paused on Meta at once. Starting them again needs a second person for each one.')}
       footer={<>
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
         <Button variant="danger" icon="stop" loading={stop.isPending} disabled={!r || r.length > 500} onClick={submit}>Stop every ad</Button>
       </>}>
-      <Textarea label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} rows={3} limit={500}
-        placeholder="What happened, for the audit log" help="Saved with your name and the time." />
+      <Textarea label={t('Reason')} required value={reason} onChange={(e) => setReason(e.target.value)} rows={3} limit={500}
+        placeholder={t('What happened, for the audit log')} help={t('Saved with your name and the time.')} />
     </Modal>
   );
 }

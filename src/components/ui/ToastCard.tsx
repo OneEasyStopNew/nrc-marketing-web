@@ -4,6 +4,7 @@ import { Button as AxButton } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { MediaTheme, useTheme } from '@astryxdesign/core/theme';
+import { useT } from '@/context/LanguageContext';
 
 export type ToastTone = 'info' | 'done' | 'waiting' | 'blocked';
 const STATUS = { info: 'info', done: 'success', waiting: 'warning', blocked: 'error' } as const;
@@ -14,7 +15,7 @@ const STATUS = { info: 'info', done: 'success', waiting: 'warning', blocked: 'er
  * blocked. The toast's own dark frame is taken away in the theme (nrcTheme.ts `toast`), so only
  * this box shows. The title is bold; `text` shows under it; `more` waits behind Read more.
  */
-export function ToastCard({ tone, title, text, more, action, onClose }: {
+export function ToastCard({ tone, title, text, more, action, onClose, t: given }: {
   tone: ToastTone;
   title: ReactNode;
   text?: ReactNode;
@@ -23,14 +24,18 @@ export function ToastCard({ tone, title, text, more, action, onClose }: {
   /** A button such as Undo, at the end of the box. */
   action?: ReactNode;
   onClose: () => void;
+  /** The caller's useT(): an Astryx toast draws this box outside the language setting. */
+  t?: (text: string) => string;
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const { mode } = useTheme();
+  const here = useT();
+  const t = given ?? here;
   const below = text || more ? (
     <VStack gap={1}>
       {text && <Text type="supporting" color="inherit">{text}</Text>}
       {more && open && <Text type="supporting" color="inherit">{more}</Text>}
-      {more && <HStack><AxButton label={open ? 'Show less' : 'Read more'} variant="ghost" size="sm" onClick={() => setOpen((o) => !o)} /></HStack>}
+      {more && <HStack><AxButton label={t(open ? 'Show less' : 'Read more')} variant="ghost" size="sm" onClick={() => setOpen((o) => !o)} /></HStack>}
     </VStack>
   ) : undefined;
   return (

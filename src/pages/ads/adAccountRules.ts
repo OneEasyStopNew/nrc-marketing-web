@@ -1,11 +1,16 @@
 import { isApiError } from '@/api/errors';
 import type { AdAccountPayment, SocialSetAdAccountRead } from '@/api/adAccounts';
 import { accountProblem, type AccountProblem } from '@/pages/accounts/accountRules';
+import { translate, type Vars } from '@/i18n/translate';
 
 /**
  * Words and checks of the ad account card (NRC-51, API PR #55). Copy says what happened, what it
  * blocks and what to do.
  */
+
+/** The `t` of useT(); English when none is given, so these words read the same in tests. */
+export type Tr = (text: string, vars?: Vars) => string;
+export const en: Tr = (text, vars) => translate('en', text, vars);
 
 export const ADS_PATH = '/marketing/ads';
 
@@ -63,9 +68,9 @@ export function moneyFromBasicUnits(amount: number, currency: string, locale?: s
 }
 
 /** "$15.00 spent of a $1,000.00 cap", or "… · no spending cap". */
-export function spendText(a: Pick<SocialSetAdAccountRead, 'amount_spent' | 'spend_cap' | 'currency'>, locale?: string): string {
-  const spent = `${moneyFromBasicUnits(a.amount_spent, a.currency, locale)} spent`;
-  return a.spend_cap == null ? `${spent} · no spending cap` : `${spent} of a ${moneyFromBasicUnits(a.spend_cap, a.currency, locale)} cap`;
+export function spendText(a: Pick<SocialSetAdAccountRead, 'amount_spent' | 'spend_cap' | 'currency'>, locale?: string, t: Tr = en): string {
+  const spent = t('{amount} spent', { amount: moneyFromBasicUnits(a.amount_spent, a.currency, locale) });
+  return a.spend_cap == null ? t('{spent} · no spending cap', { spent }) : t('{spent} of a {cap} cap', { spent, cap: moneyFromBasicUnits(a.spend_cap, a.currency, locale) });
 }
 
 /** Meta's name for a value ("PENDING_RISK_REVIEW") as words ("Pending risk review"). */
@@ -75,9 +80,9 @@ const words = (name: string): string => {
 };
 
 /** Meta's account status, and the reason when Meta disabled the account. */
-export function metaStatusText(a: Pick<SocialSetAdAccountRead, 'account_status_name' | 'disable_reason' | 'disable_reason_name'>): string {
-  const status = a.account_status_name === 'UNKNOWN' ? 'Not known' : words(a.account_status_name);
-  return a.disable_reason !== 0 ? `${status} · reason: ${words(a.disable_reason_name).toLowerCase()}` : status;
+export function metaStatusText(a: Pick<SocialSetAdAccountRead, 'account_status_name' | 'disable_reason' | 'disable_reason_name'>, t: Tr = en): string {
+  const status = a.account_status_name === 'UNKNOWN' ? t('Not known') : words(a.account_status_name);
+  return a.disable_reason !== 0 ? t('{status} · reason: {reason}', { status, reason: words(a.disable_reason_name).toLowerCase() }) : status;
 }
 
 /**
@@ -108,19 +113,19 @@ export interface PaymentNotice { tone: 'blocked' | 'waiting'; title: string; tex
  * away; a warning near the spending limit (80% or more); a block when Meta will not deliver.
  * Ads cannot be turned on while blocked; pausing still works.
  */
-export function paymentNotice(p: AdAccountPayment | null, currency: string, locale?: string): PaymentNotice | null {
+export function paymentNotice(p: AdAccountPayment | null, currency: string, locale?: string, t: Tr = en): PaymentNotice | null {
   if (!p) return null;
   const billing = billingLink(p.billing_url);
   if (p.state === 'OK') {
     if (!p.near_cap) return null;
-    const left = p.remaining_before_cap == null ? '' : ` ${moneyFromBasicUnits(Math.max(0, p.remaining_before_cap), currency, locale)} left.`;
+    const left = p.remaining_before_cap == null ? '' : ' ' + t('{amount} left.', { amount: moneyFromBasicUnits(Math.max(0, p.remaining_before_cap), currency, locale) });
     return {
-      tone: 'waiting', title: 'Close to the account spending limit', billing,
-      text: `${p.cap_used_pct ?? 80}% of the limit set in Meta is spent.${left} When it is reached, Meta pauses every ad of this account. Raise the limit in Meta's billing settings.`,
+      tone: 'waiting', title: t('Close to the account spending limit'), billing,
+      text: t("{pct}% of the limit set in Meta is spent.{left} When it is reached, Meta pauses every ad of this account. Raise the limit in Meta's billing settings.", { pct: p.cap_used_pct ?? 80, left }),
     };
   }
   const fallback = p.state === 'UNKNOWN'
-    ? 'Check the account in Meta before turning ads on.'
-    : 'Ads cannot be turned on until this is fixed in Meta. Pausing still works.';
-  return { tone: p.state === 'UNKNOWN' ? 'waiting' : 'blocked', title: PAYMENT_TITLE[p.state], text: p.message ?? fallback, billing };
+    ? t('Check the account in Meta before turning ads on.')
+    : t('Ads cannot be turned on until this is fixed in Meta. Pausing still works.');
+  return { tone: p.state === 'UNKNOWN' ? 'waiting' : 'blocked', title: t(PAYMENT_TITLE[p.state]), text: p.message ?? fallback, billing };
 }

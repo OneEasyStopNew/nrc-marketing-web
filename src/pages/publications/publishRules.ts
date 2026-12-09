@@ -4,6 +4,11 @@ import type { PublicationCreate, PublicationReschedule, PublicationSummary } fro
 import type * as S from '@/api/schemas.gen';
 import type { BadgeVariant } from '@/components/ui/Badge';
 import { staleWord } from '@/pages/approvals/reviewRules';
+import { translate, type Vars } from '@/i18n/translate';
+
+/** The `t` of useT(); English when none is given, so the rules and their tests read as before. */
+type Say = (text: string, vars?: Vars) => string;
+const english: Say = (text, vars) => translate('en', text, vars);
 
 /**
  * The words and rules of publishing one approved post (NRC-14, NRC-49): what the publish form
@@ -20,8 +25,8 @@ const KIND_WORD: Record<S.ContentType, string> = {
  * A publication's post in words a person can scan: its kind, a short id and the version. A long
  * id (a UUID) is cut to its first 8 characters; GET /publications sends no caption or title.
  */
-export function publicationName(p: Pick<PublicationSummary, 'creative_id' | 'creative_version' | 'content_type'>): string {
-  return `${KIND_WORD[p.content_type] ?? p.content_type} post ${shortId(p.creative_id)} · version ${p.creative_version}`;
+export function publicationName(p: Pick<PublicationSummary, 'creative_id' | 'creative_version' | 'content_type'>, t: Say = english): string {
+  return t('{kind} post {id} · version {n}', { kind: t(KIND_WORD[p.content_type] ?? p.content_type), id: shortId(p.creative_id), n: p.creative_version });
 }
 
 /** A long id (a UUID) cut to its first 8 characters; a short id stays whole. */
@@ -29,6 +34,26 @@ export const shortId = (id: string): string => (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.tes
 
 /** What a person reads when the approval ran out, for a refused request and for a BLOCKED publication alike. */
 export const BLOCKED_EXPIRED = 'Blocked: the approval has expired. Nothing was sent to Meta. Get a new approval.';
+
+/**
+ * A message from the rules above in the chosen language. A message with a name or a reason inside
+ * is matched to its pattern and filled again; a message from the API (or anything unknown) stays as it is.
+ */
+export function translateMessage(t: Say, m: string): string {
+  const exact = t(m);
+  if (exact !== m) return exact;
+  let r = /^Blocked: the approval no longer covers the post \((.*)\)\. Nothing was sent to Meta\. Get a new approval\.$/.exec(m);
+  if (r) return t('Blocked: the approval no longer covers the post ({reasons}). Nothing was sent to Meta. Get a new approval.', { reasons: r[1].split(', ').map((x) => t(x)).join(', ') });
+  r = /^Blocked: the account cannot publish now \((.*)\)\. An administrator reconnects it on the Connected accounts page\.$/.exec(m);
+  if (r) return t('Blocked: the account cannot publish now ({state}). An administrator reconnects it on the Connected accounts page.', { state: r[1] });
+  r = /^Blocked: this network does not take (.*) posts from this app yet\.$/.exec(m);
+  if (r) return t('Blocked: this network does not take {type} posts from this app yet.', { type: r[1] });
+  r = /^(.*) This post already has a publication\.$/.exec(m);
+  if (r) return t('{message} This post already has a publication.', { message: r[1] });
+  r = /^Blocked: (.*)\. Nothing was sent to Meta\.$/.exec(m);
+  if (r) return t('Blocked: {why}. Nothing was sent to Meta.', { why: t(r[1]) });
+  return m;
+}
 
 type Shown = Pick<PublicationSummary, 'state' | 'state_code' | 'simulated'>;
 

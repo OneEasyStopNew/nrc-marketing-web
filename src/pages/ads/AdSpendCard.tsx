@@ -14,6 +14,7 @@ import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { DATE_PRESETS } from '@/components/ui/ListFilters';
 import { Alert, EmptyState, ListPager } from '@/components/ui/Misc';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState } from '@/pages/shared/ui';
 import { fmtDecimal } from './adRunRules';
@@ -34,15 +35,16 @@ const lastWeek = (): SpendWindow => {
  * was not synced as 0, and lists the figures that come after 15 December as not available yet.
  */
 export function AdSpendCard({ setId }: { setId: string }): ReactElement {
+  const t = useT();
   const [w, setW] = useState<SpendWindow>(lastWeek);
   const spend = useAdSpend(setId, w);
   return (
-    <Card aria-label="Ad spend" data-tour="ads-spend">
-      <CardHead title="Spend and results" icon="chart" />
+    <Card aria-label={t('Ad spend')} data-tour="ads-spend">
+      <CardHead title={t('Spend and results')} icon="chart" />
       <CardBody>
         <VStack gap={5}>
           <HStack gap={3} wrap="wrap" vAlign="end">
-            <DateRangeInput label="Days" width={280} presets={DATE_PRESETS}
+            <DateRangeInput label={t('Days')} width={280} presets={DATE_PRESETS}
               value={{ start: w.from as ISODateString, end: w.to as ISODateString }}
               onChange={(r) => r && setW({ from: r.start, to: r.end })} />
           </HStack>
@@ -56,32 +58,33 @@ export function AdSpendCard({ setId }: { setId: string }): ReactElement {
 }
 
 function Summary({ setId, s, w }: { setId: string; s: AdSpendSummary; w: SpendWindow }): ReactElement {
+  const t = useT();
   const f = s.freshness;
   const failed = !!f.last_error_code;
   return (
     <VStack gap={5}>
       <Freshness setId={setId} s={s} />
       {f.status === 'STALE' && (
-        <Alert tone="waiting" title={failed ? `Last sync failed${f.last_synced_at ? `, figures as of ${fmtDateTime(f.last_synced_at)}` : ''}` : 'These figures are out of date'}>
-          {failed ? `${f.last_error_message ?? f.last_error_code} Run the ad account check above.` : 'No sync has worked in the last 3 hours.'}
+        <Alert tone="waiting" title={failed ? (f.last_synced_at ? t('Last sync failed, figures as of {date}', { date: fmtDateTime(f.last_synced_at) }) : t('Last sync failed')) : t('These figures are out of date')}>
+          {failed ? `${f.last_error_message ?? f.last_error_code} ${t('Run the ad account check above.')}` : t('No sync has worked in the last 3 hours.')}
         </Alert>
       )}
       {f.sync_paused_reason && <Alert tone="info" title="No sync is running">{f.sync_paused_reason}</Alert>}
       {s.pacing_alerts.map((a) => (
-        <Alert key={a.meta_campaign_id} tone="waiting" title={`${a.name} is ${a.pacing.state === 'OVER_BUDGET' ? 'over budget' : 'spending ahead of budget'}`}>
-          {money(a.pacing.actual_spend, s.currency)} spent, {money(a.pacing.expected_spend, s.currency)} expected by now.
+        <Alert key={a.meta_campaign_id} tone="waiting" title={t(a.pacing.state === 'OVER_BUDGET' ? '{name} is over budget' : '{name} is spending ahead of budget', { name: a.name })}>
+          {t('{spent} spent, {expected} expected by now.', { spent: money(a.pacing.actual_spend, s.currency), expected: money(a.pacing.expected_spend, s.currency) })}
         </Alert>
       ))}
       {s.pacing_alert_count > s.pacing_alerts.length && (
-        <Text type="supporting" color="secondary">{s.pacing_alert_count - s.pacing_alerts.length} more campaigns are pacing ahead or over budget.</Text>
+        <Text type="supporting" color="secondary">{t('{n} more campaigns are pacing ahead or over budget.', { n: s.pacing_alert_count - s.pacing_alerts.length })}</Text>
       )}
-      <MetadataList aria-label="Totals">
-        <MetadataListItem label="Spend">{money(s.totals.spend, s.currency)}</MetadataListItem>
-        <MetadataListItem label="Impressions">{count(s.totals.impressions)}</MetadataListItem>
-        <MetadataListItem label="Clicks">{count(s.totals.clicks)}</MetadataListItem>
-        <MetadataListItem label="Results">{count(s.totals.results)}</MetadataListItem>
-        <MetadataListItem label="Cost per result">{money(s.totals.cost_per_result, s.currency)}</MetadataListItem>
-        {s.pending.map((p) => <MetadataListItem key={p.figure} label={pendingLabel(p.figure)}>Not available yet: {p.message}</MetadataListItem>)}
+      <MetadataList aria-label={t('Totals')}>
+        <MetadataListItem label={t('Spend')}>{money(s.totals.spend, s.currency)}</MetadataListItem>
+        <MetadataListItem label={t('Impressions')}>{count(s.totals.impressions)}</MetadataListItem>
+        <MetadataListItem label={t('Clicks')}>{count(s.totals.clicks)}</MetadataListItem>
+        <MetadataListItem label={t('Results')}>{count(s.totals.results)}</MetadataListItem>
+        <MetadataListItem label={t('Cost per result')}>{money(s.totals.cost_per_result, s.currency)}</MetadataListItem>
+        {s.pending.map((p) => <MetadataListItem key={p.figure} label={t(pendingLabel(p.figure))}>{t('Not available yet: {message}', { message: p.message })}</MetadataListItem>)}
       </MetadataList>
       <Daily s={s} />
       <Campaigns setId={setId} w={w} currency={s.currency} />
@@ -92,6 +95,7 @@ function Summary({ setId, s, w }: { setId: string; s: AdSpendSummary; w: SpendWi
 const pendingLabel = (figure: string): string => figure.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 function Freshness({ setId, s }: { setId: string; s: AdSpendSummary }): ReactElement {
+  const t = useT();
   const { toast } = useToast();
   const sync = useAdsMutation(adSpendApi.sync);
   const [notBefore, setNotBefore] = useState<string | null>(null);
@@ -100,18 +104,16 @@ function Freshness({ setId, s }: { setId: string; s: AdSpendSummary }): ReactEle
   return (
     <HStack gap={3} vAlign="center" wrap="wrap">
       <Text type="supporting" color="secondary">
-        {f.last_synced_at ? `As of ${fmtDateTime(f.last_synced_at)}` : 'Not synced yet'}
-        {!f.complete && ' · Meta may still change the last days'}
-        {` · days in ${s.window.time_zone}`}
+        {`${f.last_synced_at ? t('As of {date}', { date: fmtDateTime(f.last_synced_at) }) : t('Not synced yet')}${!f.complete ? ` · ${t('Meta may still change the last days')}` : ''} · ${t('days in {zone}', { zone: s.window.time_zone })}`}
       </Text>
       <Button size="sm" variant="secondary" icon="refresh" loading={sync.isPending} disabled={waiting}
-        tip={waiting ? `Synced moments ago. Try again after ${fmtDateTime(notBefore)}.` : 'Asks for a sync now. It runs within 15 minutes.'}
+        tip={waiting ? t('Synced moments ago. Try again after {date}.', { date: fmtDateTime(notBefore) }) : t('Asks for a sync now. It runs within 15 minutes.')}
         onClick={() => sync.mutate([setId], {
-          onSuccess: () => toast('Sync asked for', 'done', 'It runs within 15 minutes. The figures update here when it is done.'),
+          onSuccess: () => toast(t('Sync asked for'), 'done', t('It runs within 15 minutes. The figures update here when it is done.')),
           onError: (e) => {
             const after = isApiError(e) ? (e.details as { retry_after_at?: string } | undefined)?.retry_after_at : undefined;
             if (after) setNotBefore(after);
-            toast('No sync now', 'waiting', isApiError(e) ? e.message : 'Try again in a moment.');
+            toast(t('No sync now'), 'waiting', isApiError(e) ? e.message : t('Try again in a moment.'));
           },
         })}>Sync now</Button>
     </HStack>
@@ -119,30 +121,33 @@ function Freshness({ setId, s }: { setId: string; s: AdSpendSummary }): ReactEle
 }
 
 function Daily({ s }: { s: AdSpendSummary }): ReactElement {
+  const t = useT();
   type Row = AdSpendSummary['daily'][number];
   const columns: TableColumn<Row>[] = [
-    { key: 'date', header: 'Day', width: pixel(120), renderCell: (d) => <Text type="body" hasTabularNumbers>{d.date}</Text> },
-    { key: 'spend', header: 'Spend', width: proportional(1, { minWidth: 100 }), renderCell: (d) => <Cell m={d.metrics} v={(m) => money(m.spend, s.currency)} /> },
-    { key: 'impressions', header: 'Impressions', width: proportional(1, { minWidth: 100 }), renderCell: (d) => <Cell m={d.metrics} v={(m) => count(m.impressions)} /> },
-    { key: 'clicks', header: 'Clicks', width: proportional(1, { minWidth: 80 }), renderCell: (d) => <Cell m={d.metrics} v={(m) => count(m.clicks)} /> },
-    { key: 'results', header: 'Results', width: proportional(1, { minWidth: 80 }), renderCell: (d) => <Cell m={d.metrics} v={(m) => count(m.results)} /> },
+    { key: 'date', header: t('Day'), width: pixel(120), renderCell: (d) => <Text type="body" hasTabularNumbers>{d.date}</Text> },
+    { key: 'spend', header: t('Spend'), width: proportional(1, { minWidth: 100 }), renderCell: (d) => <Cell m={d.metrics} v={(m) => money(m.spend, s.currency)} /> },
+    { key: 'impressions', header: t('Impressions'), width: proportional(1, { minWidth: 100 }), renderCell: (d) => <Cell m={d.metrics} v={(m) => count(m.impressions)} /> },
+    { key: 'clicks', header: t('Clicks'), width: proportional(1, { minWidth: 80 }), renderCell: (d) => <Cell m={d.metrics} v={(m) => count(m.clicks)} /> },
+    { key: 'results', header: t('Results'), width: proportional(1, { minWidth: 80 }), renderCell: (d) => <Cell m={d.metrics} v={(m) => count(m.results)} /> },
   ];
   return <Table<Row> data={s.daily} columns={columns} idKey="date" density="compact" dividers="rows" />;
 }
 
 /** A day that was not synced says so; it is never drawn as 0. */
 function Cell({ m, v }: { m: Metrics | null; v: (m: Metrics) => string }): ReactElement {
-  return m ? <Text type="body" hasTabularNumbers>{v(m)}</Text> : <Text type="supporting" color="secondary">Not synced</Text>;
+  const t = useT();
+  return m ? <Text type="body" hasTabularNumbers>{v(m)}</Text> : <Text type="supporting" color="secondary">{t('Not synced')}</Text>;
 }
 
 function Campaigns({ setId, w, currency }: { setId: string; w: SpendWindow; currency: string }): ReactElement {
+  const t = useT();
   const [size, setSize] = useState(20);
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [open, setOpen] = useState<string | null>(null);
   const q = useAdCampaigns(setId, { ...w, cursor: cursors.at(-1), limit: size });
   const columns = useMemo<TableColumn<AdCampaign>[]>(() => [
     {
-      key: 'name', header: 'Campaign', width: proportional(3, { minWidth: 220 }),
+      key: 'name', header: t('Campaign'), width: proportional(3, { minWidth: 220 }),
       renderCell: (c) => (
         <VStack gap={0.5} hAlign="start">
           <Text type="body" wordBreak="break-word">{c.name}</Text>
@@ -151,7 +156,7 @@ function Campaigns({ setId, w, currency }: { setId: string; w: SpendWindow; curr
       ),
     },
     {
-      key: 'effective_status', header: 'Status', width: proportional(1, { minWidth: 130 }),
+      key: 'effective_status', header: t('Status'), width: proportional(1, { minWidth: 130 }),
       renderCell: (c) => (
         <HStack gap={1} wrap="wrap">
           <Badge variant={c.effective_status === 'ACTIVE' ? 'done' : c.effective_status === 'PAUSED' ? 'neutral' : 'waiting'}>{c.effective_status.replace(/_/g, ' ').toLowerCase()}</Badge>
@@ -160,11 +165,11 @@ function Campaigns({ setId, w, currency }: { setId: string; w: SpendWindow; curr
       ),
     },
     {
-      key: 'metrics', header: 'Spend and results', width: proportional(2, { minWidth: 200 }),
+      key: 'metrics', header: t('Spend and results'), width: proportional(2, { minWidth: 200 }),
       renderCell: (c) => (
         <VStack gap={0.5}>
-          <Text type="body" hasTabularNumbers>{money(c.metrics.spend, currency)} · {count(c.metrics.results)} results</Text>
-          <Text type="supporting" color="secondary" hasTabularNumbers>{count(c.metrics.impressions)} impressions · {count(c.metrics.clicks)} clicks · {money(c.lifetime_spend, currency)} all time</Text>
+          <Text type="body" hasTabularNumbers>{t('{spend} · {n} results', { spend: money(c.metrics.spend, currency), n: count(c.metrics.results) })}</Text>
+          <Text type="supporting" color="secondary" hasTabularNumbers>{t('{impressions} impressions · {clicks} clicks · {all} all time', { impressions: count(c.metrics.impressions), clicks: count(c.metrics.clicks), all: money(c.lifetime_spend, currency) })}</Text>
         </VStack>
       ),
     },
@@ -176,10 +181,10 @@ function Campaigns({ setId, w, currency }: { setId: string; w: SpendWindow; curr
         </Button>
       ),
     },
-  ], [currency, open]);
+  ], [currency, open, t]);
   return (
     <VStack gap={3}>
-      <Text type="label">Campaigns</Text>
+      <Text type="label">{t('Campaigns')}</Text>
       <QueryState query={q} what="the campaigns">
         {(page) => (page.items.length
           ? (
@@ -198,19 +203,20 @@ function Campaigns({ setId, w, currency }: { setId: string; w: SpendWindow; curr
 }
 
 function CampaignAds({ setId, campaignId, w, currency }: { setId: string; campaignId: string; w: SpendWindow; currency: string }): ReactElement {
+  const t = useT();
   const q = useCampaignAds(setId, campaignId, { ...w, limit: 100 });
   type Ad = S.AdRead;
   const columns: TableColumn<Ad>[] = [
-    { key: 'name', header: 'Ad', width: proportional(3, { minWidth: 200 }), renderCell: (a) => <Text type="body" wordBreak="break-word">{a.name}</Text> },
+    { key: 'name', header: t('Ad'), width: proportional(3, { minWidth: 200 }), renderCell: (a) => <Text type="body" wordBreak="break-word">{a.name}</Text> },
     {
-      key: 'effective_status', header: 'Status', width: proportional(1, { minWidth: 120 }),
+      key: 'effective_status', header: t('Status'), width: proportional(1, { minWidth: 120 }),
       renderCell: (a) => <Badge variant={a.effective_status === 'ACTIVE' ? 'done' : a.effective_status === 'PAUSED' ? 'neutral' : 'waiting'}>{a.effective_status.replace(/_/g, ' ').toLowerCase()}</Badge>,
     },
-    { key: 'metrics', header: 'Spend and results', width: proportional(2, { minWidth: 180 }), renderCell: (a) => <Text type="body" hasTabularNumbers>{money(a.metrics.spend, currency)} · {count(a.metrics.results)} results · {count(a.metrics.clicks)} clicks</Text> },
+    { key: 'metrics', header: t('Spend and results'), width: proportional(2, { minWidth: 180 }), renderCell: (a) => <Text type="body" hasTabularNumbers>{t('{spend} · {n} results · {clicks} clicks', { spend: money(a.metrics.spend, currency), n: count(a.metrics.results), clicks: count(a.metrics.clicks) })}</Text> },
   ];
   return (
-    <Card aria-label="Ads of the campaign">
-      <CardHead title="Ads of the campaign" icon="mega" />
+    <Card aria-label={t('Ads of the campaign')}>
+      <CardHead title={t('Ads of the campaign')} icon="mega" />
       <CardBody>
         <QueryState query={q} what="the ads">
           {(page) => (page.items.length

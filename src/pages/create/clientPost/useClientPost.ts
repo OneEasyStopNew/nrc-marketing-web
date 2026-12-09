@@ -7,6 +7,7 @@ import {
 } from '@/api/clientCreatives';
 import { isApiError } from '@/api/errors';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { pollDelay } from '@/pages/validation/useValidation';
 
 /** Every query of one post shares this prefix, so a change refreshes them all. */
@@ -93,6 +94,7 @@ export function useEstimate(postId: string, enabled: boolean): UseQueryResult<Re
 export function useStartCheck(postId: string): { start: (version: number) => Promise<boolean>; starting: boolean } {
   const { context } = useSession();
   const qc = useQueryClient();
+  const t = useT();
   const { toast } = useToast();
   const [starting, setStarting] = useState(false);
   const pending = useRef<{ version: number; key: string } | null>(null);
@@ -108,10 +110,10 @@ export function useStartCheck(postId: string): { start: (version: number) => Pro
     } catch (e) {
       if (!isApiError(e)) throw e;
       if (e.code === 'VERSION_CONFLICT') {
-        toast('The post changed', 'waiting', 'The latest version is loaded. Check that one.');
+        toast(t('The post changed'), 'waiting', t('The latest version is loaded. Check that one.'));
         void qc.invalidateQueries({ queryKey: postKey(context.tenant.tenant_id, postId) });
-      } else if (e.kind === 'forbidden') toast('Your role cannot run checks here', 'blocked');
-      else toast('The check could not start', 'blocked', e.retryable ? 'Try again in a moment.' : e.message);
+      } else if (e.kind === 'forbidden') toast(t('Your role cannot run checks here'), 'blocked');
+      else toast(t('The check could not start'), 'blocked', e.retryable ? t('Try again in a moment.') : e.message);
       if (!e.retryable) pending.current = null;
       return false;
     } finally {

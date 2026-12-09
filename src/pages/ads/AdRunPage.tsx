@@ -14,11 +14,12 @@ import { Input } from '@/components/ui/Form';
 import { Alert, PageHeader } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { safeExternalHref } from '@/lib/safeUrl';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState, useInDevelopment } from '@/pages/shared/ui';
-import { actorWord, budgetWords, clickRate, fmtCents, fmtDecimal, runActions, syncedDays, toCents, unknownWords, type RunAction } from './adRunRules';
-import { ADS_PATH, AdProblem, RunStateBadge } from './parts';
+import { actorWord, budgetWords, clickRate, fmtCents, fmtDecimal, runActions, syncedDays, toCents, unknownWords, type RunAction, type Tr } from './adRunRules';
+import { ADS_PATH, AdProblem, RunStateBadge, audienceWords } from './parts';
 import { useAdControls, useAdRun, useAdRunEvents, useAdRunResults, useAdsMutation } from './useAdRuns';
 
 /**
@@ -58,6 +59,7 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
   const { can } = useAuth();
   const { context, me } = useSession();
   const { toast } = useToast();
+  const t = useT();
   const [error, setError] = useState<unknown>(null);
   const [budgetOpen, setBudgetOpen] = useState(false);
   const allowed = runActions(r, controls, { me: me.user_id, can, actsAlone: context.acts_alone });
@@ -71,8 +73,8 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
   const run = (a: Exclude<RunAction, 'requestBudget'>) => {
     setError(null);
     act.mutate([a], {
-      onSuccess: (next) => toast(ACTION_WORDS[a].done, next.state === 'UNKNOWN' ? 'waiting' : 'done',
-        next.state === 'UNKNOWN' ? 'Meta did not confirm it. Use Check with Meta in a couple of minutes.' : ACTION_WORDS[a].detail),
+      onSuccess: (next) => toast(t(ACTION_WORDS[a].done), next.state === 'UNKNOWN' ? 'waiting' : 'done',
+        next.state === 'UNKNOWN' ? t('Meta did not confirm it. Use Check with Meta in a couple of minutes.') : t(ACTION_WORDS[a].detail)),
       onError: setError,
     });
   };
@@ -87,14 +89,12 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
       {!!error && <AdProblem error={error} />}
       {r.state === 'FAILED' && (
         <Alert tone="blocked" title="Meta refused a step">
-          {r.state_message ?? r.state_code}
-          {' Retry continues from that step; what Meta already made is kept.'}
+          {`${r.state_message ?? r.state_code ?? ''} ${t('Retry continues from that step; what Meta already made is kept.')}`}
         </Alert>
       )}
       {r.state === 'UNKNOWN' && (
-        <Alert tone="waiting" title={unknownWords(r.state_code).title}>
-          {unknownWords(r.state_code).text}
-          {r.state_message ? ` Meta's last answer: ${r.state_message}.` : ''}
+        <Alert tone="waiting" title={t(unknownWords(r.state_code).title)}>
+          {`${t(unknownWords(r.state_code).text)}${r.state_message ? ' ' + t("Meta's last answer: {message}.", { message: r.state_message }) : ''}`}
         </Alert>
       )}
       {r.state === 'PAUSED' && !r.activated_at && !allowed.activate && (
@@ -110,8 +110,8 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
         </Alert>
       )}
       {p && (
-        <Alert tone="waiting" title={`Budget change to ${budgetWords(r.budget_type, p.budget_amount, r.currency)} waiting for approval`}>
-          Asked by {p.requested_by} on {fmtDateTime(p.requested_at)}. Someone other than who asked approves it; until then the budget stays {budgetWords(r.budget_type, r.budget_amount, r.currency)}.
+        <Alert tone="waiting" title={t('Budget change to {budget} waiting for approval', { budget: budgetWords(r.budget_type, p.budget_amount, r.currency, t) })}>
+          {t('Asked by {name} on {date}. Someone other than who asked approves it; until then the budget stays {budget}.', { name: p.requested_by, date: fmtDateTime(p.requested_at), budget: budgetWords(r.budget_type, r.budget_amount, r.currency, t) })}
         </Alert>
       )}
       {(primary || secondary.length > 0 || allowed.requestBudget) && (
@@ -125,22 +125,22 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
         </HStack>
       )}
 
-      <Card aria-label="The ad">
-        <CardHead title="The ad" icon="mega" />
+      <Card aria-label={t('The ad')}>
+        <CardHead title={t('The ad')} icon="mega" />
         <CardBody>
-          <MetadataList aria-label="Ad run details">
-            <MetadataListItem label="Post"><Link href={`/marketing/publications/item/${encodeURIComponent(r.publication_id)}`}>Open the publication</Link></MetadataListItem>
-            <MetadataListItem label="Audience">{r.audience.site_label}, {r.audience.radius_miles} mi · ages {r.audience.age_min}–{r.audience.age_max}{r.audience.age_max === 65 ? '+' : ''}</MetadataListItem>
-            <MetadataListItem label="Budget">{budgetWords(r.budget_type, r.budget_amount, r.currency)}</MetadataListItem>
-            <MetadataListItem label="Dates">{fmtDateTime(r.start_at)} to {fmtDateTime(r.end_at)}</MetadataListItem>
-            {linkAndResults && <MetadataListItem label="Sends people to"><ApplyLink url={r.apply_url} /></MetadataListItem>}
-            {linkAndResults && r.campaign_code && <MetadataListItem label="Campaign code">{r.campaign_code}</MetadataListItem>}
-            <MetadataListItem label="Created">{fmtDateTime(r.created_at)} by {r.created_by}</MetadataListItem>
-            {r.activated_at && <MetadataListItem label="Activated">{fmtDateTime(r.activated_at)} by {r.activated_by ?? 'System'}</MetadataListItem>}
-            {r.paused_at && <MetadataListItem label="Paused">{fmtDateTime(r.paused_at)} by {actorWord(r.paused_by)}</MetadataListItem>}
-            <MetadataListItem label="Meta campaign">{r.meta.campaign_id ?? 'Not made yet'}</MetadataListItem>
-            <MetadataListItem label="Meta ad">{r.meta.ad_id ?? 'Not made yet'}</MetadataListItem>
-            <MetadataListItem label="Reference">{r.ad_run_id}</MetadataListItem>
+          <MetadataList aria-label={t('Ad run details')}>
+            <MetadataListItem label={t('Post')}><Link href={`/marketing/publications/item/${encodeURIComponent(r.publication_id)}`}>{t('Open the publication')}</Link></MetadataListItem>
+            <MetadataListItem label={t('Audience')}>{audienceWords(r.audience, t)}</MetadataListItem>
+            <MetadataListItem label={t('Budget')}>{budgetWords(r.budget_type, r.budget_amount, r.currency, t)}</MetadataListItem>
+            <MetadataListItem label={t('Dates')}>{t('{start} to {end}', { start: fmtDateTime(r.start_at), end: fmtDateTime(r.end_at) })}</MetadataListItem>
+            {linkAndResults && <MetadataListItem label={t('Sends people to')}><ApplyLink url={r.apply_url} /></MetadataListItem>}
+            {linkAndResults && r.campaign_code && <MetadataListItem label={t('Campaign code')}>{r.campaign_code}</MetadataListItem>}
+            <MetadataListItem label={t('Created')}>{t('{date} by {name}', { date: fmtDateTime(r.created_at), name: r.created_by })}</MetadataListItem>
+            {r.activated_at && <MetadataListItem label={t('Activated')}>{t('{date} by {name}', { date: fmtDateTime(r.activated_at), name: r.activated_by ?? t('System') })}</MetadataListItem>}
+            {r.paused_at && <MetadataListItem label={t('Paused')}>{t('{date} by {name}', { date: fmtDateTime(r.paused_at), name: t(actorWord(r.paused_by)) })}</MetadataListItem>}
+            <MetadataListItem label={t('Meta campaign')}>{r.meta.campaign_id ?? t('Not made yet')}</MetadataListItem>
+            <MetadataListItem label={t('Meta ad')}>{r.meta.ad_id ?? t('Not made yet')}</MetadataListItem>
+            <MetadataListItem label={t('Reference')}>{r.ad_run_id}</MetadataListItem>
           </MetadataList>
         </CardBody>
       </Card>
@@ -154,8 +154,9 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
 
 /** The apply page the ad links to (NRC-63), or what the ad does without one. */
 function ApplyLink({ url }: { url: string | null }): ReactElement {
+  const t = useT();
   const href = url ? safeExternalHref(url) : null;
-  if (!url) return <>No link: the ad promotes the post for engagement</>;
+  if (!url) return <>{t('No link: the ad promotes the post for engagement')}</>;
   return href ? <Link href={href} target="_blank" rel="noopener noreferrer">{url}</Link> : <>{url}</>;
 }
 
@@ -165,14 +166,15 @@ function ApplyLink({ url }: { url: string | null }): ReactElement {
  * known here. An API before #86 answers 404, so the card says the results are not available yet.
  */
 function Results({ runId }: { runId: string }): ReactElement {
+  const t = useT();
   const results = useAdRunResults(runId);
   const missing = results.isError && isApiError(results.error) && results.error.status === 404;
   return (
-    <Card aria-label="Results">
-      <CardHead title="Results" icon="chart" />
+    <Card aria-label={t('Results')}>
+      <CardHead title={t('Results')} icon="chart" />
       <CardBody>
         {missing
-          ? <Text type="body" color="secondary">Results are not available here yet.</Text>
+          ? <Text type="body" color="secondary">{t('Results are not available here yet.')}</Text>
           : <QueryState query={results} what="the results">{(x) => <ResultFigures r={x} />}</QueryState>}
       </CardBody>
     </Card>
@@ -180,17 +182,18 @@ function Results({ runId }: { runId: string }): ReactElement {
 }
 
 function ResultFigures({ r }: { r: AdRunResults }): ReactElement {
+  const t = useT();
   if (r.days_synced === 0) {
-    return <Text type="body" color="secondary">No figures yet. Meta's numbers are read about every hour once the ad runs.</Text>;
+    return <Text type="body" color="secondary">{t("No figures yet. Meta's numbers are read about every hour once the ad runs.")}</Text>;
   }
   return (
-    <MetadataList aria-label="Ad results">
-      <MetadataListItem label="Spend">{fmtDecimal(r.spend, r.currency)}</MetadataListItem>
-      <MetadataListItem label="Impressions"><Text type="body" hasTabularNumbers>{r.impressions.toLocaleString('en-US')}</Text></MetadataListItem>
-      <MetadataListItem label="Clicks"><Text type="body" hasTabularNumbers>{r.clicks.toLocaleString('en-US')} · {clickRate(r.clicks, r.impressions)} of impressions</Text></MetadataListItem>
-      <MetadataListItem label="Leads">{r.leads != null ? r.leads.toLocaleString('en-US') : "Not known yet: NRC's apply form reports them by campaign code"}</MetadataListItem>
-      <MetadataListItem label="Days counted">{r.days_synced}{syncedDays(r.first_day, r.last_day) ? ` · ${syncedDays(r.first_day, r.last_day)}` : ''}</MetadataListItem>
-      <MetadataListItem label="Last updated">{r.last_synced_at ? fmtDateTime(r.last_synced_at) : 'Not synced yet'}</MetadataListItem>
+    <MetadataList aria-label={t('Ad results')}>
+      <MetadataListItem label={t('Spend')}>{fmtDecimal(r.spend, r.currency)}</MetadataListItem>
+      <MetadataListItem label={t('Impressions')}><Text type="body" hasTabularNumbers>{r.impressions.toLocaleString('en-US')}</Text></MetadataListItem>
+      <MetadataListItem label={t('Clicks')}><Text type="body" hasTabularNumbers>{t('{clicks} · {rate} of impressions', { clicks: r.clicks.toLocaleString('en-US'), rate: clickRate(r.clicks, r.impressions) })}</Text></MetadataListItem>
+      <MetadataListItem label={t('Leads')}>{r.leads != null ? r.leads.toLocaleString('en-US') : t("Not known yet: NRC's apply form reports them by campaign code")}</MetadataListItem>
+      <MetadataListItem label={t('Days counted')}>{r.days_synced}{syncedDays(r.first_day, r.last_day, t) ? ` · ${syncedDays(r.first_day, r.last_day, t)}` : ''}</MetadataListItem>
+      <MetadataListItem label={t('Last updated')}>{r.last_synced_at ? fmtDateTime(r.last_synced_at) : t('Not synced yet')}</MetadataListItem>
     </MetadataList>
   );
 }
@@ -204,15 +207,16 @@ const EVENT_WORD: Record<string, string> = {
 };
 
 function History({ runId, currency }: { runId: string; currency: string }): ReactElement {
+  const t = useT();
   const events = useAdRunEvents(runId);
   const columns: TableColumn<AdRunEvent & { key: string }>[] = [
-    { key: 'occurred_at', header: 'When', width: pixel(170), renderCell: (e) => <Text type="body" hasTabularNumbers>{fmtDateTime(e.occurred_at)}</Text> },
-    { key: 'action', header: 'What', width: proportional(2, { minWidth: 200 }), renderCell: (e) => <Text type="body">{EVENT_WORD[e.action] ?? e.action}{detailWords(e, currency)}</Text> },
-    { key: 'actor', header: 'Who', width: proportional(1, { minWidth: 160 }), renderCell: (e) => <Text type="body" wordBreak="break-word">{actorWord(e.actor)}</Text> },
+    { key: 'occurred_at', header: t('When'), width: pixel(170), renderCell: (e) => <Text type="body" hasTabularNumbers>{fmtDateTime(e.occurred_at)}</Text> },
+    { key: 'action', header: t('What'), width: proportional(2, { minWidth: 200 }), renderCell: (e) => <Text type="body">{t(EVENT_WORD[e.action] ?? e.action)}{detailWords(e, currency, t)}</Text> },
+    { key: 'actor', header: t('Who'), width: proportional(1, { minWidth: 160 }), renderCell: (e) => <Text type="body" wordBreak="break-word">{t(actorWord(e.actor))}</Text> },
   ];
   return (
-    <Card aria-label="History">
-      <CardHead title="History" icon="clock" />
+    <Card aria-label={t('History')}>
+      <CardHead title={t('History')} icon="clock" />
       <CardBody>
         <QueryState query={events} what="the history">
           {(list) => <Table data={list.items.map((e, i) => ({ ...e, key: `${i}` }))} columns={columns} idKey="key" density="balanced" dividers="rows" />}
@@ -222,14 +226,15 @@ function History({ runId, currency }: { runId: string; currency: string }): Reac
   );
 }
 
-function detailWords(e: AdRunEvent, currency: string): string {
+function detailWords(e: AdRunEvent, currency: string, t: Tr): string {
   const d = (e.details ?? {}) as { budget_amount?: number; reason?: string };
   if (typeof d.budget_amount === 'number' && e.action.startsWith('BUDGET')) return `: ${fmtCents(d.budget_amount, currency)}`;
-  if (e.action === 'PAUSED' && d.reason === 'RECRUITMENT_ENDED') return ': the study stopped recruiting';
+  if (e.action === 'PAUSED' && d.reason === 'RECRUITMENT_ENDED') return `: ${t('the study stopped recruiting')}`;
   return '';
 }
 
 function BudgetDialog({ run: r, onClose }: { run: AdRun; onClose: () => void }): ReactElement {
+  const t = useT();
   const { toast } = useToast();
   const [typed, setTyped] = useState('');
   const [error, setError] = useState<unknown>(null);
@@ -239,21 +244,21 @@ function BudgetDialog({ run: r, onClose }: { run: AdRun; onClose: () => void }):
     if (cents == null) return;
     setError(null);
     ask.mutate([r.ad_run_id, r.version, cents], {
-      onSuccess: () => { toast('Budget change asked for', 'done', 'A second person approves it before Meta uses it.'); onClose(); },
+      onSuccess: () => { toast(t('Budget change asked for'), 'done', t('A second person approves it before Meta uses it.')); onClose(); },
       onError: setError,
     });
   };
   return (
-    <Modal open onClose={onClose} title="Change the budget" icon="sliders"
-      subtitle={`Now ${budgetWords(r.budget_type, r.budget_amount, r.currency)}. The new budget waits for a second person, and is checked again against the study's monthly cap.`}
+    <Modal open onClose={onClose} title={t('Change the budget')} icon="sliders"
+      subtitle={t("Now {budget}. The new budget waits for a second person, and is checked again against the study's monthly cap.", { budget: budgetWords(r.budget_type, r.budget_amount, r.currency, t) })}
       footer={<>
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
         <Button variant="primary" loading={ask.isPending} disabled={cents == null || cents === r.budget_amount} onClick={submit}>Ask for approval</Button>
       </>}>
       <VStack gap={3}>
-        <Input label={r.budget_type === 'DAILY' ? `New budget a day (${r.currency})` : `New total budget (${r.currency})`} required value={typed}
+        <Input label={t(r.budget_type === 'DAILY' ? 'New budget a day ({currency})' : 'New total budget ({currency})', { currency: r.currency })} required value={typed}
           placeholder="0.00" onChange={(e) => setTyped(e.target.value)}
-          error={typed.trim() && cents == null ? 'Enter an amount like 25 or 25.50.' : undefined} />
+          error={typed.trim() && cents == null ? t('Enter an amount like 25 or 25.50.') : undefined} />
         {!!error && <AdProblem error={error} />}
       </VStack>
     </Modal>

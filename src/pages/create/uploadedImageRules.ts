@@ -1,6 +1,7 @@
 import type { MediaItem } from '@/api/assets';
 import { isApiError } from '@/api/errors';
 import type { ImageAdjustment } from '@/api/schemas.gen';
+import { plainTx, type Tx } from './tx';
 
 /** The API attaches an uploaded image to Instagram feed drafts only (MEDIA_ATTACH_NOT_SUPPORTED otherwise). */
 export const canUseUpload = (c: { channel: string; post_format: string }): boolean => c.channel === 'instagram' && c.post_format === 'feed_image';
@@ -46,7 +47,7 @@ const ADJUSTMENT_WORD: Record<ImageAdjustment, string> = {
 };
 
 /** What making the Instagram copy changed, besides the file type (the reviewer approves that copy). */
-export function adjustmentsText(adjustments: ImageAdjustment[]): string {
-  if (!adjustments.length) return 'Instagram takes it as it is; only the file type changed.';
-  return `Changed for Instagram: ${adjustments.map((a) => ADJUSTMENT_WORD[a]).join(', ')}.`;
+export function adjustmentsText(adjustments: ImageAdjustment[], t: Tx = plainTx): string {
+  if (!adjustments.length) return t('Instagram takes it as it is; only the file type changed.');
+  return t('Changed for Instagram: {list}.', { list: adjustments.map((a) => t(ADJUSTMENT_WORD[a])).join(', ') });
 }

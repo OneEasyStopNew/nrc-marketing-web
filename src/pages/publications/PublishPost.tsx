@@ -20,6 +20,7 @@ import { Card } from '@/components/ui/Card';
 import { Alert, EmptyState, PageHeader } from '@/components/ui/Misc';
 import { Selector } from '@/components/ui/Selector';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { imageAltForBrief } from '@/components/media/imageAlt';
 import { fmtDateTime } from '@/lib/utils';
 import { PostPreview } from '@/pages/create/parts';
@@ -28,8 +29,10 @@ import NoPermission from '@/pages/NoPermission';
 import { QueryState, accountWord } from '@/pages/shared/ui';
 import { PublicationBadge, ProblemText, PublishingControls } from './publishParts';
 import {
-  BLOCKED_EXPIRED, TIMEZONES, buildCreate, defaultZone, publishCheckWord, publishProblem, publishableApproval, scheduleProblem, type PublishProblem, type When,
+  BLOCKED_EXPIRED, TIMEZONES, buildCreate, defaultZone, publishCheckWord, publishProblem, publishableApproval, scheduleProblem, translateMessage, type PublishProblem, type When,
 } from './publishRules';
+
+type T = ReturnType<typeof useT>;
 
 /**
  * Publish one approved post (NRC-14, NRC-49), opened by its creative id like the review page,
@@ -51,6 +54,7 @@ function Publish(): ReactElement {
   const tenant = context.tenant.tenant_id;
   const navigate = useNavigate();
   const { toast } = useToast();
+  const t = useT();
   // A calendar day in the planner opens this page with its time (?at=2026-12-14T09:00), already filled in.
   const [params] = useSearchParams();
   const at = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(params.get('at') ?? '') ? params.get('at') ?? '' : '';
@@ -113,7 +117,7 @@ function Publish(): ReactElement {
     try {
       const pub = await create.mutateAsync({ body, key: attempt.current.key });
       attempt.current = null;
-      toast(when === 'now' ? 'Publication queued' : 'Publication scheduled', 'done', 'Follow it on the next page. Approval is checked again before anything is sent.');
+      toast(when === 'now' ? t('Publication queued') : t('Publication scheduled'), 'done', t('Follow it on the next page. Approval is checked again before anything is sent.'));
       void navigate(`/marketing/publications/item/${encodeURIComponent(pub.publication_id)}`);
     } catch (e) {
       setProblem(publishProblem(e));
@@ -132,41 +136,41 @@ function Publish(): ReactElement {
 
       {ready.ok && (
         <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={6}>
-          <section aria-label="Post preview">
+          <section aria-label={t('Post preview')}>
             <PostPreview tenantName={context.tenant.name} caption={ready.approval.manifest.content.caption ?? ''} full
               format={context.post_formats.find((f) => f.post_format === ready.approval.manifest.placement.post_format) ?? context.post_formats[0]}
               image={ready.approval.manifest.asset ? { assetId: ready.approval.manifest.asset.asset_id, alt: imageAltForBrief(ready.approval.manifest.content.prompt) } : undefined} />
           </section>
           <VStack gap={6}>
-            <section aria-label="What will be published"><Card>
-              <Heading level={3}>What will be published</Heading>
+            <section aria-label={t('What will be published')}><Card>
+              <Heading level={3}>{t('What will be published')}</Heading>
               <MetadataList>
-                <MetadataListItem label="Post">{`Version ${ready.approval.creative_version}`}</MetadataListItem>
-                <MetadataListItem label="Goes to">{accountName(ready.approval, accounts.data?.items)}</MetadataListItem>
-                <MetadataListItem label="Kind of post">{ready.approval.manifest.asset ? 'Image post' : 'Text post'}</MetadataListItem>
-                <MetadataListItem label="Approved by">{ready.approval.approver_name ?? ready.approval.approver_sub}</MetadataListItem>
-                <MetadataListItem label="Approved">{fmtDateTime(ready.approval.created_at)}</MetadataListItem>
-                {ready.approval.expires_at && <MetadataListItem label="Approval valid until">{fmtDateTime(ready.approval.expires_at)}</MetadataListItem>}
+                <MetadataListItem label={t('Post')}>{t('Version {n}', { n: ready.approval.creative_version })}</MetadataListItem>
+                <MetadataListItem label={t('Goes to')}>{accountName(ready.approval, t, accounts.data?.items)}</MetadataListItem>
+                <MetadataListItem label={t('Kind of post')}>{ready.approval.manifest.asset ? t('Image post') : t('Text post')}</MetadataListItem>
+                <MetadataListItem label={t('Approved by')}>{ready.approval.approver_name ?? ready.approval.approver_sub}</MetadataListItem>
+                <MetadataListItem label={t('Approved')}>{fmtDateTime(ready.approval.created_at)}</MetadataListItem>
+                {ready.approval.expires_at && <MetadataListItem label={t('Approval valid until')}>{fmtDateTime(ready.approval.expires_at)}</MetadataListItem>}
               </MetadataList>
-              <Text type="supporting" color="secondary">The approval covers this account and this exact version. It cannot be sent anywhere else.</Text>
+              <Text type="supporting" color="secondary">{t('The approval covers this account and this exact version. It cannot be sent anywhere else.')}</Text>
             </Card></section>
 
-            <section aria-label="When"><Card>
-              <Heading level={3}>When</Heading>
-              <RadioList label="Send" value={when} onChange={(v) => { setWhen(v as 'now' | 'later'); setWhenProblem(null); }} orientation="horizontal">
-                <RadioListItem value="now" label="Now" />
-                <RadioListItem value="later" label="At a set time" />
+            <section aria-label={t('When')}><Card>
+              <Heading level={3}>{t('When')}</Heading>
+              <RadioList label={t('Send')} value={when} onChange={(v) => { setWhen(v as 'now' | 'later'); setWhenProblem(null); }} orientation="horizontal">
+                <RadioListItem value="now" label={t('Now')} />
+                <RadioListItem value="later" label={t('At a set time')} />
               </RadioList>
               {when === 'later' && (
                 <Grid columns={{ minWidth: 220 }} gap={4}>
-                  <DateTimeInput label="Date and time" isRequired value={localTime as ISODateTimeString}
-                    status={whenProblem ? { type: 'error', message: whenProblem } : undefined}
+                  <DateTimeInput label={t('Date and time')} isRequired value={localTime as ISODateTimeString}
+                    status={whenProblem ? { type: 'error', message: t(whenProblem) } : undefined}
                     onChange={(v) => { setLocalTime(v ?? ''); setWhenProblem(null); }}
-                    description="The time on the clock in the time zone you choose. Daylight-saving changes are handled by the time zone." />
-                  <Selector label="Time zone" value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
+                    description={t('The time on the clock in the time zone you choose. Daylight-saving changes are handled by the time zone.')} />
+                  <Selector label={t('Time zone')} value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
                 </Grid>
               )}
-              {checkWord && <Alert tone="blocked" title="Blocked">{checkWord}</Alert>}
+              {checkWord && <Alert tone="blocked" title="Blocked">{translateMessage(t, checkWord)}</Alert>}
               {problem && <PublishFailed problem={problem} creativeId={creativeId} />}
               <div>
                 <Button variant="primary" icon="send" loading={create.isPending} disabled={!!checkWord} onClick={() => void submit(ready.approval)}>
@@ -183,15 +187,16 @@ function Publish(): ReactElement {
   );
 }
 
-const accountName = (a: ApprovalRead, list?: { id: string; name: string; channel: ChannelAccountRead['channel']; state: string }[]): string => {
+const accountName = (a: ApprovalRead, t: T, list?: { id: string; name: string; channel: ChannelAccountRead['channel']; state: string }[]): string => {
   const id = a.manifest.placement.channel_account_id;
   const found = list?.find((x) => x.id === id);
-  if (!found) return a.manifest.placement.channel === 'facebook' ? 'Facebook Page' : a.manifest.placement.channel;
-  return `${PLATFORM_NAME[found.channel]} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${accountWord(found.state as never)}`}`;
+  if (!found) return a.manifest.placement.channel === 'facebook' ? t('Facebook Page') : a.manifest.placement.channel;
+  return `${PLATFORM_NAME[found.channel]} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${t(accountWord(found.state as never))}`}`;
 };
 
 /** Why this post cannot be published now, and the way back: its review page. */
 function NotReady({ ready, creativeId, canReview }: { ready: Exclude<ReturnType<typeof publishableApproval>, { ok: true }>; creativeId: string; canReview: boolean }): ReactElement {
+  const t = useT();
   const back = canReview ? <Button size="sm" variant="secondary" href={reviewHref(creativeId)}>Open the review page</Button> : undefined;
   if (ready.reason === 'EXPIRED') {
     return <Alert tone="blocked" title="Blocked" action={back}>{BLOCKED_EXPIRED}</Alert>;
@@ -199,7 +204,7 @@ function NotReady({ ready, creativeId, canReview }: { ready: Exclude<ReturnType<
   if (ready.reason === 'CHANGED') {
     return (
       <Alert tone="blocked" title="Blocked" action={back}>
-        {`Blocked: the approval no longer covers the post (${ready.stale.map(staleWord).join(', ')}). Nothing was sent to Meta. Get a new approval.`}
+        {t('Blocked: the approval no longer covers the post ({reasons}). Nothing was sent to Meta. Get a new approval.', { reasons: ready.stale.map((s) => t(staleWord(s))).join(', ') })}
       </Alert>
     );
   }
@@ -213,11 +218,12 @@ function NotReady({ ready, creativeId, canReview }: { ready: Exclude<ReturnType<
 /** A refused request, in words, with the way forward and the reference to quote. */
 function PublishFailed({ problem, creativeId }: { problem: PublishProblem; creativeId: string }): ReactElement {
   const { can } = useAuth();
+  const t = useT();
   return (
     <Alert tone="blocked" title={problem.expired || problem.message.startsWith('Blocked:') ? 'Blocked' : 'The post was not published'}
       action={problem.expired && can('approval:decide') ? <Button size="sm" variant="secondary" href={reviewHref(creativeId)}>Open the review page</Button> : undefined}>
       <ProblemText message={problem.message} reference={problem.reference} />
-      {problem.existing && <Link href={`/marketing/publications/item/${encodeURIComponent(problem.existing)}`}>Open that publication</Link>}
+      {problem.existing && <Link href={`/marketing/publications/item/${encodeURIComponent(problem.existing)}`}>{t('Open that publication')}</Link>}
     </Alert>
   );
 }
@@ -225,6 +231,7 @@ function PublishFailed({ problem, creativeId }: { problem: PublishProblem; creat
 /** What was already made of this post, newest first, paged by keyset. */
 function PostPublications({ creativeId }: { creativeId: string }): ReactElement {
   const { context } = useSession();
+  const t = useT();
   const tenant = context.tenant.tenant_id;
   const list = useInfiniteQuery({
     queryKey: ['publish', tenant, 'list', creativeId],
@@ -234,20 +241,20 @@ function PostPublications({ creativeId }: { creativeId: string }): ReactElement 
   });
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
   return (
-    <section aria-label="Publications of this post">
+    <section aria-label={t('Publications of this post')}>
       <Card>
-        <Heading level={3}>Publications of this post</Heading>
+        <Heading level={3}>{t('Publications of this post')}</Heading>
         {list.isError && <Alert tone="blocked" title="Could not load the publications"><ProblemText {...problemOf(list.error)} /></Alert>}
-        {list.isSuccess && rows.length === 0 && <Text type="body" color="secondary">Nothing has been published from this post yet.</Text>}
+        {list.isSuccess && rows.length === 0 && <Text type="body" color="secondary">{t('Nothing has been published from this post yet.')}</Text>}
         <VStack gap={3}>
           {rows.map((p) => (
             <HStack key={p.publication_id} gap={3} vAlign="center" wrap="wrap">
               <PublicationBadge p={p} />
               <StackItem size="fill">
-                <Text type="body">{`Version ${p.creative_version} · ${p.publish_now ? 'sent as soon as possible' : `set for ${p.scheduled_local_time?.replace('T', ' ').slice(0, 16)} (${p.timezone})`}`}</Text>
-                <Text type="supporting" color="secondary">{`Made ${fmtDateTime(p.created_at)}`}</Text>
+                <Text type="body">{t('Version {n} · {when}', { n: p.creative_version, when: p.publish_now ? t('sent as soon as possible') : t('set for {time} ({zone})', { time: p.scheduled_local_time?.replace('T', ' ').slice(0, 16) ?? '', zone: p.timezone ?? '' }) })}</Text>
+                <Text type="supporting" color="secondary">{t('Made {when}', { when: fmtDateTime(p.created_at) })}</Text>
               </StackItem>
-              <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>Open</Link>
+              <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{t('Open')}</Link>
             </HStack>
           ))}
         </VStack>

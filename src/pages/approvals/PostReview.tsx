@@ -13,6 +13,8 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { z } from 'zod';
 import { useAuth, useSession } from '@/auth/AuthProvider';
+import { useT } from '@/context/LanguageContext';
+import type { Vars } from '@/i18n/translate';
 import { http } from '@/api/http';
 import { approvalsApi, newApprovalKey, type ApprovalManifestRead, type ApprovalRead, type ChannelAccountRead } from '@/api/approvals';
 import { isApiError } from '@/api/errors';
@@ -51,8 +53,9 @@ const DECISION_WORD: Record<S.ApprovalDecision, [string, 'done' | 'blocked']> = 
   APPROVE: ['Approved', 'done'], REJECT: ['Rejected', 'blocked'], REQUEST_CHANGES: ['Changes requested', 'blocked'],
 };
 const KIND_WORD = { brief: 'Brief', text: 'Caption', image_text: 'Text on the image', image: 'Image' } as const;
-const accountLabel = (a: ChannelAccountRead): string =>
-  `${PLATFORM_NAME[a.channel]} · ${a.name}${a.state === 'CONNECTED' ? '' : ` · ${accountWord(a.state)}`}`;
+type T = (text: string, vars?: Vars) => string;
+const accountLabel = (a: ChannelAccountRead, t: T): string =>
+  `${PLATFORM_NAME[a.channel]} · ${a.name}${a.state === 'CONNECTED' ? '' : ` · ${t(accountWord(a.state))}`}`;
 
 /**
  * Why the account list is empty (NRC-58). An admin sees every account of the organisation, so an
@@ -61,12 +64,13 @@ const accountLabel = (a: ChannelAccountRead): string =>
  * connect an account, so only an admin gets the link.
  */
 function NoAccounts({ admin }: { admin: boolean }): ReactElement {
+  const t = useT();
   if (!admin) {
-    return <Text type="supporting" color="secondary">No account is available to choose. Either none is connected yet, or every connected account is in a social set your access groups cannot use. An administrator connects accounts and gives groups access to social sets.</Text>;
+    return <Text type="supporting" color="secondary">{t('No account is available to choose. Either none is connected yet, or every connected account is in a social set your access groups cannot use. An administrator connects accounts and gives groups access to social sets.')}</Text>;
   }
   return (
     <VStack gap={2}>
-      <Text type="supporting" color="secondary">No social account is connected yet. Connect a Facebook Page or Instagram account first, then choose it here.</Text>
+      <Text type="supporting" color="secondary">{t('No social account is connected yet. Connect a Facebook Page or Instagram account first, then choose it here.')}</Text>
       <div><Button variant="secondary" size="sm" icon="globe" href="/marketing/integrations">Open Connected accounts</Button></div>
     </VStack>
   );
@@ -74,6 +78,7 @@ function NoAccounts({ admin }: { admin: boolean }): ReactElement {
 
 /** Simulation only (?simtools=1): empty the account list to see the hint above (NRC-58). */
 function AccountsSimTools({ queryKey }: { queryKey: unknown[] }): ReactElement | null {
+  const t = useT();
   const simTools = useSimTools();
   const client = useQueryClient();
   const { toast } = useToast();
@@ -83,11 +88,11 @@ function AccountsSimTools({ queryKey }: { queryKey: unknown[] }): ReactElement |
     await http.post('/__sim/hide-channel-accounts', z.unknown(), { on: !hidden });
     setHidden(!hidden);
     await client.invalidateQueries({ queryKey });
-    toast(hidden ? 'The connected accounts are listed again' : 'No connected account is listed now', 'waiting');
+    toast(hidden ? t('The connected accounts are listed again') : t('No connected account is listed now'), 'waiting');
   };
   return (
     <Card>
-      <CardHead title="Simulation tools" icon="warn" />
+      <CardHead title={t('Simulation tools')} icon="warn" />
       <CardBody>
         <Button variant="ghost" size="sm" onClick={() => void toggle()}>{hidden ? 'List the connected accounts again' : 'List no connected accounts'}</Button>
       </CardBody>
@@ -103,6 +108,7 @@ function Review(): ReactElement {
   const { context, me } = useSession();
   const tenant = context.tenant.tenant_id;
   const { toast } = useToast();
+  const t = useT();
   const client = useQueryClient();
   const [answers, setAnswers] = useState<Answers>({});
   const [notes, setNotes] = useState<GapNotes>({});
@@ -181,8 +187,8 @@ function Review(): ReactElement {
       for (const k of ['approvals', 'drafts', 'activity']) void client.invalidateQueries({ queryKey: ['ws', tenant, k] });
       // Never a plain success when the ad answer was dropped: the warning below says what to do.
       if (lost) { setAdLost(true); return; }
-      toast(d === 'APPROVE' ? `Version ${m.creative_version} approved` : d === 'REJECT' ? 'Post rejected' : 'Changes requested', 'done',
-        d === 'APPROVE' ? 'A publisher can now schedule it. Approval is not publication.' : 'The creator sees your reason on the draft.');
+      toast(d === 'APPROVE' ? t('Version {n} approved', { n: m.creative_version }) : d === 'REJECT' ? t('Post rejected') : t('Changes requested'), 'done',
+        d === 'APPROVE' ? t('A publisher can now schedule it. Approval is not publication.') : t('The creator sees your reason on the draft.'));
     } catch (err) {
       const p = decisionProblem(err);
       setProblem(p.message);
@@ -198,76 +204,76 @@ function Review(): ReactElement {
         actions={<Button variant="secondary" href={listHref('/marketing/approvals')}>Back to the queue</Button>}
         description="You are deciding on exactly what is shown here. Any later edit makes the decision out of date." />
 
-      <section aria-label="Approval status">
+      <section aria-label={t('Approval status')}>
         <Card>
           <HStack gap={3} vAlign="center" wrap="wrap">
-            <Heading level={3}>Approval status</Heading>
+            <Heading level={3}>{t('Approval status')}</Heading>
             {status && <Badge variant={status.tone}>{status.word}</Badge>}
           </HStack>
           {status ? (
             <VStack gap={2}>
-              {status.reasons.filter((r) => r !== status.word).map((r) => <Text key={r} type="body">{r}</Text>)}
-              <Text type="supporting" color="secondary">{status.next}</Text>
+              {status.reasons.filter((r) => r !== status.word).map((r) => <Text key={r} type="body">{t(r)}</Text>)}
+              <Text type="supporting" color="secondary">{t(status.next)}</Text>
               {effective?.state === 'APPROVED' && effective.fresh && can('publication:manage') && (
                 <div><Button variant="secondary" size="sm" icon="send" href={`/marketing/publications/publish/${encodeURIComponent(creativeId)}`}>Publish this post</Button></div>
               )}
               {effective?.blockers.map((b, i) => <Text key={i} type="supporting" color="secondary">{b.message}</Text>)}
             </VStack>
-          ) : <Text type="supporting" color="secondary">{history.isError ? 'The decision history could not be loaded.' : 'Loading the decision history.'}</Text>}
+          ) : <Text type="supporting" color="secondary">{history.isError ? t('The decision history could not be loaded.') : t('Loading the decision history.')}</Text>}
         </Card>
       </section>
 
-      <section aria-label="Where it goes">
+      <section aria-label={t('Where it goes')}>
         <Card>
-          <Heading level={3}>Where it goes</Heading>
-          <Selector label="Channel account" width="100%" placeholder="Choose the account this post goes to" hasClear
+          <Heading level={3}>{t('Where it goes')}</Heading>
+          <Selector label={t('Channel account')} width="100%" placeholder={t('Choose the account this post goes to')} hasClear
             value={accountId || null} isDisabled={accounts.isPending}
-            options={(accounts.data?.items ?? []).map((a) => ({ value: a.id, label: accountLabel(a) }))}
+            options={(accounts.data?.items ?? []).map((a) => ({ value: a.id, label: accountLabel(a, t) }))}
             onChange={(v) => pick(v ?? null)} />
-          {accounts.isError && <Text type="supporting" color="secondary">The accounts could not be loaded. Reload the page.</Text>}
+          {accounts.isError && <Text type="supporting" color="secondary">{t('The accounts could not be loaded. Reload the page.')}</Text>}
           {accounts.isSuccess && accounts.data.items.length === 0 && <NoAccounts admin={can('membership:manage')} />}
-          <Text type="supporting" color="secondary">An approval covers the account you choose here, and no other.</Text>
+          <Text type="supporting" color="secondary">{t('An approval covers the account you choose here, and no other.')}</Text>
         </Card>
       </section>
       <AccountsSimTools queryKey={['review', tenant, 'accounts']} />
 
       {/* A card at the bottom-left; the reason also sits next to Approve (DecisionBar). */}
       {m.blockers.length > 0 && (
-        <PageNotice id="review-blockers" tone="blocked" title="This post cannot be approved yet">
+        <PageNotice id="review-blockers" tone="blocked" title={t('This post cannot be approved yet')}>
           {m.blockers.map((b) => b.message).join(' ')}
         </PageNotice>
       )}
 
       <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={6}>
-        <section aria-label="Post preview">
+        <section aria-label={t('Post preview')}>
           <PostPreview tenantName={context.tenant.name} caption={m.manifest.content.caption ?? ''} format={format} full
             image={assetId ? { assetId, alt: imageAltForBrief(m.manifest.content.prompt) } : undefined} />
         </section>
         <VStack gap={6}>
-          <Card aria-label="What you are approving">
-            <Heading level={3}>What you are approving</Heading>
+          <Card aria-label={t('What you are approving')}>
+            <Heading level={3}>{t('What you are approving')}</Heading>
             <MetadataList>
-              <MetadataListItem label="Post">{`Version ${m.creative_version}`}</MetadataListItem>
-              <MetadataListItem label="Placement">{`${placement.channel === 'facebook' ? 'Facebook' : placement.channel} · ${placement.post_format.replace('_', ' ')}`}</MetadataListItem>
-              <MetadataListItem label="Study">{`Study snapshot version ${m.manifest.study.snapshot_version}`}</MetadataListItem>
-              <MetadataListItem label="Rules">{m.manifest.policy ? `Policy version ${m.manifest.policy.version}` : 'No policy recorded'}</MetadataListItem>
-              <MetadataListItem label="Written by">{m.manifest.creative.authors.join(', ') || '—'}</MetadataListItem>
+              <MetadataListItem label={t('Post')}>{t('Version {n}', { n: m.creative_version })}</MetadataListItem>
+              <MetadataListItem label={t('Placement')}>{`${placement.channel === 'facebook' ? 'Facebook' : placement.channel} · ${placement.post_format.replace('_', ' ')}`}</MetadataListItem>
+              <MetadataListItem label={t('Study')}>{t('Study snapshot version {n}', { n: m.manifest.study.snapshot_version })}</MetadataListItem>
+              <MetadataListItem label={t('Rules')}>{m.manifest.policy ? t('Policy version {n}', { n: m.manifest.policy.version }) : t('No policy recorded')}</MetadataListItem>
+              <MetadataListItem label={t('Written by')}>{m.manifest.creative.authors.join(', ') || '—'}</MetadataListItem>
             </MetadataList>
             <VStack gap={1}>
-              <Text type="supporting" color="secondary">Brief</Text>
+              <Text type="supporting" color="secondary">{t('Brief')}</Text>
               <Text type="body" wordBreak="break-word">{m.manifest.content.prompt}</Text>
             </VStack>
           </Card>
-          <section aria-label="Checks">
+          <section aria-label={t('Checks')}>
             <Card>
-              <Heading level={3}>Checks</Heading>
-              {m.manifest.validation_runs.length === 0 && <Text type="body" color="secondary">No checks have been run on this version.</Text>}
+              <Heading level={3}>{t('Checks')}</Heading>
+              {m.manifest.validation_runs.length === 0 && <Text type="body" color="secondary">{t('No checks have been run on this version.')}</Text>}
               <VStack gap={3}>
                 {m.manifest.validation_runs.map((r) => (
                   <HStack key={r.validation_run_id} gap={3} vAlign="center" wrap="wrap">
-                    <StackItem size="fill"><Text type="body">{KIND_WORD[r.input_kind]}</Text></StackItem>
+                    <StackItem size="fill"><Text type="body">{t(KIND_WORD[r.input_kind])}</Text></StackItem>
                     <ValidationBadge value={r.outcome ?? 'RUNNING'} />
-                    <Link href={`/marketing/validation/${encodeURIComponent(m.creative_id)}/${encodeURIComponent(r.validation_run_id)}`}>Evidence</Link>
+                    <Link href={`/marketing/validation/${encodeURIComponent(m.creative_id)}/${encodeURIComponent(r.validation_run_id)}`}>{t('Evidence')}</Link>
                   </HStack>
                 ))}
               </VStack>
@@ -280,24 +286,24 @@ function Review(): ReactElement {
       {m.gap_acknowledgements_required.length > 0 && <GapAcknowledgements manifest={m} notes={notes} onChange={setNotes} />}
       {!adInDev && <AdDetails ad={ad} onChange={setAd} />}
 
-      <Card aria-label="Your decision">
+      <Card aria-label={t('Your decision')}>
         {problem && (
           <Alert tone="blocked" title="The decision was not recorded">{problem}</Alert>
         )}
         {adLost && (
           <Alert tone="blocked" title="Approved, but the ad choice was not kept">
-            {`The approval of version ${m.creative_version} is on file, but the service did not keep "Post for ad" or the IRB details. Do not run this post as an ad. Ask an admin to check that the service is up to date.`}
+            {t('The approval of version {n} is on file, but the service did not keep "Post for ad" or the IRB details. Do not run this post as an ad. Ask an admin to check that the service is up to date.', { n: m.creative_version })}
           </Alert>
         )}
         <DecisionBar version={m.creative_version} canApprove={gate.canApprove} approveBlockedWhy={gate.why}
           blocked={false} busy={decide.isPending} onSubmit={record} />
       </Card>
 
-      <section aria-label="Decision history">
+      <section aria-label={t('Decision history')}>
         <Card>
-          <Heading level={3}>Decision history</Heading>
+          <Heading level={3}>{t('Decision history')}</Heading>
           {history.isError && <Alert tone="blocked" title="Could not load the decision history">{isApiError(history.error) ? history.error.message : 'Try again in a moment.'}</Alert>}
-          {history.isSuccess && decisions.length === 0 && <Text type="body" color="secondary">No decisions yet.</Text>}
+          {history.isSuccess && decisions.length === 0 && <Text type="body" color="secondary">{t('No decisions yet.')}</Text>}
           <VStack gap={4}>{decisions.map((d) => <DecisionRow key={d.approval_id} d={d} />)}</VStack>
           {history.hasNextPage && (
             <div><Button variant="secondary" size="sm" loading={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>Show older decisions</Button></div>
@@ -312,25 +318,26 @@ function Review(): ReactElement {
 function Adjudications({ manifest, answers, onChange }: {
   manifest: ApprovalManifestRead; answers: Answers; onChange: (a: Answers) => void;
 }): ReactElement {
+  const t = useT();
   const set = (k: string, patch: Partial<Answers[string]>) => onChange({ ...answers, [k]: { ...(answers[k] ?? { reason: '', evidence: '' }), ...patch } });
   return (
-    <section aria-label="Results you must decide">
+    <section aria-label={t('Results you must decide')}>
       <Card>
-        <Heading level={3}>Results you must decide</Heading>
-        <Text type="body" color="secondary">Each result below did not pass cleanly. To approve, say why you accept it. Your reason is kept with the approval.</Text>
+        <Heading level={3}>{t('Results you must decide')}</Heading>
+        <Text type="body" color="secondary">{t('Each result below did not pass cleanly. To approve, say why you accept it. Your reason is kept with the approval.')}</Text>
         {manifest.adjudications_required.map((a) => {
           const k = answerKey(a);
           return (
             <VStack key={k} gap={3}>
               <HStack gap={2} vAlign="center" wrap="wrap">
                 <Icon name="alert-circle" size={16} color="warning" />
-                <Text type="body" weight="semibold">{`${a.rule_id} · ${KIND_WORD[a.input_kind]} check`}</Text>
+                <Text type="body" weight="semibold">{t('{rule} · {kind} check', { rule: a.rule_id, kind: t(KIND_WORD[a.input_kind]) })}</Text>
                 <Badge variant="waiting">{a.result === 'FAIL' ? 'Failed' : 'Needs review'}</Badge>
               </HStack>
-              <TextInput label={`Why you accept ${a.rule_id}`} isRequired value={answers[k]?.reason ?? ''} width="100%"
+              <TextInput label={t('Why you accept {rule}', { rule: a.rule_id })} isRequired value={answers[k]?.reason ?? ''} width="100%"
                 onChange={(v) => set(k, { reason: v })} />
-              <TextInput label={`Evidence for ${a.rule_id}`} isOptional value={answers[k]?.evidence ?? ''} width="100%"
-                placeholder="A document, ticket or person that supports it" onChange={(v) => set(k, { evidence: v })} />
+              <TextInput label={t('Evidence for {rule}', { rule: a.rule_id })} isOptional value={answers[k]?.evidence ?? ''} width="100%"
+                placeholder={t('A document, ticket or person that supports it')} onChange={(v) => set(k, { evidence: v })} />
             </VStack>
           );
         })}
@@ -346,13 +353,14 @@ function Adjudications({ manifest, answers, onChange }: {
 function GapAcknowledgements({ manifest, notes, onChange }: {
   manifest: ApprovalManifestRead; notes: GapNotes; onChange: (n: GapNotes) => void;
 }): ReactElement {
+  const t = useT();
   const many = manifest.gap_acknowledgements_required.length > 1;
   return (
-    <section aria-label="Parts of the image to look at">
+    <section aria-label={t('Parts of the image to look at')}>
       <Card>
-        <Heading level={3}>Parts of the image to look at</Heading>
+        <Heading level={3}>{t('Parts of the image to look at')}</Heading>
         <Text type="body" color="secondary">
-          The checker could not read these words on the image clearly, so it could not check them against the rules. Look at the image in the preview, then write what you checked. Your note is kept with the approval.
+          {t('The checker could not read these words on the image clearly, so it could not check them against the rules. Look at the image in the preview, then write what you checked. Your note is kept with the approval.')}
         </Text>
         {manifest.gap_acknowledgements_required.map((g, i) => {
           const k = gapKey(g);
@@ -361,13 +369,13 @@ function GapAcknowledgements({ manifest, notes, onChange }: {
             <VStack key={k} gap={3}>
               <HStack gap={2} vAlign="center" wrap="wrap">
                 <Icon name="alert-circle" size={16} color="warning" />
-                <Text type="body" weight="semibold">{`${KIND_WORD[g.input_kind]} check${many ? `, part ${i + 1}` : ''}`}</Text>
+                <Text type="body" weight="semibold">{many ? t('{kind} check, part {n}', { kind: t(KIND_WORD[g.input_kind]), n: i + 1 }) : t('{kind} check', { kind: t(KIND_WORD[g.input_kind]) })}</Text>
                 <Badge variant="waiting">Needs your eyes</Badge>
               </HStack>
               <Text type="body" wordBreak="break-word">{g.reason}</Text>
-              <TextArea label={many ? `What you checked, part ${i + 1}` : 'What you checked'} isRequired rows={3} width="100%" value={notes[k] ?? ''}
-                description={`At least ${MIN_GAP_NOTE_CHARS} characters. Say what the words read and that they match the approved wording.`}
-                status={length > 0 && length < MIN_GAP_NOTE_CHARS ? { type: 'error', message: `Write at least ${MIN_GAP_NOTE_CHARS} characters (${length} so far).` } : undefined}
+              <TextArea label={many ? t('What you checked, part {n}', { n: i + 1 }) : t('What you checked')} isRequired rows={3} width="100%" value={notes[k] ?? ''}
+                description={t('At least {min} characters. Say what the words read and that they match the approved wording.', { min: MIN_GAP_NOTE_CHARS })}
+                status={length > 0 && length < MIN_GAP_NOTE_CHARS ? { type: 'error', message: t('Write at least {min} characters ({n} so far).', { min: MIN_GAP_NOTE_CHARS, n: length }) } : undefined}
                 onChange={(v) => onChange({ ...notes, [k]: v })} />
             </VStack>
           );
@@ -379,6 +387,7 @@ function GapAcknowledgements({ manifest, notes, onChange }: {
 
 /** One recorded decision: what, who, when, why, and for an approval whether it still holds. */
 function DecisionRow({ d }: { d: ApprovalRead }): ReactElement {
+  const t = useT();
   const [word, tone] = DECISION_WORD[d.decision];
   return (
     <VStack gap={1}>
@@ -387,39 +396,39 @@ function DecisionRow({ d }: { d: ApprovalRead }): ReactElement {
         {d.decision === 'APPROVE' && (d.fresh
           ? <Badge variant="done">Still valid</Badge>
           : d.stale_reasons.map((r) => <Badge key={r} variant="waiting">{staleWord(r)}</Badge>))}
-        <Text type="supporting" color="secondary">{`Version ${d.creative_version}`}</Text>
+        <Text type="supporting" color="secondary">{t('Version {n}', { n: d.creative_version })}</Text>
       </HStack>
       <Text type="body">{d.approver_name ?? d.approver_sub}</Text>
       {d.permission_policy.self_approved && (
-        <Text type="supporting" color="secondary">Approved by the same person who wrote it (one-person mode)</Text>
+        <Text type="supporting" color="secondary">{t('Approved by the same person who wrote it (one-person mode)')}</Text>
       )}
       <Text type="supporting" color="secondary">
-        {`${fmtDateTime(d.created_at)}${d.expires_at && d.decision === 'APPROVE' ? ` · valid until ${fmtDateTime(d.expires_at)}` : ''}`}
+        {d.expires_at && d.decision === 'APPROVE' ? t('{when} · valid until {until}', { when: fmtDateTime(d.created_at), until: fmtDateTime(d.expires_at) }) : fmtDateTime(d.created_at)}
       </Text>
       {d.reason && <Text type="body" wordBreak="break-word">{d.reason}</Text>}
       {d.adjudications.map((a) => (
         <Text key={`${a.validation_run_id}:${a.rule_id}`} type="supporting" color="secondary" wordBreak="break-word">
-          {`${a.rule_id}: ${a.reason}${a.evidence ? ` (evidence: ${a.evidence})` : ''}`}
+          {a.evidence ? t('{rule}: {reason} (evidence: {evidence})', { rule: a.rule_id, reason: a.reason, evidence: a.evidence }) : t('{rule}: {reason}', { rule: a.rule_id, reason: a.reason })}
         </Text>
       ))}
       {d.gap_acknowledgements.map((g) => (
         <Text key={`${g.validation_run_id}:${g.gap_id}`} type="supporting" color="secondary" wordBreak="break-word">
-          {`Looked at the ${KIND_WORD[g.input_kind].toLowerCase()}: ${g.note}`}
+          {t('Looked at the {kind}: {note}', { kind: t(KIND_WORD[g.input_kind]).toLowerCase(), note: g.note })}
         </Text>
       ))}
-      {d.post_for_ad && <Text type="supporting" color="secondary" wordBreak="break-word">{adWords(d.irb)}</Text>}
+      {d.post_for_ad && <Text type="supporting" color="secondary" wordBreak="break-word">{adWords(d.irb, t)}</Text>}
     </VStack>
   );
 }
 
 /** "Post for ad: yes" and the IRB details on file, in one line (API #81). Older APIs leave it out. */
-function adWords(irb: ApprovalRead['irb']): string {
-  if (!irb) return 'Post for ad: yes. No IRB details given.';
+function adWords(irb: ApprovalRead['irb'], t: T): string {
+  if (!irb) return t('Post for ad: yes. No IRB details given.');
   const parts = [
-    irb.reference && `reference ${irb.reference}`, irb.board_name && `board ${irb.board_name}`,
-    irb.approval_date && `approved ${irb.approval_date}`, irb.note && `note: ${irb.note}`,
+    irb.reference && t('reference {value}', { value: irb.reference }), irb.board_name && t('board {value}', { value: irb.board_name }),
+    irb.approval_date && t('approved {value}', { value: irb.approval_date }), irb.note && t('note: {value}', { value: irb.note }),
   ].filter(Boolean);
-  return `Post for ad: yes. IRB ${parts.join(', ')}.`;
+  return t('Post for ad: yes. IRB {parts}.', { parts: parts.join(', ') });
 }
 
 /**
@@ -428,43 +437,44 @@ function adWords(irb: ApprovalRead['irb']): string {
  * Sent only with Approve.
  */
 type ISODate = NonNullable<ComponentProps<typeof DateInput>['value']>;
-const tooLong = (value: string, max: number) =>
-  value.trim().length > max ? { type: 'error' as const, message: `Up to ${max} characters (${value.trim().length} now).` } : undefined;
+const tooLong = (value: string, max: number, t: T) =>
+  value.trim().length > max ? { type: 'error' as const, message: t('Up to {max} characters ({n} now).', { max, n: value.trim().length }) } : undefined;
 
 function AdDetails({ ad, onChange }: { ad: AdAnswer; onChange: (a: AdAnswer) => void }): ReactElement {
+  const t = useT();
   const set = (patch: Partial<AdAnswer>) => onChange({ ...ad, ...patch });
   const today = todayUtc();
   const future = ad.postForAd && ad.approvalDate > today;
   return (
-    <section aria-label="Post for ad">
+    <section aria-label={t('Post for ad')}>
       <Card>
         <HStack gap={3} vAlign="center" wrap="wrap">
           <StackItem size="fill">
             <VStack gap={1}>
-              <Heading level={3}>Post for ad?</Heading>
-              <Text type="body" color="secondary">Recorded with your approval. It does not change what you approve, and it is only sent when you approve.</Text>
+              <Heading level={3}>{t('Post for ad?')}</Heading>
+              <Text type="body" color="secondary">{t('Recorded with your approval. It does not change what you approve, and it is only sent when you approve.')}</Text>
             </VStack>
           </StackItem>
           <VStack width={200}>
-            <SegmentedControl label="Post for ad?" layout="fill" value={ad.postForAd ? 'yes' : 'no'} onChange={(v) => set({ postForAd: v === 'yes' })}>
-              <SegmentedControlItem value="no" label="No" />
-              <SegmentedControlItem value="yes" label="Yes" />
+            <SegmentedControl label={t('Post for ad?')} layout="fill" value={ad.postForAd ? 'yes' : 'no'} onChange={(v) => set({ postForAd: v === 'yes' })}>
+              <SegmentedControlItem value="no" label={t('No')} />
+              <SegmentedControlItem value="yes" label={t('Yes')} />
             </SegmentedControl>
           </VStack>
         </HStack>
         {ad.postForAd && (
           <VStack gap={3}>
-            <Text type="body">IRB approval of the ad, if you have it. Every field is optional.</Text>
+            <Text type="body">{t('IRB approval of the ad, if you have it. Every field is optional.')}</Text>
             <Grid columns={{ minWidth: 240 }} gap={3}>
-              <TextInput label="IRB reference" width="100%" value={ad.reference} onChange={(v) => set({ reference: v })}
-                status={tooLong(ad.reference, IRB_LIMITS.reference)} />
-              <TextInput label="Board name" width="100%" value={ad.boardName} onChange={(v) => set({ boardName: v })}
-                status={tooLong(ad.boardName, IRB_LIMITS.boardName)} />
-              <DateInput label="IRB approval date" width="100%" hasClear max={today as ISODate} value={(ad.approvalDate || undefined) as ISODate | undefined}
-                status={future ? { type: 'error', message: "Can't be after today (UTC)." } : undefined}
+              <TextInput label={t('IRB reference')} width="100%" value={ad.reference} onChange={(v) => set({ reference: v })}
+                status={tooLong(ad.reference, IRB_LIMITS.reference, t)} />
+              <TextInput label={t('Board name')} width="100%" value={ad.boardName} onChange={(v) => set({ boardName: v })}
+                status={tooLong(ad.boardName, IRB_LIMITS.boardName, t)} />
+              <DateInput label={t('IRB approval date')} width="100%" hasClear max={today as ISODate} value={(ad.approvalDate || undefined) as ISODate | undefined}
+                status={future ? { type: 'error', message: t("Can't be after today (UTC).") } : undefined}
                 onChange={(v) => set({ approvalDate: v ?? '' })} />
             </Grid>
-            <TextArea label="IRB note" rows={2} width="100%" maxLength={IRB_LIMITS.note} value={ad.note} onChange={(v) => set({ note: v })} />
+            <TextArea label={t('IRB note')} rows={2} width="100%" maxLength={IRB_LIMITS.note} value={ad.note} onChange={(v) => set({ note: v })} />
           </VStack>
         )}
       </Card>

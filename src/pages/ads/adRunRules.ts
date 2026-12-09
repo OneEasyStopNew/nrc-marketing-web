@@ -2,7 +2,9 @@ import type { AdControls, AdRun } from '@/api/adRuns';
 import { isApiError } from '@/api/errors';
 import type { Capability } from '@/api/session';
 import type { BadgeVariant } from '@/components/ui/Badge';
-import { billingLink } from './adAccountRules';
+import { billingLink, en, type Tr } from './adAccountRules';
+
+export { en, type Tr };
 
 /**
  * Words and checks for running a post as a Meta ad (NRC-55 on the backend's NRC-52 and NRC-54).
@@ -33,8 +35,8 @@ export function toCents(typed: string): number | null {
   return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : null;
 }
 
-export const budgetWords = (type: AdRun['budget_type'], amount: number, currency = 'USD'): string =>
-  `${fmtCents(amount, currency)} ${type === 'DAILY' ? 'a day' : 'in total'}`;
+export const budgetWords = (type: AdRun['budget_type'], amount: number, currency = 'USD', t: Tr = en): string =>
+  t(type === 'DAILY' ? '{amount} a day' : '{amount} in total', { amount: fmtCents(amount, currency) });
 
 /* ---------- Dates ---------- */
 
@@ -46,17 +48,17 @@ const localDay = (iso: string): Date => { const [y, m, d] = iso.split('-').map(N
  * or at the next quarter hour when that is today, and ends at the end of the last day. The API checks
  * the rest (a daily run lasts at least 24 hours).
  */
-export function runWindow(start: string, end: string, now = new Date()): { start_at: string; end_at: string } | string {
+export function runWindow(start: string, end: string, now = new Date(), t: Tr = en): { start_at: string; end_at: string } | string {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const first = localDay(start);
   const last = localDay(end);
-  if (first < today) return 'The start date has passed. Choose today or later.';
-  if (last < first) return 'The end date is before the start date.';
+  if (first < today) return t('The start date has passed. Choose today or later.');
+  if (last < first) return t('The end date is before the start date.');
   const startAt = first.getTime() === today.getTime()
     ? new Date(Math.ceil((now.getTime() + 1) / 900_000) * 900_000)
     : first;
   const endAt = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1);
-  if ((endAt.getTime() - startAt.getTime()) / 86_400_000 > MAX_DAYS) return `An ad runs for ${MAX_DAYS} days at most.`;
+  if ((endAt.getTime() - startAt.getTime()) / 86_400_000 > MAX_DAYS) return t('An ad runs for {days} days at most.', { days: MAX_DAYS });
   return { start_at: startAt.toISOString(), end_at: endAt.toISOString() };
 }
 
@@ -170,19 +172,21 @@ const TITLE: Record<string, string> = {
 interface CapDetails { month?: string; cap?: number; committed?: number; requested?: number; currency?: string }
 
 /** A refused ad command: a title, the server's own words (with the figures of a cap refusal) and the reference. */
-export function adRunProblem(e: unknown): { title: string; text: string; reference?: string; billing?: string } {
-  if (!isApiError(e)) return { title: 'The change was not made', text: 'Try again in a moment.' };
+export function adRunProblem(e: unknown, t: Tr = en): { title: string; text: string; reference?: string; billing?: string } {
+  if (!isApiError(e)) return { title: t('The change was not made'), text: t('Try again in a moment.') };
   let text = e.message;
   if (e.code === 'SPEND_CAP_EXCEEDED') {
     const d = (e.details ?? {}) as CapDetails;
     if (d.cap != null && d.committed != null && d.requested != null) {
-      text += ` Cap for ${d.month ?? 'this month'}: ${fmtCents(d.cap, d.currency)}. Already committed: ${fmtCents(d.committed, d.currency)}. This asks for ${fmtCents(d.requested, d.currency)}.`;
+      text += ' ' + t('Cap for {month}: {cap}. Already committed: {committed}. This asks for {requested}.', {
+        month: d.month ?? t('this month'), cap: fmtCents(d.cap, d.currency), committed: fmtCents(d.committed, d.currency), requested: fmtCents(d.requested, d.currency),
+      });
     }
   }
   // AD_ACCOUNT_NOT_READY (PR 84) carries billing_url when the fix is a payment in Meta.
   const billing = e.code === 'AD_ACCOUNT_NOT_READY' ? billingLink((e.details as { billing_url?: unknown } | undefined)?.billing_url) : null;
   return {
-    title: TITLE[e.code] ?? (e.status === 501 ? TITLE.NOT_IMPLEMENTED : 'The change was not made'), text, reference: e.requestId,
+    title: t(TITLE[e.code] ?? (e.status === 501 ? TITLE.NOT_IMPLEMENTED : 'The change was not made')), text, reference: e.requestId,
     ...(billing ? { billing } : {}),
   };
 }
@@ -194,8 +198,8 @@ export const clickRate = (clicks: number, impressions: number): string =>
   impressions > 0 ? `${(Math.round((clicks / impressions) * 1000) / 10).toFixed(1)}%` : '–';
 
 /** "10 Dec to 11 Dec" for the synced days, or one day when they are the same. */
-export function syncedDays(first: string | null, last: string | null): string | null {
+export function syncedDays(first: string | null, last: string | null, t: Tr = en): string | null {
   if (!first || !last) return null;
   const day = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
-  return first === last ? day(first) : `${day(first)} to ${day(last)}`;
+  return first === last ? day(first) : t('{first} to {last}', { first: day(first), last: day(last) });
 }

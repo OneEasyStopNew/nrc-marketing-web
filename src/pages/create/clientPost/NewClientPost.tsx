@@ -16,6 +16,7 @@ import { Select, Textarea } from '@/components/ui/Form';
 import { EmptyState } from '@/components/ui/Misc';
 import { PageNotice } from '@/components/ui/PageNotice';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { charCount } from '@/lib/utils';
 import { ReleaseQuestions } from '@/pages/media/ReleaseQuestions';
 import { NO_RELEASE_ANSWERS, authorizationOf, releaseErrors, type ReleaseAnswers, type ReleaseErrors } from '@/pages/media/releaseRules';
@@ -36,6 +37,7 @@ type Errors = Partial<Record<'study_id' | 'caption' | 'files' | 'post_format' | 
  * answers, given once for all the files of the post. Saving creates version 1 and checks it.
  */
 export function NewClientPost(): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const { can } = useAuth();
   const navigate = useNavigate();
@@ -106,7 +108,7 @@ export function NewClientPost(): ReactElement {
         const u = await runUpload(file, form, { sim });
         setFiles((fs) => fs.map((f) => (f.localId === localId ? { ...f, uploading: false, upload: u } : f)));
       } catch (e) {
-        const msg = isApiError(e) ? e.message : 'The upload did not finish.';
+        const msg = isApiError(e) ? e.message : t('The upload did not finish.');
         setFiles((fs) => fs.map((f) => (f.localId === localId ? { ...f, uploading: false, error: msg } : f)));
       }
     }));
@@ -114,20 +116,20 @@ export function NewClientPost(): ReactElement {
 
   /** Adds what fits: up to 10 images or one video. Files of the other kind replace the old ones, with Undo. */
   const addFiles = (list: File[]) => {
-    const missing = { ...(studyId ? {} : { study_id: 'Choose the study this post is for.' }), ...releaseErrors(release) };
+    const missing = { ...(studyId ? {} : { study_id: t('Choose the study this post is for.') }), ...releaseErrors(release) };
     if (Object.keys(missing).length) {
       setErrors((e) => ({ ...e, ...missing }));
-      setNotes('Answer the questions about people in the files first. The answers are sent with every file.');
+      setNotes(t('Answer the questions about people in the files first. The answers are sent with every file.'));
       return;
     }
-    const plan = planAdd(files.map((f) => f.kind), list.map((f) => kindOf(f.type)), limit);
+    const plan = planAdd(files.map((f) => f.kind), list.map((f) => kindOf(f.type)), limit, t);
     setNotes(plan.notes.join(' '));
     const chosen = plan.accepted.map((i) => list[i]);
     if (!chosen.length) return;
     if (plan.replaces) {
       const before = files;
-      const gone = files.length === 1 ? files[0].name : plan.replaces === 'video' ? 'the video' : 'the earlier images';
-      toast(`Replaced ${gone}`, 'info', undefined, { label: 'Undo', onClick: () => setFiles(before) });
+      const gone = files.length === 1 ? files[0].name : plan.replaces === 'video' ? t('the video') : t('the earlier images');
+      toast(t('Replaced {what}', { what: gone }), 'info', undefined, { label: t('Undo'), onClick: () => setFiles(before) });
     }
     void upload(chosen, plan.replaces !== null);
   };
@@ -137,19 +139,19 @@ export function NewClientPost(): ReactElement {
     const gone = files.find((f) => f.localId === localId);
     setFiles((fs) => fs.filter((f) => f.localId !== localId));
     setErrors((e) => ({ ...e, files: undefined }));
-    if (gone) toast(`Removed ${gone.name}`, 'info', undefined, { label: 'Undo', onClick: () => setFiles(before) });
+    if (gone) toast(t('Removed {name}', { name: gone.name }), 'info', undefined, { label: t('Undo'), onClick: () => setFiles(before) });
   };
 
   /** Obvious completeness and limits; the backend stays authoritative. */
   const localErrors = (): Errors => {
     const e: Errors = {};
-    if (!studyId) e.study_id = 'Choose the study this post is for.';
-    if (charCount(caption) > CLIENT_CAPTION_MAX) e.caption = `Shorten the caption to ${CLIENT_CAPTION_MAX} characters.`;
-    if (!caption.trim() && !ready.length) e.caption = 'Add the caption, the files, or both.';
-    if (uploading) e.files = 'Wait for the uploads to finish.';
-    else if (problems.length) e.files = 'Remove the files that could not be used.';
-    else if (videos && ready.length > 1) e.files = 'A post holds images or one video, not both. Remove the extra files.';
-    else if (ready.length > limit) e.files = limit === 1 ? 'A feed post takes one image or one video. Remove the extra files.' : `A carousel holds up to ${MAX_IMAGES} images.`;
+    if (!studyId) e.study_id = t('Choose the study this post is for.');
+    if (charCount(caption) > CLIENT_CAPTION_MAX) e.caption = t('Shorten the caption to {n} characters.', { n: CLIENT_CAPTION_MAX });
+    if (!caption.trim() && !ready.length) e.caption = t('Add the caption, the files, or both.');
+    if (uploading) e.files = t('Wait for the uploads to finish.');
+    else if (problems.length) e.files = t('Remove the files that could not be used.');
+    else if (videos && ready.length > 1) e.files = t('A post holds images or one video, not both. Remove the extra files.');
+    else if (ready.length > limit) e.files = limit === 1 ? t('A feed post takes one image or one video. Remove the extra files.') : t('A carousel holds up to {n} images.', { n: MAX_IMAGES });
     return e;
   };
 
@@ -175,46 +177,46 @@ export function NewClientPost(): ReactElement {
       if (!isApiError(err)) throw err;
       const fields = fieldErrorsOf(err) as Errors;
       if (Object.keys(fields).length) setErrors(fields);
-      else if (err.kind === 'not_found') toast('A file or the study is no longer available', 'blocked', 'Remove the files and add them again, or choose the study again.');
-      else toast('The post could not be saved', 'blocked', err.retryable ? 'Try again in a moment.' : err.message);
+      else if (err.kind === 'not_found') toast(t('A file or the study is no longer available'), 'blocked', t('Remove the files and add them again, or choose the study again.'));
+      else toast(t('The post could not be saved'), 'blocked', err.retryable ? t('Try again in a moment.') : err.message);
       if (!err.retryable) pendingCreate.current = null;
     } finally {
       setSaving(false);
     }
   };
 
-  const lockedHelp = locked ? 'Remove the files to change this; they were uploaded for this study with these answers.' : undefined;
+  const lockedHelp = locked ? t('Remove the files to change this; they were uploaded for this study with these answers.') : undefined;
 
   return (
     <Card>
-      <PageNotice id="check-only" tone="info" title="Checking only, nothing is generated">
-        The caption and files are checked against the study's approved facts and the policy rules. No AI image or video is made, so there is no generation cost.
+      <PageNotice id="check-only" tone="info" title={t('Checking only, nothing is generated')}>
+        {t('The caption and files are checked against the study\'s approved facts and the policy rules. No AI image or video is made, so there is no generation cost.')}
       </PageNotice>
 
       <Step n={1} icon="study" title="Study">
         <VStack gap={3}>
-          <Select label="Study" labelHidden required value={studyId} error={errors.study_id} disabled={locked} help={lockedHelp}
+          <Select label={t('Study')} labelHidden required value={studyId} error={errors.study_id} disabled={locked} help={lockedHelp}
             onChange={(e) => { setStudyId(e.target.value); setErrors((x) => ({ ...x, study_id: undefined })); }}>
-            <option value="" disabled>Choose a study</option>
+            <option value="" disabled>{t('Choose a study')}</option>
             {recruiting.map((s) => <option key={s.study_id} value={s.study_id}>{s.study_title}</option>)}
           </Select>
           {study && <StudyFacts study={study} />}
-          <Text type="supporting" color="secondary">The post is checked against this study's approved facts.</Text>
+          <Text type="supporting" color="secondary">{t('The post is checked against this study\'s approved facts.')}</Text>
         </VStack>
       </Step>
 
       <Step n={2} icon="mega" title="Where it goes">
         <Grid columns={{ minWidth: 220 }} gap={4}>
-          <Select label="Post format" value={formatKey(setup)} error={errors.post_format}
+          <Select label={t('Post format')} value={formatKey(setup)} error={errors.post_format}
             onChange={(e) => {
               const f = context.post_formats.find((x) => formatKey(x) === e.target.value);
               if (f) setSetup((s) => ({ ...s, channel: f.channel, post_format: f.post_format }));
             }}>
-            {context.post_formats.map((f) => <option key={formatKey(f)} value={formatKey(f)}>{formatLabel(f)}</option>)}
+            {context.post_formats.map((f) => <option key={formatKey(f)} value={formatKey(f)}>{formatLabel(f, t)}</option>)}
           </Select>
-          <Select label="Language" value={setup.language} error={errors.language}
+          <Select label={t('Language')} value={setup.language} error={errors.language}
             onChange={(e) => { const l = context.languages.find((x) => x === e.target.value); if (l) setSetup((s) => ({ ...s, language: l })); }}>
-            {context.languages.map((l) => <option key={l} value={l}>{languageLabel(l)}</option>)}
+            {context.languages.map((l) => <option key={l} value={l}>{languageLabel(l, t)}</option>)}
           </Select>
         </Grid>
       </Step>
@@ -224,15 +226,15 @@ export function NewClientPost(): ReactElement {
           <ReleaseQuestions many value={release} errors={errors} disabled={locked}
             onChange={(next) => { setRelease(next); setNotes(''); setErrors((x) => ({ ...x, person: undefined, ref: undefined, ends: undefined })); }} />
           <Text type="supporting" color="secondary">
-            {lockedHelp ?? 'Answered once for every file of this post. Skip nothing: a file without these answers cannot be uploaded.'}
+            {lockedHelp ?? t('Answered once for every file of this post. Skip nothing: a file without these answers cannot be uploaded.')}
           </Text>
         </VStack>
       </Step>
 
       <Step n={4} icon="doc" title="The post as it is">
         <VStack gap={4}>
-          <Textarea label="Caption" rows={5} value={caption} limit={CLIENT_CAPTION_MAX} error={errors.caption}
-            help="Paste the caption exactly as it would be posted."
+          <Textarea label={t('Caption')} rows={5} value={caption} limit={CLIENT_CAPTION_MAX} error={errors.caption}
+            help={t('Paste the caption exactly as it would be posted.')}
             onChange={(e) => { setCaption(e.target.value); setErrors((x) => ({ ...x, caption: undefined })); }} />
           <UploadTiles files={files} limit={limit} ratio={ratio} error={errors.files} notes={notes} disabled={saving}
             onAdd={addFiles} onRemove={removeFile} onMove={(from, to) => setFiles((fs) => moveItem(fs, from, to))} />
@@ -245,7 +247,7 @@ export function NewClientPost(): ReactElement {
             Save and check
           </Button>
           <Text type="supporting" color="secondary">
-            {can('creative:write') ? 'This is an automated check, not an approval.' : 'Your role cannot add posts here.'}
+            {can('creative:write') ? t('This is an automated check, not an approval.') : t('Your role cannot add posts here.')}
           </Text>
         </HStack>
       </CardFoot>

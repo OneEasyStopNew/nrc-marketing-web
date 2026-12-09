@@ -20,6 +20,7 @@ import { fmtDateTime } from '@/lib/utils';
 import { InDevelopment, QueryState, useInDevelopment, ValidationBadge, validationWord } from '@/pages/shared/ui';
 import { useDraftSearch } from '@/pages/shared/queries';
 import { DRAFT_ORDERS, DRAFTS_PER_PAGE, draftsOnPage, draftsQuery, type DraftsChoice } from './draftsList';
+import { useT } from '@/context/LanguageContext';
 import { Composer } from './Composer';
 import FinalPreview from './FinalPreview';
 import { VersionView } from './VersionView';
@@ -47,6 +48,7 @@ export default function CreatePage(): ReactElement {
 /* ---------- New brief ---------- */
 
 function NewBrief() {
+  const t = useT();
   const { context } = useSession();
   const recruiting = context.studies.filter((s) => s.recruitment_status === 'recruiting');
   const closedCount = context.studies.length - recruiting.length;
@@ -80,8 +82,8 @@ function NewBrief() {
   // study is selected to start with and can be changed until the draft is created.
   const picker = (error: string | undefined) => (
     // The step heading already says "Study", so the label is read out but not shown.
-    <Select label="Study" labelHidden required value={studyId} error={error} onChange={(e) => setStudyId(e.target.value)}>
-      <option value="" disabled>Choose a study</option>
+    <Select label={t('Study')} labelHidden required value={studyId} error={error} onChange={(e) => setStudyId(e.target.value)}>
+      <option value="" disabled>{t('Choose a study')}</option>
       {recruiting.map((s) => <option key={s.study_id} value={s.study_id}>{s.study_title}</option>)}
     </Select>
   );
@@ -90,7 +92,7 @@ function NewBrief() {
     <Page>
       <EntryChoice value="create" />
       <Composer study={study} initial={null} studyId={studyId} studyPicker={picker}
-        studyNote={closedCount ? 'Closed studies are not listed.' : 'The post is checked against this study\'s approved facts.'} />
+        studyNote={closedCount ? t('Closed studies are not listed.') : t('The post is checked against this study\'s approved facts.')} />
       <DraftList />
     </Page>
   );
@@ -119,6 +121,7 @@ function CheckedPost() {
 /* ---------- Existing draft ---------- */
 
 function ExistingDraft() {
+  const t = useT();
   const { creativeId = '' } = useParams();
   const location = useLocation();
   const { context } = useSession();
@@ -157,14 +160,14 @@ function ExistingDraft() {
         </Page>
       );
     }
-    return <Page><Card><SkeletonRows rows={5} /><VisuallyHidden><span role="status">Loading the draft</span></VisuallyHidden></Card></Page>;
+    return <Page><Card><SkeletonRows rows={5} /><VisuallyHidden><span role="status">{t('Loading the draft')}</span></VisuallyHidden></Card></Page>;
   }
 
   const study = context.studies.find((s) => s.study_id === loaded.creative.study_id) ?? null;
   const readOnly = study?.recruitment_status !== 'recruiting';
   const reason = !study
-    ? 'The study for this draft is no longer available to you. The draft is shown as read-only history.'
-    : `${study.study_title} is closed. This draft is read-only history and cannot be used for new posts.`;
+    ? t('The study for this draft is no longer available to you. The draft is shown as read-only history.')
+    : t('{study} is closed. This draft is read-only history and cannot be used for new posts.', { study: study.study_title });
 
   return (
     <Page crumbs>
@@ -190,6 +193,7 @@ function Page({ children, crumbs }: { children: React.ReactNode; crumbs?: boolea
  * short however many drafts there are.
  */
 function DraftList() {
+  const t = useT();
   const draftListInDev = useInDevelopment('draftList');
   const { context } = useSession();
   const [choice, setChoice] = useState<Omit<DraftsChoice, 'search' | 'page'>>({
@@ -207,7 +211,7 @@ function DraftList() {
   if (draftListInDev) {
     return (
       <Card>
-        <CardHead title="Your drafts" />
+        <CardHead title={t('Your drafts')} />
         <InDevelopment feature="Your drafts" description="The list of your drafts is being built and will be available soon. Open a draft from its link or from a validation result." />
       </Card>
     );
@@ -215,24 +219,24 @@ function DraftList() {
 
   return (
     <Card>
-      <CardHead title="Your drafts" />
+      <CardHead title={t('Your drafts')} />
       <VStack gap={4}>
         <ListFilters data-tour="draft-filters" active={active} onClear={filtered ? clearFilters : undefined}
-          search={<TextInput label="Search drafts" type="search" placeholder="Brief, study or person" value={search} onChange={setSearch} hasClear
+          search={<TextInput label={t('Search drafts')} type="search" placeholder={t('Brief, study or person')} value={search} onChange={setSearch} hasClear
             startIcon={<Icon name="search" />} />}>
-          <Selector label="Check result" width="100%" hasClear placeholder="Any result" value={choice.check ?? null}
-            options={DraftValidation.options.map((v) => ({ value: v, label: validationWord(v) }))}
+          <Selector label={t('Check result')} width="100%" hasClear placeholder={t('Any result')} value={choice.check ?? null}
+            options={DraftValidation.options.map((v) => ({ value: v, label: t(validationWord(v)) }))}
             onChange={(v) => choose({ check: DraftValidation.safeParse(v).data })} />
           {context.studies.length > 1 && (
-            <Selector label="Study" width="100%" hasClear placeholder="Every study" value={choice.study ?? null}
+            <Selector label={t('Study')} width="100%" hasClear placeholder={t('Every study')} value={choice.study ?? null}
               options={context.studies.map((st) => ({ value: st.study_id, label: st.study_title }))}
               onChange={(v) => choose({ study: v ?? undefined })} />
           )}
-          <DateRangeInput label="Last changed" width="100%" placeholder="Any date" presets={DATE_PRESETS}
+          <DateRangeInput label={t('Last changed')} width="100%" placeholder={t('Any date')} presets={DATE_PRESETS}
             value={rangeOf(choice.updatedFrom, choice.updatedTo)}
             onChange={(r) => choose({ updatedFrom: r?.start, updatedTo: r?.end })} />
-          <Selector label="Order" width="100%" value={choice.order}
-            options={DRAFT_ORDERS.map((o) => ({ value: o.value, label: o.label }))}
+          <Selector label={t('Order')} width="100%" value={choice.order}
+            options={DRAFT_ORDERS.map((o) => ({ value: o.value, label: t(o.label) }))}
             onChange={(v) => choose({ order: (DRAFT_ORDERS.find((o) => o.value === v)?.value ?? 'updated-desc') })} />
         </ListFilters>
         <QueryState query={drafts} what="your drafts">
@@ -249,8 +253,8 @@ function DraftList() {
                 <List>
                   {rows.map((d) => (
                     <ListItem key={d.id} chevron href={`/marketing/create/${encodeURIComponent(d.id)}`}
-                      title={d.prompt_preview || 'Empty brief'}
-                      sub={`${d.study_title} · version ${d.version} · ${fmtDateTime(d.updated_at)}`}
+                      title={d.prompt_preview || t('Empty brief')}
+                      sub={t('{study} · version {n} · {date}', { study: d.study_title, n: d.version, date: fmtDateTime(d.updated_at) })}
                       right={<ValidationBadge value={d.validation} />} />
                   ))}
                 </List>

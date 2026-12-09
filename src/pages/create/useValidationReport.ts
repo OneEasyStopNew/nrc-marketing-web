@@ -5,6 +5,7 @@ import { creativesApi, latestValidation } from '@/api/creatives';
 import { isApiError, type ApiError, type ErrorKind } from '@/api/errors';
 import { isInProgress, validationsApi } from '@/api/validations';
 import { saveFile } from '@/lib/download';
+import { useT } from '@/context/LanguageContext';
 import { buildValidationReport, validationReportFileName } from '@/pages/validation/report';
 
 /**
@@ -78,6 +79,7 @@ const NOTICE_FOR: Record<ErrorKind, (e: ApiError) => Notice | undefined> = {
 export const REPORT_DRAFT_READ_TIMEOUT_MS = 15_000;
 
 export function useValidationReport(preview: ReportPreview): { download: () => Promise<void>; downloading: boolean } {
+  const t = useT();
   const { toast } = useToast();
   const { context } = useSession();
   const { mode } = useAuth();
@@ -89,7 +91,7 @@ export function useValidationReport(preview: ReportPreview): { download: () => P
   // Leaving the page cancels the reads and silences the result: syncs with an external resource (the network).
   useEffect(() => () => controller.current?.abort(), []);
 
-  const show = (n: Notice): void => toast(n.title, n.tone, n.detail);
+  const show = (n: Notice): void => toast(t(n.title), n.tone, t(n.detail));
 
   const download = async (): Promise<void> => {
     if (inFlight.current) return;
@@ -136,12 +138,12 @@ export function useValidationReport(preview: ReportPreview): { download: () => P
       });
       saveFile(validationReportFileName({ creative: draft, run }), new Blob([report], { type: 'text/html;charset=utf-8' }));
       if (isCurrent) {
-        toast(`Validation report for version ${run.creative_version} downloaded`, 'done', 'It is a draft for review, not an approval.');
+        toast(t('Validation report for version {n} downloaded', { n: run.creative_version }), 'done', t('It is a draft for review, not an approval.'));
       } else {
         toast(
-          `Historical validation report for version ${run.creative_version} downloaded`,
+          t('Historical validation report for version {n} downloaded', { n: run.creative_version }),
           'waiting',
-          'It is not the current result. Validate again for the current version.',
+          t('It is not the current result. Validate again for the current version.'),
         );
       }
     } catch (e) {

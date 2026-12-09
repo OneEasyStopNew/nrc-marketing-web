@@ -17,12 +17,13 @@ import { Card, CardBody, CardFoot, CardHead } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Form';
 import { Alert, EmptyState, ListPager, PageHeader, Seg } from '@/components/ui/Misc';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { fmtDateTime } from '@/lib/utils';
 import NoPermission from '@/pages/NoPermission';
 import { firstPage, newerPage, olderPage, type KeysetPage } from '@/pages/publications/listQuery';
 import { QueryState } from '@/pages/shared/ui';
-import { budgetWords, runWindow, toCents } from './adRunRules';
+import { budgetWords, runWindow, toCents, type Tr } from './adRunRules';
 import { ADS_PATH, AdProblem, runHref } from './parts';
 import { useAdControls, useAdsMutation } from './useAdRuns';
 
@@ -95,6 +96,7 @@ export default function RunAsAdPage(): ReactElement {
 
 function ChoosePost({ live, onChoose }: { live: boolean; onChoose: (id: string) => void }): ReactElement {
   const { context } = useSession();
+  const t = useT();
   const [size, setSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [at, setAt] = useState<KeysetPage>(firstPage);
   const q = useQuery({
@@ -102,10 +104,10 @@ function ChoosePost({ live, onChoose }: { live: boolean; onChoose: (id: string) 
     queryFn: ({ signal }) => publicationsApi.list({ state: 'PUBLISHED', before: at.before, limit: size }, signal),
     placeholderData: (prev) => prev,
   });
-  const columns = useMemo(() => postColumns(live, onChoose), [live, onChoose]);
+  const columns = useMemo(() => postColumns(live, onChoose, t), [live, onChoose, t]);
   return (
     <Card data-tour="ads-choose-post">
-      <CardHead title="1. Choose the post" icon="send" />
+      <CardHead title={t('1. Choose the post')} icon="send" />
       <CardBody>
         <QueryState query={q} what="published posts">
           {(page) => (page.items.length
@@ -124,19 +126,19 @@ function ChoosePost({ live, onChoose }: { live: boolean; onChoose: (id: string) 
   );
 }
 
-function postColumns(live: boolean, onChoose: (id: string) => void): TableColumn<PublicationSummary>[] {
+function postColumns(live: boolean, onChoose: (id: string) => void, t: Tr): TableColumn<PublicationSummary>[] {
   return [
     {
-      key: 'creative_id', header: 'Post', width: proportional(3, { minWidth: 240 }),
+      key: 'creative_id', header: t('Post'), width: proportional(3, { minWidth: 240 }),
       renderCell: (p) => (
         <VStack gap={0.5}>
-          <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{`${p.creative_id} · version ${p.creative_version}`}</Link>
-          <Text type="supporting" color="secondary">{whyNot(p, live) ?? 'Can run as an ad'}</Text>
+          <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{t('{id} · version {n}', { id: p.creative_id, n: p.creative_version })}</Link>
+          <Text type="supporting" color="secondary">{t(whyNot(p, live) ?? 'Can run as an ad')}</Text>
         </VStack>
       ),
     },
     {
-      key: 'published_at', header: 'Published', width: pixel(170),
+      key: 'published_at', header: t('Published'), width: pixel(170),
       renderCell: (p) => <Text type="body" hasTabularNumbers>{p.published_at ? fmtDateTime(p.published_at) : '–'}</Text>,
     },
     {
@@ -149,6 +151,7 @@ function postColumns(live: boolean, onChoose: (id: string) => void): TableColumn
 /* ---------- Step 2: audience, budget, dates ---------- */
 
 function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled: boolean; onBack: () => void }): ReactElement {
+  const t = useT();
   const navigate = useNavigate();
   const { toast } = useToast();
   const [site, setSite] = useState('');
@@ -169,7 +172,7 @@ function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled
   const r = whole(radius, 1, 50);
   const lo = whole(ageMin, 18, 65);
   const hi = whole(ageMax, 18, 65);
-  const window = start && end ? runWindow(start, end) : 'Choose the start and end dates.';
+  const window = start && end ? runWindow(start, end, new Date(), t) : t('Choose the start and end dates.');
   const field = isApiError(error) && error.code === 'AD_INPUT_INVALID' ? (error.details as { field?: string } | undefined)?.field : undefined;
   const fieldError = (name: string) => (field && field.endsWith(name) && isApiError(error) ? error.message : undefined);
   const body: AdRunCreate | null = SITE_KEY.test(site.trim()) && r != null && lo != null && hi != null && lo <= hi && cents != null && typeof window === 'object'
@@ -179,8 +182,8 @@ function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled
 
   const submit = () => body && create.mutate([body, key.current], {
     onSuccess: (run) => {
-      if (run.state === 'PAUSED') toast('Ad created, paused', 'done', 'A second person activates it before it spends anything.');
-      else toast('The ad was not finished on Meta', 'waiting', run.state_message ?? 'Open it to retry or check with Meta.');
+      if (run.state === 'PAUSED') toast(t('Ad created, paused'), 'done', t('A second person activates it before it spends anything.'));
+      else toast(t('The ad was not finished on Meta'), 'waiting', run.state_message ?? t('Open it to retry or check with Meta.'));
       void navigate(runHref(run.ad_run_id));
     },
     onError: setError,
@@ -189,55 +192,55 @@ function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled
   return (
     <VStack gap={6}>
       <Card>
-        <CardHead title="1. The post" icon="send" />
+        <CardHead title={t('1. The post')} icon="send" />
         <CardBody>
           <VStack gap={3}>
-            <MetadataList aria-label="Chosen post">
-              <MetadataListItem label="Post">{`${post.creative_id} · version ${post.creative_version}`}</MetadataListItem>
-              <MetadataListItem label="Published">{post.published_at ? fmtDateTime(post.published_at) : '–'}</MetadataListItem>
+            <MetadataList aria-label={t('Chosen post')}>
+              <MetadataListItem label={t('Post')}>{t('{id} · version {n}', { id: post.creative_id, n: post.creative_version })}</MetadataListItem>
+              <MetadataListItem label={t('Published')}>{post.published_at ? fmtDateTime(post.published_at) : '–'}</MetadataListItem>
             </MetadataList>
             <HStack gap={3} vAlign="center" wrap="wrap">
               <Button size="sm" variant="secondary" icon="chev-left" onClick={onBack}>Choose another post</Button>
-              {post.permalink_url && <Link href={post.permalink_url} target="_blank">Open the post on Facebook</Link>}
+              {post.permalink_url && <Link href={post.permalink_url} target="_blank">{t('Open the post on Facebook')}</Link>}
             </HStack>
           </VStack>
         </CardBody>
       </Card>
 
       <Card data-tour="ads-form">
-        <CardHead title="2. Audience, budget and dates" icon="sliders" />
+        <CardHead title={t('2. Audience, budget and dates')} icon="sliders" />
         <CardBody>
           <VStack gap={5}>
             <Text type="supporting" color="secondary">
-              Ads reach people by place and age only: a radius around a study site. Targeting by health condition, or by interests that suggest one, is never allowed.
+              {t('Ads reach people by place and age only: a radius around a study site. Targeting by health condition, or by interests that suggest one, is never allowed.')}
             </Text>
             <Grid columns={{ minWidth: 200 }} gap={4}>
-              <Input label="Study site" required value={site} onChange={(e) => changed(setSite)(e.target.value)} placeholder="doral"
-                help="The site's key, as set up for this organisation (small letters, digits and -)."
-                error={fieldError('site_key') ?? (site.trim() && !SITE_KEY.test(site.trim()) ? 'Use small letters, digits and - only.' : undefined)} />
-              <Input label="Radius (miles)" required value={radius} onChange={(e) => changed(setRadius)(e.target.value)}
-                error={fieldError('radius_miles') ?? (r == null ? 'Enter 1 to 50.' : undefined)} />
-              <Input label="Youngest age" required value={ageMin} onChange={(e) => changed(setAgeMin)(e.target.value)}
-                error={fieldError('age_min') ?? (lo == null ? 'Enter 18 to 65.' : undefined)} />
-              <Input label="Oldest age" required value={ageMax} onChange={(e) => changed(setAgeMax)(e.target.value)} help="65 means 65 and over."
-                error={fieldError('age_max') ?? (hi == null ? 'Enter 18 to 65.' : lo != null && hi < lo ? 'Not below the youngest age.' : undefined)} />
+              <Input label={t('Study site')} required value={site} onChange={(e) => changed(setSite)(e.target.value)} placeholder="doral"
+                help={t("The site's key, as set up for this organisation (small letters, digits and -).")}
+                error={fieldError('site_key') ?? (site.trim() && !SITE_KEY.test(site.trim()) ? t('Use small letters, digits and - only.') : undefined)} />
+              <Input label={t('Radius (miles)')} required value={radius} onChange={(e) => changed(setRadius)(e.target.value)}
+                error={fieldError('radius_miles') ?? (r == null ? t('Enter 1 to 50.') : undefined)} />
+              <Input label={t('Youngest age')} required value={ageMin} onChange={(e) => changed(setAgeMin)(e.target.value)}
+                error={fieldError('age_min') ?? (lo == null ? t('Enter 18 to 65.') : undefined)} />
+              <Input label={t('Oldest age')} required value={ageMax} onChange={(e) => changed(setAgeMax)(e.target.value)} help={t('65 means 65 and over.')}
+                error={fieldError('age_max') ?? (hi == null ? t('Enter 18 to 65.') : lo != null && hi < lo ? t('Not below the youngest age.') : undefined)} />
             </Grid>
             <Grid columns={{ minWidth: 200 }} gap={4}>
               <VStack gap={1}>
-                <Text type="label">Budget type</Text>
+                <Text type="label">{t('Budget type')}</Text>
                 <Seg label="Budget type" value={budgetType} onChange={changed(setBudgetType)}
                   options={[{ id: 'DAILY', label: 'Daily' }, { id: 'LIFETIME', label: 'Total' }]} />
               </VStack>
-              <Input label={budgetType === 'DAILY' ? 'Budget a day (USD)' : 'Total budget (USD)'} required value={amount} placeholder="0.00"
-                onChange={(e) => changed(setAmount)(e.target.value)} help="Checked against the study's monthly ad cap."
-                error={fieldError('budget_amount') ?? (amount.trim() && cents == null ? 'Enter an amount like 25 or 25.50.' : undefined)} />
-              <DateInput label="Start date" value={start} min={dayOf(new Date())} onChange={(v) => changed(setStart)(v ?? undefined)} width="100%" />
-              <DateInput label="End date" value={end} min={start} onChange={(v) => changed(setEnd)(v ?? undefined)} width="100%" />
+              <Input label={t(budgetType === 'DAILY' ? 'Budget a day (USD)' : 'Total budget (USD)')} required value={amount} placeholder="0.00"
+                onChange={(e) => changed(setAmount)(e.target.value)} help={t("Checked against the study's monthly ad cap.")}
+                error={fieldError('budget_amount') ?? (amount.trim() && cents == null ? t('Enter an amount like 25 or 25.50.') : undefined)} />
+              <DateInput label={t('Start date')} value={start} min={dayOf(new Date())} onChange={(v) => changed(setStart)(v ?? undefined)} width="100%" />
+              <DateInput label={t('End date')} value={end} min={start} onChange={(v) => changed(setEnd)(v ?? undefined)} width="100%" />
             </Grid>
             {typeof window === 'string' && start && end && <Text type="supporting" color="secondary">{window}</Text>}
-            {body && <Text type="supporting" color="secondary">{budgetWords(budgetType, body.budget_amount)}, from {fmtDateTime(body.start_at)} to {fmtDateTime(body.end_at)}.</Text>}
+            {body && <Text type="supporting" color="secondary">{t('{budget}, from {start} to {end}.', { budget: budgetWords(budgetType, body.budget_amount, 'USD', t), start: fmtDateTime(body.start_at), end: fmtDateTime(body.end_at) })}</Text>}
             {!!error && !field && <AdProblem error={error} />}
-            {existing && <Link href={runHref(existing)}>Open the ad this post already runs as</Link>}
+            {existing && <Link href={runHref(existing)}>{t('Open the ad this post already runs as')}</Link>}
           </VStack>
         </CardBody>
         <CardFoot>

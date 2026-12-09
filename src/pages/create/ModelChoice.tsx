@@ -10,6 +10,8 @@ import { IMAGE_TEXT_MAX, generationModelsApi, type GenerationModel, type Request
 import type { ImageChoice } from '@/api/jobs';
 import { Alert, SkeletonRows } from '@/components/ui/Misc';
 import { charCount } from '@/lib/utils';
+import { useT } from '@/context/LanguageContext';
+import { plainTx, type Tx } from './tx';
 
 /** What the creator has chosen so far. `model` is empty until they pick one: the default is used. */
 export interface ModelChoiceValue {
@@ -55,7 +57,7 @@ export function useGenerationModels(enabled: boolean): UseQueryResult<Generation
  * A model's name in the list. No price: how cost is shown to NRC is on hold until the team
  * decides (Firoz, 4 Dec 2026), so estimated_usd_per_image is not shown anywhere.
  */
-export const modelLabel = (m: GenerationModel): string => `${m.label}${m.is_default ? ' · default' : ''}`;
+export const modelLabel = (m: GenerationModel, t: Tx = plainTx): string => `${m.label}${m.is_default ? ` · ${t('default')}` : ''}`;
 
 /**
  * NRC-21, the image step in one row: the image model and the Generate button
@@ -85,6 +87,7 @@ export function ModelChoice({ value, onChange, brief, problem, disabled, action,
   /** Told how many characters the chosen model leaves, or null while unknown. */
   onCharsLeft?: (left: number | null) => void;
 }): ReactElement {
+  const t = useT();
   const q = useGenerationModels(true);
   // Phones stack the controls; wider screens keep one row and shorten a long model name instead.
   const narrow = useMediaQuery('(max-width: 640px)');
@@ -106,11 +109,11 @@ export function ModelChoice({ value, onChange, brief, problem, disabled, action,
         <StackItem size="fill">
           <VStack width="100%">
             {/* Never disabled for having one model: the list is whatever the backend offers for this answer. */}
-            <Selector label="Image model" isLabelHidden={compact} width="100%" isDisabled={disabled}
+            <Selector label={t('Image model')} isLabelHidden={compact} width="100%" isDisabled={disabled}
               value={chosen?.model}
-              options={offered.map((m) => ({ value: m.model, label: modelLabel(m) }))}
+              options={offered.map((m) => ({ value: m.model, label: modelLabel(m, t) }))}
               onChange={(v) => v && onChange({ ...value, model: v })}
-              status={problem?.field === 'model' ? { type: 'error', message: problem.message } : undefined} statusVariant="detached" />
+              status={problem?.field === 'model' ? { type: 'error', message: t(problem.message) } : undefined} statusVariant="detached" />
           </VStack>
         </StackItem>
         {/* A static item never shrinks, so the button keeps its whole label; the model name gives way instead. */}
@@ -120,12 +123,12 @@ export function ModelChoice({ value, onChange, brief, problem, disabled, action,
 
       {problem?.field === 'image_text' && <Alert tone="blocked" title={problem.message} />}
       {left != null && left < 0
-        ? <Alert tone="blocked" title={`${-left} characters too long for ${chosen?.label ?? 'this model'}`}>Shorten the {value.text ? 'brief or the text on the image' : 'brief'}, validate it again, then generate.</Alert>
+        ? <Alert tone="blocked" title={t('{n} characters too long for {model}', { n: -left, model: chosen?.label ?? t('this model') })}>{t(value.text ? 'Shorten the brief or the text on the image, validate it again, then generate.' : 'Shorten the brief, validate it again, then generate.')}</Alert>
         : !compact && (
           <HStack gap={4} vAlign="center" wrap="wrap" justify="end">
             {left != null && (
               <Text type="supporting" color="secondary">
-                <Text type="code" color="primary">{left}</Text> characters left for the brief{value.text ? ' and the words' : ''}
+                <Text type="code" color="primary">{left}</Text> {t(value.text ? 'characters left for the brief and the words' : 'characters left for the brief')}
               </Text>
             )}
           </HStack>

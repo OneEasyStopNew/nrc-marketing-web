@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/Form';
 import { Alert, SkeletonRows } from '@/components/ui/Misc';
 import { Selector } from '@/components/ui/Selector';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { fmtDateTime } from '@/lib/utils';
 import { useInDevelopment } from '@/pages/shared/ui';
 import { fmtCents, toCents } from './adRunRules';
@@ -34,19 +35,20 @@ const applyOk = (v: string): boolean => {
  */
 export function StudyAdSettingsCard(): ReactElement {
   const { context } = useSession();
+  const t = useT();
   const [studyId, setStudyId] = useState<string | null>(context.studies[0]?.study_id ?? null);
   const settings = useStudyAdSettings(studyId);
   const none = settings.isError && isApiError(settings.error) && settings.error.status === 404;
   return (
-    <Card aria-label="Study ad settings" data-tour="ads-study-settings">
-      <CardHead title="Study ad settings" icon="sliders" />
+    <Card aria-label={t('Study ad settings')} data-tour="ads-study-settings">
+      <CardHead title={t('Study ad settings')} icon="sliders" />
       <CardBody>
         <VStack gap={4}>
           <Text type="supporting" color="secondary">
-            Each study needs a monthly ad spend cap before any of its posts can run as an ad. The IRB number is optional.
+            {t('Each study needs a monthly ad spend cap before any of its posts can run as an ad. The IRB number is optional.')}
           </Text>
-          <Selector label="Study" width="100%" value={studyId ?? undefined} onChange={(v: string) => setStudyId(v)}
-            options={context.studies.map((s) => ({ value: s.study_id, label: s.study_title }))} placeholder="Choose a study" />
+          <Selector label={t('Study')} width="100%" value={studyId ?? undefined} onChange={(v: string) => setStudyId(v)}
+            options={context.studies.map((s) => ({ value: s.study_id, label: s.study_title }))} placeholder={t('Choose a study')} />
           {studyId && (settings.isPending ? <SkeletonRows rows={2} />
             : settings.isSuccess || none
               ? <SettingsForm key={`${studyId}-${settings.data?.version ?? 0}`} studyId={studyId} current={settings.data ?? null} />
@@ -58,6 +60,7 @@ export function StudyAdSettingsCard(): ReactElement {
 }
 
 function SettingsForm({ studyId, current }: { studyId: string; current: StudyAdSettings | null }): ReactElement {
+  const t = useT();
   const { toast } = useToast();
   const [irb, setIrb] = useState(current?.irb_number ?? '');
   const [cap, setCap] = useState(current ? (current.monthly_spend_cap / 100).toFixed(2) : '');
@@ -76,7 +79,7 @@ function SettingsForm({ studyId, current }: { studyId: string; current: StudyAdS
     const link = apply.trim() || null;
     const withLink = link != null || current?.apply_url != null ? { apply_url: link } : {};
     save.mutate([studyId, { irb_number: irb.trim() || null, monthly_spend_cap: cents!, currency: current?.currency ?? 'USD', ...withLink }, current?.version ?? null], {
-      onSuccess: () => toast('Study ad settings saved', 'done', 'New ads of this study are checked against them.'),
+      onSuccess: () => toast(t('Study ad settings saved'), 'done', t('New ads of this study are checked against them.')),
       onError: setError,
     });
   };
@@ -84,22 +87,22 @@ function SettingsForm({ studyId, current }: { studyId: string; current: StudyAdS
     <VStack gap={4}>
       {!current && <Alert tone="waiting" title="Not set yet">No post of this study can run as an ad until the monthly cap is saved.</Alert>}
       <Grid columns={{ minWidth: 220 }} gap={4}>
-        <Input label="IRB number (optional)" value={irb} onChange={(e) => setIrb(e.target.value)} placeholder="IRB-2026-0417"
-          help="Leave empty when the study has none. Ads never wait for it."
-          error={!irbOk(irb) ? 'Use letters, numbers, spaces and . / _ - (2 to 64 characters).' : undefined} />
-        <Input label={`Monthly ad cap (${current?.currency ?? 'USD'})`} required value={cap} onChange={(e) => setCap(e.target.value)} placeholder="1500.00"
-          help="Counts the budgets of every ad of the study that can still spend, per calendar month (UTC)."
-          error={cap.trim() && !capOk ? 'Enter 1.00 to 1,000,000.00.' : undefined} />
+        <Input label={t('IRB number (optional)')} value={irb} onChange={(e) => setIrb(e.target.value)} placeholder="IRB-2026-0417"
+          help={t('Leave empty when the study has none. Ads never wait for it.')}
+          error={!irbOk(irb) ? t('Use letters, numbers, spaces and . / _ - (2 to 64 characters).') : undefined} />
+        <Input label={t('Monthly ad cap ({currency})', { currency: current?.currency ?? 'USD' })} required value={cap} onChange={(e) => setCap(e.target.value)} placeholder="1500.00"
+          help={t('Counts the budgets of every ad of the study that can still spend, per calendar month (UTC).')}
+          error={cap.trim() && !capOk ? t('Enter 1.00 to 1,000,000.00.') : undefined} />
       </Grid>
-      {applyField && <Input label="Apply page (optional)" type="url" value={apply} onChange={(e) => setApply(e.target.value)} placeholder="https://apply.example.org/studies/…"
-        help="The study's page on NRC's Apply to Study site. Ads send people there with a campaign code. Without it, ads promote the post without a link."
-        error={!applyOk(apply) ? 'Enter an https link.' : undefined} />}
+      {applyField && <Input label={t('Apply page (optional)')} type="url" value={apply} onChange={(e) => setApply(e.target.value)} placeholder="https://apply.example.org/studies/…"
+        help={t("The study's page on NRC's Apply to Study site. Ads send people there with a campaign code. Without it, ads promote the post without a link.")}
+        error={!applyOk(apply) ? t('Enter an https link.') : undefined} />}
       {!!error && <AdProblem error={error} />}
       <HStack gap={3} vAlign="center" wrap="wrap">
         <Button variant="secondary" loading={save.isPending} disabled={!irbOk(irb) || !capOk || !applyOk(apply) || !changed} onClick={submit}>Save settings</Button>
         {current && (
           <Text type="supporting" color="secondary">
-            Now {current.irb_number ?? 'no IRB number'}, {fmtCents(current.monthly_spend_cap, current.currency)} a month · changed {fmtDateTime(current.updated_at)} by {current.updated_by}
+            {t('Now {irb}, {cap} a month · changed {date} by {name}', { irb: current.irb_number ?? t('no IRB number'), cap: fmtCents(current.monthly_spend_cap, current.currency), date: fmtDateTime(current.updated_at), name: current.updated_by })}
           </Text>
         )}
       </HStack>

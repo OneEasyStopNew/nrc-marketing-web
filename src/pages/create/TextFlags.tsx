@@ -6,6 +6,7 @@ import { Text } from '@astryxdesign/core/Text';
 import type { Severity } from '@/api/validations';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { useT } from '@/context/LanguageContext';
 import { applyFix, rangeAt, type Flag } from './flagged';
 
 /**
@@ -50,6 +51,7 @@ export function TextFlags({ target, text, ranges, onUse, onUseAll }: {
   /** Puts every suggestion with exact words in the box at once. */
   onUseAll?: () => void;
 }): ReactElement | null {
+  const t = useT();
   const layer = useRef<HTMLDivElement>(null);
   const marks = useRef<(HTMLElement | null)[]>([]);
   const [box, setBox] = useState<CSSProperties | null>(null);
@@ -64,12 +66,12 @@ export function TextFlags({ target, text, ranges, onUse, onUseAll }: {
     const host = layer.current?.parentElement;
     if (!ta || !host || !ranges.length) return;
     const place = () => {
-      const t = ta.getBoundingClientRect();
+      const box = ta.getBoundingClientRect();
       const h = host.getBoundingClientRect();
       const cs = getComputedStyle(ta);
       const style: CSSProperties = {
-        top: t.top - h.top + parseFloat(cs.borderTopWidth),
-        left: t.left - h.left + parseFloat(cs.borderLeftWidth),
+        top: box.top - h.top + parseFloat(cs.borderTopWidth),
+        left: box.left - h.left + parseFloat(cs.borderLeftWidth),
         width: ta.clientWidth,
         height: ta.clientHeight,
       };
@@ -144,7 +146,7 @@ export function TextFlags({ target, text, ranges, onUse, onUseAll }: {
   const canUse = !!flag && applyFix(text, flag) != null;
   const popover = open && flag && finding && openRange ? (
     <div style={{ position: 'absolute', ...open.at }}>
-      <Popover key={openKey} isOpen width={260} placement="below" alignment="end" label={`Fix “${text.slice(openRange.start, openRange.end)}”`}
+      <Popover key={openKey} isOpen width={260} placement="below" alignment="end" label={t('Fix “{text}”', { text: text.slice(openRange.start, openRange.end) })}
         onOpenChange={(o) => { if (!o) close(openRange.end); }}
         content={(
           <VStack gap={2}>
@@ -160,13 +162,13 @@ export function TextFlags({ target, text, ranges, onUse, onUseAll }: {
               <VStack gap={1}>
                 <Text type="supporting">{finding.explanation}</Text>
                 {finding.replacement_text != null && (
-                  <Text type="supporting" color="secondary">Changes it to <span className="diff-ins">{finding.replacement_text}</span>.</Text>
+                  <Text type="supporting" color="secondary">{t('Changes it to')} <span className="diff-ins">{finding.replacement_text}</span>.</Text>
                 )}
                 {finding.replacement_text == null && finding.suggested_correction && (
-                  <Text type="supporting" color="secondary">Suggested: {finding.suggested_correction}</Text>
+                  <Text type="supporting" color="secondary">{t('Suggested: {text}', { text: finding.suggested_correction })}</Text>
                 )}
                 {finding.replacement_text == null && (
-                  <Text type="supporting" color="secondary">There are no exact words to put in. Rewrite this part yourself.</Text>
+                  <Text type="supporting" color="secondary">{t('There are no exact words to put in. Rewrite this part yourself.')}</Text>
                 )}
               </VStack>
             )}
@@ -186,9 +188,9 @@ export function TextFlags({ target, text, ranges, onUse, onUseAll }: {
       {popover}
       {fixing && (
         <HStack gap={2} vAlign="center" wrap="wrap">
-          <Badge variant="blocked">{`${ranges.length} to fix`}</Badge>
-          <Text type="supporting" color="secondary">Click a marked word to fix it.</Text>
-          {onUseAll && usable > 1 && <AxLink size="sm" onClick={onUseAll}>Use all suggestions</AxLink>}
+          <Badge variant="blocked">{t('{n} to fix', { n: ranges.length })}</Badge>
+          <Text type="supporting" color="secondary">{t('Click a marked word to fix it.')}</Text>
+          {onUseAll && usable > 1 && <AxLink size="sm" onClick={onUseAll}>{t('Use all suggestions')}</AxLink>}
         </HStack>
       )}
     </>

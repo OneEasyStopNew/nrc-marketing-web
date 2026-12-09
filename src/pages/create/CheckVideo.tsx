@@ -2,6 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { VStack } from '@astryxdesign/core/Layout';
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { useSession } from '@/auth/AuthProvider';
+import { useT } from '@/context/LanguageContext';
 import { assetsApi } from '@/api/assets';
 import type { Creative } from '@/api/creatives';
 import { Button } from '@/components/ui/Button';
@@ -35,6 +36,7 @@ export function CheckVideo({ creative, disabled }: { creative: Creative; disable
 }
 
 function Picker({ creative, onClose }: { creative: Creative; onClose: () => void }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const [chosen, setChosen] = useState<string | null>(null);
   const { start, starting } = useStartValidation();
@@ -42,8 +44,8 @@ function Picker({ creative, onClose }: { creative: Creative; onClose: () => void
   const choices = checkableVideos(media.items, creative.study_id);
 
   return (
-    <Modal open onClose={onClose} title="Check a video" icon="video" size="lg"
-      subtitle={`Videos uploaded for this study. The check samples frames and listens to the speech; a person reviews anything it could not decide. It is recorded for version ${creative.version}.`}
+    <Modal open onClose={onClose} title={t('Check a video')} icon="video" size="lg"
+      subtitle={t('Videos uploaded for this study. The check samples frames and listens to the speech; a person reviews anything it could not decide. It is recorded for version {n}.', { n: creative.version })}
       footer={(
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -54,10 +56,10 @@ function Picker({ creative, onClose }: { creative: Creative; onClose: () => void
         <QueryState query={media.query} what="the uploaded videos">
           {() => choices.length
             ? (
-              <RadioList label="Uploaded videos of this study" isLabelHidden value={chosen ?? ''} onChange={setChosen}>
+              <RadioList label={t('Uploaded videos of this study')} isLabelHidden value={chosen ?? ''} onChange={setChosen}>
                 {choices.map((m) => (
                   <RadioListItem key={m.asset_id} value={m.asset_id} label={mediaName(m)}
-                    description={m.video ? `${videoLength(m.video.duration_ms)} · ${m.video.has_audio ? 'with sound' : 'no sound'}` : 'Video'} />
+                    description={m.video ? `${videoLength(m.video.duration_ms)} · ${t(m.video.has_audio ? 'with sound' : 'no sound')}` : t('Video')} />
                 ))}
               </RadioList>
             )

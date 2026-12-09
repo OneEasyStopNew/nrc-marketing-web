@@ -14,13 +14,14 @@ import { ListFilters } from '@/components/ui/ListFilters';
 import { Alert, EmptyState, ListPager, PageHeader } from '@/components/ui/Misc';
 import { PlatformLogo } from '@/components/ui/PlatformLogo';
 import { Selector } from '@/components/ui/Selector';
+import { useT } from '@/context/LanguageContext';
 import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { fmtDateTime } from '@/lib/utils';
 import NoPermission from '@/pages/NoPermission';
 import { useIsSimulation } from '@/pages/shared/ui';
 import { firstPage, listQueryOf, newerPage, olderPage, type KeysetPage } from './listQuery';
 import { ProblemText, PublicationBadge, PublishingControls } from './publishParts';
-import { publicationBlocked, publicationName, publicationStatus, publishProblem } from './publishRules';
+import { publicationBlocked, publicationName, publicationStatus, publishProblem, translateMessage } from './publishRules';
 import ReadyToPublish from './ReadyToPublish';
 
 /**
@@ -34,6 +35,7 @@ import ReadyToPublish from './ReadyToPublish';
  */
 export default function PublicationsList(): ReactElement {
   const { can } = useAuth();
+  const t = useT();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const sim = useIsSimulation();
@@ -57,7 +59,7 @@ export default function PublicationsList(): ReactElement {
     queryFn: ({ signal }) => channelAccountsApi.list({ limit: 100 }, signal),
   });
   const accountName = useMemo(() => new Map((accounts.data?.items ?? []).map((a) => [a.id, a.name])), [accounts.data]);
-  const columns = useMemo(() => publicationColumns(accountName), [accountName]);
+  const columns = useMemo(() => publicationColumns(accountName, t), [accountName, t]);
 
   if (!can('creative:read')) return <NoPermission section="Publications" />;
 
@@ -76,31 +78,31 @@ export default function PublicationsList(): ReactElement {
     <VStack gap={8}>
       <PageHeader title="Publications" description="Posts sent to your connected accounts or waiting to be sent, newest first."
         actions={sim ? <Button variant="secondary" icon="cal" href="/marketing/publications/planner" tip="The calendar and scheduling to several networks, with sample data">Planner (next release)</Button> : undefined} />
-      {can('publication:manage') && <section aria-label="Publishing controls" data-tour="publishing-controls"><PublishingControls /></section>}
+      {can('publication:manage') && <section aria-label={t('Publishing controls')} data-tour="publishing-controls"><PublishingControls /></section>}
       {can('publication:manage') && <ReadyToPublish />}
       <VStack gap={4}>
         <ListFilters data-tour="publication-filters" search={null} active={active} onClear={active ? clearFilters : undefined}>
-          <Selector label="Status" width="100%" hasClear placeholder="Any status" value={query.state ?? null}
-            options={S.PublicationState.options.map((s) => ({ value: s, label: publicationStatus({ state: s, state_code: null, simulated: false }).word }))}
+          <Selector label={t('Status')} width="100%" hasClear placeholder={t('Any status')} value={query.state ?? null}
+            options={S.PublicationState.options.map((s) => ({ value: s, label: t(publicationStatus({ state: s, state_code: null, simulated: false }).word) }))}
             onChange={(v) => setFilter('state', v ?? null)} />
-          <Selector label="Account" width="100%" hasClear placeholder={accounts.isError ? 'Accounts could not be loaded' : 'Every account'}
+          <Selector label={t('Account')} width="100%" hasClear placeholder={accounts.isError ? t('Accounts could not be loaded') : t('Every account')}
             value={query.channelAccountId ?? null}
             options={(accounts.data?.items ?? []).map((a) => ({ value: a.id, label: a.name }))}
             onChange={(v) => setFilter('account', v ?? null)} />
           {query.creativeId && (
-            <Selector label="Post" width="100%" hasClear value={query.creativeId}
+            <Selector label={t('Post')} width="100%" hasClear value={query.creativeId}
               options={[{ value: query.creativeId, label: query.creativeId }]}
               onChange={(v) => setFilter('post', v ?? null)} />
           )}
         </ListFilters>
-        <section aria-label="Publications" data-tour="publication-list">
+        <section aria-label={t('Publications')} data-tour="publication-list">
           {list.isError ? (
             <Alert tone="blocked" title="Could not load the publications"
               action={<Button size="sm" variant="secondary" icon="refresh" onClick={() => void list.refetch()}>Try again</Button>}>
               <ProblemText {...problemOf(list.error)} />
             </Alert>
           ) : !list.data ? (
-            <Text type="supporting" color="secondary">Loading the publications.</Text>
+            <Text type="supporting" color="secondary">{t('Loading the publications.')}</Text>
           ) : rows.length ? (
             <VStack gap={3}>
               <Table<PublicationSummary> data={rows} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover />
@@ -122,42 +124,44 @@ export default function PublicationsList(): ReactElement {
 }
 
 /** When the post went out, or is set to. */
-function whenOf(p: PublicationSummary): string {
-  if (p.published_at) return `Published ${fmtDateTime(p.published_at)}`;
-  if (p.scheduled_local_time) return `${p.scheduled_local_time.replace('T', ' ').slice(0, 16)} (${p.timezone ?? 'local time'})`;
-  return 'As soon as possible';
+function whenOf(p: PublicationSummary, t: T): string {
+  if (p.published_at) return t('Published {when}', { when: fmtDateTime(p.published_at) });
+  if (p.scheduled_local_time) return `${p.scheduled_local_time.replace('T', ' ').slice(0, 16)} (${p.timezone ?? t('local time')})`;
+  return t('As soon as possible');
 }
 
-function publicationColumns(accountName: Map<string, string>): TableColumn<PublicationSummary>[] {
+type T = ReturnType<typeof useT>;
+
+function publicationColumns(accountName: Map<string, string>, t: T): TableColumn<PublicationSummary>[] {
   return [
     {
-      key: 'post', header: 'Post', width: proportional(3, { minWidth: 200 }),
+      key: 'post', header: t('Post'), width: proportional(3, { minWidth: 200 }),
       renderCell: (p) => (
         <VStack gap={0.5} hAlign="start">
-          <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{publicationName(p)}</Link>
-          <Text type="supporting" color="secondary">{`Made ${fmtDateTime(p.created_at)}`}</Text>
+          <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{publicationName(p, t)}</Link>
+          <Text type="supporting" color="secondary">{t('Made {when}', { when: fmtDateTime(p.created_at) })}</Text>
         </VStack>
       ),
     },
     {
-      key: 'page', header: 'Account', width: proportional(2, { minWidth: 160 }),
+      key: 'page', header: t('Account'), width: proportional(2, { minWidth: 160 }),
       renderCell: (p) => (
         <HStack gap={2} vAlign="center">
           <PlatformLogo platform={p.channel} size={16} />
-          <Text type="body" maxLines={1}>{accountName.get(p.channel_account_id) ?? 'An account you cannot see'}</Text>
+          <Text type="body" maxLines={1}>{accountName.get(p.channel_account_id) ?? t('An account you cannot see')}</Text>
         </HStack>
       ),
     },
-    { key: 'when', header: 'When', width: pixel(220), renderCell: (p) => <Text type="body" hasTabularNumbers>{whenOf(p)}</Text> },
+    { key: 'when', header: t('When'), width: pixel(220), renderCell: (p) => <Text type="body" hasTabularNumbers>{whenOf(p, t)}</Text> },
     {
-      key: 'state', header: 'Status', width: proportional(2, { minWidth: 200 }),
+      key: 'state', header: t('Status'), width: proportional(2, { minWidth: 200 }),
       renderCell: (p) => {
         // A blocked row says why, so an expired approval reads as blocked without opening it.
         const why = publicationBlocked(p);
         return (
           <VStack gap={1} hAlign="start">
             <PublicationBadge p={p} />
-            {why && <Text type="supporting" color="secondary">{why}</Text>}
+            {why && <Text type="supporting" color="secondary">{translateMessage(t, why)}</Text>}
           </VStack>
         );
       },

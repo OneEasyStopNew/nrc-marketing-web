@@ -4,6 +4,7 @@ import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { JOB_STEPS, type JobProgress } from '@/api/jobs';
 import { Card, CardBody } from '@/components/ui/Card';
+import { useT } from '@/context/LanguageContext';
 
 /**
  * The Create post loading effects, copied from the "Create post flow" prototype (3 Dec 2026).
@@ -19,12 +20,13 @@ function Sheen({ width, height = 12 }: { width: string | number; height?: number
 
 /** The side panel while the draft is being created: a shimmering line over skeleton cards. */
 export function SavingPanel(): ReactElement {
+  const t = useT();
   return (
     <VStack gap={4} role="status">
       <Card>
         <CardBody>
           <VStack gap={4}>
-            <Text type="large"><span className="live-text">Saving the draft…</span></Text>
+            <Text type="large"><span className="live-text">{t('Saving the draft…')}</span></Text>
             <Sheen width="70%" />
             <Sheen width="45%" />
             <Sheen width="60%" />
@@ -58,7 +60,8 @@ export function GlassImage({ ratio, progress, again }: {
   /** The draft already had an image: this one replaces it. */
   again?: boolean;
 }): ReactElement {
-  const label = progress?.label ?? (again ? 'Generating a new image' : 'Generating the image');
+  const t = useT();
+  const label = t(progress?.label ?? (again ? 'Generating a new image' : 'Generating the image'));
   const done = progress ? Math.round(((progress.step + 1) / JOB_STEPS.length) * 100) : 0;
   return (
     <ImageFrame ratio={ratio}>

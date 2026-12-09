@@ -1,6 +1,7 @@
 import type { ApiError } from '@/api/errors';
 import { isJobDone, isJobUnsettled, jobProgress, type Job } from '@/api/jobs';
 import { pollDelay } from '@/pages/validation/useValidation';
+import { plainTx, type Tx } from './tx';
 
 /**
  * The rules behind the Generate action (NRC-21), kept free of React so they can
@@ -41,15 +42,18 @@ export function generationAnnouncement({
   job,
   starting,
   pollingStopped,
+  t = plainTx,
 }: {
   job: Pick<Job, 'state' | 'stage'> | undefined;
   starting: boolean;
   pollingStopped: boolean;
+  /** The translate function, to say it in the chosen language; English without it. */
+  t?: Tx;
 }): string {
-  if (starting) return 'Starting the image generation';
+  if (starting) return t('Starting the image generation');
   if (!job) return '';
-  if (pollingStopped) return 'Automatic checking has stopped';
-  return `Image generation: ${jobProgress(job).label}`;
+  if (pollingStopped) return t('Automatic checking has stopped');
+  return t('Image generation: {label}', { label: t(jobProgress(job).label) });
 }
 
 /** Why Generate could not start, and whether pressing it again resends the same command. */

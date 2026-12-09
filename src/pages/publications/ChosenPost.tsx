@@ -11,6 +11,7 @@ import { imageAltForBrief } from '@/components/media/imageAlt';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Modal } from '@/components/ui/Overlay';
+import { useT } from '@/context/LanguageContext';
 import { PostPreview } from '@/pages/create/parts';
 
 /**
@@ -20,6 +21,7 @@ import { PostPreview } from '@/pages/create/parts';
  */
 export function ChosenPost({ approval }: { approval: ApprovalRequest }): ReactElement {
   const { context } = useSession();
+  const t = useT();
   const [open, setOpen] = useState(false);
   const creative = useQuery({
     queryKey: ['creative-review', context.tenant.tenant_id, approval.creative_id],
@@ -28,10 +30,10 @@ export function ChosenPost({ approval }: { approval: ApprovalRequest }): ReactEl
   const assetId = creative.data?.creative.asset_id ?? undefined;
   const format = context.post_formats[0];
   const alt = imageAltForBrief(approval.prompt);
-  const name = `${approval.creative_id} · version ${approval.creative_version}`;
+  const name = t('{id} · version {n}', { id: approval.creative_id, n: approval.creative_version });
 
   return (
-    <AxCard padding={3} aria-label={`Chosen post ${name}`}>
+    <AxCard padding={3} aria-label={t('Chosen post {name}', { name })}>
       <HStack gap={3} vAlign="center">
         <VStack width={72}>
           {assetId
@@ -39,7 +41,7 @@ export function ChosenPost({ approval }: { approval: ApprovalRequest }): ReactEl
             : (
               <AxCard padding={0} variant="muted">
                 <VStack height={72} hAlign="center" vAlign="center">
-                  <Icon name="img" color="secondary" title={creative.isPending ? 'Loading the picture' : 'No picture'} />
+                  <Icon name="img" color="secondary" title={creative.isPending ? t('Loading the picture') : t('No picture')} />
                 </VStack>
               </AxCard>
             )}
@@ -56,7 +58,7 @@ export function ChosenPost({ approval }: { approval: ApprovalRequest }): ReactEl
         </StackItem>
       </HStack>
       {open && (
-        <Modal open onClose={() => setOpen(false)} title={`Preview: ${name}`} icon="eye" size="md"
+        <Modal open onClose={() => setOpen(false)} title={t('Preview: {name}', { name })} icon="eye" size="md"
           footer={<Button variant="secondary" onClick={() => setOpen(false)}>Close preview</Button>}>
           <PostPreview tenantName={context.tenant.name} caption={approval.caption} format={format} full
             image={assetId ? { assetId, alt } : undefined} />

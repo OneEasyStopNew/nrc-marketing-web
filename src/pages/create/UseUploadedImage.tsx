@@ -4,6 +4,7 @@ import { VStack } from '@astryxdesign/core/Layout';
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { Thumbnail } from '@astryxdesign/core/Thumbnail';
 import { useSession } from '@/auth/AuthProvider';
+import { useT } from '@/context/LanguageContext';
 import { assetsApi } from '@/api/assets';
 import { creativesApi, newIdempotencyKey, type Creative, type Versioned } from '@/api/creatives';
 import { Button } from '@/components/ui/Button';
@@ -43,6 +44,7 @@ export function UseUploadedImage({ creative, etag, onAttached, disabled }: {
 }
 
 function Picker({ creative, etag, onClose, onAttached }: { creative: Creative; etag: string; onClose: () => void; onAttached: (next: Versioned) => void }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const qc = useQueryClient();
@@ -59,15 +61,15 @@ function Picker({ creative, etag, onClose, onAttached }: { creative: Creative; e
     },
     onSuccess: ({ made, next }) => {
       void qc.invalidateQueries({ queryKey: ['media', tenant] });
-      toast('Uploaded image in use', 'done', `${adjustmentsText(made.adjustments)} Validate the image before it is submitted.`);
+      toast(t('Uploaded image in use'), 'done', `${adjustmentsText(made.adjustments, t)} ${t('Validate the image before it is submitted.')}`);
       onAttached(next);
     },
   });
   const choose = (id: string) => { setChosen(id); setKey(newIdempotencyKey()); attach.reset(); };
 
   return (
-    <Modal open onClose={onClose} title="Use an uploaded image" icon="img" size="lg"
-      subtitle="Images uploaded for this study. Instagram gets a copy fitted to its rules: white bars where needed, never a crop. That copy is what is checked, approved and posted."
+    <Modal open onClose={onClose} title={t('Use an uploaded image')} icon="img" size="lg"
+      subtitle={t('Images uploaded for this study. Instagram gets a copy fitted to its rules: white bars where needed, never a crop. That copy is what is checked, approved and posted.')}
       footer={(
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -79,10 +81,10 @@ function Picker({ creative, etag, onClose, onAttached }: { creative: Creative; e
         <QueryState query={media.query} what="the uploaded images">
           {() => choices.length
             ? (
-              <RadioList label="Uploaded images of this study" isLabelHidden value={chosen ?? ''} onChange={choose}>
+              <RadioList label={t('Uploaded images of this study')} isLabelHidden value={chosen ?? ''} onChange={choose}>
                 {choices.map((m) => (
-                  <RadioListItem key={m.asset_id} value={m.asset_id} label={mediaName(m)} description={`${m.width_px}×${m.height_px} px`}
-                    endContent={<Thumbnail src={m.download_url ?? undefined} alt={`Uploaded file ${mediaName(m)}`} />} />
+                  <RadioListItem key={m.asset_id} value={m.asset_id} label={mediaName(m)} description={t('{w}×{h} px', { w: m.width_px, h: m.height_px })}
+                    endContent={<Thumbnail src={m.download_url ?? undefined} alt={t('Uploaded file {name}', { name: mediaName(m) })} />} />
                 ))}
               </RadioList>
             )
