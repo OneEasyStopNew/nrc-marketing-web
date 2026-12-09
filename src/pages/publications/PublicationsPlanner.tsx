@@ -315,7 +315,7 @@ function RescheduleDialog({ pub, onClose }: { pub: Publication; onClose: () => v
       toast('Post rescheduled', 'done', wallTime(p));
       onClose();
     } catch (e) {
-      setError(fieldMessagesOf(e).publish_at ?? (isApiError(e) ? e.message : 'The post could not be moved.'));
+      setError((fieldMessagesOf(e).scheduled_local_time ?? fieldMessagesOf(e).publish_at) ?? (isApiError(e) ? e.message : 'The post could not be moved.'));
     }
   };
 

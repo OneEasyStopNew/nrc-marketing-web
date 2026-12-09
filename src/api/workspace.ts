@@ -390,7 +390,8 @@ export interface WorkspaceApi {
   searchPublications(query: PublicationQuery, signal?: AbortSignal): Promise<PublicationPage>;
   schedule(body: PublicationRequest): Promise<Publication>;
   cancelPublication(id: string): Promise<Publication>;
-  reschedule(id: string, publishAt: string, timezone: string): Promise<Publication>;
+  /** Moves a scheduled post; answers the new wall time. */
+  reschedule(id: string, publishAt: string, timezone: string): Promise<Pick<Publication, 'publish_at' | 'timezone'>>;
   members(signal?: AbortSignal): Promise<Member[]>;
   invite(body: { name: string; email: string; roles: Member['roles'] }): Promise<Member>;
   updateRoles(id: string, roles: Member['roles']): Promise<Member>;
@@ -418,8 +419,12 @@ export const workspaceApi: WorkspaceApi = {
   searchPublications: (query, signal) => http.post('/publications/search', PublicationPageSchema, query, { signal }),
   schedule: async (body) => (await requestWithMeta('POST', '/publications', PublicationSchema, { body, idempotencyKey: newKey('publish') })).data,
   cancelPublication: (publicationId) => http.post(`/publications/${id(publicationId)}/cancel`, PublicationSchema),
-  reschedule: (publicationId, publishAt, timezone) =>
-    http.post(`/publications/${id(publicationId)}/reschedule`, PublicationSchema, { publish_at: publishAt, timezone }),
+  // The contract's PublicationReschedule: wall time with seconds, no offset; the answer is a PublicationRead.
+  reschedule: async (publicationId, publishAt, timezone) => {
+    const local = publishAt.length === 16 ? `${publishAt}:00` : publishAt;
+    const p = await http.post(`/publications/${id(publicationId)}/reschedule`, S.PublicationRead, { publish_now: false, scheduled_local_time: local, timezone });
+    return { publish_at: p.scheduled_local_time, timezone: p.timezone ?? timezone };
+  },
 
   members: (signal) => http.get('/members', z.array(MemberSchema), { signal }),
   invite: async (body) => (await requestWithMeta('POST', '/members', MemberSchema, { body, idempotencyKey: newKey('invite') })).data,
