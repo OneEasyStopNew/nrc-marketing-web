@@ -1,10 +1,10 @@
 import { useRef, type ReactElement } from 'react';
-import { AspectRatio } from '@astryxdesign/core/AspectRatio';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { useAsset } from '@/api/assets';
 import type { ValidationRun } from '@/api/validations';
+import { ImageFrame, videoFrameRatio } from '@/components/media/ImageFrame';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Alert, SkeletonRows } from '@/components/ui/Misc';
@@ -13,7 +13,8 @@ import { AUDIO_WORD, CHECK_WORD, SOURCE_WORD, clock, framesText, gapsOf, spanTex
 /**
  * The checked video of a video run (NRC-9): the player, each finding at its time (a click seeks
  * the player there), the findings with no known time apart, and what was and was not examined.
- * The video never plays by itself and starts without sound, as in the media library (NRC-18).
+ * The player is at most IMAGE_MAX_HEIGHT tall, so a 9:16 video stays on screen with its findings. It never
+ * plays by itself; when the person presses play it plays with sound, with the browser's controls.
  */
 export function VideoResult({ run: r }: { run: ValidationRun }): ReactElement {
   const asset = useAsset(r.asset_id);
@@ -32,9 +33,10 @@ export function VideoResult({ run: r }: { run: ValidationRun }): ReactElement {
       {asset.isPending && <SkeletonRows rows={4} />}
       {asset.isError && <Alert tone="waiting" title="The video could not be loaded">Findings are listed with their times.</Alert>}
       {asset.data?.download_url && (
-        <AspectRatio ratio={asset.data.width_px && asset.data.height_px ? asset.data.width_px / asset.data.height_px : 16 / 9} fit="contain">
-          <video ref={player} src={asset.data.download_url} controls muted preload="metadata" playsInline aria-label="The video that was checked" />
-        </AspectRatio>
+        <ImageFrame ratio={videoFrameRatio(asset.data.width_px && asset.data.height_px ? asset.data.width_px / asset.data.height_px : 16 / 9)} fit="contain">
+          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the API gives no captions file for an uploaded video yet */}
+          <video ref={player} src={asset.data.download_url} controls preload="metadata" playsInline aria-label="The video that was checked" />
+        </ImageFrame>
       )}
 
       {timed.length > 0 && (
@@ -42,13 +44,18 @@ export function VideoResult({ run: r }: { run: ValidationRun }): ReactElement {
           <Heading level={4}>Findings in time</Heading>
           {timed.map(({ finding: f, video: v, index }) => (
             <HStack key={index} gap={3} vAlign="start">
-              <Button size="sm" variant="secondary" icon="video" onClick={() => seek(v.start_ms)} disabled={!asset.data?.download_url}
-                aria-label={`Play from ${clock(v.start_ms)}`} tip="Move the video to this moment">{spanText(v)}</Button>
-              <VStack gap={0.5}>
-                <Text type="label">{SOURCE_WORD[v.source]} · {f.rule_id}</Text>
-                <Text type="body" wordBreak="break-word">{f.explanation}</Text>
-                {v.source === 'AUDIO' && v.transcript_text && <Text type="supporting" color="secondary" wordBreak="break-word">Said: “{v.transcript_text}”</Text>}
-              </VStack>
+              {/* The time button keeps its size; the words take the rest of the row and wrap. */}
+              <StackItem>
+                <Button size="sm" variant="secondary" icon="video" onClick={() => seek(v.start_ms)} disabled={!asset.data?.download_url}
+                  aria-label={`Play from ${clock(v.start_ms)}`} tip="Move the video to this moment">{clock(v.start_ms)}</Button>
+              </StackItem>
+              <StackItem size="fill">
+                <VStack gap={0.5}>
+                  <Text type="label">{spanText(v)} · {SOURCE_WORD[v.source]} · {f.rule_id}</Text>
+                  <Text type="body" wordBreak="break-word">{f.explanation}</Text>
+                  {v.source === 'AUDIO' && v.transcript_text && <Text type="supporting" color="secondary" wordBreak="break-word">Said: “{v.transcript_text}”</Text>}
+                </VStack>
+              </StackItem>
             </HStack>
           ))}
         </VStack>

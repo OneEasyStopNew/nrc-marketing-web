@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isAppPath, safeExternalHref, safeImageSrc } from './safeUrl';
 
 describe('safeExternalHref', () => {
@@ -52,6 +52,18 @@ describe('safeImageSrc', () => {
     const placeholder = 'data:image/svg+xml;base64,PHN2Zz4=';
     expect(safeImageSrc(placeholder, real)).toBeNull();
     expect(safeImageSrc(placeholder, sim)).toBe(placeholder);
+  });
+
+  it("allows a blob link of this page only where simulation is allowed (a file the simulation kept, such as an uploaded video)", () => {
+    vi.stubGlobal('location', { origin: 'http://localhost:5174' });
+    try {
+      const own = 'blob:http://localhost:5174/0b5c-sim';
+      expect(safeImageSrc(own, sim)).toBe(own);
+      expect(safeImageSrc(own, real)).toBeNull();
+      expect(safeImageSrc('blob:https://x.test/1', sim)).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('allows an http link from the local S3 (localhost or 127.0.0.1) only in a dev build', () => {
