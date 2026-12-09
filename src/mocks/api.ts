@@ -1393,14 +1393,18 @@ const ROUTES: Record<string, Handler> = {
     const pub = ws(req).publications.find((p) => p.publication_id === req.params.id);
     if (!pub) return problem(404, 'NOT_FOUND', 'This publication does not exist.');
     if (pub.state !== 'SCHEDULED') return problem(409, 'NOT_RESCHEDULABLE', 'Only a scheduled post that has not been sent can be moved.');
-    const b = req.body as { publish_at?: string; timezone?: string };
-    if (!b.publish_at) return fieldsProblem([{ loc: ['body', 'publish_at'], msg: 'Choose a date and time.', type: 'missing' }]);
-    if (Date.parse(b.publish_at) < Date.now() - 60_000) return fieldsProblem([{ loc: ['body', 'publish_at'], msg: 'Choose a time in the future.', type: 'value_error' }]);
-    pub.publish_at = b.publish_at;
+    // The contract's PublicationReschedule (extra fields refused), answered as a PublicationRead.
+    const b = (req.body ?? {}) as Partial<Schemas['PublicationReschedule']> & Record<string, unknown>;
+    const extra = Object.keys(b).find((k) => !['publish_now', 'scheduled_local_time', 'timezone'].includes(k));
+    if (extra) return fieldsProblem([{ loc: ['body', extra], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' }]);
+    const local = b.scheduled_local_time;
+    if (!local) return fieldsProblem([{ loc: ['body', 'scheduled_local_time'], msg: 'Choose a date and time.', type: 'missing' }]);
+    if (Date.parse(local) < Date.now() - 60_000) return fieldsProblem([{ loc: ['body', 'scheduled_local_time'], msg: 'Choose a time in the future.', type: 'value_error' }]);
+    pub.publish_at = local.slice(0, 16);
     pub.timezone = b.timezone ?? pub.timezone;
     logActivity(req, 'rescheduled', pub.publication_id, '/marketing/publications/planner');
     saveWorkspaces();
-    return json(200, pub);
+    return json(200, sampleAsRead(pub));
   },
 
   'GET /members': (req) => {
@@ -2228,6 +2232,19 @@ function publicationOf(req: MockRequest, a: ApprovalRead, o: { id: string; at: s
     dispatch_at: o.dispatch_at, provider_post_id: null, permalink_url: null, simulated: false, published_at: null, unknown_since: null,
     created_by: req.user.user_id, created_at: o.at, updated_at: o.at, cancelled_at: null, residual_risk: null,
     attempts: [newAttempt(1, 'create', o.state, o.dispatch_at, o.at)],
+  };
+}
+
+/** A sample-data publication answered in the contract's PublicationRead shape (reschedule's answer). */
+function sampleAsRead(p: MockWorkspace['publications'][number]): PublicationRead {
+  const local = p.publish_at ? (p.publish_at.length === 16 ? `${p.publish_at}:00` : p.publish_at) : null;
+  const first = p.channels[0];
+  return {
+    publication_id: p.publication_id, creative_id: p.creative_id, creative_version: p.creative_version, approval_id: `sim-approval-${p.publication_id}`, approval_manifest_hash: '0'.repeat(64),
+    channel_account_id: first?.account_id ?? '', channel: first?.channel === 'instagram' ? 'instagram' : 'facebook', content_type: 'text', asset_id: null, asset_ids: [],
+    state: 'SCHEDULED', state_code: null, state_message: null, version: 2, publish_now: false, scheduled_local_time: local, timezone: p.timezone,
+    dispatch_at: local ? new Date(local).toISOString() : p.created_at, provider_post_id: null, permalink_url: null, simulated: true, published_at: null, unknown_since: null,
+    created_by: p.created_by, created_at: p.created_at, updated_at: new Date().toISOString(), cancelled_at: null, residual_risk: null, attempts: [],
   };
 }
 
