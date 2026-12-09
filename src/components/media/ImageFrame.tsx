@@ -8,6 +8,12 @@ import { Button } from '@/components/ui/Button';
 /** The tallest a post image is drawn inside a page (8 Dec 2026): a 9:16 story stays on screen. */
 export const IMAGE_MAX_HEIGHT = 420;
 
+/**
+ * The frame shape for a video: its own shape, but never narrower than 3:4, so the browser's player
+ * controls (play, time, sound, full screen) have room even for a 9:16 reel. The video is drawn whole inside.
+ */
+export const videoFrameRatio = (ratio: number): number => Math.max(ratio, 3 / 4);
+
 /** The width that keeps an image of this shape at most `maxHeight` tall. The column still caps it. */
 export const frameWidth = (ratio: number, maxHeight = IMAGE_MAX_HEIGHT): number => Math.round(maxHeight * ratio);
 

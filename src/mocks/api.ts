@@ -665,7 +665,7 @@ const ROUTES: Record<string, Handler> = {
         kind: a.mime_type.startsWith('video/') ? 'video' as const : 'image' as const,
         video: a.mime_type.startsWith('video/') ? { duration_ms: 24_000, frame_rate: 30, container: 'mp4', video_codec: 'h264', audio_codec: 'aac', has_audio: true, inspector: 'simulation', inspector_version: '1' } : null,
         created_by: u.created_by, created_by_name: displayName(req, u.created_by),
-        download_url: placeholderImage(a.width_px, a.height_px, u.name, 'Simulation upload'), download_url_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+        download_url: storedFile(a.asset_id) ?? placeholderImage(a.width_px, a.height_px, u.name, 'Simulation upload'), download_url_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
       };
     });
     const kind = req.query.get('kind');
@@ -1882,6 +1882,12 @@ const POLICY_AUDIT: Record<BundleCommand, PolicyAuditAction> = {
  */
 const SIM_STORAGE = '/__sim/storage/';
 const simStored = new Set<string>();
+/** The files sent to simulation storage, as links that live only in this tab, so an uploaded video plays back. */
+const simFiles = new Map<string, string>();
+/** The sample files of the local dummy data (SAMPLE_FILES), by asset id. */
+let sampleFiles: Record<string, string> = {};
+/** The stored file of an upload when the simulation has it; otherwise a picture standing in for it. */
+const storedFile = (assetId: string): string | undefined => simFiles.get(assetId) ?? sampleFiles[assetId];
 const simStorageTarget = (uploadId: string) => ({
   url: `${API_PREFIX}${SIM_STORAGE}${uploadId}`, method: 'PUT' as const, headers: { 'Content-Type': 'application/octet-stream' },
   expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
@@ -2608,7 +2614,7 @@ function assetRead(a: MockAsset) {
   const { tenant_id: _tenant, ...asset } = a;
   return {
     ...asset,
-    download_url: placeholderImage(a.width_px, a.height_px),
+    download_url: storedFile(a.asset_id) ?? placeholderImage(a.width_px, a.height_px),
     download_url_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
   };
 }
@@ -2819,14 +2825,18 @@ export const mockFetch: typeof fetch = async (input, init) => {
   const method = (init?.method ?? 'GET').toUpperCase();
   const headers = new Headers(init?.headers);
 
-  // A file sent to simulation storage: like a signed address, it needs no token. Nothing is kept but the arrival.
+  // A file sent to simulation storage: like a signed address, it needs no token. The file is kept in this tab only.
   if (method === 'PUT' && path.startsWith(SIM_STORAGE)) {
-    simStored.add(decodeURIComponent(path.slice(SIM_STORAGE.length)));
+    const id = decodeURIComponent(path.slice(SIM_STORAGE.length));
+    simStored.add(id);
+    if (init?.body instanceof Blob) simFiles.set(id, URL.createObjectURL(init.body));
     return new Response(null, { status: 200 });
   }
 
   const token = headers.get('Authorization')?.replace(/^Bearer /, '') ?? '';
   const data = await loadMockData();
+  // Full addresses: the page draws only full links, never a relative path.
+  sampleFiles = Object.fromEntries(Object.entries(data?.SAMPLE_FILES ?? {}).map(([id, path]) => [id, new URL(path, window.location.origin).href]));
   if (!data) return problem(503, 'MOCK_DATA_MISSING', `Simulation needs local dummy data in ${MOCK_DATA_PATH}.`);
   const user = data.USERS.find((u) => u.id === mockServer.userFor(token));
   if (!user) return problem(401, 'UNAUTHENTICATED', 'Sign in again.');

@@ -132,6 +132,8 @@ type PostFormatAdded = 'link_fields' | 'refused_fields' | 'mime_type';
 export type MockPostFormat = Omit<PostFormat, PostFormatAdded> & Partial<Pick<PostFormat, PostFormatAdded>>;
 
 export interface MockData {
+  /** Real files behind sample uploads, by asset id (a local video, so the player works in simulation). */
+  SAMPLE_FILES?: Record<string, string>;
   TENANTS: Record<string, TenantMembership>;
   USERS: DummyUser[];
   /** Study snapshots per tenant id. Missing or [] = no studies configured. */

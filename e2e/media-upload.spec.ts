@@ -85,7 +85,7 @@ test('a file the server refuses says why and stays listed under uploads in progr
   await expect(page.getByRole('button', { name: 'sim-reject-photo.png. Open details' })).toHaveCount(0);
 });
 
-test('a video is uploaded, found under Videos, and plays from its details without sound', async ({ page }) => {
+test('a video is uploaded, found under Videos, and plays from its details with sound, on screen without scrolling', async ({ page }) => {
   await openUpload(page, 'sim-walkthrough.mp4', 'video/mp4');
   await dialog(page).getByRole('radio', { name: 'No', exact: true }).check();
   await send(page);
@@ -97,7 +97,14 @@ test('a video is uploaded, found under Videos, and plays from its details withou
 
   await openFile(page, 'sim-walkthrough.mp4');
   const video = page.getByLabel('Video sim-walkthrough.mp4');
-  await expect(video).toHaveJSProperty('muted', true);
+  await expect(video).toHaveJSProperty('muted', false);
   await expect(video).toHaveJSProperty('autoplay', false);
+  await expect(video).toHaveJSProperty('controls', true);
+  // The simulation keeps the uploaded file, so the player has the real video, not a picture.
+  expect(await video.evaluate((v: HTMLVideoElement) => v.currentSrc.startsWith('blob:'))).toBe(true);
+  // A 9:16 video is at most 420px tall (the image frame) and fully inside the window.
+  const box = await video.boundingBox();
+  expect(box?.height ?? Infinity).toBeLessThanOrEqual(421);
+  await expect(video).toBeInViewport({ ratio: 1 });
   await expect(seen(page, '0:24').first()).toBeVisible();
 });

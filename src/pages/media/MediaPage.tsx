@@ -1,7 +1,7 @@
 import { useUrlChoice } from '@/lib/urlState';
 import { useMemo, useState, type ReactElement } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { ImageFrame } from '@/components/media/ImageFrame';
+import { ImageFrame, videoFrameRatio } from '@/components/media/ImageFrame';
 import { AspectRatio } from '@astryxdesign/core/AspectRatio';
 import { Center } from '@astryxdesign/core/Center';
 import { ClickableCard } from '@astryxdesign/core/ClickableCard';
@@ -190,10 +190,12 @@ function MediaDrawer({ m, onClose }: { m: MediaItem; onClose: () => void }) {
       footer={can('media:archive') ? <Button variant="danger-outline" tip="Take this file out of the library so new posts cannot use it" onClick={() => setConfirm(true)}>Remove from library</Button> : undefined}
       // The image fills the panel edge to edge, at most 420px tall (a tall one is cropped); Preview shows it whole.
       media={m.download_url && m.kind === 'video' ? (
-        // Never plays by itself and starts without sound (NRC-18).
-        <AspectRatio ratio={m.width_px / m.height_px} fit="contain">
-          <video src={m.download_url} controls muted preload="metadata" playsInline aria-label={`Video ${mediaName(m)}`} />
-        </AspectRatio>
+        // At most IMAGE_MAX_HEIGHT tall and whole, so a 9:16 reel fits without scrolling. Never plays by
+        // itself; when the person presses play it plays with sound, with the browser's controls.
+        <ImageFrame ratio={videoFrameRatio(m.width_px / m.height_px)} fit="contain">
+          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the API gives no captions file for an uploaded video yet */}
+          <video src={m.download_url} controls preload="metadata" playsInline aria-label={`Video ${mediaName(m)}`} />
+        </ImageFrame>
       ) : m.download_url ? (
         <ImageFrame ratio={m.width_px / m.height_px} fillWidth={DRAWER_WIDTH}
           preview={{ src: m.download_url, alt: uploaded ? `Uploaded file ${mediaName(m)}` : `Generated for ${mediaName(m)}`, caption: `${mediaName(m)} · ${m.width_px}×${m.height_px}` }}>

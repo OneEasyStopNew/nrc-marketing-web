@@ -25,7 +25,7 @@ export function CheckVideo({ creative, disabled }: { creative: Creative; disable
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="secondary" icon="video" disabled={disabled} data-tour="check-video"
+      <Button variant="ghost" size="sm" icon="video" disabled={disabled} data-tour="check-video"
         tip="Check a video uploaded for this study: speech, on-screen text and scenes, with the time of each finding" onClick={() => setOpen(true)}>
         Check a video
       </Button>
