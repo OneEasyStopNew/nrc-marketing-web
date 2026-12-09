@@ -28,8 +28,8 @@ export const IN_DEVELOPMENT = {
    * /restore are in API main (Firoz's NRC-3, #48), so the Remove dialog in MediaPage.tsx runs.
    */
   mediaRemove: false,
-  /** Video in the media library (NRC-18): "video remains later". */
-  mediaVideo: true,
+  /** Video in the media library (NRC-18): upload, the Videos filter and the player (GET /assets/upload-limits video_types, VideoInfo). */
+  mediaVideo: false,
   /**
    * The list of drafts: POST /creatives/search (API #62, body DraftQuery; there
    * is no GET /creatives, which answers 405). Used by "Your drafts" on Create
