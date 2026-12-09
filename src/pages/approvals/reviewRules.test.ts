@@ -261,6 +261,35 @@ describe('Post for ad and IRB (API #81)', () => {
     expect(adNotSaved(buildDecision(ready, 'APPROVE', '', {}, {}, NO_AD), { post_for_ad: false, irb: null })).toBe(false);
   });
 
+  describe('compares each IRB field with the reply (Vishnu, PR #23)', () => {
+    const full = yes({ reference: 'IRB-0042', boardName: 'Central IRB', approvalDate: '2026-12-01', note: 'Approved for Facebook ads.' });
+    const sent = buildDecision(ready, 'APPROVE', '', {}, {}, full);
+    const all = { reference: 'IRB-0042', board_name: 'Central IRB', approval_date: '2026-12-01', note: 'Approved for Facebook ads.' };
+
+    it('is saved when every field the reviewer filled in comes back the same', () => {
+      expect(adNotSaved(sent, { post_for_ad: true, irb: all })).toBe(false);
+    });
+
+    it('is not saved when the reply keeps only some of the fields', () => {
+      expect(adNotSaved(sent, { post_for_ad: true, irb: { ...all, board_name: null, note: null } })).toBe(true);
+    });
+
+    it('is not saved when a field comes back with another (older) value', () => {
+      expect(adNotSaved(sent, { post_for_ad: true, irb: { ...all, reference: 'IRB-0041' } })).toBe(true);
+      expect(adNotSaved(sent, { post_for_ad: true, irb: { ...all, approval_date: '2026-11-01' } })).toBe(true);
+    });
+
+    it('is not saved when IRB details come back that the reviewer did not give', () => {
+      const none = buildDecision(ready, 'APPROVE', '', {}, {}, yes());
+      expect(adNotSaved(none, { post_for_ad: true, irb: all })).toBe(true);
+    });
+
+    it('reads the reply the way the API stores text: NFC, line breaks as \\n, trimmed', () => {
+      const typed = buildDecision(ready, 'APPROVE', '', {}, {}, yes({ reference: 'IRB-0042', note: 'Line one\r\nLine two', boardName: 'Comité central' }));
+      expect(adNotSaved(typed, { post_for_ad: true, irb: { reference: 'IRB-0042', board_name: 'Comité central', approval_date: null, note: 'Line one\nLine two' } })).toBe(false);
+    });
+  });
+
   it('explains an IRB date the API found in the future', () => {
     const e = new ApiError(422, { code: 'VALIDATION_FAILED', message: 'Some fields need a fix.', request_id: 'req-3', details: { fields: [{ loc: ['body', 'irb', 'approval_date'], msg: 'must be on or before the review date', type: 'irb_date_in_future' }] } });
     expect(decisionProblem(e)).toEqual({ message: "The IRB approval date can't be after today (UTC). Change the date first. Reference req-3.", reload: false });
