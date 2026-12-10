@@ -9,6 +9,7 @@ import { setupServer } from 'msw/node';
 import { configureHttp } from '@/api/http';
 import samples from '@/api/__fixtures__/approvals.nrc12.json';
 import accounts from '@/api/__fixtures__/channelAccounts.nrc13.json';
+import batches from '@/api/__fixtures__/publication_batches.nrc68.json';
 import PostReview from './PostReview';
 
 /**
@@ -25,12 +26,18 @@ vi.mock('@/auth/AuthProvider', () => ({
   useAuth: () => ({ can: () => true }),
 }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast }) }));
+// Several accounts wait for API #93 in real builds (config/inDevelopment.ts); these tests run with #93 unless one says otherwise.
+const flags = vi.hoisted(() => ({ multiAccountInDev: false }));
+vi.mock('@/pages/shared/ui', async (orig) => ({
+  ...(await orig<typeof import('@/pages/shared/ui')>()),
+  useInDevelopment: (f: string) => (f === 'multiAccount' ? flags.multiAccountInDev : false),
+}));
 // The picture is drawn through the assets API; the page's own words are what is tested here.
 vi.mock('@/pages/create/parts', () => ({ PostPreview: ({ caption }: { caption: string }) => <p>{`Preview: ${caption}`}</p> }));
 
 const server = setupServer();
 beforeAll(() => { server.listen({ onUnhandledRequest: 'error' }); configureHttp({ baseUrl: BASE, fetch: (...a) => fetch(...a), tokens: null, tenantId: null }); });
-afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); });
+afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); flags.multiAccountInDev = false; });
 afterAll(() => server.close());
 
 type Body = Record<string, unknown>;
@@ -299,5 +306,69 @@ describe('PostReview', () => {
     const status = await screen.findByRole('region', { name: 'Approval status' });
     await within(status).findByText('Approval expired');
     expect(screen.queryByRole('link', { name: 'Publish this post' })).toBeNull();
+  });
+});
+
+describe('PostReview for several accounts (NRC-68, Dinesh\'s API PR #93)', () => {
+  const FB = '2c4e6a8b-0d1f-4b3c-9e5d-7f9a1b3c5d7e';
+  const IG = '9d1f3b5a-7c2e-4e6a-b8d0-1f3b5d7a9c22';
+  const [fbRow, igRow] = accounts.channel_accounts.body.items;
+  beforeEach(() => {
+    // The connected accounts the #93 samples name: a Facebook Page and an Instagram account.
+    server.use(mock.get(`${BASE}/channel-accounts`, () => HttpResponse.json({ ...accounts.channel_accounts.body, items: [{ ...fbRow, id: FB }, { ...igRow, id: IG }] })));
+  });
+
+  it('asks for the manifest of every account chosen, and one decision covers them all', async () => {
+    // This sample's Instagram account is another one than the blocked sample's.
+    const IG2 = batches.manifest_two_accounts.body.manifest.placement.channel_accounts[1].channel_account_id;
+    manifest = batches.manifest_two_accounts.body;
+    show(`?account=${FB}&account=${IG2}`);
+    await screen.findByText(/Preview:/);
+    expect(manifestCalls[0]).toBe(`?channel_account_ids=${FB}&channel_account_ids=${IG2}`);
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body.channel_account_ids).toEqual([FB, IG2]);
+    expect('channel_account_id' in posts[0].body).toBe(false);
+    expect(screen.getByText(/An approval covers the accounts you choose here/)).toBeTruthy();
+  });
+
+  it('names the account a blocker is about, and drops just that account on request', async () => {
+    manifest = batches.manifest_blocked_facebook_draft_to_instagram.body;
+    show(`?account=${FB}&account=${IG}`);
+    const region = await screen.findByLabelText('Where it goes');
+    const message = batches.manifest_blocked_facebook_draft_to_instagram.body.blockers[0].message;
+    expect(await within(region).findByText(new RegExp(`${igRow.name}.*${message.slice(0, 20)}`))).toBeTruthy();
+    fireEvent.click(within(region).getByRole('button', { name: `Drop ${igRow.name}` }));
+    // One account left: asked the v1 way, as today's API knows it.
+    await waitFor(() => expect(manifestCalls.at(-1)).toBe(`?channel_account_id=${FB}`));
+  });
+
+  it('keeps the page while another account loads, and lets nobody decide on the old one meanwhile', async () => {
+    manifest = batches.manifest_blocked_facebook_draft_to_instagram.body;
+    let release: () => void = () => undefined;
+    show(`?account=${FB}&account=${IG}`);
+    const region = await screen.findByLabelText('Where it goes');
+    server.use(mock.get(`${BASE}/creatives/:id/approval-manifest`, async ({ request }) => {
+      manifestCalls.push(new URL(request.url).search);
+      await new Promise<void>((r) => { release = r; });
+      return HttpResponse.json(samples.manifest_ready.body);
+    }));
+    fireEvent.click(within(region).getByRole('button', { name: `Drop ${igRow.name}` }));
+    await waitFor(() => expect(manifestCalls.at(-1)).toBe(`?channel_account_id=${FB}`));
+    expect(screen.getByLabelText('Where it goes')).toBeTruthy();
+    expect(isOff(approve())).toBe(true);
+    expect(isOff(record())).toBe(true);
+    release();
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+  });
+
+  it('keeps one account per approval while #93 is not live in this build', async () => {
+    flags.multiAccountInDev = true;
+    show(`?account=${FB}&account=${IG}`);
+    await screen.findByText(/Preview:/);
+    expect(manifestCalls[0]).toBe(`?channel_account_id=${FB}`);
+    expect(screen.getByText('An approval covers the account you choose here, and no other.')).toBeTruthy();
   });
 });

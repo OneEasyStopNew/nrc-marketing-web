@@ -624,7 +624,7 @@ export type AnalyticsWindow = z.infer<typeof AnalyticsWindow>;
 export const Applicability = z.enum(["true", "false", "unresolved"]);
 export type Applicability = z.infer<typeof Applicability>;
 
-export const BlockerCode = z.enum(["NOT_CURRENT_VERSION", "STUDY_CLOSED", "STUDY_CHANGED", "NO_ACTIVE_POLICY", "VALIDATION_MISSING", "VALIDATION_STALE", "VALIDATION_FAILED", "RULE_UNABLE_TO_ASSESS", "VALIDATION_UNRESOLVED", "VALIDATION_INCOMPLETE", "IMAGE_MISSING", "IMAGE_NOT_VALIDATED", "MEDIA_AUTHORIZATION_MISSING", "MEDIA_AUTHORIZATION_EXPIRED", "MEDIA_CHANNEL_NOT_PERMITTED", "PLACEMENT_MISSING"]);
+export const BlockerCode = z.enum(["NOT_CURRENT_VERSION", "STUDY_CLOSED", "STUDY_CHANGED", "NO_ACTIVE_POLICY", "VALIDATION_MISSING", "VALIDATION_STALE", "VALIDATION_FAILED", "RULE_UNABLE_TO_ASSESS", "VALIDATION_UNRESOLVED", "VALIDATION_INCOMPLETE", "IMAGE_MISSING", "IMAGE_NOT_VALIDATED", "MEDIA_AUTHORIZATION_MISSING", "MEDIA_AUTHORIZATION_EXPIRED", "MEDIA_CHANNEL_NOT_PERMITTED", "PLACEMENT_MISSING", "ACCOUNT_FORMAT_NOT_SUPPORTED", "CHANNEL_RULES_NOT_CHECKED"]);
 export type BlockerCode = z.infer<typeof BlockerCode>;
 
 export const ApprovalBlocker = z.object({
@@ -633,6 +633,7 @@ export const ApprovalBlocker = z.object({
   input_kind: ValidationInputKind.nullable().optional(),
   validation_run_id: z.string().nullable().optional(),
   rule_id: z.string().nullable().optional(),
+  channel_account_id: z.string().nullable().optional(),
 });
 export type ApprovalBlocker = z.infer<typeof ApprovalBlocker>;
 
@@ -660,6 +661,7 @@ export const ApprovalCreate = z.object({
   adjudications: z.array(AdjudicationCreate).optional(),
   gap_acknowledgements: z.array(GapAcknowledgementCreate).optional(),
   expected_sequence: z.number().int().min(0),
+  channel_account_ids: z.array(z.string()).nullable().optional(),
 });
 export type ApprovalCreate = z.infer<typeof ApprovalCreate>;
 
@@ -687,11 +689,19 @@ export type Channel = z.infer<typeof Channel>;
 export const PostFormat = z.enum(["feed_image", "story_image"]);
 export type PostFormat = z.infer<typeof PostFormat>;
 
+/** One channel account a multi-account approval covers (approval-manifest-v2 only). */
+export const ManifestAccount = z.object({
+  channel_account_id: z.string(),
+  channel: Channel,
+});
+export type ManifestAccount = z.infer<typeof ManifestAccount>;
+
 /** Where the post appears and who sees it. An approval covers this placement only. */
 export const ManifestPlacement = z.object({
   channel: Channel,
   post_format: PostFormat,
   channel_account_id: z.string().nullable(),
+  channel_accounts: z.array(ManifestAccount).nullable().optional(),
   audience: z.string().nullable(),
   site: z.string().nullable(),
   destination_url: z.string().nullable(),
@@ -749,7 +759,7 @@ export type ManifestMediaAuthorization = z.infer<typeof ManifestMediaAuthorizati
 
 /** What a reviewer approves. Its SHA-256 over canonical JSON is the approval's binding. */
 export const ApprovalManifest = z.object({
-  manifest_schema: z.literal("approval-manifest-v1").optional(),
+  manifest_schema: z.enum(["approval-manifest-v1", "approval-manifest-v2"]).optional(),
   creative: ManifestCreative,
   content: ManifestContent,
   placement: ManifestPlacement,
@@ -823,6 +833,7 @@ export const ApprovalRead = z.object({
   fresh: z.boolean().nullable(),
   stale_reasons: z.array(StaleReason),
   invalidations: z.array(ApprovalInvalidationRead),
+  channel_account_ids: z.array(z.string()).optional(),
 });
 export type ApprovalRead = z.infer<typeof ApprovalRead>;
 
@@ -2740,6 +2751,66 @@ export type PublicationAttemptRead = z.infer<typeof PublicationAttemptRead>;
 export const PublicationContentType = z.enum(["text", "image", "multi_image", "short_video", "story"]);
 export type PublicationContentType = z.infer<typeof PublicationContentType>;
 
+/** Everything POST /publications takes, with a list of accounts instead of one. */
+export const PublicationBatchCreate = z.object({
+  publish_now: z.boolean(),
+  scheduled_local_time: z.iso.datetime({ offset: true, local: true }).nullable().optional(),
+  timezone: z.string().max(64).nullable().optional(),
+  creative_id: z.string(),
+  creative_version: z.number().int().min(1),
+  approval_id: z.string(),
+  approval_manifest_hash: z.string(),
+  content_type: PublicationContentType,
+  asset_id: z.string().nullable().optional(),
+  asset_ids: z.array(z.string()).nullable().optional(),
+  channel_account_ids: z.array(z.string()),
+});
+export type PublicationBatchCreate = z.infer<typeof PublicationBatchCreate>;
+
+export const PublicationSummary = z.object({
+  publication_id: z.string(),
+  batch_id: z.string().nullable(),
+  creative_id: z.string(),
+  creative_version: z.number().int(),
+  approval_id: z.string(),
+  approval_manifest_hash: z.string(),
+  channel_account_id: z.string(),
+  channel: AccountChannel,
+  content_type: ContentType,
+  asset_id: z.string().nullable(),
+  asset_ids: z.array(z.string()),
+  state: PublicationState,
+  state_code: z.string().nullable(),
+  state_message: z.string().nullable(),
+  version: z.number().int(),
+  publish_now: z.boolean(),
+  scheduled_local_time: z.iso.datetime({ offset: true, local: true }).nullable(),
+  timezone: z.string().nullable(),
+  dispatch_at: z.iso.datetime({ offset: true }),
+  provider_post_id: z.string().nullable(),
+  permalink_url: z.string().nullable(),
+  simulated: z.boolean(),
+  published_at: z.iso.datetime({ offset: true }).nullable(),
+  unknown_since: z.iso.datetime({ offset: true }).nullable(),
+  created_by: z.string(),
+  created_at: z.iso.datetime({ offset: true }),
+  updated_at: z.iso.datetime({ offset: true }),
+  cancelled_at: z.iso.datetime({ offset: true }).nullable(),
+});
+export type PublicationSummary = z.infer<typeof PublicationSummary>;
+
+export const PublicationBatchRead = z.object({
+  batch_id: z.string(),
+  creative_id: z.string(),
+  creative_version: z.number().int(),
+  approval_id: z.string(),
+  created_by: z.string(),
+  created_at: z.iso.datetime({ offset: true }),
+  items: z.array(PublicationSummary),
+  counts: z.record(z.string(), z.number().int()),
+});
+export type PublicationBatchRead = z.infer<typeof PublicationBatchRead>;
+
 export const PublicationCreate = z.object({
   publish_now: z.boolean(),
   scheduled_local_time: z.iso.datetime({ offset: true, local: true }).nullable().optional(),
@@ -2748,10 +2819,10 @@ export const PublicationCreate = z.object({
   creative_version: z.number().int().min(1),
   approval_id: z.string(),
   approval_manifest_hash: z.string(),
-  channel_account_id: z.string(),
   content_type: PublicationContentType,
   asset_id: z.string().nullable().optional(),
   asset_ids: z.array(z.string()).nullable().optional(),
+  channel_account_id: z.string(),
 });
 export type PublicationCreate = z.infer<typeof PublicationCreate>;
 
@@ -2787,37 +2858,6 @@ export const PublicationListItem = z.object({
 });
 export type PublicationListItem = z.infer<typeof PublicationListItem>;
 
-export const PublicationSummary = z.object({
-  publication_id: z.string(),
-  creative_id: z.string(),
-  creative_version: z.number().int(),
-  approval_id: z.string(),
-  approval_manifest_hash: z.string(),
-  channel_account_id: z.string(),
-  channel: AccountChannel,
-  content_type: ContentType,
-  asset_id: z.string().nullable(),
-  asset_ids: z.array(z.string()),
-  state: PublicationState,
-  state_code: z.string().nullable(),
-  state_message: z.string().nullable(),
-  version: z.number().int(),
-  publish_now: z.boolean(),
-  scheduled_local_time: z.iso.datetime({ offset: true, local: true }).nullable(),
-  timezone: z.string().nullable(),
-  dispatch_at: z.iso.datetime({ offset: true }),
-  provider_post_id: z.string().nullable(),
-  permalink_url: z.string().nullable(),
-  simulated: z.boolean(),
-  published_at: z.iso.datetime({ offset: true }).nullable(),
-  unknown_since: z.iso.datetime({ offset: true }).nullable(),
-  created_by: z.string(),
-  created_at: z.iso.datetime({ offset: true }),
-  updated_at: z.iso.datetime({ offset: true }),
-  cancelled_at: z.iso.datetime({ offset: true }).nullable(),
-});
-export type PublicationSummary = z.infer<typeof PublicationSummary>;
-
 export const PublicationPage = z.object({
   items: z.array(PublicationSummary),
   next_before: z.iso.datetime({ offset: true }).nullable(),
@@ -2826,6 +2866,7 @@ export type PublicationPage = z.infer<typeof PublicationPage>;
 
 export const PublicationRead = z.object({
   publication_id: z.string(),
+  batch_id: z.string().nullable(),
   creative_id: z.string(),
   creative_version: z.number().int(),
   approval_id: z.string(),
@@ -3617,6 +3658,7 @@ export interface Schemas {
   ManifestContent: ManifestContent;
   Channel: Channel;
   PostFormat: PostFormat;
+  ManifestAccount: ManifestAccount;
   ManifestPlacement: ManifestPlacement;
   ManifestAsset: ManifestAsset;
   ManifestStudy: ManifestStudy;
@@ -3849,11 +3891,13 @@ export interface Schemas {
   PublicationState: PublicationState;
   PublicationAttemptRead: PublicationAttemptRead;
   PublicationContentType: PublicationContentType;
+  PublicationBatchCreate: PublicationBatchCreate;
+  PublicationSummary: PublicationSummary;
+  PublicationBatchRead: PublicationBatchRead;
   PublicationCreate: PublicationCreate;
   PublicationDisplayState: PublicationDisplayState;
   PublicationTargetRead: PublicationTargetRead;
   PublicationListItem: PublicationListItem;
-  PublicationSummary: PublicationSummary;
   PublicationPage: PublicationPage;
   PublicationRead: PublicationRead;
   ReconcileResolution: ReconcileResolution;

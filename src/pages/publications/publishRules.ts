@@ -1,5 +1,6 @@
 import { isApiError } from '@/api/errors';
-import type { ApprovalRead } from '@/api/approvals';
+import { coveredAccounts, type ApprovalHistory, type ApprovalRead } from '@/api/approvals';
+import type { BatchRefusal, PublicationBatchCreate } from '@/api/publicationBatches';
 import type { PublicationCreate, PublicationReschedule, PublicationSummary } from '@/api/publications';
 import type * as S from '@/api/schemas.gen';
 import type { BadgeVariant } from '@/components/ui/Badge';
@@ -74,7 +75,7 @@ export type Publishable =
   | { ok: false; reason: 'CHANGED'; stale: S.StaleReason[] };
 
 /** The effective approval of a post, if it can be published now. It is the newest decision in the history. */
-export function publishableApproval(h: S.ApprovalHistory): Publishable {
+export function publishableApproval(h: ApprovalHistory): Publishable {
   const e = h.effective;
   if (e.state === 'APPROVED' && e.fresh) {
     const approval = h.items.find((a) => a.approval_id === e.approval_id);
@@ -124,19 +125,47 @@ export function buildReschedule(w: When): PublicationReschedule {
  * goes to. A post with an image is an image post; one without is text.
  */
 export function buildCreate(a: ApprovalRead, w: When): PublicationCreate {
-  const asset = a.manifest.asset?.asset_id;
   const accountId = a.manifest.placement.channel_account_id;
   if (!accountId) throw new Error('The approval names no channel account.');
+  return { ...postOf(a, w), channel_account_id: accountId };
+}
+
+/** Everything a publish sends but the account(s). */
+function postOf(a: ApprovalRead, w: When): Omit<PublicationCreate, 'channel_account_id'> {
+  const asset = a.manifest.asset?.asset_id;
   return {
     ...buildReschedule(w),
     creative_id: a.creative_id,
     creative_version: a.creative_version,
     approval_id: a.approval_id,
     approval_manifest_hash: a.manifest_sha256,
-    channel_account_id: accountId,
     content_type: asset ? 'image' : 'text',
     ...(asset ? { asset_id: asset } : {}),
   };
+}
+
+/** The accounts an approval covers, in the reviewer's order (#93's list, else its one account). */
+export const approvedAccounts = (a: ApprovalRead): string[] => coveredAccounts(a.manifest, a.channel_account_ids);
+
+/**
+ * One publish to several accounts (#93): the approved accounts, less any the person dropped after
+ * a refusal. Throws when none is left, because the API needs at least one.
+ */
+export function buildBatch(a: ApprovalRead, w: When, dropped: readonly string[] = []): PublicationBatchCreate {
+  const accounts = approvedAccounts(a).filter((id) => !dropped.includes(id));
+  if (accounts.length === 0) throw new Error('No account is left to send to.');
+  return { ...postOf(a, w), channel_account_ids: accounts };
+}
+
+/** Why the API refused one account of a batch, in words; the API's own message comes first. */
+export function refusalWord(r: Pick<BatchRefusal, 'reason' | 'message'>): string {
+  if (r.reason === 'APPROVAL_NOT_FRESH') return BLOCKED_EXPIRED;
+  const fallback: Record<string, string> = {
+    ACCOUNT_NOT_AVAILABLE: 'This account is not connected, or you cannot publish to it.',
+    ACCOUNT_NOT_COVERED: 'The approval does not cover this account.',
+    PUBLICATION_EXISTS: 'This version already has a publication on this account.',
+  };
+  return r.message.trim() || fallback[r.reason] || 'This account cannot take the post.';
 }
 
 export interface PublishProblem {

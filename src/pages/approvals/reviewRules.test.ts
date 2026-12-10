@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/errors';
 import * as S from '@/api/schemas.gen';
 import samples from '@/api/__fixtures__/approvals.nrc12.json';
+import batches from '@/api/__fixtures__/publication_batches.nrc68.json';
 import { adjudicationBody, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, staleWord, type Answers } from './reviewRules';
 
 const ready = S.ApprovalManifestRead.parse(samples.manifest_ready.body);
@@ -196,5 +197,15 @@ describe('gap acknowledgements', () => {
       details: { blockers: [], missing_adjudications: [], invalid_adjudications: [], missing_gap_acknowledgements: [gap], invalid_gap_acknowledgements: [] },
     });
     expect(decisionProblem(e).message).toBe('This creative version cannot be approved yet. Still to acknowledge: the unclear words on the image. Reference req-1.');
+  });
+});
+
+describe('buildDecision for several accounts (NRC-68, API #93)', () => {
+  it('sends the manifest\'s accounts in its order, and never channel_account_id with them', () => {
+    const two = batches.manifest_two_accounts.body as unknown as Parameters<typeof buildDecision>[0];
+    const b = buildDecision({ ...two, gap_acknowledgements_required: [] }, 'APPROVE', '', {});
+    expect(b.channel_account_ids).toEqual(two.manifest.placement.channel_accounts!.map((a) => a.channel_account_id));
+    expect(b).not.toHaveProperty('channel_account_id');
+    expect(S.ApprovalCreate.safeParse(b).success).toBe(true);
   });
 });

@@ -83,6 +83,12 @@ export const IN_DEVELOPMENT = {
    * simulation runs the filters. Set to false when the endpoint is live.
    */
   studySearch: true,
+  /**
+   * One post to several accounts (NRC-68): one approval for up to 10 accounts and one publish that
+   * makes a publication per account (Dinesh's API PR #93, not merged). Until it ships, real builds
+   * keep one account per approval. Set to false in the deploy that ships API #93.
+   */
+  multiAccount: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;

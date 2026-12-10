@@ -1,5 +1,5 @@
 import { isApiError } from '@/api/errors';
-import type { ApprovalCreate, ApprovalManifestRead } from '@/api/approvals';
+import { coveredAccounts, type ApprovalCreate, type ApprovalManifestRead, type EffectiveApproval } from '@/api/approvals';
 import type * as S from '@/api/schemas.gen';
 import type { BadgeVariant } from '@/components/ui/Badge';
 
@@ -40,7 +40,7 @@ export interface EffectiveView {
 }
 
 /** The status of the post's approval. An approval that is not fresh is never shown as approved. */
-export function effectiveView(e: S.EffectiveApproval): EffectiveView {
+export function effectiveView(e: EffectiveApproval): EffectiveView {
   const reasons = e.stale_reasons.map(staleWord);
   const next = NEXT_WORDS[e.next_action];
   if (e.state === 'APPROVED' && e.fresh) return { word: 'Approved', tone: 'done', reasons, next };
@@ -99,13 +99,15 @@ export function adjudicationBody(m: ApprovalManifestRead, answers: Answers): S.A
  * without PR 70 refuses fields it does not know.
  */
 export function buildDecision(m: ApprovalManifestRead, decision: S.ApprovalDecision, reason: string, answers: Answers, notes: GapNotes = {}): ApprovalCreate {
+  const accounts = coveredAccounts(m.manifest);
   const gaps = decision === 'APPROVE'
     ? m.gap_acknowledgements_required.map((g) => ({ validation_run_id: g.validation_run_id, gap_id: g.gap_id, note: (notes[gapKey(g)] ?? '').trim() }))
     : [];
   return {
     creative_id: m.creative_id,
     creative_version: m.creative_version,
-    channel_account_id: m.manifest.placement.channel_account_id,
+    // Two or more accounts (#93): the manifest's list, in its order, and never channel_account_id too.
+    ...(accounts.length > 1 ? { channel_account_ids: accounts } : { channel_account_id: m.manifest.placement.channel_account_id }),
     manifest_sha256: m.manifest_sha256,
     decision,
     reason: reason.trim() || null,
