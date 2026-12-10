@@ -96,9 +96,13 @@ export function unknownWords(code: string | null): { title: string; text: string
   return known ? { title: known.title, text: known.text } : { title: "Meta's answer was lost", text: 'Check with Meta looks the ad up again and never sends it twice.' };
 }
 
-/** Something on Meta may be delivering: the API always accepts Pause then. */
+/**
+ * Something on Meta may be delivering: the API always accepts Pause then. A lost pause after a lost
+ * activation is PAUSE_UNCONFIRMED with activated_at still null, and the ad may still deliver.
+ */
+const MAY_DELIVER_CODES = new Set(['ACTIVATION_UNCONFIRMED', 'PAUSE_UNCONFIRMED']);
 const mayDeliver = (r: Pick<AdRun, 'state' | 'state_code' | 'activated_at'>): boolean =>
-  r.state === 'ACTIVE' || (r.state === 'UNKNOWN' && (!!r.activated_at || r.state_code === 'ACTIVATION_UNCONFIRMED'));
+  r.state === 'ACTIVE' || (r.state === 'UNKNOWN' && (!!r.activated_at || MAY_DELIVER_CODES.has(r.state_code ?? '')));
 
 export function runStateLook(r: Pick<AdRun, 'state' | 'pause_reason' | 'activated_at'> & { state_code?: string | null }): { label: string; variant: BadgeVariant } {
   switch (r.state) {
