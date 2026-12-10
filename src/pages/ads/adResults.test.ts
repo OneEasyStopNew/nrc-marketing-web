@@ -1,6 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/errors';
-import { adRunProblem, clickRate, syncedDays } from './adRunRules';
+import { adRunProblem, clickRate, enrolledWords, syncedDays } from './adRunRules';
+
+/** NRC-54 (Dinesh, 10 Dec): until recruitment is live the API answers NOT_REPORTED; never show 0. */
+describe('enrolled', () => {
+  const live = 'Shown once recruitment is live';
+  it('says it comes once recruitment is live while nothing is reported', () => {
+    expect(enrolledWords({ status: 'NOT_REPORTED', enrolled: null })).toBe(live);
+  });
+
+  it('says the same when the API sends no recruitment figures at all', () => {
+    expect(enrolledWords(undefined)).toBe(live);
+  });
+
+  it('shows the count once it is reported, 0 included', () => {
+    expect(enrolledWords({ status: 'REPORTED', enrolled: 1234 })).toBe('1,234');
+    expect(enrolledWords({ status: 'REPORTED', enrolled: 0 })).toBe('0');
+  });
+
+  it('never shows an empty reported count as 0', () => {
+    expect(enrolledWords({ status: 'REPORTED', enrolled: null })).toBe(live);
+  });
+});
 
 /** NRC-63 on API PR #86: the results figures and the apply-link refusals. */
 describe('ad results words', () => {

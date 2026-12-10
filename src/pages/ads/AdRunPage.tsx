@@ -18,7 +18,7 @@ import { useToast } from '@/components/ui/Toast';
 import { safeExternalHref } from '@/lib/safeUrl';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState, useInDevelopment } from '@/pages/shared/ui';
-import { actorWord, budgetWords, clickRate, fmtCents, fmtDecimal, runActions, syncedDays, toCents, unknownNotice, type RunAction } from './adRunRules';
+import { actorWord, budgetWords, clickRate, enrolledWords, fmtCents, fmtDecimal, runActions, syncedDays, toCents, unknownNotice, type RunAction } from './adRunRules';
 import { ADS_PATH, AdProblem, RunStateBadge } from './parts';
 import { useAdControls, useAdRun, useAdRunEvents, useAdRunResults, useAdsMutation } from './useAdRuns';
 
@@ -190,6 +190,7 @@ function ResultFigures({ r }: { r: AdRunResults }): ReactElement {
       <MetadataListItem label="Impressions"><Text type="body" hasTabularNumbers>{r.impressions.toLocaleString('en-US')}</Text></MetadataListItem>
       <MetadataListItem label="Clicks"><Text type="body" hasTabularNumbers>{r.clicks.toLocaleString('en-US')} · {clickRate(r.clicks, r.impressions)} of impressions</Text></MetadataListItem>
       <MetadataListItem label="Leads">{r.leads != null ? r.leads.toLocaleString('en-US') : "Not known yet: NRC's apply form reports them by campaign code"}</MetadataListItem>
+      <MetadataListItem label="Enrolled">{enrolledWords(r.recruitment)}</MetadataListItem>
       <MetadataListItem label="Days counted">{r.days_synced}{syncedDays(r.first_day, r.last_day) ? ` · ${syncedDays(r.first_day, r.last_day)}` : ''}</MetadataListItem>
       <MetadataListItem label="Last updated">{r.last_synced_at ? fmtDateTime(r.last_synced_at) : 'Not synced yet'}</MetadataListItem>
     </MetadataList>
