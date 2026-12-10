@@ -72,9 +72,11 @@ export const isUuid = (s: string): boolean => UUID.test(s);
 // not in schemas.gen.ts, and a state this build doesn't know must read as
 // UNKNOWN ("being confirmed") instead of failing the whole answer. A stage this
 // build doesn't know is kept as sent: jobProgress() falls back to the state's step.
+// `kind` stays open text: Firoz's NRC-10 adds video_generation, and a kind this build does not
+// know must not fail the whole job.
 const JobId = z.string().refine(isUuid, { message: 'Expected a UUID' });
 const State = S.ExecutionState.catch('UNKNOWN');
-const JobReadChecked = S.JobRead.extend({ job_id: JobId, state: State, stage: z.string().nullable() });
+const JobReadChecked = S.JobRead.extend({ job_id: JobId, kind: z.string(), state: State, stage: z.string().nullable() });
 const JobAcceptedChecked = S.JobAccepted.extend({ job_id: JobId, state: State });
 
 /**

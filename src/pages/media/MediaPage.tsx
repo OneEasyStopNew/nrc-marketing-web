@@ -347,7 +347,8 @@ function UploadDialog({ onClose }: { onClose: () => void }) {
       footer={(<><Button variant="ghost" onClick={onClose}>{running ? 'Close' : 'Cancel'}</Button><Button variant="primary" icon="up" loading={running} disabled={!lim} onClick={() => void submit()}>Upload</Button></>)}>
       <VStack gap={5}>
         {limits.isError && <Alert tone="blocked" title="Upload is not available">The upload limits could not be read. Close this and try again.</Alert>}
-        <FileInput label="File" mode="dropzone" accept={lim ? [...lim.image_types, ...(withVideo ? lim.video_types ?? [] : [])].join(',') : undefined} isRequired isDisabled={running}
+        {/* Any video passes the picker, so an iPhone MOV gets the MP4 export advice from clientFileProblem instead of being dropped. */}
+        <FileInput label="File" mode="dropzone" accept={lim ? [...lim.image_types, ...(withVideo ? ['video/*'] : [])].join(',') : undefined} isRequired isDisabled={running}
           value={file} onChange={(f) => { setFile(Array.isArray(f) ? f[0] ?? null : f); clear('file'); setRefused(null); }}
           description={lim ? uploadLimitWords(lim, withVideo) : 'Reading what this environment accepts…'}
           status={status('file')} statusVariant="detached" />
