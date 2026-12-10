@@ -116,6 +116,9 @@ test('a published Facebook post becomes a paused ad that its creator cannot acti
   await page.getByRole('button', { name: 'Create paused ad' }).click();
   await expect(page).toHaveURL(/\/marketing\/ads\/runs\/sim-adrun-/);
   await expect(seen(page, 'Paused, waiting for activation').first()).toBeVisible();
+  // A toast at the bottom-right (in the page on a phone): the rest is behind Read more.
+  await expect(seen(page, 'Waiting for a second person')).toBeVisible();
+  await page.getByRole('button', { name: 'Read more' }).first().click();
   await expect(seen(page, /You created this ad, so someone else with approval rights activates it/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Activate' })).toHaveCount(0);
   await settle(page);
@@ -183,14 +186,16 @@ test('a linked post that may not run as an ad says so and offers the list', asyn
 test('an unconfirmed pause says the ad may still spend, and Pause again settles it', async ({ page }) => {
   await signInAt(page, '/marketing/ads/runs/sim-adrun-0007', 'admin');
   await expect(page.getByText('Pause requested', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText('Pause requested, may still be spending until Meta confirms')).toBeVisible();
-  await expect(page.getByText(/NRC keeps sending the pause until Meta confirms it/)).toBeVisible();
+  await expect(seen(page, 'Pause requested, may still be spending until Meta confirms')).toBeVisible();
+  // A toast at the bottom-right (in the page on a phone): the rest is behind Read more.
+  await page.getByRole('button', { name: 'Read more' }).first().click();
+  await expect(seen(page, /NRC keeps sending the pause until Meta confirms it/)).toBeVisible();
   // One box, not two: the unconfirmed pause already says the page updates by itself.
   await expect(page.getByText('A change is being sent to Meta')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Check with Meta' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(seen(page, 'Ad paused')).toBeVisible();
-  await expect(page.getByText('Pause requested, may still be spending until Meta confirms')).toHaveCount(0);
+  await expect(seen(page, 'Pause requested, may still be spending until Meta confirms')).toHaveCount(0);
   await expect(page.getByText('Pause requested', { exact: true })).toHaveCount(0);
 });
