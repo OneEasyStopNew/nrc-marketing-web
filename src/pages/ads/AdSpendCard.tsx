@@ -16,7 +16,7 @@ import { Alert, EmptyState, ListPager } from '@/components/ui/Misc';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState } from '@/pages/shared/ui';
-import { fmtDecimal } from './adRunRules';
+import { enrolledWords, fmtDecimal } from './adRunRules';
 import { useAdCampaigns, useAdSpend, useAdsMutation, useCampaignAds } from './useAdRuns';
 
 type Metrics = S.SpendMetrics;
@@ -81,6 +81,7 @@ function Summary({ setId, s, w }: { setId: string; s: AdSpendSummary; w: SpendWi
         <MetadataListItem label="Clicks">{count(s.totals.clicks)}</MetadataListItem>
         <MetadataListItem label="Results">{count(s.totals.results)}</MetadataListItem>
         <MetadataListItem label="Cost per result">{money(s.totals.cost_per_result, s.currency)}</MetadataListItem>
+        <MetadataListItem label="Enrolled">{enrolledWords(s.recruitment)}</MetadataListItem>
         {s.pending.map((p) => <MetadataListItem key={p.figure} label={pendingLabel(p.figure)}>Not available yet: {p.message}</MetadataListItem>)}
       </MetadataList>
       <Daily s={s} />

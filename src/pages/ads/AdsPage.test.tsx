@@ -10,6 +10,7 @@ import { configureHttp } from '@/api/http';
 import fx from '@/api/__fixtures__/metaAdAccounts.nrc51.json';
 import runs from '@/api/__fixtures__/adRuns.nrc52.json';
 import spend from '@/api/__fixtures__/adSpend.nrc54.json';
+import recruitment from '@/api/__fixtures__/adSpend.nrc54-recruitment.json';
 import AdsPage from './AdsPage';
 
 /**
@@ -146,6 +147,19 @@ describe('Ads page in a real build', () => {
     const settings = screen.getByLabelText('Study ad settings');
     expect(await within(settings).findByDisplayValue('IRB-2026-0417')).toBeTruthy();
     expect(within(settings).getByDisplayValue('1500.00')).toBeTruthy();
+  });
+
+  it('says enrolled people come once recruitment is live: NOT_REPORTED from NRC-54, and nothing from an older API', async () => {
+    account = { status: 200, body: fx.ad_account_bound_test_only.body };
+    show();
+    const totals = await screen.findByLabelText('Totals');
+    expect(within(totals).getByText('Enrolled')).toBeTruthy();
+    expect(within(totals).getByText('Shown once recruitment is live')).toBeTruthy();
+    cleanup();
+    server.use(mock.get(`${BASE}/social-sets/:id/ad-spend`, () => HttpResponse.json(recruitment.ad_spend_summary_stale_after_a_failed_sync.body)));
+    show();
+    expect(within(await screen.findByLabelText('Totals')).getByText('Shown once recruitment is live')).toBeTruthy();
+    expect(screen.getByText('$212.35')).toBeTruthy();
   });
 
   it('with API #90, saves the cap with an empty IRB number, sent as null (NRC-65)', async () => {
