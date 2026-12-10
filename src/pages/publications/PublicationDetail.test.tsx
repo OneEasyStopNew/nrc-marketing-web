@@ -209,6 +209,20 @@ describe('a PUBLISHED publication', () => {
     const link = await screen.findByRole('link', { name: 'Open the post on Facebook' });
     expect(link.getAttribute('href')).toBe(live.permalink_url);
   });
+
+  it('an image post offers Run as ad', async () => {
+    current = { ...live, content_type: 'image' };
+    show();
+    await screen.findByRole('link', { name: 'Open the post on Facebook' });
+    expect(screen.getByText('Run as ad')).toBeTruthy();
+  });
+
+  it('a text post does not offer Run as ad', async () => {
+    current = { ...live, content_type: 'text', asset_id: null };
+    show();
+    await screen.findByRole('link', { name: 'Open the post on Facebook' });
+    expect(screen.queryByText('Run as ad')).toBeNull();
+  });
 });
 
 describe('a publication that is not there', () => {

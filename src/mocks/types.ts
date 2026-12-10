@@ -125,8 +125,8 @@ type StudyAdded = 'study_title_source' | 'recruitment_starts_at' | 'recruitment_
 export type MockStudy = Omit<StudySnapshot, 'facts' | StudyAdded> & Partial<Pick<StudySnapshot, StudyAdded>> & {
   facts: Omit<StudySnapshot['facts'], ApprovedRecords> & Partial<Pick<StudySnapshot['facts'], ApprovedRecords>>;
 };
-/** A post format in dummy data: link_fields and refused_fields are optional and served as []; mime_type defaults by channel. */
-type PostFormatAdded = 'link_fields' | 'refused_fields' | 'mime_type';
+/** A post format in dummy data: link_fields and refused_fields are optional and served as []; mime_type defaults by channel; has_image is false for text only (postFormats.ts). */
+type PostFormatAdded = 'link_fields' | 'refused_fields' | 'mime_type' | 'has_image';
 export type MockPostFormat = Omit<PostFormat, PostFormatAdded> & Partial<Pick<PostFormat, PostFormatAdded>>;
 
 export interface MockData {
