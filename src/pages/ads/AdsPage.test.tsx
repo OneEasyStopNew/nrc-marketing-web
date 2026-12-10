@@ -284,7 +284,8 @@ describe('Ads page in a real build', () => {
       mock.get(`${BASE}/ad-runs/:id/events`, () => HttpResponse.json({ items: [] })),
     );
     show(`/marketing/ads/runs/${run.ad_run_id}`);
-    expect(await screen.findByText(/You created this ad, so someone else with approval rights activates it/)).toBeTruthy();
+    // A toast at the bottom-right (PageNotice): its title, with the rest behind Read more.
+    await waitFor(() => expect([...document.querySelectorAll('[data-toast-id]')].map((el) => el.textContent).join(' ')).toContain('Waiting for a second person'));
     expect(screen.queryByRole('button', { name: 'Activate' })).toBeNull();
   });
 
