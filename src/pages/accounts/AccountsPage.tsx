@@ -1,18 +1,23 @@
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import {
   channelAccountsApi, newConnectKey, outcomeFromUrl,
   type ChannelAccountRead, type ConnectCandidate, type MetaConnectionRead, type ReturnedFromMeta,
 } from '@/api/channelAccounts';
+import { isNetwork, networkAccountsApi, type CheckedAccount, type NetworkConnection, type TikTokCreatorOptions } from '@/api/networkAccounts';
+import { channelCapabilitiesApi } from '@/api/channelCapabilities';
 import { isApiError } from '@/api/errors';
+import { networkReturnFromUrl, type Network, type ReturnedFromNetwork } from '@/lib/networkReturn';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Overlay';
@@ -22,19 +27,45 @@ import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
 import { ProblemText } from '@/pages/publications/publishParts';
 import { AccountBadge, QueryState, accountWord } from '@/pages/shared/ui';
-import { accountProblem, failedMessage, loginTarget, pickedSelections, returnedMessage, type AccountProblem } from './accountRules';
+import {
+  LOGIN_NAME, accountProblem, failedMessage, loginTarget, pickedSelections, returnedMessage, type AccountProblem, type LoginNetwork,
+} from './accountRules';
 
 /**
- * Connected accounts (NRC-13, in API main): the Facebook Pages and Instagram accounts Marketing
- * may publish to. Connecting is a Meta login in this browser tab: Marketing starts it, the
- * browser goes to Meta, and Meta sends it back here with an outcome in the address. The person
- * then picks which of the listed accounts to connect, and only those are bound. Access tokens
- * stay on the server; the address Meta needs is used once and never stored.
+ * Connected accounts (NRC-13, NRC-34 to NRC-37, in API main): the Facebook Pages, Instagram,
+ * Threads, TikTok, LinkedIn and YouTube accounts Marketing may publish to. Connecting is a login
+ * with the network in this browser tab: Marketing starts it, the browser goes to the network,
+ * and the API sends it back here with an outcome in the address. The person then confirms the
+ * profile (Threads, TikTok) or picks the accounts (Meta, LinkedIn) or the channel (YouTube), and
+ * only those are bound. Access tokens stay on the server; the login address is used once and
+ * never stored. Each network checks and reconnects its accounts on its own address.
  */
 
-/** Where Meta sends the browser back to: this page. */
+/** Where the network sends the browser back to: this page. */
 const ACCOUNTS_PATH = '/marketing/integrations';
 const PAGE_SIZES = [10, 25, 50, 100] as const;
+
+/** What the Connect menu offers, in the order of the list. */
+const CONNECT_OPTIONS: { network: LoginNetwork; label: string }[] = [
+  { network: 'meta', label: 'Facebook Page or Instagram account' },
+  { network: 'threads', label: 'Threads profile' },
+  { network: 'tiktok', label: 'TikTok account' },
+  { network: 'linkedin', label: 'LinkedIn Page' },
+  { network: 'youtube', label: 'YouTube channel' },
+];
+
+type Returned = { kind: 'meta'; value: ReturnedFromMeta } | { kind: 'network'; value: ReturnedFromNetwork };
+function returnedFrom(search: string): Returned | null {
+  const meta = outcomeFromUrl(search);
+  if (meta) return { kind: 'meta', value: meta };
+  const net = networkReturnFromUrl(search);
+  return net ? { kind: 'network', value: net } : null;
+}
+
+/** An address from the API this page will not open. */
+const BAD_ADDRESS = (who: string): AccountProblem => ({ message: `Marketing got a ${who} login address it will not open. Nothing was changed. Try again; if it happens again, tell the team.` });
+/** Forget the key unless the request may still have reached the API, so a retry repeats it. */
+const keepKey = (e: unknown): boolean => isApiError(e) && (e.status === 0 || e.status >= 500 || e.status === 429);
 
 export default function AccountsPage(): ReactElement {
   const { can } = useAuth();
@@ -47,9 +78,9 @@ export default function AccountsPage(): ReactElement {
   const { toast } = useToast();
 
   // The outcome is read once, then taken out of the address so a reload does not repeat it.
-  const [returned, setReturned] = useState<ReturnedFromMeta | null>(() => outcomeFromUrl(location.search));
+  const [returned, setReturned] = useState<Returned | null>(() => returnedFrom(location.search));
   useEffect(() => {
-    if (outcomeFromUrl(location.search)) void navigate(location.pathname, { replace: true });
+    if (returnedFrom(location.search)) void navigate(location.pathname, { replace: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, on arrival
 
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
@@ -69,37 +100,63 @@ export default function AccountsPage(): ReactElement {
     // The older screens read the same accounts under their own key.
     void client.invalidateQueries({ queryKey: ['ws', tenant, 'accounts'] });
   };
+  const bound = (n: number) => {
+    setReturned(null); setCursors([null]); reload();
+    toast(n === 1 ? '1 account connected' : `${n} accounts connected`, 'done', 'It shows in the list below with its status.');
+  };
 
-  const [problem, setProblem] = useState<AccountProblem | null>(null);
-  const attempt = useRef<string | null>(null);
-  const start = useMutation({ mutationFn: (key: string) => channelAccountsApi.connectStart(ACCOUNTS_PATH, key) });
-  const connect = async () => {
+  const [problem, setProblem] = useState<{ network: LoginNetwork; problem: AccountProblem } | null>(null);
+  const [showNetworks, setShowNetworks] = useState(false);
+  const attempt = useRef<Partial<Record<LoginNetwork, string>>>({});
+  const start = useMutation({
+    mutationFn: (v: { network: LoginNetwork; key: string }) => v.network === 'meta'
+      ? channelAccountsApi.connectStart(ACCOUNTS_PATH, v.key)
+      : networkAccountsApi.start(v.network, ACCOUNTS_PATH, v.key),
+  });
+  const connect = async (network: LoginNetwork) => {
     setProblem(null);
-    attempt.current ??= newConnectKey();
+    const key = (attempt.current[network] ??= newConnectKey());
     try {
-      const started = await start.mutateAsync(attempt.current);
+      const started = await start.mutateAsync({ network, key });
+      attempt.current[network] = undefined;
       const target = loginTarget(started.authorization_url, window.location.origin);
-      if (!target) { attempt.current = null; setProblem({ message: 'Marketing got a Meta login address it will not open. Nothing was changed. Try again; if it happens again, tell the team.' }); return; }
-      attempt.current = null;
-      // A full-page navigation, as Meta requires. The address is used here and not kept.
+      if (!target) { setProblem({ network, problem: BAD_ADDRESS(LOGIN_NAME[network]) }); return; }
+      // A full-page navigation, as the networks require. The address is used here and not kept.
       window.location.assign(target);
     } catch (e) {
-      setProblem(accountProblem(e));
-      if (isApiError(e) && e.status !== 0 && e.status < 500 && e.status !== 429) attempt.current = null;
+      setProblem({ network, problem: accountProblem(e) });
+      if (!keepKey(e)) attempt.current[network] = undefined;
     }
   };
 
   return (
     <VStack gap={8}>
       <PageHeader title="Connected accounts"
-        description="The Facebook Pages and Instagram accounts Marketing may publish to. Access tokens stay on the server."
-        actions={manage ? <Button variant="primary" icon="plus" data-tour="connect-account" loading={start.isPending} onClick={() => void connect()}
-          tip="Log in to Meta, then choose which Pages and Instagram accounts to connect">Connect a Page</Button> : undefined} />
+        description="The Facebook, Instagram, Threads, TikTok, LinkedIn and YouTube accounts Marketing may publish to. Access tokens stay on the server."
+        actions={(
+          <HStack gap={2} wrap="wrap">
+            <Button variant="secondary" icon="globe" data-tour="network-capabilities" tip="What each network's API allows, and what Marketing publishes there"
+              onClick={() => setShowNetworks(true)}>What each network supports</Button>
+            {manage && (
+              <DropdownMenu alignment="end" menuWidth={280}
+                items={CONNECT_OPTIONS.map((o) => ({ label: o.label, description: `Log in to ${LOGIN_NAME[o.network]}`, onClick: () => void connect(o.network) }))}
+                renderTrigger={(t) => (
+                  <Button {...t} variant="primary" icon="plus" data-tour="connect-account" loading={start.isPending}
+                    tip="Pick the network, log in to it, then choose which accounts to connect">Connect an account</Button>
+                )} />
+            )}
+          </HStack>
+        )} />
+      {showNetworks && <NetworkSupport onClose={() => setShowNetworks(false)} />}
 
-      {problem && <Alert tone="blocked" title="Could not start the Meta login"><ProblemText message={problem.message} reference={problem.reference} /></Alert>}
+      {problem && (
+        <Alert tone="blocked" title={`Could not start the ${LOGIN_NAME[problem.network]} login`}>
+          <ProblemText message={problem.problem.message} reference={problem.problem.reference} />
+        </Alert>
+      )}
 
-      {returned && <Returned returned={returned} manage={manage} onDone={() => setReturned(null)}
-        onBound={(n) => { setReturned(null); setCursors([null]); reload(); toast(n === 1 ? '1 account connected' : `${n} accounts connected`, 'done', 'It shows in the list below with its status.'); }} />}
+      {returned?.kind === 'meta' && <MetaReturned returned={returned.value} manage={manage} onDone={() => setReturned(null)} onBound={bound} />}
+      {returned?.kind === 'network' && <NetworkReturned returned={returned.value} manage={manage} onDone={() => setReturned(null)} onBound={bound} />}
 
       <VStack gap={4}>
         <QueryState query={list} what="connected accounts">
@@ -109,7 +166,7 @@ export default function AccountsPage(): ReactElement {
             </Grid>
           ) : (
             <EmptyState icon="globe" title="No accounts connected"
-              description={manage ? 'Marketing cannot publish anywhere yet. Use Connect a Page to log in to Meta and choose the accounts.' : 'Marketing cannot publish anywhere yet. An administrator who manages members connects the accounts.'} />
+              description={manage ? 'Marketing cannot publish anywhere yet. Use Connect an account to log in to a network and choose the accounts.' : 'Marketing cannot publish anywhere yet. An administrator who manages members connects the accounts.'} />
           )}
         </QueryState>
         {list.isSuccess && (
@@ -121,9 +178,11 @@ export default function AccountsPage(): ReactElement {
   );
 }
 
-/* ---------- Coming back from Meta ---------- */
+/* ---------- Coming back from a login ---------- */
 
-function Returned({ returned, manage, onDone, onBound }: { returned: ReturnedFromMeta; manage: boolean; onDone: () => void; onBound: (n: number) => void }): ReactElement | null {
+interface ReturnProps { manage: boolean; onDone: () => void; onBound: (n: number) => void }
+
+function MetaReturned({ returned, manage, onDone, onBound }: ReturnProps & { returned: ReturnedFromMeta }): ReactElement | null {
   const asked = manage && returned.outcome !== 'reconnected' && !!returned.connectionId;
   const connection = useQuery({
     queryKey: ['accounts', 'connection', returned.connectionId],
@@ -154,7 +213,7 @@ function Returned({ returned, manage, onDone, onBound }: { returned: ReturnedFro
   const c = connection.data;
   if (c.status === 'FAILED') return <Alert tone="blocked" title="Meta login did not finish" action={dismiss}>{failedMessage(c.error_code, undefined)}</Alert>;
   if (c.status !== 'AWAITING_SELECTION') {
-    return <Alert tone="waiting" title="This Meta login was already used" action={dismiss}>Its accounts were already connected, or it expired. Nothing changed. Start another with Connect a Page.</Alert>;
+    return <Alert tone="waiting" title="This Meta login was already used" action={dismiss}>Its accounts were already connected, or it expired. Nothing changed. Start another with Connect an account.</Alert>;
   }
   return <Picker connection={c} onClose={onDone} onBound={onBound} />;
 }
@@ -179,7 +238,7 @@ function Picker({ connection, onClose, onBound }: { connection: MetaConnectionRe
       onBound(out.items.length);
     } catch (e) {
       setProblem(accountProblem(e));
-      if (isApiError(e) && e.status !== 0 && e.status < 500 && e.status !== 429) attempt.current = null;
+      if (!keepKey(e)) attempt.current = null;
     }
   };
 
@@ -205,15 +264,184 @@ function Picker({ connection, onClose, onBound }: { connection: MetaConnectionRe
   );
 }
 
-function Candidate({ candidate: c, on, onChange }: { candidate: ConnectCandidate; on: boolean; onChange: (on: boolean) => void }): ReactElement {
-  const notes = [
-    c.handle ? `@${c.handle}` : null,
-    c.already_connected ? 'Already connected' : null,
-    !c.can_publish && !c.already_connected ? `Cannot publish yet: Meta did not grant ${c.missing_permissions.join(', ') || 'a permission'}. It can still be connected and fixed later.` : null,
+/** Why an account cannot publish yet, or that it is already connected. */
+function notesOf(handle: string | null, alreadyConnected: boolean, canPublish: boolean, missing: string[], who: string): string {
+  return [
+    handle ? (handle.startsWith('@') ? handle : `@${handle}`) : null,
+    alreadyConnected ? 'Already connected' : null,
+    !canPublish && !alreadyConnected ? `Cannot publish yet: ${who} did not grant ${missing.join(', ') || 'a permission'}. It can still be connected and fixed later.` : null,
   ].filter(Boolean).join(' · ');
+}
+
+function Candidate({ candidate: c, on, onChange }: { candidate: ConnectCandidate; on: boolean; onChange: (on: boolean) => void }): ReactElement {
+  const notes = notesOf(c.handle, c.already_connected, c.can_publish, c.missing_permissions, 'Meta');
   return (
     <CheckboxInput label={`${PLATFORM_NAME[c.channel]}: ${c.name}`} description={notes || undefined} value={on} onChange={onChange}
       isDisabled={c.already_connected} disabledMessage={c.already_connected ? 'Already connected to Marketing' : undefined} />
+  );
+}
+
+/** Coming back from a Threads, TikTok, LinkedIn or Google login. */
+function NetworkReturned({ returned, manage, onDone, onBound }: ReturnProps & { returned: ReturnedFromNetwork }): ReactElement | null {
+  const network = returned.network;
+  const who = LOGIN_NAME[network];
+  const asked = manage && returned.outcome !== 'reconnected' && !!returned.connectionId;
+  const connection = useQuery({
+    queryKey: ['accounts', 'connection', network, returned.connectionId],
+    queryFn: ({ signal }) => networkAccountsApi.connection(network, returned.connectionId!, signal),
+    enabled: asked, retry: false,
+  });
+  const dismiss = <Button size="sm" variant="secondary" onClick={onDone}>Dismiss</Button>;
+  const didNotFinish = (code: string | null, reason?: string) => (
+    <Alert tone="blocked" title={`${who} login did not finish`} action={dismiss}>{failedMessage(code, reason, network)}</Alert>
+  );
+
+  if (returned.outcome === 'reconnected') {
+    return <Alert tone="done" title="Account reconnected" action={dismiss}>{returnedMessage('reconnected')}</Alert>;
+  }
+  if (!manage) {
+    return <Alert tone="waiting" title={`${who} login finished`} action={dismiss}>Your role cannot connect accounts, so nothing was connected. Ask an administrator who manages members.</Alert>;
+  }
+  if (returned.outcome === 'failed') {
+    if (asked && connection.isPending) return null;
+    return didNotFinish(connection.data?.read.error_code ?? null, returned.reason);
+  }
+  if (!returned.connectionId) return didNotFinish(null, returned.reason);
+  if (connection.isPending) return null;
+  if (connection.isError) {
+    const p = accountProblem(connection.error);
+    return <Alert tone="blocked" title={`Could not read what the ${who} login found`} action={dismiss}><ProblemText message={p.message} reference={p.reference} /></Alert>;
+  }
+  const c = connection.data;
+  if (c.read.status === 'FAILED') return didNotFinish(c.read.error_code);
+  if (c.read.status !== 'AWAITING_SELECTION' && c.read.status !== 'AWAITING_CONFIRMATION') {
+    return <Alert tone="waiting" title={`This ${who} login was already used`} action={dismiss}>Its account was already connected, or the login expired. Nothing changed. Start another with Connect an account.</Alert>;
+  }
+  return <NetworkChooser connection={c} onClose={onDone} onBound={onBound} />;
+}
+
+/** What one network's login found, and how to bind it. */
+interface ChooserPlan {
+  title: string;
+  subtitle: string;
+  body: ReactNode;
+  action: string;
+  /** What is chosen, as text, or null when nothing can be bound yet. */
+  payload: string | null;
+  send: (key: string) => Promise<ChannelAccountRead[]>;
+}
+
+const MODE_WORD: Record<string, string> = { AVAILABLE: 'Available', PRIVATE_ONLY: 'Only the creator can see the post', NOT_GRANTED: 'Not allowed for this login', BLOCKED: 'Blocked' };
+const modeText = (m: { status: string; reason: string | null }): string => `${MODE_WORD[m.status] ?? m.status}${m.reason ? `. ${m.reason}` : ''}`;
+
+function planFor(c: NetworkConnection, picked: ReadonlySet<string>, toggle: (id: string, on: boolean) => void, pickOne: (id: string) => void): ChooserPlan {
+  const id = c.read.connection_id;
+  switch (c.network) {
+    case 'threads': {
+      const p = c.read.profile;
+      return {
+        title: 'Connect this Threads profile?', subtitle: 'Threads returned this profile for your login. Nothing is connected until you confirm.',
+        action: 'Connect this profile', payload: p && !p.already_connected ? p.threads_user_id : null,
+        send: (key) => networkAccountsApi.confirmThreads(id, p!.threads_user_id, key),
+        body: p ? (
+          <MetadataList columns={1}>
+            <MetadataListItem label="Profile">{p.name ?? p.username ?? p.threads_user_id}</MetadataListItem>
+            <MetadataListItem label="Notes">{notesOf(p.username, p.already_connected, p.can_publish, p.missing_permissions, 'Threads') || 'Can publish'}</MetadataListItem>
+          </MetadataList>
+        ) : <Alert tone="blocked" title="No profile returned">Threads did not return a profile for this login. Nothing can be connected. Start again with Connect an account.</Alert>,
+      };
+    }
+    case 'tiktok': {
+      const t = c.read.candidate;
+      return {
+        title: 'Connect this TikTok account?', subtitle: 'TikTok found this account for your login. Nothing is connected until you confirm.',
+        action: 'Connect this account', payload: t && !t.already_connected ? 'tiktok' : null,
+        send: async (key) => networkAccountsApi.confirmTikTok(id, key),
+        body: t ? (
+          <MetadataList columns={1}>
+            <MetadataListItem label="Account">{`${t.nickname ?? t.username ?? 'TikTok account'}${t.username ? ` · @${t.username}` : ''}`}</MetadataListItem>
+            <MetadataListItem label="Status">{t.already_connected ? 'Already connected' : accountWord(t.state)}</MetadataListItem>
+            <MetadataListItem label="Post directly">{modeText(t.direct_post)}</MetadataListItem>
+            <MetadataListItem label="Send to TikTok as a draft">{modeText(t.upload)}</MetadataListItem>
+            {t.missing_permissions.length > 0 && <MetadataListItem label="Missing permissions">{t.missing_permissions.join(', ')}</MetadataListItem>}
+          </MetadataList>
+        ) : <Alert tone="blocked" title="No account found">TikTok did not return an account for this login. Nothing can be connected. Start again with Connect an account.</Alert>,
+      };
+    }
+    case 'linkedin': {
+      const chosen = c.read.candidates.filter((x) => picked.has(x.provider_account_id) && !x.already_connected).map((x) => x.provider_account_id);
+      return {
+        title: 'Choose the LinkedIn Pages to connect', subtitle: 'LinkedIn listed these for your login. Nothing is connected until you choose.',
+        action: chosen.length === 1 ? 'Connect 1 account' : `Connect ${chosen.length} accounts`, payload: chosen.length ? JSON.stringify(chosen) : null,
+        send: (key) => networkAccountsApi.bindLinkedIn(id, chosen, key),
+        body: (
+          <VStack gap={3} role="group" aria-label="Accounts LinkedIn listed">
+            {c.read.candidates.map((x) => (
+              <CheckboxInput key={x.provider_account_id} label={`${x.kind === 'member' ? 'Your profile' : 'Page'}: ${x.name}`}
+                description={[x.role ? `Your role: ${x.role.toLowerCase().replace(/_/g, ' ')}` : null, notesOf(x.handle, x.already_connected, x.can_publish, x.missing_permissions, 'LinkedIn') || null].filter(Boolean).join(' · ') || undefined}
+                value={picked.has(x.provider_account_id)} onChange={(on) => toggle(x.provider_account_id, on)}
+                isDisabled={x.already_connected} disabledMessage={x.already_connected ? 'Already connected to Marketing' : undefined} />
+            ))}
+          </VStack>
+        ),
+      };
+    }
+    case 'youtube': {
+      const one = c.read.candidates.find((x) => picked.has(x.channel_id) && !x.already_connected);
+      return {
+        title: 'Choose the YouTube channel to connect', subtitle: 'Google listed these channels for your login. One channel is connected per login.',
+        action: 'Connect this channel', payload: one ? one.channel_id : null,
+        send: (key) => networkAccountsApi.bindYouTube(id, one!.channel_id, key),
+        body: c.read.candidates.length ? (
+          <RadioList label="Channels Google listed" value={one?.channel_id ?? ''} onChange={pickOne}>
+            {c.read.candidates.map((x) => (
+              <RadioListItem key={x.channel_id} value={x.channel_id} label={x.title} isDisabled={x.already_connected}
+                description={notesOf(x.handle, x.already_connected, x.can_publish, x.missing_permissions, 'Google') || undefined} />
+            ))}
+          </RadioList>
+        ) : <Alert tone="blocked" title="No channel found">Google found no YouTube channel for this login. Nothing can be connected. Log in with the account that owns the channel.</Alert>,
+      };
+    }
+  }
+}
+
+function NetworkChooser({ connection, onClose, onBound }: { connection: NetworkConnection; onClose: () => void; onBound: (n: number) => void }): ReactElement {
+  const who = LOGIN_NAME[connection.network];
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [problem, setProblem] = useState<AccountProblem | null>(null);
+  const attempt = useRef<{ payload: string; key: string } | null>(null);
+  const toggle = (id: string, on: boolean) => setPicked((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n; });
+  const plan = planFor(connection, picked, toggle, (id) => setPicked(new Set([id])));
+  const bind = useMutation({ mutationFn: (key: string) => plan.send(key) });
+
+  const submit = async () => {
+    if (!plan.payload) return;
+    if (attempt.current?.payload !== plan.payload) attempt.current = { payload: plan.payload, key: newConnectKey() };
+    setProblem(null);
+    try {
+      const out = await bind.mutateAsync(attempt.current.key);
+      attempt.current = null;
+      onBound(out.length);
+    } catch (e) {
+      setProblem(accountProblem(e));
+      if (!keepKey(e)) attempt.current = null;
+    }
+  };
+
+  return (
+    <Modal open onClose={onClose} title={plan.title} icon="globe" subtitle={plan.subtitle}
+      footer={(
+        <>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={bind.isPending} disabled={!plan.payload} onClick={() => void submit()}>{plan.action}</Button>
+        </>
+      )}>
+      <VStack gap={4}>
+        {problem && <Alert tone="blocked" title="Nothing was connected"><ProblemText message={problem.message} reference={problem.reference} /></Alert>}
+        {plan.body}
+        <Text type="supporting" color="secondary">{`Marketing keeps only the access ${who} grants. Your ${who} password is never seen.`}</Text>
+      </VStack>
+    </Modal>
   );
 }
 
@@ -221,24 +449,31 @@ function Candidate({ candidate: c, on, onChange }: { candidate: ConnectCandidate
 
 function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccountRead; manage: boolean; onChanged: () => void }): ReactElement {
   const { toast } = useToast();
+  const network: Network | null = isNetwork(a.channel) ? a.channel : null;
+  const who = LOGIN_NAME[network ?? 'meta'];
   const [confirm, setConfirm] = useState(false);
   const [showCaps, setShowCaps] = useState(false);
+  const [tiktok, setTikTok] = useState<TikTokCreatorOptions | null>(null);
   const [problem, setProblem] = useState<AccountProblem | null>(null);
   // One key per action the person takes; kept only while the same action is retried.
   const keys = useRef<Record<string, string | null>>({});
   const keyFor = (action: string): string => (keys.current[action] ??= newConnectKey());
-  const settle = (action: string, e: unknown) => { if (!isApiError(e) || (e.status !== 0 && e.status < 500 && e.status !== 429)) keys.current[action] = null; };
+  const settle = (action: string, e: unknown) => { if (!keepKey(e)) keys.current[action] = null; };
+  const ref = network ? { id: a.id, channel: network } : null;
 
-  const check = useMutation({ mutationFn: () => channelAccountsApi.check(a.id, keyFor('check')) });
-  const disconnect = useMutation({ mutationFn: () => channelAccountsApi.disconnect(a.id, keyFor('disconnect')) });
-  const reconnect = useMutation({ mutationFn: () => channelAccountsApi.reconnect(a.id, ACCOUNTS_PATH, keyFor('reconnect')) });
+  const check = useMutation({
+    mutationFn: async (): Promise<CheckedAccount> => (ref ? networkAccountsApi.check(ref, keyFor('check')) : { account: await channelAccountsApi.check(a.id, keyFor('check')) }),
+  });
+  const disconnect = useMutation({ mutationFn: () => (ref ? networkAccountsApi.disconnect(ref, keyFor('disconnect')) : channelAccountsApi.disconnect(a.id, keyFor('disconnect'))) });
+  const reconnect = useMutation({ mutationFn: () => (ref ? networkAccountsApi.reconnect(ref, ACCOUNTS_PATH, keyFor('reconnect')) : channelAccountsApi.reconnect(a.id, ACCOUNTS_PATH, keyFor('reconnect'))) });
 
   const doCheck = async () => {
     setProblem(null);
     try {
       const r = await check.mutateAsync();
       keys.current.check = null;
-      toast(`${r.name} checked with Meta`, 'done', `Status: ${accountWord(r.state)}.`);
+      if (r.tiktok) setTikTok(r.tiktok);
+      toast(`${r.account.name} checked with ${who}`, 'done', `Status: ${accountWord(r.account.state)}.`);
       onChanged();
     } catch (e) { settle('check', e); setProblem(accountProblem(e)); }
   };
@@ -248,7 +483,7 @@ function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccoun
       const started = await reconnect.mutateAsync();
       const target = loginTarget(started.authorization_url, window.location.origin);
       keys.current.reconnect = null;
-      if (!target) { setProblem({ message: 'Marketing got a Meta login address it will not open. Nothing was changed. Try again; if it happens again, tell the team.' }); return; }
+      if (!target) { setProblem(BAD_ADDRESS(who)); return; }
       window.location.assign(target);
     } catch (e) { settle('reconnect', e); setProblem(accountProblem(e)); }
   };
@@ -264,14 +499,15 @@ function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccoun
   };
 
   const gone = a.state === 'DISCONNECTED';
+  const platform = PLATFORM_NAME[a.channel];
   return (
-    <Card aria-label={`${a.name}, ${PLATFORM_NAME[a.channel]}`} data-tour="account-card">
+    <Card aria-label={`${a.name}, ${platform}`} data-tour="account-card">
       <HStack gap={3} vAlign="center">
         <PlatformLogo platform={a.channel} size={24} />
         <StackItem size="fill">
           <VStack gap={0}>
             <Heading level={3}>{a.name}</Heading>
-            <Text type="supporting" color="secondary">{PLATFORM_NAME[a.channel]}{a.handle ? ` · @${a.handle}` : ''}</Text>
+            <Text type="supporting" color="secondary">{platform}{a.handle ? ` · ${a.handle.startsWith('@') ? a.handle : `@${a.handle}`}` : ''}</Text>
           </VStack>
         </StackItem>
       </HStack>
@@ -280,25 +516,48 @@ function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccoun
       {problem && <Alert tone="blocked" title="Nothing was changed"><ProblemText message={problem.message} reference={problem.reference} /></Alert>}
       <MetadataList columns={2}>
         <MetadataListItem label="Connected">{a.connected_by} · {fmtDateTime(a.connected_at)}</MetadataListItem>
-        <MetadataListItem label="Access expires">{a.expires_at ? fmtDateTime(a.expires_at) : 'Meta did not say'}</MetadataListItem>
-        <MetadataListItem label="Last checked with Meta">{a.last_checked_at ? fmtDateTime(a.last_checked_at) : 'Not checked yet'}</MetadataListItem>
+        <MetadataListItem label="Access expires">{a.expires_at ? fmtDateTime(a.expires_at) : `${who} did not say`}</MetadataListItem>
+        <MetadataListItem label={`Last checked with ${who}`}>{a.last_checked_at ? fmtDateTime(a.last_checked_at) : 'Not checked yet'}</MetadataListItem>
         {a.disconnected_at && <MetadataListItem label="Disconnected">{fmtDateTime(a.disconnected_at)}</MetadataListItem>}
         {a.missing_permissions.length > 0 && <MetadataListItem label="Missing permissions">{a.missing_permissions.join(', ')}</MetadataListItem>}
       </MetadataList>
+      {tiktok && <TikTokOptions options={tiktok} />}
       <HStack gap={2} vAlign="center" wrap="wrap">
         <Button size="sm" variant="secondary" data-tour="account-capabilities" onClick={() => setShowCaps(true)} aria-label={`What ${a.name} can publish`}>What it can publish</Button>
-        {manage && !gone && <Button size="sm" variant="secondary" data-tour="account-check" loading={check.isPending} onClick={() => void doCheck()} aria-label={`Check ${a.name} with Meta`}
-          tip="Ask Meta for the account's current access and permissions">Check</Button>}
+        {manage && !gone && <Button size="sm" variant="secondary" data-tour="account-check" loading={check.isPending} onClick={() => void doCheck()} aria-label={`Check ${a.name} with ${who}`}
+          tip={`Ask ${who} for the account's current access and permissions`}>Check</Button>}
         {manage && <Button size="sm" variant="secondary" data-tour="account-reconnect" loading={reconnect.isPending} onClick={() => void doReconnect()} aria-label={`Reconnect ${a.name}`}
-          tip="Log in to Meta again to refresh this account's access">Reconnect</Button>}
+          tip={`Log in to ${who} again to refresh this account's access`}>Reconnect</Button>}
         {manage && !gone && <Button size="sm" variant="ghost" data-tour="account-disconnect" onClick={() => setConfirm(true)} aria-label={`Disconnect ${a.name}`}
           tip="Stop Marketing publishing to this account. You confirm first.">Disconnect</Button>}
       </HStack>
       <AlertDialog isOpen={confirm} onOpenChange={setConfirm} title={`Disconnect ${a.name}?`}
-        description="Marketing stops publishing to this account and forgets its Meta access. It stays in the list as Disconnected. Posts already live on Meta are not removed. To publish again, reconnect it."
+        description={`Marketing stops publishing to this account and forgets its ${who} access. It stays in the list as Disconnected. Posts already live on ${platform} are not removed. To publish again, reconnect it.`}
         actionLabel="Disconnect" isActionLoading={disconnect.isPending} onAction={() => doDisconnect()} />
-      {showCaps && <Capabilities account={a} onClose={() => setShowCaps(false)} />}
+      {showCaps && <Capabilities account={a} who={who} onClose={() => setShowCaps(false)} />}
     </Card>
+  );
+}
+
+const PRIVACY_WORD: Record<string, string> = {
+  PUBLIC_TO_EVERYONE: 'Everyone', MUTUAL_FOLLOW_FRIENDS: 'Friends', FOLLOWER_OF_CREATOR: 'Followers', SELF_ONLY: 'Only the creator',
+};
+
+/** What TikTok said its post screen may offer for this creator, at the last check. */
+function TikTokOptions({ options: t }: { options: TikTokCreatorOptions }): ReactElement {
+  const off = [t.comment_disabled && 'comments', t.duet_disabled && 'duets', t.stitch_disabled && 'stitches'].filter(Boolean).join(', ');
+  return (
+    <VStack gap={2}>
+      <Heading level={4}>TikTok post options</Heading>
+      <MetadataList columns={2}>
+        <MetadataListItem label="Who can see posts">{t.privacy_level_options.map((p) => PRIVACY_WORD[p] ?? p).join(', ') || 'None offered'}</MetadataListItem>
+        <MetadataListItem label="TikTok app">{t.app_audit === 'audited' ? 'Audited' : 'Not audited yet'}</MetadataListItem>
+        <MetadataListItem label="Post directly">{modeText(t.direct_post)}</MetadataListItem>
+        <MetadataListItem label="Send as a draft">{modeText(t.upload)}</MetadataListItem>
+        <MetadataListItem label="Longest video">{t.max_video_post_duration_sec != null ? `${t.max_video_post_duration_sec} seconds` : 'TikTok does not say'}</MetadataListItem>
+        <MetadataListItem label="Turned off by the creator">{off || 'Nothing'}</MetadataListItem>
+      </MetadataList>
+    </VStack>
   );
 }
 
@@ -312,13 +571,49 @@ const CONTENT_WORD: Record<string, string> = {
   text: 'Text', image: 'Image', multi_image: 'Several images', video: 'Video', short_video: 'Short video', story: 'Story', link: 'Link',
 };
 const SUPPORT_WORD: Record<string, string> = { supported: 'Supported', restricted: 'Restricted', unsupported: 'Not supported' };
-const NOT_STATED = 'Meta does not say';
 
-function Capabilities({ account: a, onClose }: { account: ChannelAccountRead; onClose: () => void }): ReactElement {
+/** Every network's record: what its API allows and what Marketing has built there. A network listed here is not an account that can publish. */
+function NetworkSupport({ onClose }: { onClose: () => void }): ReactElement {
+  const { context } = useSession();
+  const registry = useQuery({ queryKey: ['channel-capabilities', context.tenant.tenant_id], queryFn: ({ signal }) => channelCapabilitiesApi.registry(signal) });
+  return (
+    <Modal open onClose={onClose} title="What each network supports" icon="globe" size="lg" readOnlyBody
+      subtitle="What each network's API allows and what Marketing publishes there. Whether one account can publish now is on its own card."
+      footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+      <QueryState query={registry} what="the network records">
+        {(r) => (
+          <VStack gap={6}>
+            {r.items.map((n) => {
+              const notStated = `${n.display_name} does not say`;
+              const built = n.formats.filter((f) => f.enabled).map((f) => CONTENT_WORD[f.content_type] ?? f.content_type);
+              return (
+                <VStack key={n.network} gap={2}>
+                  <Heading level={3}>{n.display_name}</Heading>
+                  <MetadataList columns={2}>
+                    <MetadataListItem label="Marketing publishes">{built.length ? built.join(', ') : 'Nothing yet'}</MetadataListItem>
+                    <MetadataListItem label="Caption limit">{n.text_max_chars != null ? `${n.text_max_chars} characters` : notStated}</MetadataListItem>
+                    <MetadataListItem label="Posts a day">{n.daily_post_cap != null ? String(n.daily_post_cap) : notStated}</MetadataListItem>
+                    <MetadataListItem label="Scheduling">{SUPPORT_WORD[n.operations.schedule]}</MetadataListItem>
+                    <MetadataListItem label="Access lasts">{n.access_expiry}</MetadataListItem>
+                    <MetadataListItem label="Record">{`${n.api_version} · checked ${n.verified_on} · ${n.connector_ticket}`}</MetadataListItem>
+                  </MetadataList>
+                  {n.restrictions.map((x) => <Text key={x} type="supporting" color="secondary">{x}</Text>)}
+                </VStack>
+              );
+            })}
+          </VStack>
+        )}
+      </QueryState>
+    </Modal>
+  );
+}
+
+function Capabilities({ account: a, who, onClose }: { account: ChannelAccountRead; who: string; onClose: () => void }): ReactElement {
   const caps = useQuery({ queryKey: ['accounts', 'capabilities', a.id], queryFn: ({ signal }) => channelAccountsApi.capabilities(a.id, signal) });
+  const notStated = `${who} does not say`;
   return (
     <Modal open onClose={onClose} title={`What ${a.name} can publish`} icon="globe" size="lg"
-      subtitle="What the app can publish to this account now, from Meta's limits and the access this account has."
+      subtitle={`What the app can publish to this account now, from ${who}'s limits and the access this account has.`}
       footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
       <QueryState query={caps} what="what this account can publish">
         {(c) => (
@@ -334,11 +629,12 @@ function Capabilities({ account: a, onClose }: { account: ChannelAccountRead; on
               <MetadataListItem label="Kinds of post">{c.publishable_content_types.length ? c.publishable_content_types.map((t) => CONTENT_WORD[t] ?? t).join(', ') : 'None until fixed'}</MetadataListItem>
               <MetadataListItem label="Permissions granted">{c.granted_scopes.length ? c.granted_scopes.join(', ') : 'None'}</MetadataListItem>
               {c.missing_permissions.length > 0 && <MetadataListItem label="Missing permissions">{c.missing_permissions.join(', ')}</MetadataListItem>}
-              <MetadataListItem label="Caption limit">{c.record.text_max_chars != null ? `${c.record.text_max_chars} characters` : NOT_STATED}</MetadataListItem>
-              <MetadataListItem label="Posts a day">{c.record.daily_post_cap != null ? String(c.record.daily_post_cap) : NOT_STATED}</MetadataListItem>
+              <MetadataListItem label="Caption limit">{c.record.text_max_chars != null ? `${c.record.text_max_chars} characters` : notStated}</MetadataListItem>
+              <MetadataListItem label="Posts a day">{c.record.daily_post_cap != null ? String(c.record.daily_post_cap) : notStated}</MetadataListItem>
               <MetadataListItem label="Scheduling">{SUPPORT_WORD[c.record.operations.schedule]}</MetadataListItem>
               <MetadataListItem label="Record">{`${c.record.display_name} · ${c.record.api_version} · checked ${c.record.verified_on}`}</MetadataListItem>
             </MetadataList>
+            {a.channel === 'linkedin' && <LinkedInFacts accountId={a.id} />}
             <VStack gap={2}>
               <Heading level={4}>Kinds of post</Heading>
               {c.record.formats.map((f) => (
@@ -357,5 +653,28 @@ function Capabilities({ account: a, onClose }: { account: ChannelAccountRead; on
         )}
       </QueryState>
     </Modal>
+  );
+}
+
+/** A LinkedIn account's author and which statistics it may read. Not granted means unknown, never zero. */
+function LinkedInFacts({ accountId }: { accountId: string }): ReactElement {
+  const detail = useQuery({ queryKey: ['accounts', 'linkedin', accountId], queryFn: ({ signal }) => networkAccountsApi.linkedInAccount(accountId, signal) });
+  const yes = (v: boolean) => (v ? 'Yes' : 'Not granted, shown as unknown');
+  return (
+    <VStack gap={2}>
+      <Heading level={4}>LinkedIn details</Heading>
+      <QueryState query={detail} what="the LinkedIn details">
+        {(d) => (
+          <MetadataList columns={2}>
+            <MetadataListItem label="Posts as">{d.kind === 'member' ? 'The member\'s own profile' : 'The organisation Page'}</MetadataListItem>
+            <MetadataListItem label="Author">{d.author_urn}</MetadataListItem>
+            <MetadataListItem label="LinkedIn API version">{d.api_version}</MetadataListItem>
+            <MetadataListItem label="Post ids kept">{yes(d.metrics.post_ids_available)}</MetadataListItem>
+            <MetadataListItem label="Page statistics">{yes(d.metrics.organization_statistics)}</MetadataListItem>
+            <MetadataListItem label="Member statistics">{yes(d.metrics.member_statistics)}</MetadataListItem>
+          </MetadataList>
+        )}
+      </QueryState>
+    </VStack>
   );
 }

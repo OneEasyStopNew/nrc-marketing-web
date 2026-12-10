@@ -8,12 +8,13 @@ import { http as mock, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { configureHttp } from '@/api/http';
 import fx from '@/api/__fixtures__/metaAdAccounts.nrc51.json';
+import runs from '@/api/__fixtures__/adRuns.nrc52.json';
+import spend from '@/api/__fixtures__/adSpend.nrc54.json';
 import AdsPage from './AdsPage';
 
 /**
- * The Ads page in a real build (not the simulation), against the backend's own sample responses
- * (API PR #55): the ad account is live; Run as ad and campaigns are labelled "Available Dec 15"
- * and never call /ads/*. Every request the page makes must be one listed here.
+ * The Ads page against the backend's own sample responses (NRC-51 ad account, NRC-52 ad runs and the
+ * emergency stop, NRC-54 spend). Every request the page makes must be one listed here.
  */
 
 const BASE = 'http://api.test/v1/marketing';
@@ -29,10 +30,12 @@ const SETS = {
 
 const toast = vi.fn();
 const goToMeta = vi.fn();
-let caps = new Set(['publication:manage', 'membership:manage']);
+let caps = new Set(['publication:manage', 'membership:manage', 'approval:decide']);
 vi.mock('@/auth/AuthProvider', () => ({
-  useSession: () => ({ context: { tenant: { tenant_id: 'tenant-1', name: 'Synthetic org' }, studies: [] } }),
-  // A real build: not the simulation, so config/inDevelopment.ts applies.
+  useSession: () => ({
+    me: { user_id: 'reviewer-sub-2c91' },
+    context: { tenant: { tenant_id: 'tenant-1', name: 'Synthetic org' }, studies: [{ study_id: runs.study_ad_settings.body.study_id, study_title: 'Synthetic study' }] },
+  }),
   useAuth: () => ({ can: (c: string) => caps.has(c), mode: 'cognito' }),
 }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast }) }));
@@ -55,10 +58,12 @@ afterAll(() => server.close());
 type Body = Record<string, unknown>;
 const sent: { method: string; path: string; body: unknown; key: string | null }[] = [];
 let account: { status: number; body: unknown } = { status: 404, body: fx.ad_account_none.body };
+let controls: Body = { ads_mode: 'live', stopped: false, reason: null, changed_by: null, changed_at: null, pause_results: [] };
 beforeEach(() => {
-  caps = new Set(['publication:manage', 'membership:manage']);
+  caps = new Set(['publication:manage', 'membership:manage', 'approval:decide']);
   seen.length = 0; sent.length = 0;
   account = { status: 404, body: fx.ad_account_none.body };
+  controls = { ads_mode: 'live', stopped: false, reason: null, changed_by: null, changed_at: null, pause_results: [] };
   const record = async (request: Request) => {
     const text = await request.text();
     sent.push({ method: request.method, path: new URL(request.url).pathname, body: text ? JSON.parse(text) : undefined, key: request.headers.get('Idempotency-Key') });
@@ -71,6 +76,12 @@ beforeEach(() => {
       (params.id === CID ? fx.meta_ads_connection_awaiting_selection.body : fx.meta_ads_connection_no_ad_accounts.body) as Body)),
     mock.put(`${BASE}/social-sets/:id/ad-account`, async ({ request }) => { await record(request); return HttpResponse.json(fx.ad_account_bound_test_only.body); }),
     mock.post(`${BASE}/social-sets/:id/ad-account/check`, async ({ request }) => { await record(request); return HttpResponse.json(fx.ad_account_health_with_rejection.body); }),
+    mock.get(`${BASE}/ad-controls`, () => HttpResponse.json(controls)),
+    mock.post(`${BASE}/ad-controls/stop`, async ({ request }) => { await record(request); return HttpResponse.json(runs.ad_controls_after_emergency_stop.body); }),
+    mock.get(`${BASE}/ad-runs`, () => HttpResponse.json(runs.ad_run_page.body)),
+    mock.get(`${BASE}/studies/:id/ad-settings`, () => HttpResponse.json(runs.study_ad_settings.body)),
+    mock.get(`${BASE}/social-sets/:id/ad-spend`, () => HttpResponse.json(spend.ad_spend_summary_with_a_pacing_alert.body)),
+    mock.get(`${BASE}/social-sets/:id/ad-campaigns`, () => HttpResponse.json(spend.ad_campaigns_page.body)),
   );
 });
 
@@ -84,17 +95,50 @@ function show(path = '/marketing/ads') {
   render(<AdsPage />, { wrapper });
   return client;
 }
-const noAdsCalls = () => expect(seen.filter((s) => / \/v1\/marketing\/ads(\/|$)/.test(s))).toEqual([]);
 
 describe('Ads page in a real build', () => {
-  it('shows the live ad account and labels Run as ad and campaigns "Available Dec 15", without calling /ads/*', async () => {
+  it('shows the ad account, the emergency stop and every ad run with its state', async () => {
     show();
     expect(await screen.findByText(/No ad account is connected to Brand North/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Connect ad account' })).toBeTruthy();
-    expect(screen.getByText('Run as ad and campaigns')).toBeTruthy();
-    expect(screen.getByText('Available Dec 15')).toBeTruthy();
     expect(screen.getByRole('combobox', { name: /Social set/ })).toBeTruthy();
-    noAdsCalls();
+    expect(await screen.findByRole('button', { name: 'Emergency stop' })).toBeTruthy();
+    const list = await screen.findByLabelText('Ad runs');
+    expect((await within(list).findAllByText('Running')).length).toBeGreaterThan(0);
+    expect(within(list).getAllByText('Outcome not known').length).toBeGreaterThan(0);
+    expect(within(list).getAllByText('Budget change to $30.00 waiting for approval').length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Run a post as an ad' })).toBeTruthy();
+  });
+
+  it('the emergency stop asks for a reason and sends it', async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Emergency stop' }));
+    const dialog = await screen.findByRole('dialog', { name: /Stop every ad now/ });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Reason/ }), { target: { value: 'Site asked us to stop' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stop every ad' }));
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ method: 'POST', path: '/v1/marketing/ad-controls/stop', body: { reason: 'Site asked us to stop' } }));
+  });
+
+  it('with ads switched off it says so and offers no ad action', async () => {
+    controls = { ...controls, ads_mode: 'off' };
+    show();
+    await waitFor(() => expect(document.querySelector('[data-toast-id]')?.textContent).toContain('Ads are switched off here'));
+    // A card at the bottom-left, not a box in the page.
+    expect(screen.queryAllByText('Ads are switched off here').filter((el) => !el.closest('[data-toast-id], [data-astryx-live-region]'))).toHaveLength(0);
+    expect(await screen.findByText(/Not available while ads are switched off/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Run a post as an ad' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Emergency stop' })).toBeNull();
+  });
+
+  it('an administrator sees the spend of the set with its pacing alert, and the study ad settings', async () => {
+    account = { status: 200, body: fx.ad_account_bound_test_only.body };
+    show();
+    expect(await screen.findByText(/Knee OA study - awareness - Dec is spending ahead of budget/)).toBeTruthy();
+    expect(screen.getByText('$212.35')).toBeTruthy();
+    expect(screen.getAllByText(/Not available yet: Comes after 15 Dec/).length).toBeGreaterThan(0);
+    const settings = screen.getByLabelText('Study ad settings');
+    expect(await within(settings).findByDisplayValue('IRB-2026-0417')).toBeTruthy();
+    expect(within(settings).getByDisplayValue('1500.00')).toBeTruthy();
   });
 
   it('Connect starts the ads login with the set page as return path and sends the browser to Meta', async () => {
@@ -125,7 +169,6 @@ describe('Ads page in a real build', () => {
     expect(await screen.findByText('Meta rejected 1 ad recently')).toBeTruthy();
     expect(screen.getByText('Sleep study recruitment - draft A')).toBeTruthy();
     expect(sent.at(-1)).toMatchObject({ method: 'POST', path: `/v1/marketing/social-sets/${SET}/ad-account/check` });
-    noAdsCalls();
   });
 
   it('back from Meta, the administrator picks the ad account and it is bound to the set in the address', async () => {
@@ -151,19 +194,40 @@ describe('Ads page in a real build', () => {
     expect(await screen.findByText(/Meta found no ad account for that login/)).toBeTruthy();
   });
 
-  it('other roles see a note, and nothing is asked of the API', async () => {
+  it('other roles see a note instead of the ad account, and no administrator figures are asked for', async () => {
     caps = new Set(['publication:manage']);
     show();
     expect(await screen.findByText(/An administrator connects NRC's Meta ad account here/)).toBeTruthy();
-    expect(screen.getByText('Available Dec 15')).toBeTruthy();
-    expect(seen).toEqual([]);
+    await screen.findByLabelText('Ad runs');
+    expect(seen.filter((s) => /ad-account|ad-spend|ad-campaigns|ad-settings|social-sets/.test(s))).toEqual([]);
   });
 
-  it('the Run a post as an ad address opens cleanly with the same label', async () => {
-    show('/marketing/ads/new');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Run a post as an ad' })).toBeTruthy();
-    expect(screen.getByText('Available Dec 15')).toBeTruthy();
-    expect(seen).toEqual([]);
+  it('another approver activates a paused ad with If-Match "<version>"; the history says who did what', async () => {
+    const run = runs.ad_run_created_paused.body;
+    server.use(
+      mock.get(`${BASE}/ad-runs/:id`, () => HttpResponse.json(run)),
+      mock.get(`${BASE}/ad-runs/:id/events`, () => HttpResponse.json(runs.ad_run_events.body)),
+      mock.post(`${BASE}/ad-runs/:id/activate`, ({ request }) => {
+        sent.push({ method: 'POST', path: new URL(request.url).pathname, body: request.headers.get('If-Match'), key: null });
+        return HttpResponse.json({ ...run, state: 'ACTIVE', version: run.version + 1, activated_by: 'reviewer-sub-2c91', activated_at: '2026-12-15T13:55:42Z' });
+      }),
+    );
+    show(`/marketing/ads/runs/${run.ad_run_id}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ path: `/v1/marketing/ad-runs/${run.ad_run_id}/activate`, body: `"${run.version}"` }));
+    expect(toast).toHaveBeenCalledWith('Ad activated', 'done', expect.any(String));
+    expect((await screen.findAllByText('System')).length).toBeGreaterThan(0);
+  });
+
+  it('the person who created the ad is not offered Activate', async () => {
+    const run = { ...runs.ad_run_created_paused.body, created_by: 'reviewer-sub-2c91' };
+    server.use(
+      mock.get(`${BASE}/ad-runs/:id`, () => HttpResponse.json(run)),
+      mock.get(`${BASE}/ad-runs/:id/events`, () => HttpResponse.json({ items: [] })),
+    );
+    show(`/marketing/ads/runs/${run.ad_run_id}`);
+    expect(await screen.findByText(/You created this ad, so someone else with approval rights activates it/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Activate' })).toBeNull();
   });
 
   it('keeps the card a labelled region', async () => {

@@ -18,9 +18,16 @@ const draftWords = (m: MediaItem, separator: string): string | null =>
 export const mediaName = (m: MediaItem): string =>
   draftWords(m, ' · ') ?? (m.name?.trim() || `File ${shortId(m.asset_id)}`);
 
-/** The draft's page, or null when the file belongs to no draft. */
-export const mediaDraftHref = (m: MediaItem): string | null =>
-  m.creative_id == null ? null : `/marketing/create/${encodeURIComponent(m.creative_id)}`;
+/**
+ * The page of the draft version the image was made for, so it shows that version and its image
+ * and not the draft's latest one; the draft's page when the version was not sent; null when the
+ * file belongs to no draft.
+ */
+export const mediaDraftHref = (m: MediaItem): string | null => {
+  if (m.creative_id == null) return null;
+  const draft = `/marketing/create/${encodeURIComponent(m.creative_id)}`;
+  return m.creative_version != null ? `${draft}/versions/${m.creative_version}` : draft;
+};
 
 /** Where the file came from, for the details panel. */
 export const mediaSource = (m: MediaItem): string => draftWords(m, ', ') ?? 'Not attached to a draft';

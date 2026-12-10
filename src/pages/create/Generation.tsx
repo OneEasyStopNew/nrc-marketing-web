@@ -114,7 +114,7 @@ export function GenerationStep({ creative, editing, canGenerate, eligibility, jo
     onGenerate(r);
   };
   const generateButton = (
-    <Button variant={image ? 'secondary' : 'primary'} icon="img" loading={starting}
+    <Button variant={image || !eligible ? 'secondary' : 'primary'} icon="img" loading={starting}
       disabled={!eligible || active || unsettled || request === null} onClick={() => generate(request ?? undefined)}>
       {image ? 'Generate again' : 'Generate image'}
     </Button>

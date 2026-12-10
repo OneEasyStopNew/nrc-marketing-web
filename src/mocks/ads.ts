@@ -1,296 +1,356 @@
 import type { Capability } from '@/api/session';
-import { CAMPAIGN_SORTS, type AdAccount, type CampaignDraft, type ChangeKind, type Budget, type Violation } from '@/api/ads';
-import type { DummyUser, MockAds, MockCampaign, MockData } from './types';
+import type { Schemas } from '@/api/schemas.gen';
+import type { DummyUser, MockAds, MockData } from './types';
+import { mockServer, workspaceFor } from './server';
 
 /**
- * Fake Meta ads endpoints for simulation mode (NRC-55; proposed contract in
- * api/ads.ts). State starts from ADS in the local data.ts and changes in
- * memory, so activating, pausing and the emergency stop can be tried.
+ * Fake Meta ads for simulation mode, following the backend's NRC-52 and NRC-54 contract (API main,
+ * 7 Dec 2026; docs/ads.md): runs are created PAUSED, a second person with approval:decide activates
+ * and resumes them and approves budget changes, pause never needs If-Match, the emergency stop pauses
+ * everything and lifting it resumes nothing. Money in runs and caps is in cents; the spend reports
+ * use decimal strings. State starts from ADS in the local data.ts and changes in memory.
  */
 
 interface AdsRequest {
   data: MockData;
   user: DummyUser;
   tenantId: string | null;
+  ifMatch: string | null;
   idempotencyKey: string | null;
   params: Record<string, string>;
   query: URLSearchParams;
   body: unknown;
 }
+type Run = Schemas['AdRunRead'];
+type Controls = Schemas['AdControlsRead'];
+type Settings = Schemas['StudyAdSettingsRead'];
 
-const json = (status: number, body: unknown): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-const problem = (status: number, code: string, message: string, details?: unknown): Response =>
-  json(status, { code, message, request_id: `sim-${crypto.randomUUID().slice(0, 8)}`, retryable: false, details });
+const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+const problem = (status: number, code: string, message: string, details: unknown = null, retryable = false): Response =>
+  json(status, { code, message, request_id: `sim-${crypto.randomUUID().slice(0, 8)}`, retryable, details });
+const invalid = (field: string, message: string, extra: object = {}): Response => problem(422, 'AD_INPUT_INVALID', message, { field, ...extra });
 
-const state = new Map<string, MockAds>();
-const created = new Map<string, string>();
+interface TenantAds { seed: MockAds; controls: Controls; runs: Run[]; events: Map<string, Schemas['AdRunEventRead'][]>; keys: Map<string, { payload: string; id: string }>; settings: Settings[]; syncedAt: Map<string, string> }
+const state = new Map<string, TenantAds>();
 
-function adsOf(req: AdsRequest): MockAds | null {
+function adsOf(req: AdsRequest): TenantAds | null {
   const t = req.tenantId ?? '';
+  const seed = req.data.ADS?.[t];
+  if (!seed) return null;
   if (!state.has(t)) {
-    const seed = req.data.ADS?.[t];
-    if (!seed) return null;
-    state.set(t, structuredClone(seed));
+    const s = structuredClone(seed);
+    state.set(t, {
+      seed: s,
+      controls: { ads_mode: s.ads_mode, stopped: false, reason: null, changed_by: null, changed_at: null, pause_results: [] },
+      runs: s.runs, events: new Map(s.runs.map((r) => [r.ad_run_id, [{ action: 'CREATED_PAUSED', actor: r.created_by, occurred_at: r.created_at, details: {} }]])),
+      keys: new Map(), settings: s.study_settings, syncedAt: new Map(),
+    });
   }
-  return state.get(t) ?? null;
+  return state.get(t)!;
 }
 
-function needCap(req: AdsRequest, cap: Capability): Response | null {
-  const grant = req.tenantId ? req.user.grants[req.tenantId] : undefined;
-  return grant?.capabilities.includes(cap) ? null : problem(403, 'FORBIDDEN', 'Your role does not allow this here.');
+const has = (req: AdsRequest, cap: Capability): boolean => !!(req.tenantId && req.user.grants[req.tenantId]?.capabilities.includes(cap));
+const need = (req: AdsRequest, ...caps: Capability[]): Response | null =>
+  caps.some((c) => has(req, c)) ? null : problem(403, 'FORBIDDEN', 'Your role does not allow this here.');
+const off = (a: TenantAds): Response | null =>
+  a.controls.ads_mode === 'off' ? problem(501, 'NOT_IMPLEMENTED', 'Ads are switched off in this environment.') : null;
+
+/** If-Match: "<version>". Missing or malformed is 428; another version is 412. */
+function versionCheck(req: AdsRequest, version: number): Response | null {
+  const m = /^"(\d+)"$/.exec(req.ifMatch ?? '');
+  if (!m) return problem(428, 'PRECONDITION_REQUIRED', 'Send If-Match with the version you saw.');
+  return Number(m[1]) === version ? null : problem(412, 'VERSION_CONFLICT', 'Someone changed this first. Reload it.', { current_version: version });
 }
 
-const NOT_CONNECTED: AdAccount = {
-  state: 'NOT_CONNECTED', ad_account_id: null, name: null, currency: null, timezone: null, meta_status: null, disable_reason: null,
-  spend_cap: null, amount_spent: null, permissions: [], recent_rejections: [], emergency_stop: null, checked_at: new Date().toISOString(),
+const now = (): string => new Date().toISOString();
+function log(a: TenantAds, r: Run, req: AdsRequest | null, action: Schemas['AdRunEventRead']['action'], details: Record<string, unknown> = {}) {
+  const list = a.events.get(r.ad_run_id) ?? [];
+  list.push({ action, actor: req?.user.user_id ?? null, occurred_at: now(), details });
+  a.events.set(r.ad_run_id, list);
+}
+function touch(r: Run) { r.version += 1; r.updated_at = now(); }
+
+const withRun = (req: AdsRequest, fn: (a: TenantAds, r: Run) => Response): Response => {
+  const a = adsOf(req);
+  const r = a?.runs.find((x) => x.ad_run_id === req.params.id);
+  if (!a || !r) return problem(404, 'NOT_FOUND', 'This ad run does not exist or is not available to you.');
+  return fn(a, r);
 };
 
-const read = (c: MockCampaign, user: DummyUser) => {
-  const { pending_change: p, ...rest } = c;
-  return { ...rest, pending_change: p ? { ...omitId(p), is_own: p.requested_by_id === user.user_id } : null };
-};
-const omitId = ({ requested_by_id: _id, ...p }: NonNullable<MockCampaign['pending_change']>) => p;
-
-const audit = (c: MockCampaign, user: DummyUser, action: string) => {
-  const at = new Date().toISOString();
-  c.audit.unshift({ at, actor: user.display_name, action });
-  c.updated_at = at;
-};
-
-/* ---------- NRC-53 rules, simulated ---------- */
-
-const PAYMENT = /\$\s?\d|\bget paid\b|\bearn\b|\bcash\b|\bpaid study\b/i;
-const HEALTH_ATTRIBUTE = /\bdo you (have|suffer)\b|\bare you (diabetic|depressed|suffering)\b|\byour (diabetes|depression|condition)\b/i;
-
-function checkDraft(ads: MockAds, d: CampaignDraft): Violation[] {
-  const v: Violation[] = [];
-  const post = ads.eligible_posts.find((p) => p.publication_id === d.publication_id);
-  if (!post) return [{ rule_id: 'ADS-POST', rule_title: 'Only approved, published posts', field: 'copy', message: 'This post is not published and approved, so it cannot run as an ad.', evidence: d.publication_id, source: null }];
-  if (!post.irb_number) {
-    v.push({ rule_id: 'ADS-IRB', rule_title: 'IRB number required', field: 'study', message: 'The study has no IRB approval number. Add it to the study before running ads.', evidence: `${post.study_title}: no IRB number`, source: 'Sim ads policy (simulation) §1' });
+/** Activate and resume: a second person with approval:decide, If-Match, no stop, nothing in flight. */
+function secondPerson(req: AdsRequest, a: TenantAds, r: Run, resume: boolean): Response {
+  const denied = need(req, 'approval:decide') ?? off(a) ?? versionCheck(req, r.version);
+  if (denied) return denied;
+  if (r.created_by === req.user.user_id) return problem(403, 'SECOND_PERSON_REQUIRED', 'Someone other than the person who created this ad must activate it.');
+  if (a.controls.stopped) return problem(409, 'ADS_STOPPED', 'The emergency stop is on. Lift it first.');
+  if (r.state !== 'PAUSED' || r.pending_operation || (resume ? !r.activated_at : !!r.activated_at)) {
+    return problem(409, 'AD_RUN_STATE_CONFLICT', `This ad is ${r.state.toLowerCase()} and cannot be ${resume ? 'resumed' : 'activated'}.`, { state: r.state, pending_operation: r.pending_operation });
   }
-  if (d.age_min < 18) {
-    v.push({ rule_id: 'ADS-AGE-ADULT', rule_title: 'Adults only', field: 'audience', message: 'Ads may only reach people aged 18 or over.', evidence: `Youngest age chosen: ${d.age_min}`, source: 'Sim ads policy (simulation) §2' });
-  }
-  const lo = post.study_min_age; const hi = post.study_max_age;
-  if ((lo != null && d.age_min < lo) || (hi != null && d.age_max > hi)) {
-    v.push({ rule_id: 'ADS-AGE-STUDY', rule_title: 'Age inside the study range', field: 'audience', message: `The audience must stay inside the study's approved ages (${lo ?? 'any'}–${hi ?? 'any'}).`, evidence: `Chosen: ${d.age_min}–${d.age_max}`, source: 'Study facts' });
-  }
-  if (d.age_min > d.age_max) {
-    v.push({ rule_id: 'ADS-AGE-ORDER', rule_title: 'Valid age range', field: 'audience', message: 'The youngest age is above the oldest age.', evidence: `${d.age_min}–${d.age_max}`, source: null });
-  }
-  const pay = PAYMENT.exec(post.caption);
-  if (pay) {
-    v.push({ rule_id: 'ADS-PAYMENT', rule_title: 'No emphasis on payment', field: 'copy', message: 'Recruitment ads must not put payment first (FDA recruitment guidance). Change the post and approve it again.', evidence: pay[0], source: 'Sim ads policy (simulation) §4' });
-  }
-  const health = HEALTH_ATTRIBUTE.exec(post.caption);
-  if (health) {
-    v.push({ rule_id: 'ADS-PERSONAL-ATTRIBUTE', rule_title: 'No implied health condition', field: 'copy', message: 'Ad text must not suggest it knows the reader has a health condition (Meta personal attributes policy).', evidence: health[0], source: 'Meta advertising standards' });
-  }
-  if (d.end_date && d.end_date < d.start_date) {
-    v.push({ rule_id: 'ADS-DATES', rule_title: 'End after start', field: 'dates', message: 'The end date is before the start date.', evidence: `${d.start_date} to ${d.end_date}`, source: null });
-  }
-  const cap = ads.monthly_caps[post.study_id];
-  if (cap && d.budget.type === 'LIFETIME' && Number(d.budget.amount) > Number(cap)) {
-    v.push({ rule_id: 'ADS-CAP', rule_title: 'Monthly cap per study', field: 'budget', message: `The budget is above this study's monthly ad cap of $${cap}.`, evidence: `$${d.budget.amount}`, source: 'Study ad cap' });
-  }
-  if (!(Number(d.budget.amount) > 0)) {
-    v.push({ rule_id: 'ADS-BUDGET', rule_title: 'Budget required', field: 'budget', message: 'Enter a budget above zero.', evidence: d.budget.amount || 'empty', source: null });
-  }
-  return v;
+  Object.assign(r, { state: 'ACTIVE', pause_reason: null, state_code: null, state_message: null, activated_by: req.user.user_id, activated_at: now() });
+  touch(r);
+  log(a, r, req, 'ACTIVATED', { campaign_id: r.meta.campaign_id });
+  return json(200, r);
 }
 
-/* ---------- Lists ---------- */
-
-const SORTERS: Record<(typeof CAMPAIGN_SORTS)[number], (a: MockCampaign, b: MockCampaign) => number> = {
-  updated_at: (a, b) => a.updated_at.localeCompare(b.updated_at),
-  spend: (a, b) => Number(a.results.spend) - Number(b.results.spend),
-  start_date: (a, b) => a.start_date.localeCompare(b.start_date),
-  name: (a, b) => a.name.localeCompare(b.name),
-};
-
-function paged<T>(rows: T[], q: URLSearchParams) {
-  const pageSize = Math.min(100, Math.max(1, Number(q.get('page_size')) || 20));
-  const last = Math.max(1, Math.ceil(rows.length / pageSize));
-  const page = Math.min(Math.max(1, Number(q.get('page')) || 1), last);
-  return { items: rows.slice((page - 1) * pageSize, page * pageSize), total: rows.length, page, page_size: pageSize };
+/** The spend seed with the asked-for window, days outside the seed shown as not synced. */
+function spendOf(req: AdsRequest, a: TenantAds): Schemas['AdSpendSummaryRead'] | Response {
+  const from = req.query.get('from_date') ?? '';
+  const to = req.query.get('to_date') ?? '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) return problem(422, 'VALIDATION_FAILED', 'Send from_date and to_date (YYYY-MM-DD), to_date not before from_date.');
+  if (!workspaceFor(req.tenantId ?? '', req.data.WORKSPACE).ad_accounts?.[req.params.id]) return problem(404, 'NOT_FOUND', 'This social set has no ad account.');
+  const s = structuredClone(a.seed.spend.summary);
+  const byDay = new Map(s.daily.map((d) => [d.date, d]));
+  const days: typeof s.daily = [];
+  for (let d = new Date(`${from}T00:00:00Z`); d.toISOString().slice(0, 10) <= to; d.setUTCDate(d.getUTCDate() + 1)) {
+    const day = d.toISOString().slice(0, 10);
+    days.push(byDay.get(day) ?? { date: day, synced: false, metrics: null });
+    if (days.length > 93) return problem(422, 'VALIDATION_FAILED', 'Ask for 93 days at most.');
+  }
+  const synced = a.syncedAt.get(req.params.id);
+  return { ...s, social_set_id: req.params.id, window: { ...s.window, from_date: from, to_date: to }, daily: days,
+    freshness: synced ? { ...s.freshness, last_synced_at: synced, last_attempt_at: synced, last_trigger: 'MANUAL' } : s.freshness };
 }
-
-const needsApproval = (c: MockCampaign) => c.pending_change != null;
-
-/* ---------- Routes ---------- */
 
 export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
-  'GET /ads/account': (req) => {
-    const denied = needCap(req, 'publication:manage');
-    if (denied) return denied;
-    return json(200, adsOf(req)?.account ?? NOT_CONNECTED);
+  /* ---------- Ads mode and the emergency stop ---------- */
+  'GET /ad-controls': (req) => {
+    const a = adsOf(req);
+    return need(req, 'creative:read') ?? (a ? json(200, a.controls) : problem(404, 'NOT_FOUND', 'No ads here.'));
   },
-
-  'GET /ads/site-presets': (req) => {
-    const denied = needCap(req, 'publication:manage');
+  'POST /ad-controls/stop': (req) => {
+    const a = adsOf(req);
+    if (!a) return problem(404, 'NOT_FOUND', 'No ads here.');
+    const denied = need(req, 'publication:manage', 'approval:decide', 'membership:manage') ?? off(a);
     if (denied) return denied;
-    return json(200, adsOf(req)?.site_presets ?? []);
-  },
-
-  'GET /ads/eligible-posts': (req) => {
-    const denied = needCap(req, 'publication:manage');
-    if (denied) return denied;
-    const words = (req.query.get('q') ?? '').toLowerCase();
-    const one = req.query.get('publication_id');
-    const rows = (adsOf(req)?.eligible_posts ?? [])
-      .filter((p) => !one || p.publication_id === one)
-      .filter((p) => !words || `${p.study_title} ${p.caption} ${p.creative_id}`.toLowerCase().includes(words))
-      .sort((a, b) => b.published_at.localeCompare(a.published_at));
-    return json(200, paged(rows, req.query));
-  },
-
-  'GET /ads/campaigns': (req) => {
-    const denied = needCap(req, 'publication:manage');
-    if (denied) return denied;
-    const q = req.query;
-    const words = (q.get('q') ?? '').toLowerCase();
-    const base = (adsOf(req)?.campaigns ?? []).filter((c) => (!q.get('study_id') || c.study_id === q.get('study_id'))
-      && (!q.get('site_preset_id') || c.audience.site_preset.preset_id === q.get('site_preset_id'))
-      && (!words || `${c.name} ${c.study_title} ${c.campaign_id}`.toLowerCase().includes(words))
-      && (!q.get('from') || c.start_date >= (q.get('from') ?? ''))
-      && (!q.get('to') || c.start_date <= (q.get('to') ?? '')));
-    const counts: Record<string, number> = { ALL: base.length, NEEDS_APPROVAL: base.filter(needsApproval).length };
-    for (const c of base) counts[c.status] = (counts[c.status] ?? 0) + 1;
-    const status = q.get('status');
-    const rows = base.filter((c) => !status || (status === 'NEEDS_APPROVAL' ? needsApproval(c) : c.status === status));
-    const [key, dir] = (q.get('sort') ?? 'updated_at.desc').split('.');
-    const sorter = SORTERS[key as keyof typeof SORTERS] ?? SORTERS.updated_at;
-    rows.sort((a, b) => (dir === 'asc' ? 1 : -1) * sorter(a, b));
-    const page = paged(rows, q);
-    return json(200, { ...page, items: page.items.map((c) => { const { audit: _a, ...r } = read(c, req.user); return r; }), counts });
-  },
-
-  'GET /ads/campaigns/:id': (req) => {
-    const denied = needCap(req, 'publication:manage');
-    if (denied) return denied;
-    const c = adsOf(req)?.campaigns.find((x) => x.campaign_id === req.params.id);
-    return c ? json(200, read(c, req.user)) : problem(404, 'NOT_FOUND', 'This campaign does not exist or is not available to you.');
-  },
-
-  'POST /ads/campaigns/check': (req) => {
-    const denied = needCap(req, 'publication:manage');
-    if (denied) return denied;
-    const ads = adsOf(req);
-    if (!ads) return problem(409, 'AD_ACCOUNT_NOT_CONNECTED', 'No ad account is connected.');
-    const violations = checkDraft(ads, req.body as CampaignDraft);
-    return json(200, { allowed: violations.length === 0, violations });
-  },
-
-  'POST /ads/campaigns': (req) => {
-    const denied = needCap(req, 'publication:manage');
-    if (denied) return denied;
-    const ads = adsOf(req);
-    if (ads?.account.state !== 'CONNECTED') return problem(409, 'AD_ACCOUNT_NOT_CONNECTED', 'The ad account is not connected, so no campaign can be created.');
-    if (ads.account.emergency_stop) return problem(409, 'EMERGENCY_STOP', 'The emergency stop is on. No campaign can be created until it is lifted.');
-    // Same Idempotency-Key, same campaign: a retried click never creates two (NRC-52).
-    const key = req.idempotencyKey ? `${req.tenantId}:${req.idempotencyKey}` : null;
-    const again = key ? ads.campaigns.find((c) => c.campaign_id === created.get(key)) : undefined;
-    if (again) return json(200, read(again, req.user));
-    const d = req.body as CampaignDraft;
-    const violations = checkDraft(ads, d);
-    if (violations.length) return problem(422, 'AD_RULES_FAILED', 'The ad breaks one or more rules. Nothing was created.', { violations });
-    const post = ads.eligible_posts.find((p) => p.publication_id === d.publication_id)!;
-    const site = ads.site_presets.find((s) => s.preset_id === d.site_preset_id) ?? ads.site_presets[0];
-    const now = new Date().toISOString();
-    const id = `sim-camp-${crypto.randomUUID().slice(0, 6)}`;
-    const c: MockCampaign = {
-      campaign_id: id, name: `${post.study_title} · ${site.label}`, status: 'PENDING_ACTIVATION', status_reason: 'Created paused. A second person must activate it.',
-      study_id: post.study_id, study_title: post.study_title, irb_number: post.irb_number,
-      source_post: { publication_id: post.publication_id, creative_id: post.creative_id, creative_version: post.creative_version, caption: post.caption, page_name: post.page_name, permalink: post.permalink },
-      audience: { site_preset: site, age_min: d.age_min, age_max: d.age_max, language: d.language },
-      budget: d.budget, currency: ads.account.currency ?? 'USD', start_date: d.start_date, end_date: d.end_date,
-      monthly_cap: ads.monthly_caps[post.study_id] ? { cap: ads.monthly_caps[post.study_id], used: '0.00' } : null,
-      results: { spend: '0.00', impressions: 0, clicks: 0, results: 0, result_label: 'Link clicks', last_synced_at: null, freshness: 'UNAVAILABLE', pacing_alert: false },
-      pending_change: { change_id: `sim-chg-${crypto.randomUUID().slice(0, 6)}`, kind: 'ACTIVATE', new_budget: null, requested_by: req.user.display_name, requested_by_id: req.user.user_id, requested_at: now, note: null },
-      created_by: req.user.display_name, created_at: now, updated_at: now, audit: [],
-    };
-    audit(c, req.user, 'Created the campaign paused and asked for activation');
-    ads.campaigns.unshift(c);
-    post.campaigns += 1;
-    if (key) created.set(key, id);
-    return json(201, read(c, req.user));
-  },
-
-  'POST /ads/campaigns/:id/changes': (req) => {
-    const denied = needCap(req, 'publication:manage');
-    if (denied) return denied;
-    const ads = adsOf(req);
-    const c = ads?.campaigns.find((x) => x.campaign_id === req.params.id);
-    if (!ads || !c) return problem(404, 'NOT_FOUND', 'This campaign does not exist or is not available to you.');
-    if (c.pending_change) return problem(409, 'CHANGE_PENDING', 'Another change is waiting for approval. Decide that one first.');
-    const body = req.body as { kind: ChangeKind; new_budget?: Budget; note?: string };
-    const allowed: Record<ChangeKind, boolean> = {
-      ACTIVATE: c.status === 'PENDING_ACTIVATION', PAUSE: c.status === 'ACTIVE', RESUME: c.status === 'PAUSED', BUDGET: ['ACTIVE', 'PAUSED', 'PENDING_ACTIVATION'].includes(c.status),
-    };
-    if (!allowed[body.kind]) return problem(409, 'INVALID_STATE', 'This change does not fit the campaign\'s status now.');
-    if ((body.kind === 'ACTIVATE' || body.kind === 'RESUME') && ads.account.emergency_stop) return problem(409, 'EMERGENCY_STOP', 'The emergency stop is on. Lift it before running ads again.');
-    if (body.kind === 'BUDGET' && !(Number(body.new_budget?.amount) > 0)) return problem(422, 'VALIDATION_FAILED', 'Enter a budget above zero.');
-    c.pending_change = {
-      change_id: `sim-chg-${crypto.randomUUID().slice(0, 6)}`, kind: body.kind, new_budget: body.kind === 'BUDGET' ? body.new_budget ?? null : null,
-      requested_by: req.user.display_name, requested_by_id: req.user.user_id, requested_at: new Date().toISOString(), note: body.note?.trim() || null,
-    };
-    audit(c, req.user, `Asked to ${CHANGE_VERB[body.kind]}`);
-    return json(200, read(c, req.user));
-  },
-
-  'POST /ads/campaigns/:id/changes/:changeId/approve': (req) => decide(req, true),
-  'POST /ads/campaigns/:id/changes/:changeId/reject': (req) => decide(req, false),
-
-  'POST /ads/emergency-stop': (req) => {
-    const denied = needCap(req, 'publication:manage');
-    if (denied) return denied;
-    const ads = adsOf(req);
-    if (!ads) return problem(409, 'AD_ACCOUNT_NOT_CONNECTED', 'No ad account is connected.');
-    let n = 0;
-    for (const c of ads.campaigns) {
-      if (c.status === 'ACTIVE' || c.status === 'PENDING_ACTIVATION') {
-        c.status = 'PAUSED'; c.status_reason = 'Paused by the emergency stop.'; n++;
-        c.pending_change = null;
-        audit(c, req.user, 'Paused by the emergency stop');
-      }
+    const given = (req.body as { reason?: unknown } | null)?.reason;
+    const reason = (typeof given === 'string' ? given : '').trim();
+    if (!reason || reason.length > 500) return problem(422, 'VALIDATION_FAILED', 'Give a reason of 1 to 500 characters.', { fields: [{ loc: ['body', 'reason'], msg: 'Give a reason.', type: 'value_error' }] });
+    const running = a.runs.filter((r) => r.state === 'ACTIVE');
+    for (const r of running) {
+      Object.assign(r, { state: 'PAUSED', pause_reason: 'EMERGENCY_STOP', state_code: 'EMERGENCY_STOP', state_message: 'Paused by the emergency stop.', paused_by: req.user.user_id, paused_at: now() });
+      touch(r);
+      log(a, r, req, 'EMERGENCY_STOP', { reason });
     }
-    const reason = String((req.body as { reason?: string })?.reason ?? '').trim() || 'No reason given';
-    ads.account.emergency_stop = { stopped_by: req.user.display_name, stopped_at: new Date().toISOString(), reason, campaigns_paused: n };
-    return json(200, ads.account);
+    a.controls = { ...a.controls, stopped: true, reason, changed_by: req.user.user_id, changed_at: now(), pause_results: running.map((r) => ({ ad_run_id: r.ad_run_id, paused: true, error_code: null })) };
+    return json(200, a.controls);
+  },
+  'POST /ad-controls/lift': (req) => {
+    const a = adsOf(req);
+    if (!a) return problem(404, 'NOT_FOUND', 'No ads here.');
+    const denied = need(req, 'publication:manage', 'approval:decide', 'membership:manage');
+    if (denied) return denied;
+    a.controls = { ...a.controls, stopped: false, reason: null, changed_by: req.user.user_id, changed_at: now(), pause_results: [] };
+    return json(200, a.controls);
   },
 
-  'POST /ads/emergency-stop/lift': (req) => {
-    const denied = needCap(req, 'approval:decide');
+  /* ---------- Ad runs ---------- */
+  'GET /ad-runs': (req) => {
+    const a = adsOf(req);
+    const denied = need(req, 'creative:read');
+    if (denied || !a) return denied ?? json(200, { items: [], next_before: null });
+    const limit = Math.min(100, Math.max(1, Number(req.query.get('limit') ?? 50) || 50));
+    const st = req.query.get('state');
+    const study = req.query.get('study_id');
+    const before = req.query.get('before');
+    const all = [...a.runs].sort((x, y) => y.created_at.localeCompare(x.created_at))
+      .filter((r) => (!st || r.state === st) && (!study || r.study_id === study) && (!before || r.created_at < before));
+    // Keyset paging on created_at, as the API does: next_before is the creation time of the last run shown.
+    const items = all.slice(0, limit);
+    return json(200, { items, next_before: all.length > limit ? items.at(-1)!.created_at : null });
+  },
+  'POST /ad-runs': (req) => {
+    const a = adsOf(req);
+    if (!a) return problem(404, 'NOT_FOUND', 'No ads here.');
+    const denied = need(req, 'publication:manage') ?? off(a);
     if (denied) return denied;
-    const ads = adsOf(req);
-    if (!ads) return problem(409, 'AD_ACCOUNT_NOT_CONNECTED', 'No ad account is connected.');
-    ads.account.emergency_stop = null;
-    return json(200, ads.account);
+    if (!req.idempotencyKey || !/^[A-Za-z0-9_-]{8,128}$/.test(req.idempotencyKey)) {
+      return problem(422, 'VALIDATION_FAILED', 'Send an Idempotency-Key.', { fields: [{ loc: ['header', 'Idempotency-Key'], msg: 'Send an Idempotency-Key of 8 to 128 letters, digits, _ or -.', type: 'value_error' }] });
+    }
+    const payload = JSON.stringify(req.body);
+    const seen = a.keys.get(req.idempotencyKey);
+    if (seen) {
+      return seen.payload === payload
+        ? json(201, a.runs.find((r) => r.ad_run_id === seen.id), { 'Idempotent-Replayed': 'true' })
+        : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request.');
+    }
+    const b = (req.body ?? {}) as Partial<Schemas['AdRunCreate']>;
+    const pub = mockServer.publications.get(req.tenantId ?? '')?.find((p) => p.pub.publication_id === b.publication_id)?.pub;
+    if (!pub) return problem(404, 'NOT_FOUND', 'This publication does not exist or is not available to you.');
+    if (pub.state !== 'PUBLISHED') return problem(409, 'AD_NOT_ALLOWED', 'Only a published post can run as an ad.', { reason: 'POST_NOT_PUBLISHED' });
+    if (pub.channel !== 'facebook') return problem(409, 'AD_NOT_ALLOWED', 'Only Facebook posts can run as an ad.', { reason: 'AD_NOT_ALLOWED' });
+    if (pub.simulated && a.controls.ads_mode === 'live') return problem(409, 'AD_NOT_ALLOWED', 'This post went to the publishing simulator, not to Facebook.', { reason: 'POST_SIMULATED' });
+    const existing = a.runs.find((r) => r.publication_id === pub.publication_id);
+    if (existing) return problem(409, 'AD_RUN_EXISTS', 'This post already runs as an ad.', { ad_run_id: existing.ad_run_id });
+    if (a.controls.stopped) return problem(409, 'ADS_STOPPED', 'The emergency stop is on. Lift it first.');
+    const au = b.audience;
+    const site = au ? a.seed.site_presets[au.site_key] : undefined;
+    if (!au || !site) return problem(409, 'AD_NOT_ALLOWED', `There is no study site "${au?.site_key ?? ''}" here. Ask an administrator for the site's key.`, { reason: 'AUDIENCE_NOT_ALLOWED' });
+    if (au.radius_miles < 1 || au.radius_miles > 50) return invalid('audience.radius_miles', 'The radius is 1 to 50 miles.');
+    if (au.age_min < 18 || au.age_max > 65 || au.age_min > au.age_max) return invalid('audience.age_min', 'Ages are 18 to 65, the youngest not above the oldest.');
+    const creative = mockServer.creatives(req.data.CREATIVES).get(pub.creative_id);
+    const studyId = creative?.study_id ?? '';
+    const settings = a.settings.find((s) => s.study_id === studyId);
+    if (!settings) return problem(409, 'AD_NOT_ALLOWED', 'This study has no IRB number or monthly cap yet. An administrator sets them on the Ads page.', { reason: 'IRB_NUMBER_MISSING' });
+    const amount = Number(b.budget_amount);
+    const days = Math.max(1, Math.ceil((Date.parse(b.end_at ?? '') - Date.parse(b.start_at ?? '')) / 86_400_000));
+    if (b.budget_type === 'DAILY' && (amount < 500 || amount > 50_000)) return invalid('budget_amount', 'A daily budget is $5.00 to $500.00.', { min: 500, max: 50_000 });
+    if (b.budget_type === 'LIFETIME' && (amount < 500 * days || amount > 500_000)) return invalid('budget_amount', `A total budget is $${5 * days}.00 to $5,000.00 for these days.`, { min: 500 * days, max: 500_000 });
+    const committed = a.runs.filter((r) => r.study_id === studyId).reduce((sum, r) => sum + (r.budget_type === 'LIFETIME' ? r.budget_amount : Math.ceil(r.budget_amount * 1.25) * 8), 0);
+    const requested = b.budget_type === 'LIFETIME' ? amount : Math.ceil(amount * 1.25) * (days + 1);
+    if (committed + requested > settings.monthly_spend_cap) {
+      return problem(409, 'SPEND_CAP_EXCEEDED', 'This ad would pass the study\'s monthly ad cap.', { month: now().slice(0, 7), cap: settings.monthly_spend_cap, committed, requested, currency: settings.currency });
+    }
+    const id = `sim-adrun-${crypto.randomUUID().slice(0, 8)}`;
+    const at = now();
+    const run: Run = {
+      ad_run_id: id, publication_id: pub.publication_id, study_id: studyId, approval_id: pub.approval_id, social_set_id: a.seed.social_set_id,
+      state: 'PAUSED', state_code: null, state_message: null, pause_reason: null, pending_operation: null, pending_step: null, version: 1,
+      objective: 'OUTCOME_ENGAGEMENT', optimization_goal: 'POST_ENGAGEMENT',
+      audience: { site_key: au.site_key, site_label: site, latitude: '0', longitude: '0', radius_miles: au.radius_miles, age_min: au.age_min, age_max: au.age_max },
+      budget_type: b.budget_type ?? 'DAILY', budget_amount: amount, currency: settings.currency, start_at: b.start_at ?? at, end_at: b.end_at ?? at,
+      apply_url: null, campaign_code: null, pending_budget: null,
+      meta: { ad_account_id: 'sim-ad-account', campaign_id: `sim-camp-${id.slice(-4)}`, ad_set_id: `sim-adset-${id.slice(-4)}`, creative_id: `sim-adcr-${id.slice(-4)}`, ad_id: `sim-ad-${id.slice(-4)}`, object_story_id: `sim-story-${id.slice(-4)}` },
+      simulated: a.controls.ads_mode === 'simulator', created_by: req.user.user_id, created_at: at, activated_by: null, activated_at: null, paused_by: null, paused_at: null, updated_at: at,
+    };
+    a.runs.unshift(run);
+    a.keys.set(req.idempotencyKey, { payload, id });
+    log(a, run, req, 'CREATE_REQUESTED', { budget_type: run.budget_type, budget_amount: run.budget_amount, site_key: au.site_key });
+    log(a, run, req, 'CREATED_PAUSED', { ad_id: run.meta.ad_id });
+    return json(201, run);
+  },
+  'GET /ad-runs/:id': (req) => need(req, 'creative:read') ?? withRun(req, (_a, r) => json(200, r, { ETag: `"${r.version}"` })),
+  'GET /ad-runs/:id/events': (req) => need(req, 'creative:read') ?? withRun(req, (a, r) => json(200, { items: a.events.get(r.ad_run_id) ?? [] })),
+  'POST /ad-runs/:id/activate': (req) => withRun(req, (a, r) => secondPerson(req, a, r, false)),
+  'POST /ad-runs/:id/resume': (req) => withRun(req, (a, r) => secondPerson(req, a, r, true)),
+  'POST /ad-runs/:id/pause': (req) => withRun(req, (a, r) => {
+    const denied = need(req, 'publication:manage', 'approval:decide') ?? off(a);
+    if (denied) return denied;
+    if (r.state === 'ACTIVE') {
+      Object.assign(r, { state: 'PAUSED', pause_reason: 'MANUAL', pending_operation: null, paused_by: req.user.user_id, paused_at: now() });
+      touch(r);
+      log(a, r, req, 'PAUSED', { campaign_id: r.meta.campaign_id });
+    }
+    return json(200, r);
+  }),
+  'POST /ad-runs/:id/retry': (req) => withRun(req, (a, r) => {
+    const denied = need(req, 'publication:manage') ?? off(a) ?? versionCheck(req, r.version);
+    if (denied) return denied;
+    if (r.state !== 'FAILED') return problem(409, 'AD_RUN_STATE_CONFLICT', 'Only a failed ad is retried.', { state: r.state, pending_operation: r.pending_operation });
+    Object.assign(r, { state: 'PAUSED', state_code: null, state_message: null, pending_step: null });
+    touch(r);
+    log(a, r, req, 'CREATED_PAUSED', {});
+    return json(200, r);
+  }),
+  'POST /ad-runs/:id/reconcile': (req) => withRun(req, (a, r) => {
+    const denied = need(req, 'publication:manage') ?? off(a);
+    if (denied) return denied;
+    if (r.state !== 'UNKNOWN') return problem(409, 'AD_RUN_STATE_CONFLICT', 'Only an ad whose outcome is not known is checked with Meta.', { state: r.state, pending_operation: r.pending_operation });
+    Object.assign(r, { state: r.activated_at ? 'ACTIVE' : 'PAUSED', state_code: null, state_message: null, pending_operation: null, pending_step: null });
+    touch(r);
+    log(a, r, req, 'RECONCILED', {});
+    return json(200, r);
+  }),
+  'POST /ad-runs/:id/budget-change': (req) => withRun(req, (a, r) => {
+    const denied = need(req, 'publication:manage') ?? off(a) ?? versionCheck(req, r.version);
+    if (denied) return denied;
+    const amount = Number((req.body as { budget_amount?: unknown } | null)?.budget_amount);
+    if (!Number.isInteger(amount) || amount < 500 || amount > (r.budget_type === 'DAILY' ? 50_000 : 500_000)) {
+      return invalid('budget_amount', r.budget_type === 'DAILY' ? 'A daily budget is $5.00 to $500.00.' : 'A total budget is up to $5,000.00.');
+    }
+    if (r.pending_budget || r.pending_operation) return problem(409, 'AD_RUN_STATE_CONFLICT', 'A change to this ad is already waiting.', { state: r.state, pending_operation: r.pending_operation });
+    r.pending_budget = { budget_amount: amount, requested_by: req.user.user_id, requested_at: now() };
+    touch(r);
+    log(a, r, req, 'BUDGET_CHANGE_REQUESTED', { budget_amount: amount });
+    return json(200, r);
+  }),
+  'POST /ad-runs/:id/budget-change/approve': (req) => withRun(req, (a, r) => {
+    const denied = need(req, 'approval:decide') ?? off(a) ?? versionCheck(req, r.version);
+    if (denied) return denied;
+    if (!r.pending_budget) return problem(409, 'AD_RUN_STATE_CONFLICT', 'No budget change is waiting.', { state: r.state, pending_operation: r.pending_operation });
+    if (r.pending_budget.requested_by === req.user.user_id) return problem(403, 'SECOND_PERSON_REQUIRED', 'Someone other than who asked approves a budget change.');
+    if (a.controls.stopped) return problem(409, 'ADS_STOPPED', 'The emergency stop is on. Lift it first.');
+    r.budget_amount = r.pending_budget.budget_amount;
+    r.pending_budget = null;
+    touch(r);
+    log(a, r, req, 'BUDGET_CHANGED', { budget_amount: r.budget_amount });
+    return json(200, r);
+  }),
+  'POST /ad-runs/:id/budget-change/reject': (req) => withRun(req, (a, r) => {
+    const denied = off(a) ?? versionCheck(req, r.version);
+    if (denied) return denied;
+    if (!r.pending_budget) return problem(409, 'AD_RUN_STATE_CONFLICT', 'No budget change is waiting.', { state: r.state, pending_operation: r.pending_operation });
+    if (!has(req, 'approval:decide') && r.pending_budget.requested_by !== req.user.user_id) return problem(403, 'FORBIDDEN', 'Your role does not allow this here.');
+    const dropped = r.pending_budget.budget_amount;
+    r.pending_budget = null;
+    touch(r);
+    log(a, r, req, 'BUDGET_CHANGE_REJECTED', { budget_amount: dropped });
+    return json(200, r);
+  }),
+
+  /* ---------- Study ad settings ---------- */
+  'GET /studies/:id/ad-settings': (req) => {
+    const a = adsOf(req);
+    const s = a?.settings.find((x) => x.study_id === req.params.id);
+    return need(req, 'creative:read') ?? (s ? json(200, s, { ETag: `"${s.version}"` }) : problem(404, 'NOT_FOUND', 'This study has no ad settings yet.'));
+  },
+  'PUT /studies/:id/ad-settings': (req) => {
+    const a = adsOf(req);
+    if (!a) return problem(404, 'NOT_FOUND', 'No ads here.');
+    const denied = need(req, 'membership:manage');
+    if (denied) return denied;
+    const b = (req.body ?? {}) as Partial<Schemas['StudyAdSettingsWrite']>;
+    if (!b.irb_number?.trim() || !Number.isInteger(b.monthly_spend_cap) || b.monthly_spend_cap! < 100 || b.monthly_spend_cap! > 100_000_000 || !/^[A-Z]{3}$/.test(b.currency ?? '')) {
+      return problem(422, 'VALIDATION_FAILED', 'Send the IRB number, a monthly cap of 100 to 100,000,000 cents and the currency.');
+    }
+    const cur = a.settings.find((s) => s.study_id === req.params.id);
+    if (cur) {
+      const v = versionCheck(req, cur.version);
+      if (v) return v;
+    }
+    const next: Settings = { study_id: req.params.id, irb_number: b.irb_number.trim(), monthly_spend_cap: b.monthly_spend_cap!, currency: b.currency!, version: (cur?.version ?? 0) + 1, updated_by: req.user.user_id, updated_at: now() };
+    a.settings = [...a.settings.filter((s) => s.study_id !== req.params.id), next];
+    return json(200, next, { ETag: `"${next.version}"` });
+  },
+
+  /* ---------- Ad spend (administrators) ---------- */
+  'GET /social-sets/:id/ad-spend': (req) => {
+    const a = adsOf(req);
+    const denied = need(req, 'membership:manage');
+    if (denied || !a) return denied ?? problem(404, 'NOT_FOUND', 'No ads here.');
+    const s = spendOf(req, a);
+    return s instanceof Response ? s : json(200, s);
+  },
+  'GET /social-sets/:id/ad-campaigns': (req) => {
+    const a = adsOf(req);
+    const denied = need(req, 'membership:manage');
+    if (denied || !a) return denied ?? problem(404, 'NOT_FOUND', 'No ads here.');
+    const s = spendOf(req, a);
+    if (s instanceof Response) return s;
+    const limit = Math.min(100, Math.max(1, Number(req.query.get('limit') ?? 50) || 50));
+    const start = Number(req.query.get('cursor') ?? 0) || 0;
+    const all = a.seed.spend.campaigns;
+    return json(200, { window: s.window, freshness: s.freshness, items: all.slice(start, start + limit), next_cursor: start + limit < all.length ? String(start + limit) : null });
+  },
+  'GET /social-sets/:id/ad-campaigns/:campaignId/ads': (req) => {
+    const a = adsOf(req);
+    const denied = need(req, 'membership:manage');
+    if (denied || !a) return denied ?? problem(404, 'NOT_FOUND', 'No ads here.');
+    const s = spendOf(req, a);
+    if (s instanceof Response) return s;
+    if (!a.seed.spend.campaigns.some((c) => c.meta_campaign_id === req.params.campaignId)) return problem(404, 'NOT_FOUND', 'No such campaign on this ad account.');
+    return json(200, { window: s.window, freshness: s.freshness, items: a.seed.spend.ads.filter((x) => x.meta_campaign_id === req.params.campaignId), next_cursor: null });
+  },
+  'POST /social-sets/:id/ad-spend/sync': (req) => {
+    const a = adsOf(req);
+    const denied = need(req, 'membership:manage');
+    if (denied || !a) return denied ?? problem(404, 'NOT_FOUND', 'No ads here.');
+    const last = a.syncedAt.get(req.params.id);
+    if (last && Date.now() - Date.parse(last) < 5 * 60_000) {
+      return problem(429, 'AD_SPEND_SYNC_TOO_SOON', 'This ad account was synced or asked for moments ago; try again later.', { retry_after_at: new Date(Date.parse(last) + 5 * 60_000).toISOString() }, true);
+    }
+    const at = now();
+    a.syncedAt.set(req.params.id, at);
+    return json(202, { requested_at: at, freshness: { ...a.seed.spend.summary.freshness, as_of: at, next_sync_after: at } });
   },
 };
-
-const CHANGE_VERB: Record<ChangeKind, string> = { ACTIVATE: 'activate', PAUSE: 'pause', RESUME: 'resume', BUDGET: 'change the budget' };
-
-function decide(req: AdsRequest, approve: boolean): Response {
-  const denied = needCap(req, 'approval:decide');
-  if (denied) return denied;
-  const ads = adsOf(req);
-  const c = ads?.campaigns.find((x) => x.campaign_id === req.params.id);
-  if (!ads || !c) return problem(404, 'NOT_FOUND', 'This campaign does not exist or is not available to you.');
-  const p = c.pending_change;
-  if (p?.change_id !== req.params.changeId) return problem(409, 'CHANGE_GONE', 'This request was already decided or withdrawn. Reload to see the campaign now.');
-  if (p.requested_by_id === req.user.user_id) return problem(403, 'SELF_APPROVAL', 'You asked for this change, so another person must decide it.');
-  if (approve && (p.kind === 'ACTIVATE' || p.kind === 'RESUME') && ads.account.emergency_stop) return problem(409, 'EMERGENCY_STOP', 'The emergency stop is on. Lift it before running ads again.');
-  c.pending_change = null;
-  if (approve) {
-    if (p.kind === 'ACTIVATE' || p.kind === 'RESUME') { c.status = 'ACTIVE'; c.status_reason = null; }
-    if (p.kind === 'PAUSE') { c.status = 'PAUSED'; c.status_reason = `Paused at ${p.requested_by}'s request.`; }
-    if (p.kind === 'BUDGET' && p.new_budget) c.budget = p.new_budget;
-  } else if (p.kind === 'ACTIVATE') {
-    c.status_reason = 'Activation was rejected. It stays paused.';
-  }
-  audit(c, req.user, `${approve ? 'Approved' : 'Rejected'} ${p.requested_by}'s request to ${CHANGE_VERB[p.kind]}`);
-  return json(200, read(c, req.user));
-}

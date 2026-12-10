@@ -49,39 +49,40 @@ test('each role gets its own dashboard and only its own sections', async ({ page
   await expect(nav(page).getByRole('link', { name: 'Team', exact: true })).toBeVisible();
 });
 
-test('a reviewer approves a passed version, and a reason is required to send one back', async ({ page }) => {
+test('a reviewer opens a post from the queue; a reason is required to send it back, and it moves to Decided', async ({ page }) => {
   test.skip(IN_DEVELOPMENT.approvals, 'approvals are in development (config/inDevelopment.ts)');
   await asReviewerInNrc(page, '/marketing/approvals');
   await expect(h1(page)).toHaveText('Approvals');
+  // Reviews have no due date yet (due_at is always null), so the queue has no Due column.
+  await expect(page.getByRole('columnheader', { name: /^Due/ })).toHaveCount(0);
   await page.getByRole('link', { name: 'sim-cr-0005 · version 4' }).click();
-  await expect(h1(page)).toHaveText('Review');
+  await expect(page).toHaveURL(/\/marketing\/approvals\/post\/sim-cr-0005$/);
+  await expect(h1(page)).toHaveText('Review post');
 
   await page.getByRole('button', { name: 'Request changes', exact: true }).click();
   await page.getByRole('button', { name: 'Send back for changes' }).click();
   await expect(seen(page, /^Say what needs to change/)).toBeVisible();
+  await page.getByRole('textbox', { name: /^Reason/ }).fill('Name the study site in the caption.');
+  await page.getByRole('button', { name: 'Send back for changes' }).click();
+  await expect(seen(page, 'Changes requested').first()).toBeVisible();
 
-  await page.getByRole('button', { name: 'Approve', exact: true }).click();
-  await page.getByRole('button', { name: 'Record decision' }).click();
-  await expect(seen(page, 'Version 4 approved')).toBeVisible();
   await (await openNav(page)).getByRole('link', { name: 'Approvals', exact: true }).click();
   await page.getByRole('tab', { name: /Decided/ }).click();
-  await expect(page.getByRole('link', { name: 'sim-cr-0005 · version 4' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'sim-cr-0005 · version 4' }).getByText('Changes requested', { exact: true }).first()).toBeVisible();
 });
 
-test('nobody can approve their own submission', async ({ page }) => {
+test('nobody can approve their own post', async ({ page }) => {
   test.skip(IN_DEVELOPMENT.approvals, 'approvals are in development (config/inDevelopment.ts)');
-  // sim-ap-0002 was submitted by the administrator.
-  await signInAt(page, '/marketing/approvals/sim-ap-0002', 'admin');
-  await expect(seen(page, 'You submitted this post. Someone else must review it.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeDisabled();
+  // sim-cr-0005 was written by the administrator.
+  await signInAt(page, '/marketing/approvals/post/sim-cr-0005', 'admin');
+  await expect(seen(page, 'You made this post, so someone else must approve it.').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveAttribute('aria-disabled', 'true');
 });
 
 test('approve is not offered when validation did not pass', async ({ page }) => {
   test.skip(IN_DEVELOPMENT.approvals, 'approvals are in development (config/inDevelopment.ts)');
-  await asReviewerInNrc(page, '/marketing/approvals/sim-ap-0005');
-  // Already decided: shows the decision, no form.
-  await expect(seen(page, 'Remove "guaranteed result" and add the required disclosure.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+  await asReviewerInNrc(page, '/marketing/approvals/post/sim-cr-0004');
+  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveAttribute('aria-disabled', 'true');
 });
 
 test('a publisher queues an approved post; it is never shown as published', async ({ page }) => {

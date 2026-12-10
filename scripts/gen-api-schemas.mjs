@@ -4,7 +4,7 @@
 //
 // Mapping (OpenAPI 3.1 → zod 4):
 //   enum                     → z.enum([...])            closed: an unknown value fails loudly
-//   numeric enum             → z.union([z.literal(10), ...])
+//                              (numbers: z.union of z.literal, since z.enum takes strings only)
 //   anyOf [X, {type: null}]  → X.nullable()
 //   not in `required`        → .optional()
 //   integer / minimum / max  → z.number().int().min().max()
@@ -22,7 +22,7 @@ const doc = JSON.parse(readFileSync(SRC, 'utf8'));
 const schemas = doc.components.schemas;
 
 const refName = (ref) => ref.replace('#/components/schemas/', '');
-// Pydantic names a model used both ways BudgetType-Input / -Output; '-' is not valid in an identifier.
+/** A schema name as a TypeScript name: FastAPI splits some into "X-Input" / "X-Output". */
 const ident = (name) => name.replace(/[^A-Za-z0-9_$]/g, '_');
 const isNull = (s) => s && s.type === 'null';
 
@@ -42,11 +42,12 @@ function zod(s, outerDescription = '') {
     const inner = nonNull.length === 1 ? zod(nonNull[0], s.description ?? outerDescription) : `z.union([${nonNull.map(zod).join(', ')}])`;
     return nonNull.length < parts.length ? `${inner}.nullable()` : inner;
   }
-  // z.enum takes strings only; a numeric enum (page_size: 10 | 20 | 30 | 50) is a union of literals.
-  if (s.enum && s.enum.some((v) => typeof v !== 'string')) {
-    return s.enum.length === 1 ? `z.literal(${JSON.stringify(s.enum[0])})` : `z.union([${s.enum.map((v) => `z.literal(${JSON.stringify(v)})`).join(', ')}])`;
+  if (s.enum) {
+    // z.enum takes strings only; a number list (page_size: 10, 20, 30, 50) is a union of literals.
+    if (s.enum.every((v) => typeof v === 'string')) return `z.enum([${s.enum.map((v) => JSON.stringify(v)).join(', ')}])`;
+    const lits = s.enum.map((v) => `z.literal(${JSON.stringify(v)})`);
+    return lits.length === 1 ? lits[0] : `z.union([${lits.join(', ')}])`;
   }
-  if (s.enum) return `z.enum([${s.enum.map((v) => JSON.stringify(v)).join(', ')}])`;
   if (s.const !== undefined) return `z.literal(${JSON.stringify(s.const)})`;
   switch (s.type) {
     case 'string': {
@@ -113,7 +114,7 @@ for (const name of order) {
 }
 lines.push('/** Every schema type by name, as `components["schemas"]` was in the OpenAPI types. */');
 lines.push('export interface Schemas {');
-for (const name of order) lines.push(`  ${ident(name)}: ${ident(name)};`);
+for (const name of order) lines.push(ident(name) === name ? `  ${name}: ${name};` : `  '${name}': ${ident(name)};`);
 lines.push('}');
 lines.push('');
 writeFileSync(OUT, lines.join('\n'));

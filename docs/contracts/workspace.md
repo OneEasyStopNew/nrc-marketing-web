@@ -125,6 +125,22 @@ Proposed 3 Dec 2026, so Home's Recent activity lists the history in pages instea
 Sort by `at` (default `desc`). No `counts`. Each item is an `ActivityItem`
 (`id`, `at`, `actor`, `action`, `target`, `href`).
 
+### Studies: `POST /studies/search` (every member)
+
+Proposed 8 Dec 2026, so the Studies page can search and filter every study, not only the page on
+screen. `GET /studies` takes only `cursor` and `limit` today. The web app has this built against
+the simulation (`src/api/studies.ts` `StudySearchQuery`, `src/mocks/studies.ts`); a real build
+keeps the plain list until the endpoint exists (`config/inDevelopment.ts` `studySearch`).
+
+| Filter | Type |
+|---|---|
+| `availability` | array of `recruiting`, `not_yet_recruiting`, `recruitment_ended`, `closed`, `no_approved_snapshot` |
+| `approved_from`, `approved_to` | `YYYY-MM-DD`: when the latest facts were approved |
+| `q` | words in the study title or its external reference |
+
+Sort by `title` (default, `asc`) or `approved_at` (the latest snapshot's). No `counts`. Each item
+is a `StudyRead`, as `GET /studies` gives it.
+
 ### Lists that page with a cursor today
 
 These endpoints exist and page with `next_cursor`, without a total. The

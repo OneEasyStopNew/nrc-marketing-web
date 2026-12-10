@@ -53,15 +53,39 @@ test('the seeded draft shows its image with where it came from', async ({ page }
   await expect(seen(page, /Checksum 515151515151/)).toBeVisible();
 });
 
-test('the full-size image opens and closes from the keyboard', async ({ page }) => {
+test('the full-screen preview opens and closes from the keyboard', async ({ page }) => {
+  test.skip(test.info().project.name === 'mobile', 'a phone has no Tab key; a tap shows Preview there');
   await signInAt(page, `${SEEDED}/preview`, 'creator');
   await expectDrawn(page);
-  await preview(page).getByRole('button', { name: 'Open full size' }).focus();
+  // Tab onto the image shows Preview (Astryx Overlay, hover mode); Tab again reaches it.
+  await preview(page).locator('[data-image-focus]').focus();
+  await expect(preview(page).getByRole('button', { name: 'Preview the image' })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(preview(page).getByRole('button', { name: 'Preview the image' })).toBeFocused();
   await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Image at full size' });
-  await expect(dialog.getByRole('img', { name: ALT })).toBeVisible();
+  const viewer = page.getByRole('dialog').filter({ has: page.getByRole('img', { name: ALT }) });
+  await expect(viewer.getByRole('img', { name: ALT })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
+  await expect(viewer).toHaveCount(0);
+});
+
+test('pointing at the image shows Preview, which opens the image full screen', async ({ page }) => {
+  await signInAt(page, `${SEEDED}/preview`, 'creator');
+  await expectDrawn(page);
+  // A phone has no pointer to hover with: Astryx shows Preview when the image is tapped.
+  if (test.info().project.name === 'mobile') await image(page).tap();
+  else await image(page).hover();
+  await preview(page).getByRole('button', { name: 'Preview the image' }).click();
+  await expect(page.getByRole('dialog').getByRole('img', { name: ALT })).toBeVisible();
+});
+
+test('the image is at most 420px tall and stays on the screen (8 Dec 2026)', async ({ page }) => {
+  await signInAt(page, `${SEEDED}/preview`, 'creator');
+  await expectDrawn(page);
+  const box = await image(page).boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.height).toBeLessThanOrEqual(421);
+  expect(box!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
 });
 
 test('an expired image link is renewed automatically', async ({ page }) => {
@@ -129,4 +153,25 @@ test('storage being down is announced too', async ({ page }) => {
   await signInAt(page, `${SEEDED}/preview`, 'creator');
   await simulate(page, 'Expire the link with storage unavailable');
   await expect(status(page)).toHaveText('The image is temporarily unavailable', { timeout: 15_000 });
+});
+
+test('the Media panel shows the image edge to edge, at most 420px tall, with Preview (8 Dec 2026)', async ({ page }) => {
+  await signInAt(page, '/marketing/media', 'creator');
+  // The Open details button is a layer over the card; click the card, as media-upload.spec does.
+  await page.getByRole('button', { name: /\. Open details$/ }).first().locator('xpath=..').click();
+  const panel = page.getByRole('dialog');
+  const picture = panel.locator('[data-image-focus] img');
+  await expect(picture).toBeVisible();
+  await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  const img = (await picture.boundingBox())!;
+  const frame = (await panel.locator('[data-image-focus]').boundingBox())!;
+  const whole = (await panel.boundingBox())!;
+  expect(img.height).toBeLessThanOrEqual(421);
+  // No space beside the image: it spans the panel (less a scrollbar at most).
+  expect(Math.abs(frame.width - img.width)).toBeLessThanOrEqual(1);
+  expect(img.width).toBeGreaterThanOrEqual(whole.width - 20);
+  if (test.info().project.name === 'mobile') await picture.tap();
+  else await picture.hover();
+  await panel.getByRole('button', { name: 'Preview the image' }).click();
+  await expect(page.getByRole('dialog').filter({ has: page.getByRole('img') }).last()).toBeVisible();
 });

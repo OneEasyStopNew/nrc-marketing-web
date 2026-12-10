@@ -4,7 +4,6 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Text } from '@astryxdesign/core/Text';
-import { IMAGE_TEXT_MAX } from '@/api/creatives';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { TERMS } from '@/config/help';
 import { Textarea } from '@/components/ui/Form';
@@ -20,7 +19,9 @@ import type { Flag } from './flagged';
  * The answer sets which image models the Image step offers. "With words" is
  * off when the backend lists no model that writes words in images.
  */
-export function ImageTextQuestion({ withWords, onChoose, words, onWords, disabled, canHaveWords, error, square, textRef, flags, onUse, onUseAll }: {
+export function ImageTextQuestion({ limit, withWords, onChoose, words, onWords, disabled, canHaveWords, error, square, textRef, flags, onUse, onUseAll }: {
+  /** Most characters for the words on the image (useTextLimits). */
+  limit: number;
   withWords: boolean;
   onChoose: (withWords: boolean) => void;
   /** The words as they are in the box now. */
@@ -68,7 +69,7 @@ export function ImageTextQuestion({ withWords, onChoose, words, onWords, disable
           <div data-flag-host="">
             <Textarea ref={textRef} label="Text on the image" required rows={1} value={words} disabled={disabled}
               info="The exact words that will appear in the picture. They are validated like the brief."
-              limit={IMAGE_TEXT_MAX} error={error}
+              limit={limit} error={error}
               note={`Keep it short. Long text is hard to read in a ${square ? 'square ' : ''}post.`}
               // One line: a line break typed or pasted becomes a space.
               onChange={(e) => onWords(e.target.value.replace(/[\r\n]+/g, ' '))} />

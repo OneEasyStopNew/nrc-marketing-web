@@ -18,7 +18,7 @@ test('the Guide button walks an administrator through Connected accounts, and Do
   await signInAt(page, '/marketing/integrations', 'admin');
   await page.getByRole('button', { name: 'Guide' }).click();
 
-  await expect(card(page).getByRole('heading', { name: 'Connect a Page' })).toBeVisible();
+  await expect(card(page).getByRole('heading', { name: 'Connect an account' })).toBeVisible();
   await expect(card(page).getByText('1 of 8', { exact: true })).toBeVisible();
   await expect(card(page).getByRole('button', { name: 'Back' })).toHaveCount(0);
   // The main button has the focus, so the keyboard can move through the tour.
@@ -48,12 +48,13 @@ test('a page without a tour has the Guide button greyed out', async ({ page }) =
 
 /** The simulation identities, their roles, and the pages their menu shows. */
 const PEOPLE: { id: string; roles: Role[]; pages: string[]; org?: string }[] = [
-  { id: 'creator', roles: ['creator'], pages: ['/marketing', '/marketing/create', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/insights', '/marketing/usage'] },
+  // Dashboards need analytics:read, which a creator and a policy approver do not have (as in the API).
+  { id: 'creator', roles: ['creator'], pages: ['/marketing', '/marketing/create', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/usage'] },
   // The reviewer belongs to two organisations and picks one after sign-in.
   { id: 'reviewer', roles: ['reviewer'], org: 'NRC (simulation)', pages: ['/marketing', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/approvals', '/marketing/insights', '/marketing/usage'] },
   { id: 'publisher', roles: ['publisher'], pages: ['/marketing', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/publications', '/marketing/publications/planner', '/marketing/integrations', '/marketing/insights', '/marketing/usage'] },
   { id: 'policy-admin', roles: ['policy_admin'], pages: ['/marketing', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/insights', '/marketing/usage'] },
-  { id: 'policy-approver', roles: ['policy_approver'], pages: ['/marketing', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/insights', '/marketing/usage'] },
+  { id: 'policy-approver', roles: ['policy_approver'], pages: ['/marketing', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/usage'] },
   { id: 'admin', roles: ['creator', 'reviewer', 'policy_admin', 'publisher', 'admin'], pages: ['/marketing', '/marketing/create', '/marketing/validation', '/marketing/media', '/marketing/rules', '/marketing/approvals', '/marketing/publications', '/marketing/publications/planner', '/marketing/integrations', '/marketing/insights', '/marketing/usage', '/marketing/team'] },
 ];
 

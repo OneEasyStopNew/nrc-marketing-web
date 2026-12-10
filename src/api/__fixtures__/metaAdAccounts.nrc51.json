@@ -1,5 +1,5 @@
 {
-  "_note": "NRC-51 sample responses for the ad account of a social set. Validated against the API schemas by tests/test_contract.py. Copied from nrc-marketing-api PR #55 (960f9e8) contracts/examples/meta_ad_accounts.json; the staging sandbox ad account id is replaced by the synthetic 100000000000051, so every id, name and time is synthetic. Flow: POST /integrations/meta/ads/connect -> send the browser to authorization_url -> Meta -> GET /webhooks/meta/oauth/callback (this API) -> 303 to <web>/accounts?meta_connection=<id>&meta_connect=select_accounts -> GET /integrations/meta/ads/connections/{id} -> admin picks one -> PUT /social-sets/{set}/ad-account -> POST .../ad-account/check. Money is in the currency's basic unit (cents for USD). Tokens never reach the browser.",
+  "_note": "NRC-51 sample responses for the ad account of a social set. Validated against the API schemas by tests/test_contract.py. The ad account 100000000000051 is the staging sandbox (no payment method, so nothing can spend); every other id, name and time is synthetic. Flow: POST /integrations/meta/ads/connect -> send the browser to authorization_url -> Meta -> GET /webhooks/meta/oauth/callback (this API) -> 303 to <web>/accounts?meta_connection=<id>&meta_connect=select_accounts -> GET /integrations/meta/ads/connections/{id} -> admin picks one -> PUT /social-sets/{set}/ad-account -> POST .../ad-account/check. Money is in the currency's basic unit (cents for USD). Tokens never reach the browser.",
   "meta_ads_connect_started": {
     "request": "POST /v1/marketing/integrations/meta/ads/connect  {\"return_path\": \"/settings/ads\"}",
     "status": 201,
@@ -19,10 +19,7 @@
       "status": "AWAITING_SELECTION",
       "error_code": null,
       "expires_at": "2026-12-04T09:40:00Z",
-      "permissions": [
-        "ads_management",
-        "ads_read"
-      ],
+      "permissions": ["ads_management", "ads_read"],
       "missing_permissions": [],
       "ad_accounts": [
         {
@@ -51,12 +48,8 @@
       "status": "FAILED",
       "error_code": "no_ad_accounts",
       "expires_at": "2026-12-04T09:30:00Z",
-      "permissions": [
-        "ads_read"
-      ],
-      "missing_permissions": [
-        "ads_management"
-      ],
+      "permissions": ["ads_read"],
+      "missing_permissions": ["ads_management"],
       "ad_accounts": []
     }
   },
@@ -81,10 +74,7 @@
       "social_set_id": "0e4c2a18-7d6b-4f3e-9a8c-5b1d2e3f4a6b",
       "state": "TEST_ONLY",
       "state_reason": "The Meta app is in development mode: only ad accounts of people with a role on the app can be used.",
-      "permissions": [
-        "ads_management",
-        "ads_read"
-      ],
+      "permissions": ["ads_management", "ads_read"],
       "missing_permissions": [],
       "connected_by": "cognito-sub-admin-1",
       "connected_at": "2026-12-04T09:31:12Z",
@@ -120,12 +110,8 @@
       "social_set_id": "0e4c2a18-7d6b-4f3e-9a8c-5b1d2e3f4a6b",
       "state": "PERMISSION_MISSING",
       "state_reason": "Meta did not grant: ads_management. Connect the ad account again and allow them.",
-      "permissions": [
-        "ads_read"
-      ],
-      "missing_permissions": [
-        "ads_management"
-      ],
+      "permissions": ["ads_read"],
+      "missing_permissions": ["ads_management"],
       "connected_by": "cognito-sub-admin-1",
       "connected_at": "2026-12-04T09:31:12Z",
       "expires_at": "2027-02-02T09:31:12Z",
@@ -135,10 +121,7 @@
         "read_ads": false,
         "manage_ads": false,
         "can_deliver": false,
-        "reasons": [
-          "The ad account is PERMISSION_MISSING.",
-          "Meta did not grant ads_management."
-        ]
+        "reasons": ["The ad account is PERMISSION_MISSING.", "Meta did not grant ads_management."]
       }
     }
   },
@@ -164,10 +147,7 @@
         "social_set_id": "0e4c2a18-7d6b-4f3e-9a8c-5b1d2e3f4a6b",
         "state": "TEST_ONLY",
         "state_reason": "The Meta app is in development mode: only ad accounts of people with a role on the app can be used.",
-        "permissions": [
-          "ads_management",
-          "ads_read"
-        ],
+        "permissions": ["ads_management", "ads_read"],
         "missing_permissions": [],
         "connected_by": "cognito-sub-admin-1",
         "connected_at": "2026-12-04T09:31:12Z",
@@ -187,9 +167,7 @@
           "ad_id": "120000000000001",
           "name": "Sleep study recruitment - draft A",
           "effective_status": "DISAPPROVED",
-          "reasons": [
-            "Personal Health: Ads must not imply knowledge of a person's health condition."
-          ]
+          "reasons": ["Personal Health: Ads must not imply knowledge of a person's health condition."]
         }
       ]
     }

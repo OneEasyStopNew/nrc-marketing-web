@@ -1,42 +1,53 @@
 import { useState, type ReactElement } from 'react';
-import { HStack } from '@astryxdesign/core/Layout';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Text } from '@astryxdesign/core/Text';
-import type { ClientPost } from '@/api/clientPosts';
+import type { ClientCreative, VersionedCreative } from '@/api/clientCreatives';
+import type * as S from '@/api/schemas.gen';
+import { GeneratedImagePreview } from '@/components/media/GeneratedImagePreview';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { MoveButtons, moveItem } from './order';
 
+/** Saves a new version from a manual change; false when it was not saved. */
+export type SaveVersion = (body: S.ManualReplacement) => Promise<VersionedCreative | null>;
+
 /**
- * The order the carousel images are posted in. Changing it saves a new
- * version, because the order is part of what was checked. Remount it with
- * key={post.version} so a new version starts from the saved order.
+ * The order the carousel images are posted in. Changing it saves a new version, because the
+ * order is part of what was checked. Remount it with key={creative.version} so a new version
+ * starts from the saved order.
  */
-export function CarouselOrder({ post, canEdit, saving, onSave }: {
-  post: ClientPost;
+export function CarouselOrder({ creative, canEdit, saving, onSave }: {
+  creative: ClientCreative;
   canEdit: boolean;
   saving: boolean;
-  onSave: (body: { asset_ids: string[]; change_note: string }) => Promise<boolean>;
+  onSave: SaveVersion;
 }): ReactElement | null {
-  const [order, setOrder] = useState(() => post.media.map((m) => m.asset_id));
-  if (post.media.length < 2) return null;
+  const media = creative.current.media;
+  const [order, setOrder] = useState(() => media.map((m) => m.asset_id));
+  if (media.length < 2) return null;
 
-  const byId = new Map(post.media.map((m) => [m.asset_id, m]));
-  const changed = order.join() !== post.media.map((m) => m.asset_id).join();
+  const was = new Map(media.map((m) => [m.asset_id, m.position]));
+  const changed = order.join() !== media.map((m) => m.asset_id).join();
 
   return (
     <Card>
       <CardHead title="Image order" icon="sort" />
       <CardBody>
         <Text type="body" color="secondary">
-          The carousel shows the images in this order. A new order saves as version {post.version + 1} and must be checked again.
+          The carousel shows the images in this order. A new order saves as version {creative.version + 1} and is checked again.
         </Text>
         <List hasDividers density="compact" aria-label="Carousel order">
           {order.map((assetId, i) => {
-            const name = byId.get(assetId)?.file_name ?? assetId;
+            const name = `Image ${(was.get(assetId) ?? i) + 1}`;
             return (
               <ListItem key={assetId}
-                label={<Text type="body" wordBreak="break-word">{i + 1}. {name}</Text>}
+                label={(
+                  <HStack gap={3} vAlign="center">
+                    <VStack width={48}><GeneratedImagePreview assetId={assetId} alt={name} thumbnail provenance={false} /></VStack>
+                    <Text type="body">{i + 1}. {name}{was.get(assetId) !== i ? ` (was ${(was.get(assetId) ?? i) + 1})` : ''}</Text>
+                  </HStack>
+                )}
                 endContent={canEdit ? <MoveButtons index={i} count={order.length} name={name} disabled={saving} onMove={(from, to) => setOrder((o) => moveItem(o, from, to))} /> : undefined} />
             );
           })}
@@ -44,10 +55,10 @@ export function CarouselOrder({ post, canEdit, saving, onSave }: {
         {canEdit && changed && (
           <HStack gap={2} wrap="wrap">
             <Button variant="secondary" icon="check" loading={saving}
-              onClick={() => void onSave({ asset_ids: order, change_note: 'Changed the image order' })}>
-              Save order as version {post.version + 1}
+              onClick={() => void onSave({ media_asset_ids: order, note: 'Changed the image order' })}>
+              Save order as version {creative.version + 1}
             </Button>
-            <Button variant="ghost" onClick={() => setOrder(post.media.map((m) => m.asset_id))}>Undo</Button>
+            <Button variant="ghost" onClick={() => setOrder(media.map((m) => m.asset_id))}>Undo</Button>
           </HStack>
         )}
       </CardBody>

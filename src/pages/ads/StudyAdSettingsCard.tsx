@@ -1,0 +1,87 @@
+import { useState, type ReactElement } from 'react';
+import { Grid } from '@astryxdesign/core/Grid';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Text } from '@astryxdesign/core/Text';
+import { useSession } from '@/auth/AuthProvider';
+import { studyAdSettingsApi, type StudyAdSettings } from '@/api/adRuns';
+import { isApiError } from '@/api/errors';
+import { Button } from '@/components/ui/Button';
+import { Card, CardBody, CardHead } from '@/components/ui/Card';
+import { Input } from '@/components/ui/Form';
+import { Alert, SkeletonRows } from '@/components/ui/Misc';
+import { Selector } from '@/components/ui/Selector';
+import { useToast } from '@/components/ui/Toast';
+import { fmtDateTime } from '@/lib/utils';
+import { fmtCents, toCents } from './adRunRules';
+import { AdProblem } from './parts';
+import { useAdsMutation, useStudyAdSettings } from './useAdRuns';
+
+const IRB = /^\S.{0,63}$/;
+
+/**
+ * A study's IRB number and monthly ad spend cap (NRC-52), set by an administrator. No ad of the study
+ * can run until both are set. The cap counts the committed budgets of the study's runs, not Meta's spend.
+ */
+export function StudyAdSettingsCard(): ReactElement {
+  const { context } = useSession();
+  const [studyId, setStudyId] = useState<string | null>(context.studies[0]?.study_id ?? null);
+  const settings = useStudyAdSettings(studyId);
+  const none = settings.isError && isApiError(settings.error) && settings.error.status === 404;
+  return (
+    <Card aria-label="Study ad settings" data-tour="ads-study-settings">
+      <CardHead title="Study ad settings" icon="sliders" />
+      <CardBody>
+        <VStack gap={4}>
+          <Text type="supporting" color="secondary">
+            Each study needs its IRB number and a monthly ad spend cap before any of its posts can run as an ad.
+          </Text>
+          <Selector label="Study" width="100%" value={studyId ?? undefined} onChange={(v: string) => setStudyId(v)}
+            options={context.studies.map((s) => ({ value: s.study_id, label: s.study_title }))} placeholder="Choose a study" />
+          {studyId && (settings.isPending ? <SkeletonRows rows={2} />
+            : settings.isSuccess || none
+              ? <SettingsForm key={`${studyId}-${settings.data?.version ?? 0}`} studyId={studyId} current={settings.data ?? null} />
+              : <AdProblem error={settings.error} />)}
+        </VStack>
+      </CardBody>
+    </Card>
+  );
+}
+
+function SettingsForm({ studyId, current }: { studyId: string; current: StudyAdSettings | null }): ReactElement {
+  const { toast } = useToast();
+  const [irb, setIrb] = useState(current?.irb_number ?? '');
+  const [cap, setCap] = useState(current ? (current.monthly_spend_cap / 100).toFixed(2) : '');
+  const [error, setError] = useState<unknown>(null);
+  const save = useAdsMutation(studyAdSettingsApi.put);
+  const cents = toCents(cap);
+  const capOk = cents != null && cents >= 100 && cents <= 100_000_000;
+  const changed = irb.trim() !== current?.irb_number || cents !== current?.monthly_spend_cap;
+  const submit = () => {
+    setError(null);
+    save.mutate([studyId, { irb_number: irb.trim(), monthly_spend_cap: cents!, currency: current?.currency ?? 'USD' }, current?.version ?? null], {
+      onSuccess: () => toast('Study ad settings saved', 'done', 'New ads of this study are checked against them.'),
+      onError: setError,
+    });
+  };
+  return (
+    <VStack gap={4}>
+      {!current && <Alert tone="waiting" title="Not set yet">No post of this study can run as an ad until these are saved.</Alert>}
+      <Grid columns={{ minWidth: 220 }} gap={4}>
+        <Input label="IRB number" required value={irb} onChange={(e) => setIrb(e.target.value)} placeholder="IRB-2026-0417"
+          error={irb && !IRB.test(irb) ? 'Enter the IRB approval number.' : undefined} />
+        <Input label={`Monthly ad cap (${current?.currency ?? 'USD'})`} required value={cap} onChange={(e) => setCap(e.target.value)} placeholder="1500.00"
+          help="Counts the budgets of every ad of the study that can still spend, per calendar month (UTC)."
+          error={cap.trim() && !capOk ? 'Enter 1.00 to 1,000,000.00.' : undefined} />
+      </Grid>
+      {!!error && <AdProblem error={error} />}
+      <HStack gap={3} vAlign="center" wrap="wrap">
+        <Button variant="secondary" loading={save.isPending} disabled={!IRB.test(irb) || !capOk || !changed} onClick={submit}>Save settings</Button>
+        {current && (
+          <Text type="supporting" color="secondary">
+            Now {current.irb_number}, {fmtCents(current.monthly_spend_cap, current.currency)} a month · changed {fmtDateTime(current.updated_at)} by {current.updated_by}
+          </Text>
+        )}
+      </HStack>
+    </VStack>
+  );
+}

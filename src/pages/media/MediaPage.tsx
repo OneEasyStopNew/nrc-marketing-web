@@ -1,17 +1,15 @@
 import { useUrlChoice } from '@/lib/urlState';
-import { useMemo, useState, type ComponentProps, type ReactElement } from 'react';
+import { useMemo, useState, type ReactElement } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import { ImageFrame } from '@/components/media/ImageFrame';
 import { AspectRatio } from '@astryxdesign/core/AspectRatio';
 import { Center } from '@astryxdesign/core/Center';
-import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { ClickableCard } from '@astryxdesign/core/ClickableCard';
-import { DateInput } from '@astryxdesign/core/DateInput';
 import { FileInput } from '@astryxdesign/core/FileInput';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { Section } from '@astryxdesign/core/Section';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
@@ -22,7 +20,7 @@ import { useAuth, useSession } from '@/auth/AuthProvider';
 import { MEDIA_PAGE_SIZES, useMediaPage, type MediaItem } from '@/api/assets';
 import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { isApiError } from '@/api/errors';
-import { RELEASE_REF, RELEASE_REF_MAX, mediaFileProblem, typeWords, type IdentifiablePerson, type Upload } from '@/api/uploads';
+import { mediaFileProblem, typeWords, type Upload } from '@/api/uploads';
 import { workspaceApi } from '@/api/workspace';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -31,21 +29,21 @@ import { TERMS } from '@/config/help';
 import { Card, CardHead } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { Alert, EmptyState, ListPager, PageHeader } from '@/components/ui/Misc';
-import { Drawer, Modal } from '@/components/ui/Overlay';
+import { DRAWER_WIDTH, Drawer, Modal } from '@/components/ui/Overlay';
 import { Select } from '@/components/ui/Select';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
 import { useWorkspaceMutation } from '@/pages/shared/queries';
 import { InDevelopment, InDevelopmentDialog, QueryState, fmtBytes, useInDevelopment } from '@/pages/shared/ui';
 import { AUTHORIZATION, IDENTIFIABLE_WORD, UPLOAD_STATE, authorizationBlocks, mediaDraftHref, mediaName, mediaSource } from './mediaLabels';
+import { ReleaseQuestions } from './ReleaseQuestions';
+import { NO_RELEASE_ANSWERS, authorizationOf, releaseErrors, type ReleaseAnswers } from './releaseRules';
 import { UPLOAD_STEP_WORD, useMediaUpload, useUploadLimits, useUploads } from './useUploads';
 
-type ISODate = NonNullable<ComponentProps<typeof DateInput>['value']>;
 const KINDS = ['all', 'image', 'video'] as const;
 type Kind = (typeof KINDS)[number];
 type Layout = 'grid' | 'table';
 
-// 'converted' is an upload re-encoded for Instagram (API #50); the library lists the upload, not the copy.
 const ORIGIN: Record<MediaItem['origin'], string> = { generated: 'Generated', uploaded: 'Uploaded', converted: 'Converted for Instagram' };
 const author = (m: MediaItem): string => m.created_by_name ?? m.created_by;
 
@@ -184,11 +182,16 @@ function MediaDrawer({ m, onClose }: { m: MediaItem; onClose: () => void }) {
   const a = m.authorization;
   return (
     <Drawer open onClose={onClose} title={mediaName(m)} subtitle={`Image · ${m.width_px}×${m.height_px} · ${fmtBytes(m.size_bytes)}`}
-      footer={can('media:archive') ? <Button variant="danger-outline" tip="Take this file out of the library so new posts cannot use it" onClick={() => setConfirm(true)}>Remove from library</Button> : undefined}>
+      footer={can('media:archive') ? <Button variant="danger-outline" tip="Take this file out of the library so new posts cannot use it" onClick={() => setConfirm(true)}>Remove from library</Button> : undefined}
+      // The image fills the panel edge to edge, at most 420px tall (a tall one is cropped); Preview shows it whole.
+      media={m.download_url ? (
+        <ImageFrame ratio={m.width_px / m.height_px} fillWidth={DRAWER_WIDTH}
+          preview={{ src: m.download_url, alt: uploaded ? `Uploaded file ${mediaName(m)}` : `Generated for ${mediaName(m)}`, caption: `${mediaName(m)} · ${m.width_px}×${m.height_px}` }}>
+          <img src={m.download_url} alt={uploaded ? `Uploaded file ${mediaName(m)}` : `Generated for ${mediaName(m)}`} />
+        </ImageFrame>
+      ) : undefined}>
       <VStack gap={5}>
-        {m.download_url
-          ? <AspectRatio ratio={m.width_px / m.height_px} fit="contain"><img src={m.download_url} alt={uploaded ? `Uploaded file ${mediaName(m)}` : `Generated for ${mediaName(m)}`} /></AspectRatio>
-          : <EmptyState icon="img" title="Preview not available" description={uploaded ? 'The link to this file could not be made. Close and open it again.' : 'The link to this image could not be made. Open the draft to see it.'} />}
+        {!m.download_url && <EmptyState icon="img" title="Preview not available" description={uploaded ? 'The link to this file could not be made. Close and open it again.' : 'The link to this image could not be made. Open the draft to see it.'} />}
         <MetadataList title="File">
           <MetadataListItem label="Origin">{ORIGIN[m.origin]}</MetadataListItem>
           <MetadataListItem label="Type">{m.mime_type}</MetadataListItem>
@@ -282,9 +285,6 @@ function UploadsInProgress(): ReactElement | null {
   );
 }
 
-/** What the person answered about who is shown, before an answer is chosen. */
-type PersonAnswer = IdentifiablePerson | '';
-
 function UploadDialog({ onClose }: { onClose: () => void }) {
   const { toast } = useToast();
   const { context } = useSession();
@@ -293,14 +293,10 @@ function UploadDialog({ onClose }: { onClose: () => void }) {
   const studies = context.studies;
   const [file, setFile] = useState<File | null>(null);
   const [studyId, setStudyId] = useState(studies.length === 1 ? studies[0].study_id : '');
-  const [person, setPerson] = useState<PersonAnswer>('');
-  const [ref, setRef] = useState('');
-  const [facebook, setFacebook] = useState(false);
-  const [ends, setEnds] = useState<ISODate | undefined>();
+  const [release, setRelease] = useState<ReleaseAnswers>(NO_RELEASE_ANSWERS);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [refused, setRefused] = useState<Upload | null>(null);
 
-  const askRelease = person === 'yes' || person === 'unknown';
   const clear = (k: string) => setErrors((x) => ({ ...x, [k]: '' }));
 
   const submit = async () => {
@@ -309,23 +305,15 @@ function UploadDialog({ onClose }: { onClose: () => void }) {
     if (!file) e.file = 'Choose a file to upload.';
     else if (lim) { const p = mediaFileProblem(file, lim); if (p) e.file = p; }
     if (!studyId) e.study = 'Choose the study the file is for.';
-    if (!person) e.person = 'Say whether a person can be identified in the file.';
-    const r = ref.trim();
-    if (person === 'yes' && !r) e.ref = 'Give the reference of the signed release.';
-    else if (r && (r.length > RELEASE_REF_MAX || !RELEASE_REF.test(r))) e.ref = 'Use the release record\'s reference: letters, digits and . _ : / - only.';
-    if (ends && `${ends}T23:59:59Z` <= new Date().toISOString()) e.ends = 'Choose a date in the future, or leave it empty.';
+    Object.assign(e, releaseErrors(release));
     setErrors(e);
+    const person = release.person;
     if (Object.values(e).some(Boolean) || !file || !lim || !person) return;
     setRefused(null);
     try {
       const u = await upload.mutateAsync([file, {
         study_id: studyId,
-        authorization: {
-          identifiable_person: person,
-          usage_authorization_ref: askRelease && r ? r : null,
-          permitted_channels: askRelease && facebook ? ['facebook'] : [],
-          expires_at: askRelease && ends ? `${ends}T23:59:59Z` : null,
-        },
+        authorization: authorizationOf({ ...release, person }),
       }]);
       if (u.status === 'REJECTED') { setRefused(u); return; }
       if (u.status === 'READY') toast('Uploaded and checked', 'done', 'The file is in the library.');
@@ -355,29 +343,8 @@ function UploadDialog({ onClose }: { onClose: () => void }) {
           <option value="" disabled>Choose a study</option>
           {studies.map((s) => <option key={s.study_id} value={s.study_id}>{s.study_title}</option>)}
         </Select>
-        <RadioList label="Can a person be identified in it?" isRequired isDisabled={running} value={person}
-          description="A face or anything else that shows who someone is. This is your declaration, not a check."
-          onChange={(v) => { setPerson(v as PersonAnswer); clear('person'); clear('ref'); }}
-          status={status('person')}>
-          <RadioListItem value="no" label="No" />
-          <RadioListItem value="yes" label="Yes" />
-          <RadioListItem value="unknown" label="Not sure" />
-        </RadioList>
-        {askRelease && (
-          <VStack gap={4}>
-            <TextInput label="Release reference" isRequired={person === 'yes'} isOptional={person !== 'yes'} value={ref} isDisabled={running}
-              onChange={(v) => { setRef(v); clear('ref'); }} placeholder="RELEASE-2026-0142" width="100%"
-              description="The id of the signed release record, not the document itself."
-              status={status('ref')} statusVariant="detached" />
-            <CheckboxInput label="The release covers Facebook" value={facebook} onChange={setFacebook} isDisabled={running}
-              description="Leave it unticked if the release names no channel." />
-            <DateInput label="Release ends" isOptional value={ends} onChange={(v) => { setEnds(v ?? undefined); clear('ends'); }} isDisabled={running}
-              description="Leave empty if it does not expire." status={status('ends')} />
-            {person === 'unknown' && !ref.trim() && (
-              <Alert tone="waiting">Without a release reference, a post using this file cannot be approved or published.</Alert>
-            )}
-          </VStack>
-        )}
+        <ReleaseQuestions value={release} disabled={running} errors={errors}
+          onChange={(next) => { setRelease(next); clear('person'); clear('ref'); clear('ends'); }} />
         {step && <Text type="body" color="secondary" role="status">{UPLOAD_STEP_WORD[step]}</Text>}
         {running && <Text type="supporting" color="secondary">You can close this window; the server keeps checking the file and it is listed under Uploads in progress.</Text>}
         {refused && (

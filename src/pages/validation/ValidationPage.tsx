@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { useNow } from '@/lib/useNow';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { ImageFrame } from '@/components/media/ImageFrame';
 import { VStack } from '@astryxdesign/core/Layout';
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Route, Routes, useParams } from 'react-router-dom';
@@ -9,7 +10,6 @@ import { useAuth, useSession } from '@/auth/AuthProvider';
 import { isPlaceholderImage, useAsset } from '@/api/assets';
 import { creativesApi, type BriefText, type Creative } from '@/api/creatives';
 import { ruleLookup, useActivePolicy } from '@/api/policy';
-import { AspectRatio } from '@astryxdesign/core/AspectRatio';
 import { isApiError } from '@/api/errors';
 import { http } from '@/api/http';
 import { isInProgress, type ValidationInputKind, type ValidationRun } from '@/api/validations';
@@ -70,7 +70,7 @@ function Start() {
   const { setPage, setSort, setFilters } = list;
   const { search, setSearch, settled } = useListSearch(setPage);
   const query = draftQueryOf({ tab, filters: list.filters, search: settled, page: list.page, pageSize: list.pageSize, sort: list.sort });
-  // The backend has no draft list yet (config/inDevelopment.ts): do not call it.
+  // Called only while the draft list is not marked in development (config/inDevelopment.ts).
   const drafts = useDraftSearch(query, !draftListInDev);
   /** The draft whose check is open in the side panel. */
   const [openId, setOpenId] = useState<string | null>(null);
@@ -406,10 +406,11 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
                     {image.isPending && <SkeletonRows rows={4} />}
                     {image.isError && <Alert tone="waiting" title="The image could not be loaded">Findings are listed with the area they point to.</Alert>}
                     {image.data?.download_url && (
-                      <AspectRatio ratio={image.data.width_px / image.data.height_px} fit="contain">
+                      <ImageFrame ratio={image.data.width_px / image.data.height_px} fit="contain"
+                        preview={{ src: image.data.download_url, alt: `The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}` }}>
                         <img src={image.data.download_url}
                           alt={`The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}`} />
-                      </AspectRatio>
+                      </ImageFrame>
                     )}
                     {image.data && (
                       <Text type="supporting" color="secondary">

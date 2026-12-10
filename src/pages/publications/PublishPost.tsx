@@ -1,3 +1,5 @@
+import { PLATFORM_NAME } from '@/components/ui/PlatformLogo';
+import { reviewHref } from '@/pages/approvals/queueList';
 import { useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
@@ -9,7 +11,8 @@ import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
-import { approvalsApi, type ApprovalRead } from '@/api/approvals';
+import { approvalsApi, type ApprovalRead, type ChannelAccountRead } from '@/api/approvals';
+import { channelCapabilitiesApi } from '@/api/channelCapabilities';
 import { isApiError } from '@/api/errors';
 import { newPublicationKey, publicationsApi, type PublicationCreate } from '@/api/publications';
 import { Button } from '@/components/ui/Button';
@@ -25,7 +28,7 @@ import NoPermission from '@/pages/NoPermission';
 import { QueryState, accountWord } from '@/pages/shared/ui';
 import { PublicationBadge, ProblemText, PublishingControls } from './publishParts';
 import {
-  BLOCKED_EXPIRED, TIMEZONES, buildCreate, defaultZone, publishProblem, publishableApproval, scheduleProblem, type PublishProblem, type When,
+  BLOCKED_EXPIRED, TIMEZONES, buildCreate, defaultZone, publishCheckWord, publishProblem, publishableApproval, scheduleProblem, type PublishProblem, type When,
 } from './publishRules';
 
 /**
@@ -40,7 +43,6 @@ export default function PublishPost(): ReactElement {
   return <Publish />;
 }
 
-const reviewPath = (creativeId: string): string => `/marketing/approvals/post/${encodeURIComponent(creativeId)}`;
 
 function Publish(): ReactElement {
   const { creativeId = '' } = useParams();
@@ -65,6 +67,19 @@ function Publish(): ReactElement {
     queryFn: ({ signal }) => approvalsApi.channelAccounts({ limit: 100 }, signal),
   });
   const create = useMutation({ mutationFn: (v: { body: PublicationCreate; key: string }) => publicationsApi.create(v.body, v.key) });
+  // May this post go to its account now? Scheduling asks the same, so a refusal shows before the button is pressed.
+  const approvalNow = history.data ? publishableApproval(history.data) : null;
+  const target = approvalNow?.ok ? {
+    account_id: approvalNow.approval.manifest.placement.channel_account_id,
+    content_type: approvalNow.approval.manifest.asset ? 'image' as const : 'text' as const,
+    study_id: approvalNow.approval.manifest.study.study_id,
+  } : null;
+  const check = useQuery({
+    queryKey: ['publish', tenant, 'check', target?.account_id, target?.content_type, target?.study_id],
+    queryFn: () => channelCapabilitiesApi.publishCheck({ account_id: target?.account_id ?? '', content_type: target?.content_type ?? 'image', study_id: target?.study_id ?? '' }),
+    enabled: !!target?.account_id,
+  });
+  const checkWord = check.data ? publishCheckWord(check.data) : null;
 
   const crumbs = [{ label: 'Publications', to: '/marketing/publications' }, { label: creativeId, mono: true }];
   const h = history.data;
@@ -148,9 +163,10 @@ function Publish(): ReactElement {
                   <Selector label="Time zone" value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
                 </Grid>
               )}
+              {checkWord && <Alert tone="blocked" title="Blocked">{checkWord}</Alert>}
               {problem && <PublishFailed problem={problem} creativeId={creativeId} />}
               <div>
-                <Button variant="primary" icon="send" loading={create.isPending} onClick={() => void submit(ready.approval)}>
+                <Button variant="primary" icon="send" loading={create.isPending} disabled={!!checkWord} onClick={() => void submit(ready.approval)}>
                   {when === 'now' ? 'Publish now' : 'Schedule post'}
                 </Button>
               </div>
@@ -164,16 +180,16 @@ function Publish(): ReactElement {
   );
 }
 
-const accountName = (a: ApprovalRead, list?: { id: string; name: string; channel: string; state: string }[]): string => {
+const accountName = (a: ApprovalRead, list?: { id: string; name: string; channel: ChannelAccountRead['channel']; state: string }[]): string => {
   const id = a.manifest.placement.channel_account_id;
   const found = list?.find((x) => x.id === id);
   if (!found) return a.manifest.placement.channel === 'facebook' ? 'Facebook Page' : a.manifest.placement.channel;
-  return `${found.channel === 'facebook' ? 'Facebook' : 'Instagram'} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${accountWord(found.state as never)}`}`;
+  return `${PLATFORM_NAME[found.channel]} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${accountWord(found.state as never)}`}`;
 };
 
 /** Why this post cannot be published now, and the way back: its review page. */
 function NotReady({ ready, creativeId, canReview }: { ready: Exclude<ReturnType<typeof publishableApproval>, { ok: true }>; creativeId: string; canReview: boolean }): ReactElement {
-  const back = canReview ? <Button size="sm" variant="secondary" href={reviewPath(creativeId)}>Open the review page</Button> : undefined;
+  const back = canReview ? <Button size="sm" variant="secondary" href={reviewHref(creativeId)}>Open the review page</Button> : undefined;
   if (ready.reason === 'EXPIRED') {
     return <Alert tone="blocked" title="Blocked" action={back}>{BLOCKED_EXPIRED}</Alert>;
   }
@@ -196,7 +212,7 @@ function PublishFailed({ problem, creativeId }: { problem: PublishProblem; creat
   const { can } = useAuth();
   return (
     <Alert tone="blocked" title={problem.expired || problem.message.startsWith('Blocked:') ? 'Blocked' : 'The post was not published'}
-      action={problem.expired && can('approval:decide') ? <Button size="sm" variant="secondary" href={reviewPath(creativeId)}>Open the review page</Button> : undefined}>
+      action={problem.expired && can('approval:decide') ? <Button size="sm" variant="secondary" href={reviewHref(creativeId)}>Open the review page</Button> : undefined}>
       <ProblemText message={problem.message} reference={problem.reference} />
       {problem.existing && <Link href={`/marketing/publications/item/${encodeURIComponent(problem.existing)}`}>Open that publication</Link>}
     </Alert>

@@ -4,9 +4,11 @@ import { FileInput } from '@astryxdesign/core/FileInput';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Lightbox } from '@astryxdesign/core/Lightbox';
 import { Overlay } from '@astryxdesign/core/Overlay';
+import { frameWidth } from '@/components/media/ImageFrame';
 import { Text } from '@astryxdesign/core/Text';
 import { Thumbnail } from '@astryxdesign/core/Thumbnail';
-import { MAX_IMAGES, MAX_UPLOAD_BYTES, type ClientMedia } from '@/api/clientPosts';
+import { MAX_IMAGES } from '@/api/clientCreatives';
+import { isUploadMoving, type Upload } from '@/api/uploads';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { InfoTip } from '@/components/ui/InfoTip';
@@ -14,7 +16,7 @@ import { Alert } from '@/components/ui/Misc';
 import { fmtBytes } from '@/pages/shared/ui';
 import { countLabel, type MediaKind } from './uploadRules';
 
-/** One file the user chose: uploading, or as the server answered. */
+/** One file the user chose: uploading, or as the server answered (NRC-3 upload). */
 export interface Picked {
   localId: string;
   name: string;
@@ -23,29 +25,33 @@ export interface Picked {
   /** A preview read straight from the chosen file; held in memory only, never stored. */
   previewUrl: string;
   uploading: boolean;
-  media?: ClientMedia;
+  upload?: Upload;
   error?: string;
 }
+
+/** The largest file the picker lets through; the server's own limits are checked before sending. */
+const PICKER_MAX_BYTES = 200_000_000;
 
 const HELP = `Up to ${MAX_IMAGES} images for a carousel, or one video. The order shown is the order they are posted in. Click a file to see it large; drag it, or press Alt and an arrow key, to move it. Files are checked for safety when they arrive.`;
 const HELP_ONE = 'A feed post takes one image or one video. Point at the file, or tab to it, to preview or replace it. Files are checked for safety when they arrive.';
 
 function meta(f: Picked): string {
-  const m = f.media;
-  const size = fmtBytes(m?.size_bytes ?? f.bytes);
-  const dims = m?.width_px && m.height_px ? `${m.width_px}×${m.height_px} · ` : '';
-  if (f.kind === 'video') return `Video · ${m?.duration_s != null ? `${m.duration_s} s · ` : ''}${dims}${size}`;
+  const u = f.upload;
+  const size = fmtBytes(u?.size_bytes ?? f.bytes);
+  const dims = u?.width_px && u.height_px ? `${u.width_px}×${u.height_px} · ` : '';
+  const seconds = u?.video ? Math.round(u.video.duration_ms / 1000) : null;
+  if (f.kind === 'video') return `Video · ${seconds != null ? `${seconds} s · ` : ''}${dims}${size}`;
   return `${dims}${size}`;
 }
 
 type State = 'checking' | 'ready' | 'refused';
-const stateOf = (f: Picked): State => (f.uploading || f.media?.state === 'SCANNING' ? 'checking' : f.error || f.media?.state !== 'READY' ? 'refused' : 'ready');
+const stateOf = (f: Picked): State => (f.uploading || (f.upload && isUploadMoving(f.upload.status)) ? 'checking' : f.error || f.upload?.status !== 'READY' ? 'refused' : 'ready');
 const STATE_WORD: Record<State, string> = { checking: 'Checking', ready: 'Ready', refused: 'Not allowed' };
 
 /** "Checking…" while the file is checked, then Ready or Not allowed with the reason. */
 function statusOf(f: Picked): ReactElement {
   const state = stateOf(f);
-  const reason = f.error ?? f.media?.state_reason;
+  const reason = f.error ?? (f.upload?.status === 'EXPIRED' ? 'The upload expired before the file arrived. Remove it and add it again.' : f.upload?.reason?.message);
   return (
     <VStack gap={1}>
       {state === 'checking'
@@ -127,7 +133,7 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
 
       {files.length === 0 ? (
         // Several files are let through even for one file, so planAdd keeps the first and says why.
-        <FileInput label="Images or video" isLabelHidden mode="dropzone" isMultiple accept="image/*,video/*" value={[]} maxSize={MAX_UPLOAD_BYTES}
+        <FileInput label="Images or video" isLabelHidden mode="dropzone" isMultiple accept="image/*,video/*" value={[]} maxSize={PICKER_MAX_BYTES}
           isDisabled={disabled} placeholder={single ? 'Choose a file or drop it here' : 'Choose files or drop them here'}
           description={single ? 'One image or one video' : `Up to ${MAX_IMAGES} images, or one video`}
           status={status} statusVariant="detached" onChange={pick} />
@@ -135,7 +141,7 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
         // One file: shown large in the middle; pointing at it (or tabbing to it) shows Preview and Replace.
         <HStack hAlign="center">
           {files.slice(0, 1).map((f) => (
-            <VStack key={f.localId} gap={2} width="100%" maxWidth={320} data-tile={f.localId}>
+            <VStack key={f.localId} gap={2} width="100%" maxWidth={Math.min(320, frameWidth(ratio))} data-tile={f.localId}>
               <Overlay showOn="hover" align="center" content={(
                 <HStack gap={2} hAlign="center" wrap="wrap">
                   <Button size="sm" icon="eye" onClick={() => setViewing(0)}>Preview</Button>
@@ -189,7 +195,7 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
           })}
           {(room || hasVideo) && (
             <FileInput label={hasVideo ? 'Replace video' : 'Add images'} isLabelHidden mode="dropzone" isMultiple={!hasVideo} accept="image/*,video/*"
-              value={hasVideo ? null : []} maxSize={MAX_UPLOAD_BYTES} width={112} isDisabled={disabled}
+              value={hasVideo ? null : []} maxSize={PICKER_MAX_BYTES} width={112} isDisabled={disabled}
               placeholder={hasVideo ? 'Replace video' : 'Add'} onChange={pick} />
           )}
         </HStack>

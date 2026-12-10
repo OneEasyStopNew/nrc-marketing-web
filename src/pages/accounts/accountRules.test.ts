@@ -38,6 +38,19 @@ describe('failedMessage', () => {
     expect(failedMessage(null, undefined)).toMatch(/did not finish/);
     expect(failedMessage('something_new', undefined)).toMatch(/did not finish/);
   });
+  it('names the network the login was with; YouTube logs in with Google', () => {
+    expect(failedMessage('login_cancelled', undefined, 'threads')).toMatch(/^The Threads login was cancelled/);
+    expect(failedMessage('login_cancelled', undefined, 'youtube')).toMatch(/^The Google login was cancelled/);
+    expect(failedMessage(null, undefined, 'linkedin')).toMatch(/^The LinkedIn login did not finish/);
+    expect(failedMessage(null, 'invalid_state', 'tiktok')).toMatch(/^The TikTok login link/);
+  });
+  it('explains a TikTok login made as another creator', () => {
+    expect(failedMessage('account_mismatch', undefined, 'tiktok')).toMatch(/another TikTok account.*Nothing was reconnected/);
+  });
+  it('points to the button the page has: Connect an account', () => {
+    expect(failedMessage('login_cancelled', undefined)).toMatch(/Connect an account/);
+    expect(failedMessage('login_cancelled', undefined)).not.toMatch(/Connect a Page/);
+  });
   it('has no exclamation marks or apologies', () => {
     for (const c of ['login_cancelled', 'state_expired', 'meta_error', 'no_pages', 'account_not_offered', 'account_disconnected', 'account_limit_reached', null]) {
       expect(failedMessage(c, 'invalid_state')).not.toMatch(/!|sorry|apolog/i);

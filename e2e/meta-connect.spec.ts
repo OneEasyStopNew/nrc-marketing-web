@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { lightTheme, seen, signInAgain, signInAt } from './helpers';
+import { connectWith, lightTheme, seen, signInAgain, signInAt } from './helpers';
 
 /**
- * Connecting Facebook Pages and Instagram accounts (NRC-13), in simulation. "Connect a Page"
- * sends the browser to a pretend Meta login that returns straight to this page with the outcome
+ * Connecting Facebook Pages and Instagram accounts (NRC-13), in simulation. "Connect an account", then
+ * "Facebook Page or Instagram account", sends the browser to a pretend Meta login that returns straight to this page with the outcome
  * in the address. Simulation tokens live in memory, so the Sign in page comes back first, as it
  * does for a real reload. Nothing is connected until the person picks accounts.
  */
@@ -23,7 +23,7 @@ test('an administrator connects a Page: log in, pick one account, and it appears
   await expect(page.getByRole('heading', { level: 1, name: 'Connected accounts' })).toBeVisible();
   await expect(page.getByLabel('Sim Page A, Facebook')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Connect a Page' }).click();
+  await connectWith(page, 'Facebook Page or Instagram account');
   await signInAgain(page, 'admin');
 
   // Back from Meta: the address is cleaned, and the accounts Meta listed are offered, none chosen.
@@ -52,7 +52,7 @@ test('an administrator connects a Page: log in, pick one account, and it appears
 test('a cancelled Meta login says what happened and what to do', async ({ page }) => {
   await signInAt(page, `${PAGE}?meta_connection=sim-connection-failed&meta_connect=failed`, 'admin');
   await expect(seen(page, 'Meta login did not finish')).toBeVisible();
-  await expect(seen(page, /The Meta login was cancelled, so nothing was connected\. Start again with Connect a Page/)).toBeVisible();
+  await expect(seen(page, /The Meta login was cancelled, so nothing was connected\. Start again with Connect an account/)).toBeVisible();
   await expect(page).toHaveURL(/\/marketing\/integrations$/);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
@@ -69,7 +69,7 @@ test('disconnecting asks first, then keeps the account listed as Disconnected', 
   const name = /^Disconnect NRC Community/;
   await page.getByRole('button', { name }).click();
   const confirm = page.getByRole('alertdialog');
-  await expect(confirm.getByText('Posts already live on Meta are not removed', { exact: false })).toBeVisible();
+  await expect(confirm.getByText('Posts already live on Facebook are not removed', { exact: false })).toBeVisible();
   await confirm.getByRole('button', { name: 'Disconnect', exact: true }).click();
   await expect(seen(page, /NRC Community \(simulation page\) disconnected/)).toBeVisible();
   const card = page.getByLabel('NRC Community (simulation page), Facebook');
@@ -80,7 +80,7 @@ test('disconnecting asks first, then keeps the account listed as Disconnected', 
 test('a publisher sees the accounts but cannot connect or change them', async ({ page }) => {
   await signInAt(page, PAGE, 'publisher');
   await expect(page.getByRole('heading', { level: 1, name: 'Connected accounts' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Connect a Page' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Connect an account' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Reconnect / })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^What .* can publish$/ }).first()).toBeVisible();
 });

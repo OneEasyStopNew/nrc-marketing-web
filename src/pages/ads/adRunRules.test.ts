@@ -1,0 +1,158 @@
+import { describe, expect, it } from 'vitest';
+import type { AdControls, AdRun } from '@/api/adRuns';
+import { ApiError } from '@/api/errors';
+import type { Capability } from '@/api/session';
+import runs from '@/api/__fixtures__/adRuns.nrc52.json';
+import {
+  actorWord, adRunProblem, budgetWords, fmtCents, fmtDecimal, runActions, runStateLook, runWindow, toCents,
+} from './adRunRules';
+
+const paused = runs.ad_run_created_paused.body as unknown as AdRun;
+const active = runs.ad_run_active_with_budget_change_waiting.body as unknown as AdRun;
+const unknown = runs.ad_run_unknown_after_a_lost_answer.body as unknown as AdRun;
+const live: AdControls = { ads_mode: 'live', stopped: false, reason: null, changed_by: null, changed_at: null, pause_results: [] };
+
+const who = (me: string, caps: Capability[]) => ({ me, can: (c: Capability) => caps.includes(c) });
+const publisher = who('publisher-sub-7f3a', ['publication:manage']);
+const reviewer = who('reviewer-sub-2c91', ['approval:decide']);
+
+describe('money', () => {
+  it('shows cents as dollars', () => {
+    expect(fmtCents(2000, 'USD')).toBe('$20.00');
+    expect(fmtCents(150000, 'USD')).toBe('$1,500.00');
+  });
+
+  it('reads dollars typed by a person as cents, and refuses anything else', () => {
+    expect(toCents('20')).toBe(2000);
+    expect(toCents(' 20.5 ')).toBe(2050);
+    expect(toCents('1,500.00')).toBe(150000);
+    expect(toCents('0.07')).toBe(7);
+    for (const bad of ['', 'abc', '20.555', '-5', '1e3']) expect(toCents(bad), bad).toBeNull();
+  });
+
+  it('shows the report decimals as they are, never through a float', () => {
+    expect(fmtDecimal('212.35', 'USD')).toBe('$212.35');
+    expect(fmtDecimal('1500.00', 'USD')).toBe('$1,500.00');
+    expect(fmtDecimal('0.1', 'USD')).toBe('$0.10');
+    expect(fmtDecimal('12345678.9', 'USD')).toBe('$12,345,678.90');
+  });
+
+  it('says a budget per day or in total', () => {
+    expect(budgetWords('DAILY', 2000, 'USD')).toBe('$20.00 a day');
+    expect(budgetWords('LIFETIME', 50000, 'USD')).toBe('$500.00 in total');
+  });
+});
+
+describe('runStateLook', () => {
+  it('a new run is paused and waits for a second person', () => {
+    expect(runStateLook(paused)).toEqual({ label: 'Paused, waiting for activation', variant: 'waiting' });
+  });
+
+  it('says why a run that ran before is paused', () => {
+    const at = { ...paused, activated_at: '2026-12-15T13:55:42Z' };
+    expect(runStateLook({ ...at, pause_reason: 'MANUAL' }).label).toBe('Paused');
+    expect(runStateLook({ ...at, pause_reason: 'EMERGENCY_STOP' }).label).toBe('Paused by the emergency stop');
+    expect(runStateLook({ ...at, pause_reason: 'RECRUITMENT_ENDED' }).label).toBe('Paused: the study stopped recruiting');
+  });
+
+  it('marks running, failed and unknown runs', () => {
+    expect(runStateLook(active)).toEqual({ label: 'Running', variant: 'done' });
+    expect(runStateLook({ ...paused, state: 'FAILED' })).toEqual({ label: 'Failed', variant: 'blocked' });
+    expect(runStateLook(unknown)).toEqual({ label: 'Outcome not known', variant: 'waiting' });
+    expect(runStateLook({ ...paused, state: 'CREATING' })).toEqual({ label: 'Being created', variant: 'waiting' });
+  });
+});
+
+describe('runActions', () => {
+  it('the creator cannot activate their own run; another approver can', () => {
+    expect(runActions(paused, live, publisher).activate).toBe(false);
+    expect(runActions(paused, live, reviewer).activate).toBe(true);
+    expect(runActions(paused, live, who('publisher-sub-7f3a', ['approval:decide'])).activate).toBe(false);
+  });
+
+  it('a run that ran before is resumed, not activated', () => {
+    const was = { ...paused, activated_at: '2026-12-15T13:55:42Z', pause_reason: 'MANUAL' as const };
+    expect(runActions(was, live, reviewer)).toMatchObject({ activate: false, resume: true });
+  });
+
+  it('nothing is activated, resumed or approved while the emergency stop is on', () => {
+    const stopped = { ...live, stopped: true };
+    expect(runActions(paused, stopped, reviewer).activate).toBe(false);
+    expect(runActions(active, stopped, reviewer).approveBudget).toBe(false);
+  });
+
+  it('a running ad can be paused by a publisher or an approver', () => {
+    expect(runActions(active, live, publisher).pause).toBe(true);
+    expect(runActions(active, live, reviewer).pause).toBe(true);
+    expect(runActions(active, live, who('x', [])).pause).toBe(false);
+  });
+
+  it('a waiting budget change is approved by someone other than who asked, and withdrawn by who asked', () => {
+    expect(runActions(active, live, reviewer)).toMatchObject({ approveBudget: true, rejectBudget: true, requestBudget: false });
+    expect(runActions(active, live, who('publisher-sub-7f3a', ['publication:manage', 'approval:decide']))).toMatchObject({ approveBudget: false, rejectBudget: true });
+  });
+
+  it('a publisher asks for a budget change when none is waiting', () => {
+    expect(runActions({ ...active, pending_budget: null }, live, publisher).requestBudget).toBe(true);
+  });
+
+  it('FAILED offers Retry and UNKNOWN offers Reconcile, to publishers', () => {
+    expect(runActions({ ...paused, state: 'FAILED', pending_operation: null }, live, publisher).retry).toBe(true);
+    expect(runActions(unknown, live, publisher)).toMatchObject({ reconcile: true, retry: false, activate: false });
+    expect(runActions(unknown, live, reviewer).reconcile).toBe(false);
+  });
+
+  it('a change still in flight keeps only Pause', () => {
+    const busy = { ...active, pending_budget: null, pending_operation: 'BUDGET' as const };
+    expect(runActions(busy, live, reviewer)).toMatchObject({ pause: true, approveBudget: false, resume: false });
+    expect(runActions(busy, live, publisher).requestBudget).toBe(false);
+  });
+
+  it('with ads off nothing can be done', () => {
+    const off = { ...live, ads_mode: 'off' as const };
+    expect(Object.values(runActions(active, off, reviewer)).some(Boolean)).toBe(false);
+  });
+});
+
+describe('words', () => {
+  it('a null actor is the system', () => {
+    expect(actorWord(null)).toBe('System');
+    expect(actorWord('publisher-sub-7f3a')).toBe('publisher-sub-7f3a');
+  });
+
+  it('a refusal says what happened, keeps the server message and the reference', () => {
+    const e = new ApiError(403, { code: 'SECOND_PERSON_REQUIRED', message: 'Someone else must activate it.', request_id: 'req-9' });
+    expect(adRunProblem(e)).toEqual({ title: 'A second person must do this', text: 'Someone else must activate it.', reference: 'req-9' });
+  });
+
+  it('the monthly cap refusal says how much is committed and asked', () => {
+    const e = new ApiError(409, {
+      code: 'SPEND_CAP_EXCEEDED', message: 'The cap would be passed.', request_id: 'req-2',
+      details: { month: '2026-12', cap: 150000, committed: 140000, requested: 20000, currency: 'USD' },
+    });
+    expect(adRunProblem(e).text).toBe('The cap would be passed. Cap for 2026-12: $1,500.00. Already committed: $1,400.00. This asks for $200.00.');
+  });
+
+  it('ads off says so', () => {
+    expect(adRunProblem(new ApiError(501, { code: 'NOT_IMPLEMENTED', message: 'Ads are off.', request_id: 'r' })).title).toBe('Ads are switched off here');
+  });
+});
+
+describe('runWindow', () => {
+  const now = new Date(2026, 11, 14, 10, 7); // 14 Dec 2026 10:07 local
+
+  it('a start today begins at the next quarter hour, a later start at the start of that day', () => {
+    expect(runWindow('2026-12-14', '2026-12-21', now)).toEqual({
+      start_at: new Date(2026, 11, 14, 10, 15).toISOString(), end_at: new Date(2026, 11, 22, 0, 0).toISOString(),
+    });
+    expect(runWindow('2026-12-15', '2026-12-15', now)).toEqual({
+      start_at: new Date(2026, 11, 15).toISOString(), end_at: new Date(2026, 11, 16).toISOString(),
+    });
+  });
+
+  it('refuses a start in the past, an end before the start and a run longer than 92 days', () => {
+    expect(runWindow('2026-12-13', '2026-12-20', now)).toBe('The start date has passed. Choose today or later.');
+    expect(runWindow('2026-12-20', '2026-12-19', now)).toBe('The end date is before the start date.');
+    expect(runWindow('2026-12-15', '2027-03-20', now)).toBe('An ad runs for 92 days at most.');
+  });
+});

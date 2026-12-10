@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { lightTheme, seen, signInAt } from './helpers';
+import { lightTheme, seen, signInAt, simTools } from './helpers';
 
 /**
  * The review page of one post (NRC-12), opened by its creative id because the backend has no
@@ -49,4 +49,48 @@ test('the reviewer picks an account, sees the blockers, and sends the post back 
 test('a creator cannot open the review page', async ({ page }) => {
   await signInAt(page, POST, 'creator');
   await expect(page.getByRole('heading', { name: 'Not available with your role' })).toBeVisible();
+});
+
+/**
+ * Gap acknowledgements (Dinesh's PR 70): an image check that read some words with low OCR
+ * confidence holds the post at NEEDS_REVIEW; the reviewer looks at the image, writes what they
+ * checked, and only then may approve. The note is kept with the approval.
+ */
+test('unclear words on the image need a note from the reviewer before Approve', async ({ page }) => {
+  test.setTimeout(120_000);
+  await simTools(page);
+  await signInAt(page, '/marketing/create', 'creator');
+  await page.getByRole('textbox', { name: /^Brief/ }).fill('A calm clinic waiting room where a nurse welcomes an adult visitor, for a research study post.');
+  await page.getByRole('textbox', { name: /^Caption/ }).fill('Thinking about joining a research study? Talk to the study team to learn more.');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await expect(page).toHaveURL(/\/marketing\/create\/[^/]+$/, { timeout: 15_000 });
+  const id = new URL(page.url()).pathname.split('/').pop()!;
+  const validate = async () => {
+    await page.getByRole('button', { name: /^Validate version \d+$/ }).click();
+    await expect(seen(page, 'Validation finished').first()).toBeAttached({ timeout: 20_000 });
+    await page.getByRole('link', { name: 'Back to the draft' }).click();
+    await expect(page).toHaveURL(/\/marketing\/create\/[^/]+$/);
+  };
+  await validate();
+  await page.getByRole('button', { name: 'Generate image' }).click();
+  await expect(seen(page, 'Image ready').first()).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Make the next image check find unclear words' }).click();
+  await validate();
+
+  await signInAt(page, `/marketing/approvals/post/${id}`, 'reviewer');
+  const org = page.locator('li button', { hasText: 'NRC (simulation)' });
+  if (await org.count()) await org.click();
+  await page.getByRole('combobox', { name: /Channel account/ }).click();
+  await page.getByRole('option').first().click();
+  const look = page.getByRole('region', { name: 'Parts of the image to look at' });
+  await expect(look.getByText(/read below the minimum OCR confidence/)).toBeVisible();
+  const approve = page.getByRole('button', { name: 'Approve', exact: true });
+  await expect(approve).toHaveAttribute('aria-disabled', 'true');
+
+  await look.getByRole('textbox', { name: /What you checked/ }).fill('The words read "Join our study" and match the approved caption.');
+  await expect(approve).not.toHaveAttribute('aria-disabled', 'true');
+  await approve.click();
+  await page.getByRole('button', { name: 'Record decision' }).click();
+  await expect(seen(page, 'Version 1 approved')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Decision history' }).getByText('Looked at the image: The words read "Join our study" and match the approved caption.')).toBeVisible();
 });

@@ -1,0 +1,236 @@
+import { useCallback, type ReactElement } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
+import { VStack } from '@astryxdesign/core/Layout';
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
+import { Heading, Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { Timestamp } from '@astryxdesign/core/Timestamp';
+import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { useSession } from '@/auth/AuthProvider';
+import { StudyAvailability } from '@/api/schemas.gen';
+import { studiesApi, type StudyRead, type StudySearchQuery, type StudySnapshotRead } from '@/api/studies';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Icon } from '@/components/ui/Icon';
+import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
+import { Alert, EmptyState, ListPager, PageHeader } from '@/components/ui/Misc';
+import { Drawer } from '@/components/ui/Overlay';
+import { Selector } from '@/components/ui/Selector';
+import { PAGE_SIZES as SEARCH_SIZES, readPage, readPageSize } from '@/lib/listState';
+import { useUrlFilters } from '@/lib/urlState';
+import { useCursorList } from '@/lib/useCursorList';
+import { StudyFacts } from '@/pages/create/parts';
+import { QueryState, useInDevelopment } from '@/pages/shared/ui';
+import { STUDY_ORDERS, studiesQuery, type StudyOrder } from './studyList';
+import { AVAILABILITY, recruitmentWindow } from './studyRules';
+
+/**
+ * Studies (API main): the studies posts are written for, whether each takes new drafts, and the
+ * approved facts. Facts come from the study team's approved snapshot and are read-only here; a
+ * draft keeps the snapshot it was made with, so a newer snapshot does not change it.
+ *
+ * The list has a search, an availability filter, a date range for the approved facts, an order
+ * and numbered pages with a total (8 Dec 2026), answered by POST /studies/search. That endpoint is
+ * a proposal the API does not have yet (config/inDevelopment.ts studySearch): until it does, a
+ * real build keeps the plain list GET /studies gives, paged with a cursor.
+ */
+
+const PAGE_SIZES = [10, 25, 50, 100] as const;
+const SNAPSHOT_SIZES = [10, 20, 50] as const;
+const DAY = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const day = (iso: string): string => DAY.format(new Date(iso));
+const FILTER_KEYS = ['availability', 'from', 'to', 'order', 'page', 'size'] as const;
+
+export default function StudiesPage(): ReactElement {
+  const searchInDev = useInDevelopment('studySearch');
+  const [params, setParams] = useSearchParams();
+  const openId = params.get('study');
+  const open = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set('study', id); else n.delete('study'); return n; });
+
+  return (
+    <VStack gap={6}>
+      <PageHeader title="Studies"
+        description="The studies posts are written for, and their approved facts. The facts come from the study team's approved version and cannot be changed here." />
+      {searchInDev ? <PlainStudies open={open} /> : <SearchedStudies open={open} />}
+      {openId && <StudyDrawer studyId={openId} onClose={() => open(null)} />}
+    </VStack>
+  );
+}
+
+function studyColumns(open: (id: string) => void): TableColumn<StudyRead>[] {
+return [
+  {
+    key: 'title', header: 'Study', width: proportional(3, { minWidth: 220 }),
+    renderCell: (s) => (
+      <VStack gap={0.5}>
+        <Text type="body" weight="semibold">{s.title}</Text>
+        {s.external_ref && <Text type="supporting" color="secondary">{s.external_ref}</Text>}
+      </VStack>
+    ),
+  },
+  { key: 'availability', header: 'Availability', width: pixel(190), renderCell: (s) => <Badge variant={AVAILABILITY[s.availability].variant}>{AVAILABILITY[s.availability].word}</Badge> },
+  { key: 'version', header: 'Facts version', width: pixel(120), renderCell: (s) => <Text type="body">{s.latest_snapshot ? `Version ${s.latest_snapshot.version}` : 'None'}</Text> },
+  {
+    key: 'approved', header: 'Approved', width: pixel(140),
+    renderCell: (s) => s.latest_snapshot
+      ? <Timestamp value={s.latest_snapshot.approved_at} format="relative" type="supporting" color="secondary" />
+      : <Text type="supporting" color="secondary">Not yet</Text>,
+  },
+  {
+    key: 'actions', header: <VisuallyHidden>Actions</VisuallyHidden>, width: pixel(110), align: 'end',
+    renderCell: (s) => <Button variant="ghost" size="sm" aria-label={`Open ${s.title}`} tip="Its approved facts and earlier versions" onClick={() => open(s.study_id)}>Open</Button>,
+  },
+];
+}
+
+/** The list as GET /studies gives it: by title, paged with a cursor, no search or total. */
+function PlainStudies({ open }: { open: (id: string) => void }): ReactElement {
+  const { context } = useSession();
+  const studies = useCursorList(['studies', context.tenant.tenant_id, 'list'], (q, s) => studiesApi.list(q, s), PAGE_SIZES[0]);
+  return (
+    <VStack gap={4} data-tour="studies-list">
+      <QueryState query={studies.query} what="the studies">
+        {() => studies.items.length
+          ? <Table<StudyRead> data={studies.items} columns={studyColumns(open)} idKey="study_id" density="balanced" dividers="rows" />
+          : <EmptyState kind="none" icon="study" title="No studies yet" description="Studies appear here once the study team's approved facts are imported." />}
+      </QueryState>
+      {studies.query.isSuccess && (
+        <ListPager page={studies.page} pageSize={studies.limit} shown={studies.items.length} hasMore={studies.hasMore} sizes={PAGE_SIZES} what="studies" onPage={studies.toPage} onPageSize={studies.setLimit} />
+      )}
+    </VStack>
+  );
+}
+
+/**
+ * The searched list: filters, order, page and page size in the address so a shared link or a
+ * reload keeps them; the typed search stays on the page only (useListSearch).
+ */
+function SearchedStudies({ open }: { open: (id: string) => void }): ReactElement {
+  const { context } = useSession();
+  const [f, setF] = useUrlFilters(FILTER_KEYS, ['from', 'to']);
+  const page = readPage(f.page ?? null);
+  const pageSize = (f.size ? readPageSize(f.size) : SEARCH_SIZES[0]) as StudySearchQuery['page_size'];
+  const setPage = useCallback((p: number) => setF({ page: p > 1 ? String(p) : undefined }), [setF]);
+  const { search, setSearch, settled } = useListSearch(setPage);
+  const availability = StudyAvailability.safeParse(f.availability).data;
+  const order: StudyOrder = STUDY_ORDERS.find((o) => o.value === f.order)?.value ?? 'title-asc';
+  const query = studiesQuery({ search: settled, availability, approvedFrom: f.from, approvedTo: f.to, order, page, pageSize });
+  const studies = useQuery({
+    queryKey: ['studies', context.tenant.tenant_id, 'search', query],
+    queryFn: ({ signal }) => studiesApi.search(query, signal),
+    placeholderData: keepPreviousData,
+  });
+  // A choice other than the page starts again at page 1.
+  const choose = (patch: Partial<Record<(typeof FILTER_KEYS)[number], string | undefined>>) => setF({ ...patch, page: undefined });
+  const active = [availability, f.from].filter(Boolean).length;
+  const filtered = !!settled.trim() || active > 0;
+  const clear = () => { setSearch(''); choose({ availability: undefined, from: undefined, to: undefined }); };
+
+  return (
+    <VStack gap={4}>
+      <ListFilters data-tour="study-filters" active={active} onClear={filtered ? clear : undefined}
+        search={<TextInput label="Search studies" type="search" placeholder="Study name or reference" value={search} onChange={setSearch} hasClear
+          startIcon={<Icon name="search" />} />}>
+        <Selector label="Availability" width="100%" hasClear placeholder="Any availability" value={availability ?? null}
+          options={StudyAvailability.options.map((a) => ({ value: a, label: AVAILABILITY[a].word }))}
+          onChange={(v) => choose({ availability: StudyAvailability.safeParse(v).data })} />
+        <DateRangeInput label="Facts approved" width="100%" placeholder="Any date" presets={DATE_PRESETS}
+          value={rangeOf(f.from, f.to)}
+          onChange={(r) => choose({ from: r?.start, to: r?.end })} />
+        <Selector label="Order" width="100%" value={order}
+          options={STUDY_ORDERS.map((o) => ({ value: o.value, label: o.label }))}
+          onChange={(v) => choose({ order: v && v !== 'title-asc' ? STUDY_ORDERS.find((o) => o.value === v)?.value : undefined })} />
+      </ListFilters>
+      <VStack gap={4} data-tour="studies-list">
+        <QueryState query={studies} what="the studies">
+          {(data) => data.items.length
+            ? <Table<StudyRead> data={data.items} columns={studyColumns(open)} idKey="study_id" density="balanced" dividers="rows" />
+            : filtered
+              ? <EmptyState icon="search" title="No studies match" description="Change or clear the search and filters."
+                  action={<Button variant="secondary" onClick={clear}>Clear filters</Button>} />
+              : <EmptyState kind="none" icon="study" title="No studies yet" description="Studies appear here once the study team's approved facts are imported." />}
+        </QueryState>
+        {studies.data && studies.data.total > 0 && (
+          <ListPager page={studies.data.page} pageSize={pageSize} total={studies.data.total} sizes={SEARCH_SIZES} what="studies"
+            onPage={setPage} onPageSize={(s) => setF({ size: s === SEARCH_SIZES[0] ? undefined : String(s), page: undefined })} />
+        )}
+      </VStack>
+    </VStack>
+  );
+}
+
+function StudyDrawer({ studyId, onClose }: { studyId: string; onClose: () => void }): ReactElement {
+  const { context } = useSession();
+  const tenant = context.tenant.tenant_id;
+  const study = useQuery({ queryKey: ['studies', tenant, 'one', studyId], queryFn: ({ signal }) => studiesApi.get(studyId, signal) });
+  const title = study.data?.title ?? 'Study';
+  const a = study.data ? AVAILABILITY[study.data.availability] : null;
+  return (
+    <Drawer open onClose={onClose} title={title} width={640}
+      badge={a ? <Badge variant={a.variant}>{a.word}</Badge> : undefined}
+      footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+      <QueryState query={study} what="this study">
+        {(s) => (
+          <VStack gap={6}>
+            {!AVAILABILITY[s.availability].takesDrafts && (
+              <Alert tone="waiting" title="Takes no new drafts">
+                {s.availability === 'no_approved_snapshot'
+                  ? 'Posts can be written once the study team approves its facts.'
+                  : 'Drafts already made for it stay readable, with the facts they were made with.'}
+              </Alert>
+            )}
+            {s.latest_snapshot && (
+              <>
+                <MetadataList columns={2}>
+                  <MetadataListItem label="Recruitment dates">{recruitmentWindow(s.latest_snapshot.recruitment_starts_at, s.latest_snapshot.recruitment_ends_at, day)}</MetadataListItem>
+                  <MetadataListItem label="Facts version">{`Version ${s.latest_snapshot.version}`}</MetadataListItem>
+                  <MetadataListItem label="Approved by">{s.latest_snapshot.approved_by}</MetadataListItem>
+                  <MetadataListItem label="Approved">{day(s.latest_snapshot.approved_at)}</MetadataListItem>
+                </MetadataList>
+                <StudyFacts study={s.latest_snapshot} />
+              </>
+            )}
+            <SnapshotHistory studyId={s.study_id} />
+          </VStack>
+        )}
+      </QueryState>
+    </Drawer>
+  );
+}
+
+function SnapshotHistory({ studyId }: { studyId: string }): ReactElement {
+  const { context } = useSession();
+  const tenant = context.tenant.tenant_id;
+  const snapshots = useCursorList<StudySnapshotRead, number>(['studies', tenant, 'snapshots', studyId], (q, s) => studiesApi.snapshots(studyId, q, s), SNAPSHOT_SIZES[0]);
+  const columns: TableColumn<StudySnapshotRead>[] = [
+    { key: 'version', header: 'Version', width: pixel(90), renderCell: (x) => <Text type="body">{x.version}</Text> },
+    {
+      key: 'study_title', header: 'Title approved', width: proportional(2, { minWidth: 160 }),
+      renderCell: (x) => (
+        <VStack gap={0.5}>
+          <Text type="body">{x.study_title}</Text>
+          {x.study_title_source === 'inferred' && <Text type="supporting" color="secondary">Title at that time; titles were not kept per version then</Text>}
+        </VStack>
+      ),
+    },
+    { key: 'recruitment_status', header: 'Status', width: pixel(110), renderCell: (x) => <Text type="body">{x.recruitment_status === 'closed' ? 'Closed' : 'Recruiting'}</Text> },
+    { key: 'approved_at', header: 'Approved', width: pixel(130), renderCell: (x) => <Text type="supporting" color="secondary">{day(x.approved_at)}</Text> },
+  ];
+  return (
+    <VStack gap={3} data-tour="study-snapshots">
+      <VStack gap={1}>
+        <Heading level={3}>Versions of the facts</Heading>
+        <Text type="supporting" color="secondary">Newest first. A draft keeps the version it was made with, so a newer version does not change it.</Text>
+      </VStack>
+      <QueryState query={snapshots.query} what="the versions">
+        {() => <Table<StudySnapshotRead> data={snapshots.items} columns={columns} idKey="snapshot_id" density="compact" dividers="rows" />}
+      </QueryState>
+      {snapshots.query.isSuccess && (snapshots.page > 1 || snapshots.hasMore) && (
+        <ListPager page={snapshots.page} pageSize={snapshots.limit} shown={snapshots.items.length} hasMore={snapshots.hasMore} sizes={SNAPSHOT_SIZES} what="versions" onPage={snapshots.toPage} onPageSize={snapshots.setLimit} />
+      )}
+    </VStack>
+  );
+}

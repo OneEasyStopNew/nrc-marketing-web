@@ -1,3 +1,4 @@
+import { reviewHref } from '@/pages/approvals/queueList';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { TERMS } from '@/config/help';
 import { useState, type ReactNode, type ReactElement } from 'react';
@@ -7,7 +8,6 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { exhaustive } from '@/lib/exhaustive';
 import { ChannelLabel } from '@/components/ui/PlatformLogo';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { AspectRatio } from '@astryxdesign/core/AspectRatio';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Card as AxCard } from '@astryxdesign/core/Card';
@@ -25,6 +25,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardFoot, CardHead } from '@/components/ui/Card';
 import { GeneratedImagePreview } from '@/components/media/GeneratedImagePreview';
+import { ImageFrame, frameWidth } from '@/components/media/ImageFrame';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { Modal } from '@/components/ui/Overlay';
 import { fmtDateTime } from '@/lib/utils';
@@ -191,23 +192,26 @@ export function PostPreview({ tenantName, caption, format, image, full, generati
     <PreviewCard tenantName={tenantName} caption={caption} format={format}>
       {image && reveal
         ? (
-          // The glass lies over the new picture and slides away (src/index.css, data-reveal-host).
-          <div data-reveal-host="">
-            <GeneratedImagePreview assetId={image.assetId} alt={image.alt} ratio={ratio} provenance={image.provenance} />
-            <GlassReveal />
-          </div>
+          // The glass lies over the new picture and slides away (src/index.css, data-reveal-host). The
+          // host takes the image frame's width, so the glass covers the picture and nothing beside it.
+          <HStack hAlign="center">
+            <VStack width={frameWidth(ratio)} maxWidth="100%" data-reveal-host="">
+              <GeneratedImagePreview assetId={image.assetId} alt={image.alt} ratio={ratio} provenance={image.provenance} />
+              <GlassReveal />
+            </VStack>
+          </HStack>
         )
         : image
         ? <GeneratedImagePreview assetId={image.assetId} alt={image.alt} ratio={ratio} provenance={image.provenance} />
         : (
-          <AspectRatio ratio={ratio} fit="cover">
+          <ImageFrame ratio={ratio}>
             <Center axis="both" height="100%" padding={6}>
               <VStack gap={2} hAlign="center">
                 <Icon name="img" size={24} color="secondary" />
                 <Text type="supporting" color="secondary" justify="center">{full ? 'No image yet. The image is generated after the brief passes validation.' : 'The image is generated from the brief after it passes validation.'}</Text>
               </VStack>
             </Center>
-          </AspectRatio>
+          </ImageFrame>
         )}
     </PreviewCard>
   );
@@ -341,18 +345,17 @@ function PlainRow({ label, note, shown, children }: { label: string; note?: stri
 }
 
 /** Where a reviewer opens this post (NRC-12): the link goes by creative id, because the backend lists no review queue. */
-const reviewPath = (creativeId: string): string => `/marketing/approvals/post/${encodeURIComponent(creativeId)}`;
 
 /** The link to this post's review page, to open or to copy and send to a reviewer. */
 function ReviewLink({ creativeId }: { creativeId: string }): ReactElement {
   const [copied, setCopied] = useState(false);
   const copy = () => {
-    void navigator.clipboard.writeText(`${window.location.origin}${reviewPath(creativeId)}`).then(() => setCopied(true));
+    void navigator.clipboard.writeText(`${window.location.origin}${reviewHref(creativeId)}`).then(() => setCopied(true));
   };
   return (
     <PlainRow label="Review link" note="Send this link to a reviewer. They open the post, choose the account it goes to and decide.">
       <HStack gap={2} vAlign="center" wrap="wrap">
-        <AxLink href={reviewPath(creativeId)}>Open review page</AxLink>
+        <AxLink href={reviewHref(creativeId)}>Open review page</AxLink>
         <Button variant="ghost" size="sm" onClick={copy}>{copied ? 'Link copied' : 'Copy review link'}</Button>
       </HStack>
     </PlainRow>

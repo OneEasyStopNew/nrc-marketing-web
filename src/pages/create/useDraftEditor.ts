@@ -46,6 +46,8 @@ export interface DraftEditor {
   takeServerVersion: () => void;
   /** Conflict: save my text as a new version on top of theirs. */
   saveMineOnTop: () => void;
+  /** The server's draft after a change that kept the text (an uploaded image attached); ignored while editing. */
+  adopt: (next: Versioned) => void;
 }
 
 export function useDraftEditor(opts: { initial: Versioned | null; readOnly?: boolean }): DraftEditor {
@@ -173,5 +175,11 @@ export function useDraftEditor(opts: { initial: Versioned | null; readOnly?: boo
     void save();
   }, [state, save]);
 
-  return { base, text, errors, setErrors, state, dirty, setField, save, create, takeServerVersion, saveMineOnTop };
+  const adopt = useCallback((next: Versioned) => {
+    if (state.kind !== 'saved') return;
+    setBase(next);
+    baseRef.current = next;
+  }, [state]);
+
+  return { base, text, errors, setErrors, state, dirty, setField, save, create, takeServerVersion, saveMineOnTop, adopt };
 }

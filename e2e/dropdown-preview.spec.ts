@@ -36,7 +36,7 @@ test('Schedule a post shows the picked post with a thumbnail and a Preview of th
   await page.getByRole('option', { name: /sim-cr-0001 · version 3/ }).click();
   const chosen = dialog.getByLabel('Chosen post sim-cr-0001 · version 3');
   await expect(chosen.getByRole('img')).toBeVisible({ timeout: 10_000 });
-  await expect(chosen.getByRole('button', { name: 'Open full size' })).toHaveCount(0);
+  await expect(chosen.getByRole('button', { name: 'Preview the image' })).toHaveCount(0);
   await chosen.getByRole('button', { name: 'Preview' }).click();
   const preview = page.getByRole('dialog', { name: 'Preview: sim-cr-0001 · version 3' });
   await expect(preview.getByText(/^Placeholder caption for Study A/)).toBeVisible();

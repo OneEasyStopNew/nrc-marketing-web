@@ -53,6 +53,7 @@ beforeEach(() => {
         : HttpResponse.json({ items: [row(1), row(2)], next_before: '2026-12-04T10:00:00Z' });
     }),
     mock.get(`${BASE}/channel-accounts`, () => HttpResponse.json(accountSamples.channel_accounts.body)),
+    mock.post(`${BASE}/approvals/search`, () => HttpResponse.json({ items: [], total: 0, page: 1, page_size: 20, counts: {} })),
     mock.get(`${BASE}/publishing-controls`, () => HttpResponse.json({ ...samples.publishing_paused.body, tenant_paused: false, reason: null, publishing_mode: 'live' })),
   );
 });
@@ -78,25 +79,39 @@ function show(path = '/marketing/publications') {
 describe('PublicationsList', () => {
   it('lists the newest page, each row with its Page name, status word and a link to the publication', async () => {
     show();
-    const link = await screen.findByRole('link', { name: 'post-1 · version 3' });
+    const link = await screen.findByRole('link', { name: 'Image post post-1 · version 3' });
     expect(link.getAttribute('href')).toBe(`/marketing/publications/item/${row(1).publication_id}`);
     expect(screen.getAllByText(ACCOUNTS.items[0].name).length).toBeGreaterThan(0);
     expect(asked[0].searchParams.get('limit')).toBe('20');
     expect(asked[0].searchParams.has('before')).toBe(false);
   });
 
+  it('leads a publisher to the approved posts, so no one pastes a publish address by hand', async () => {
+    show();
+    expect(await screen.findByRole('region', { name: 'Approved, ready to publish' })).toBeTruthy();
+    expect(await screen.findByText('No approved posts waiting')).toBeTruthy();
+  });
+
+  it('says account, not Facebook Page, because Instagram and other networks publish too', async () => {
+    show();
+    await screen.findByRole('link', { name: 'Image post post-1 · version 3' });
+    expect(screen.getByRole('columnheader', { name: 'Account' })).toBeTruthy();
+    expect(screen.getByText('Posts sent to your connected accounts or waiting to be sent, newest first.')).toBeTruthy();
+    expect(screen.queryByText(/Facebook Page/)).toBeNull();
+  });
+
   it('steps to the older page with next_before, and back to the newest', async () => {
     show();
-    await screen.findByRole('link', { name: 'post-1 · version 3' });
+    await screen.findByRole('link', { name: 'Image post post-1 · version 3' });
     fireEvent.click(screen.getByRole('button', { name: /next page/i }));
-    await screen.findByRole('link', { name: 'post-3 · version 3' });
+    await screen.findByRole('link', { name: 'Image post post-3 · version 3' });
     expect(asked.at(-1)?.searchParams.get('before')).toBe('2026-12-04T10:00:00Z');
     // A blocked row says why, under its status word: the Monday demo's expired approval must read as blocked.
     const results = within(screen.getByRole('region', { name: 'Publications' }));
     expect(results.getByText('Blocked')).toBeTruthy();
     expect(results.getByText('Blocked: the approval has expired. Nothing was sent to Meta. Get a new approval.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /previous page/i }));
-    await screen.findByRole('link', { name: 'post-1 · version 3' });
+    await screen.findByRole('link', { name: 'Image post post-1 · version 3' });
   });
 
   it('sends the filters from the address and keeps a valid one only', async () => {
@@ -118,15 +133,15 @@ describe('PublicationsList', () => {
     show('/marketing/publications?state=CANCELLED');
     await screen.findByText('No publications match');
     fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
-    await screen.findByRole('link', { name: 'post-1 · version 3' });
+    await screen.findByRole('link', { name: 'Image post post-1 · version 3' });
     expect(where()).toBe('');
   });
 
   it('a new filter starts again at the newest page, never asking with the old page cursor', async () => {
     show();
-    await screen.findByRole('link', { name: 'post-1 · version 3' });
+    await screen.findByRole('link', { name: 'Image post post-1 · version 3' });
     fireEvent.click(screen.getByRole('button', { name: /next page/i }));
-    await screen.findByRole('link', { name: 'post-3 · version 3' });
+    await screen.findByRole('link', { name: 'Image post post-3 · version 3' });
     fireEvent.click(screen.getByRole('link', { name: 'Only failed' }));
     await waitFor(() => expect(asked.some((u) => u.searchParams.get('state') === 'FAILED')).toBe(true));
     // The failed filter is asked for from its newest page only.
@@ -136,7 +151,7 @@ describe('PublicationsList', () => {
   it('shows the pause control only to people who manage publishing', async () => {
     canManage = false;
     show();
-    await screen.findByRole('link', { name: 'post-1 · version 3' });
+    await screen.findByRole('link', { name: 'Image post post-1 · version 3' });
     expect(screen.queryByRole('region', { name: 'Publishing controls' })).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { approvalQueryOf, VIEW_STATES, viewCount } from './queueList';
+import { approvalQueryOf, reviewHref, VIEW_STATES, viewCount } from './queueList';
 
 describe('the Approvals tabs', () => {
   it('give every review state a tab, except drafts never sent', () => {
@@ -40,5 +40,16 @@ describe('approvalQueryOf', () => {
 
   it('drops a check word it does not know', () => {
     expect(approvalQueryOf({ ...base, filters: { check: 'MAYBE' } }).validation).toBeUndefined();
+  });
+});
+
+describe('the link to a review', () => {
+  it('opens the post review page by the post id, never by a queue entry id', () => {
+    // A version waiting for its first decision has the queue id '<creative_id>:v<version>' (POST /approvals/search).
+    expect(reviewHref('0b6c4c1e-8f5d-4f6e-9a57-2f3a1c9d7e10')).toBe('/marketing/approvals/post/0b6c4c1e-8f5d-4f6e-9a57-2f3a1c9d7e10');
+  });
+
+  it('escapes what cannot stand in an address', () => {
+    expect(reviewHref('a/b c')).toBe('/marketing/approvals/post/a%2Fb%20c');
   });
 });

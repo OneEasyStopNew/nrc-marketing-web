@@ -10,13 +10,13 @@ import { NAV, menuItems } from './nav';
 
 const all = (): boolean => true;
 const names = (items: { name: string }[]) => items.map((i) => i.name);
-const HIDDEN = ['Dashboards', 'Usage and balance', 'Team'];
+const HIDDEN = ['Usage and balance', 'Team'];
 
 describe('menuItems', () => {
-  it('hides Dashboards, Usage and balance, and Team in a real build', () => {
+  it('hides Usage and balance, and Team in a real build', () => {
     const shown = names(menuItems(all, false));
     for (const name of HIDDEN) expect(shown).not.toContain(name);
-    expect(shown).toEqual(['Create post', 'Validation', 'Media', 'Rules', 'Approvals', 'Publications', 'Ads', 'Connected accounts']);
+    expect(shown).toEqual(['Create post', 'Validation', 'Media', 'Studies', 'Rules', 'Approvals', 'Publications', 'Ads', 'Connected accounts', 'Social sets', 'Dashboards']);
   });
 
   it('lists every section in the simulation', () => {
@@ -25,7 +25,12 @@ describe('menuItems', () => {
 
   it('still shows only what the person may open', () => {
     const creator = (c: Capability) => c === 'creative:read' || c === 'creative:write';
-    expect(names(menuItems(creator, false))).toEqual(['Create post', 'Validation', 'Media', 'Rules']);
-    expect(names(menuItems(creator, true))).toEqual(['Create post', 'Validation', 'Media', 'Rules', 'Dashboards', 'Usage and balance']);
+    expect(names(menuItems(creator, false))).toEqual(['Create post', 'Validation', 'Media', 'Studies', 'Rules']);
+    expect(names(menuItems(creator, true))).toEqual(['Create post', 'Validation', 'Media', 'Studies', 'Rules', 'Usage and balance']);
+  });
+
+  it('shows Dashboards only with analytics:read, as API main grants it', () => {
+    const publisher = (c: Capability) => c === 'creative:read' || c === 'analytics:read';
+    expect(names(menuItems(publisher, false))).toContain('Dashboards');
   });
 });

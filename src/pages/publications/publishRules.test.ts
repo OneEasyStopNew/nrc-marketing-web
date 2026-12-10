@@ -4,7 +4,7 @@ import type * as S from '@/api/schemas.gen';
 import approvals from '@/api/__fixtures__/approvals.nrc12.json';
 import samples from '@/api/__fixtures__/publications.nrc49.json';
 import {
-  BLOCKED_EXPIRED, actionsFor, buildCreate, buildReschedule, publicationBlocked, publicationStatus, publishProblem, publishableApproval, reconcileProblem, scheduleProblem,
+  BLOCKED_EXPIRED, actionsFor, buildCreate, buildReschedule, publicationBlocked, publicationName, publicationStatus, publishCheckWord, publishProblem, publishableApproval, reconcileProblem, scheduleProblem,
 } from './publishRules';
 
 const history = (over: Partial<S.ApprovalHistory['effective']> = {}): S.ApprovalHistory => {
@@ -181,5 +181,36 @@ describe('publishProblem for the other refusals', () => {
 describe('reconcileProblem', () => {
   it('RECONCILE_NEEDS_REVIEW tells the person to check the Page', () => {
     expect(reconcileProblem(err(409, 'RECONCILE_NEEDS_REVIEW'))).toMatch(/Check the Facebook Page/);
+  });
+});
+
+describe('publishCheckWord', () => {
+  const blocked = (reason: S.DispatchBlock, details: Record<string, unknown> = {}): S.PublishCheckRead => ({ allowed: false, reason, message: 'x', details, authorization: null });
+
+  it('says nothing when the post may go', () => {
+    expect(publishCheckWord({ allowed: true, reason: null, message: 'Allowed.', details: {}, authorization: null })).toBeNull();
+  });
+
+  it('says why the account cannot take the post, and what to do', () => {
+    expect(publishCheckWord(blocked('ACCOUNT_NOT_IN_SET'))).toBe('Blocked: this account is in no social set, so nobody can publish to it. An administrator puts it in a set on the Social sets page.');
+    expect(publishCheckWord(blocked('GROUP_PERMISSION_MISSING', { permission: 'view' }))).toBe('Blocked: your access groups can only view this account\'s social set, not publish to it. Ask an administrator to give one of your groups publish on that set.');
+    expect(publishCheckWord(blocked('CONTENT_TYPE_NOT_AVAILABLE', { content_type: 'image' }))).toBe('Blocked: this network does not take image posts from this app yet.');
+    expect(publishCheckWord(blocked('ACCOUNT_NOT_PUBLISHABLE', { state: 'EXPIRED' }))).toBe('Blocked: the account cannot publish now (EXPIRED). An administrator reconnects it on the Connected accounts page.');
+  });
+});
+
+describe('publicationName', () => {
+  it('names a post by its kind and the first 8 characters of a long id, so a row is readable', () => {
+    expect(publicationName({ creative_id: 'a63ebf4b-9b5f-455a-97fd-f750029b454b', creative_version: 1, content_type: 'image' })).toBe('Image post a63ebf4b · version 1');
+  });
+
+  it('keeps a short id whole', () => {
+    expect(publicationName({ creative_id: 'sim-cr-0003', creative_version: 2, content_type: 'text' })).toBe('Text post sim-cr-0003 · version 2');
+  });
+
+  it('uses the same words as the Connected accounts page for every kind of post', () => {
+    const name = (content_type: S.ContentType) => publicationName({ creative_id: 'x', creative_version: 1, content_type });
+    expect(name('multi_image')).toBe('Several images post x · version 1');
+    expect(name('short_video')).toBe('Short video post x · version 1');
   });
 });

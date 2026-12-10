@@ -11,6 +11,22 @@ import { staleWord } from '@/pages/approvals/reviewRules';
  * refusal says. Pure functions, so the pages stay thin.
  */
 
+/** The kinds of post in words, the same words as the Connected accounts page. */
+const KIND_WORD: Record<S.ContentType, string> = {
+  text: 'Text', image: 'Image', multi_image: 'Several images', video: 'Video', short_video: 'Short video', story: 'Story', link: 'Link',
+};
+
+/**
+ * A publication's post in words a person can scan: its kind, a short id and the version. A long
+ * id (a UUID) is cut to its first 8 characters; GET /publications sends no caption or title.
+ */
+export function publicationName(p: Pick<PublicationSummary, 'creative_id' | 'creative_version' | 'content_type'>): string {
+  return `${KIND_WORD[p.content_type] ?? p.content_type} post ${shortId(p.creative_id)} · version ${p.creative_version}`;
+}
+
+/** A long id (a UUID) cut to its first 8 characters; a short id stays whole. */
+export const shortId = (id: string): string => (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id) ? id.slice(0, 8) : id);
+
 /** What a person reads when the approval ran out, for a refused request and for a BLOCKED publication alike. */
 export const BLOCKED_EXPIRED = 'Blocked: the approval has expired. Nothing was sent to Meta. Get a new approval.';
 
@@ -169,3 +185,26 @@ export function reconcileProblem(e: unknown): string {
   return publishProblem(e).message;
 }
 
+
+const detailText = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/**
+ * Why the publish check refused this account, with the way forward; null when the post may go.
+ * Scheduling runs the same check, so a refusal here would be refused there too.
+ */
+export function publishCheckWord(r: S.PublishCheckRead): string | null {
+  if (r.allowed || !r.reason) return null;
+  const d = r.details;
+  switch (r.reason) {
+    case 'ACCOUNT_NOT_FOUND': return 'Blocked: this account no longer exists in this organisation.';
+    case 'ROLE_NOT_ALLOWED': return 'Blocked: your role can no longer publish here. Ask an administrator.';
+    case 'STUDY_NOT_ALLOWED': return 'Blocked: you no longer have access to this post\'s study. Ask an administrator.';
+    case 'ACCOUNT_NOT_IN_SET': return 'Blocked: this account is in no social set, so nobody can publish to it. An administrator puts it in a set on the Social sets page.';
+    case 'GROUP_PERMISSION_MISSING': return d.permission === 'view'
+      ? 'Blocked: your access groups can only view this account\'s social set, not publish to it. Ask an administrator to give one of your groups publish on that set.'
+      : 'Blocked: none of your access groups may publish to this account\'s social set. Ask an administrator to give one of your groups publish on that set.';
+    case 'ACCOUNT_NOT_PUBLISHABLE': return `Blocked: the account cannot publish now${detailText(d.state) ? ` (${detailText(d.state)})` : ''}. An administrator reconnects it on the Connected accounts page.`;
+    case 'CAPABILITY_CHANGED': return 'Blocked: what this network allows changed after the post was scheduled. Get it approved and schedule it again.';
+    case 'CONTENT_TYPE_NOT_AVAILABLE': return `Blocked: this network does not take ${detailText(d.content_type) || 'these'} posts from this app yet.`;
+  }
+}

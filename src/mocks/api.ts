@@ -1,10 +1,9 @@
 import { API_PREFIX } from '@/config/env';
 import { TENANT_HEADER } from '@/api/http';
-import type { Capability, ContextWire, MeWire, StudySnapshot } from '@/api/session';
+import type { Capability, ContextWire, MeWire } from '@/api/session';
 import { CAPTION_MAX, PROMPT_MAX, type Creative } from '@/api/creatives';
-import type { DummyUser, MockTextKind, MockAiFix, MockAsset, MockClientCheck, MockClientMedia, MockClientPost, MockCreative, MockData, MockJob, MockStudy, MockMediaUpload, MockPolicyBundle, MockPolicySource, MockTextSet, MockValidationRun, MockWorkspace } from './types';
-import type { AiFix, ClientCheck } from '@/api/clientPosts';
-import { fromMicros, sumMoney, toMicros } from '@/api/usage';
+import type { DummyUser, MockTextKind, MockAsset, MockCreative, MockData, MockJob, MockMediaUpload, MockPolicyBundle, MockPolicySource, MockTextSet, MockValidationRun, MockWorkspace } from './types';
+import { sumMoney } from '@/api/usage';
 import type { Schemas } from '@/api/schemas.gen';
 import type { ValidationContext, ValidationRun as ValidationRunRead } from '@/api/validations';
 import { evaluate } from './validator';
@@ -14,8 +13,15 @@ import { APPROVAL_SORTS, DRAFT_SORTS, PUBLICATION_SORTS, type ActivityQuery, typ
 import { listQueryProblem, searchList, within } from './listSearch';
 import { searchDraftRows } from './draftSearch';
 import { ADS_ROUTES } from './ads';
+import { CLIENT_CREATIVE_ROUTES } from './clientCreatives';
 import { META_ROUTES, channelAccountsOf } from './metaAccounts';
 import { META_ADS_ROUTES } from './metaAdAccounts';
+import { NETWORK_ROUTES } from './networkAccounts';
+import { SOCIAL_ACCESS_ROUTES } from './socialAccess';
+import { STUDY_ROUTES, studyWire } from './studies';
+import { POLICY_BUNDLE_RULE_ROUTES, SIM_POLICY_BUNDLE_ID } from './policyBundleRules';
+import { ANALYTICS_ROUTES } from './analytics';
+import { fitForInstagram } from './instagramCopy';
 import type { ApprovalManifestRead, ApprovalRead, ChannelAccountRead } from '@/api/approvals';
 import type { PublicationRead } from '@/api/publications';
 import { zonedToUtc } from './publishing';
@@ -44,17 +50,23 @@ interface MockRequest {
 type Handler = (req: MockRequest) => Response | Promise<Response>;
 
 /** "GET /creatives/:id" style keys; `:name` segments become params. */
-// Visibly fake: the real API sends a UUID, and the client checks for one (NRC-20).
-const SIM_POLICY_BUNDLE_ID = '00000000-0000-4000-8000-00000000b001';
 // NRC-20 "Policy setup required": tenants listed in NO_ACTIVE_POLICY_TENANTS have none.
 const hasActivePolicy = (data: MockData, tenantId: string | null | undefined): boolean =>
   !!tenantId && !(data.NO_ACTIVE_POLICY_TENANTS ?? []).includes(tenantId);
 
 const ROUTES: Record<string, Handler> = {
-  /* Meta ads (NRC-55, proposed contract in api/ads.ts): see mocks/ads.ts. */
+  /* Meta ads (NRC-52/54): see mocks/ads.ts. */
   ...ADS_ROUTES,
+  /* Check an existing post (NRC-40): see mocks/clientCreatives.ts. */
+  ...CLIENT_CREATIVE_ROUTES,
   /* Connected Facebook Pages and Instagram accounts and the Meta connect flow (NRC-13): see mocks/metaAccounts.ts. */
   ...META_ROUTES,
+  ...NETWORK_ROUTES,
+  ...SOCIAL_ACCESS_ROUTES,
+  /* Studies, their snapshot history and the draft limits (API main): see mocks/studies.ts. */
+  ...STUDY_ROUTES,
+  ...POLICY_BUNDLE_RULE_ROUTES,
+  ...ANALYTICS_ROUTES,
   /* The ads login and the ad account of a social set (NRC-51, API PR #55): see mocks/metaAdAccounts.ts. */
   ...META_ADS_ROUTES,
   'GET /me': ({ data, user }) => {
@@ -76,7 +88,10 @@ const ROUTES: Record<string, Handler> = {
       tenant_id: tenant.tenant_id, tenant_name: tenant.name, roles: grant.roles, capabilities: grant.capabilities,
       studies: (data.STUDIES[tenant.tenant_id] ?? []).map(studyWire),
       languages: data.LANGUAGES,
-      post_formats: data.POST_FORMATS.map((f) => ({ ...f, link_fields: f.link_fields ?? [] })),
+      post_formats: data.POST_FORMATS.map((f) => ({
+        ...f, link_fields: f.link_fields ?? [], refused_fields: f.refused_fields ?? [],
+        mime_type: f.mime_type ?? (f.channel === 'instagram' ? 'image/jpeg' : 'image/png'),
+      })),
       call_to_actions: ['learn_more', 'sign_up', 'apply_now', 'contact_us'],
       active_policy: hasActivePolicy(data, tenant.tenant_id) ? {
         policy_bundle_id: SIM_POLICY_BUNDLE_ID, version: data.POLICY_BUNDLE_VERSION, name: 'Placeholder rules (simulation)',
@@ -197,6 +212,59 @@ const ROUTES: Record<string, Handler> = {
     if (writeFails()) return problem(503, 'TEMPORARILY_UNAVAILABLE', 'The draft could not be saved. Try again.', true);
     if (prompt !== c.current_prompt || caption !== c.caption || imageText !== (c.image_text ?? null)) applyEdit(c, prompt, caption, imageText);
     return versioned(req, 200, c);
+  },
+
+  /**
+   * Use an uploaded image on an Instagram feed draft (API main, app/services/creative_media.py):
+   * the upload is made once into an Instagram-ready JPEG (the fake keeps only its size) that
+   * becomes the image of the draft's current version. No new version is made.
+   */
+  'POST /creatives/:id/media': (req) => {
+    const denied = needCreate(req);
+    if (denied) return denied;
+    const key = req.idempotencyKey;
+    if (!key || !/^[A-Za-z0-9_-]{8,128}$/.test(key)) {
+      return problem(400, 'IDEMPOTENCY_KEY_REQUIRED', 'Send an Idempotency-Key of 8–128 letters, digits, _ or -.');
+    }
+    const c = find(req);
+    if (!c) return problem(404, 'NOT_FOUND', 'Creative not found.');
+    if (!req.ifMatch) return problem(428, 'PRECONDITION_REQUIRED', 'Send the version you edited (If-Match).');
+    const assetId = (req.body as { asset_id?: unknown } | undefined)?.asset_id;
+    if (typeof assetId !== 'string') return fieldsProblem([{ loc: ['body', 'asset_id'], msg: 'Choose an uploaded image.', type: 'missing' }]);
+    const payload = JSON.stringify({ c: c.id, v: req.ifMatch, a: assetId });
+    const earlier = attachReplays.get(`${req.tenantId}:${key}`);
+    if (earlier) {
+      if (earlier.payload !== payload) return problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This key was used for a different request.');
+      return json(201, earlier.result);
+    }
+    if (req.ifMatch !== etagOf(c)) return problem(412, 'VERSION_CONFLICT', 'Someone saved a newer version of this draft.', false, { current_version: c.version });
+    if (c.channel !== 'instagram' || c.post_format !== 'feed_image') {
+      return problem(409, 'MEDIA_ATTACH_NOT_SUPPORTED', 'Uploaded images can be attached to Instagram feed posts only.', false, { channel: c.channel, post_format: c.post_format });
+    }
+    const source = readyUploads(req).map((u) => uploadAsset(req, u))
+      .find((a) => a.asset_id === assetId && a.study_id === c.study_id && a.mime_type.startsWith('image/'));
+    if (!source) return problem(404, 'NOT_FOUND', "Uploaded image not found in this creative's study.");
+    if (archivedAssets.has(`${req.tenantId}:${source.asset_id}`)) return problem(409, 'ASSET_ARCHIVED', 'This file was removed from the library. Restore it to use it again.');
+    const fit = fitForInstagram(source.width_px, source.height_px);
+    if (fit === 'MEDIA_TOO_SMALL') {
+      return problem(422, 'MEDIA_NOT_CONVERTIBLE', 'The image is too small to enlarge for this post: it needs to be at least 80 px wide', false, { reason: 'MEDIA_TOO_SMALL' });
+    }
+    const copy: MockAsset = {
+      tenant_id: c.tenant_id, asset_id: `sim-conv-${crypto.randomUUID().slice(0, 8)}`, creative_id: c.id, origin: 'converted',
+      study_id: source.study_id, name: source.name, mime_type: 'image/jpeg', width_px: fit.width, height_px: fit.height,
+      size_bytes: Math.round(fit.width * fit.height * 0.3), checksum_sha256: '0'.repeat(64), provider: null, model: null, created_at: new Date().toISOString(),
+    };
+    convertedAssets.set(`${c.tenant_id}:${copy.asset_id}`, copy);
+    c.asset_id = copy.asset_id;
+    mockServer.saveCreatives();
+    const result: Schemas['AttachedMedia'] = {
+      creative_id: c.id, creative_version: c.version, asset_id: copy.asset_id, source_asset_id: source.asset_id, mime_type: 'image/jpeg',
+      width_px: fit.width, height_px: fit.height, size_bytes: copy.size_bytes, checksum_sha256: copy.checksum_sha256,
+      source_mime_type: source.mime_type, source_width_px: source.width_px, source_height_px: source.height_px, jpeg_quality: 90,
+      adjustments: fit.adjustments,
+    };
+    attachReplays.set(`${req.tenantId}:${key}`, { payload, result });
+    return json(201, result, { Location: `${API_PREFIX}/assets/${copy.asset_id}` });
   },
 
   'GET /creatives/:id/versions': (req) => {
@@ -358,6 +426,11 @@ const ROUTES: Record<string, Handler> = {
       missing_context: [{ code: 'SEMANTIC_SEARCH_SKIPPED', rule_id: null, detail: null }],
     };
     return json(200, context);
+  },
+
+  'POST /__sim/next-image-low-ocr': () => {
+    mockServer.nextImageLowOcr = true;
+    return json(200, { ok: true });
   },
 
   'POST /__sim/fail-next-validation': (req) => {
@@ -538,7 +611,8 @@ const ROUTES: Record<string, Handler> = {
     // first, a page at a time (cursor = created_at of the last item seen).
     const creatives = [...store(req).values()].filter((c) => c.tenant_id === req.tenantId);
     const finished = [
-      ...req.data.ASSETS.filter((a) => a.tenant_id === req.tenantId).map((a) => ({ a, version: creatives.find((c) => c.asset_id === a.asset_id)?.version })),
+      // As the API: the version the image was made for, which stays the same after later edits.
+      ...req.data.ASSETS.filter((a) => a.tenant_id === req.tenantId).map((a) => ({ a, version: madeForVersion(creatives, a.asset_id) })),
       ...[...mockServer.jobs().values()].filter((j) => j.tenant_id === req.tenantId && jobMadeImage(j)).map((j) => ({ a: j.asset, version: j.creative_version })),
     ];
     const generated = finished.flatMap(({ a, version }) => {
@@ -593,11 +667,13 @@ const ROUTES: Record<string, Handler> = {
       if (same) return json(201, uploadRead(same, same.status === 'PENDING_UPLOAD' || same.status === 'EXPIRED'));
     }
     if (!(req.data.STUDIES[req.tenantId ?? ''] ?? []).some((s) => s.study_id === body.study_id)) return problem(404, 'NOT_FOUND', 'Study not found.');
-    if (!SIM_UPLOAD_LIMITS.image_types.includes(body.mime_type ?? '')) {
-      return problem(422, 'UPLOAD_NOT_ACCEPTED', 'This file type is not accepted.', false, { field: 'mime_type', accepted: SIM_UPLOAD_LIMITS.image_types });
+    const video = (SIM_UPLOAD_LIMITS.video_types ?? []).includes(body.mime_type ?? '');
+    if (!video && !SIM_UPLOAD_LIMITS.image_types.includes(body.mime_type ?? '')) {
+      return problem(422, 'UPLOAD_NOT_ACCEPTED', 'This file type is not accepted.', false, { field: 'mime_type', accepted: [...SIM_UPLOAD_LIMITS.image_types, ...(SIM_UPLOAD_LIMITS.video_types ?? [])] });
     }
-    if ((body.size_bytes ?? 0) > SIM_UPLOAD_LIMITS.image_max_bytes) {
-      return problem(422, 'UPLOAD_NOT_ACCEPTED', 'This file is larger than the upload limit.', false, { field: 'size_bytes', max_bytes: SIM_UPLOAD_LIMITS.image_max_bytes });
+    const most = video ? SIM_UPLOAD_LIMITS.video_max_bytes ?? 0 : SIM_UPLOAD_LIMITS.image_max_bytes;
+    if ((body.size_bytes ?? 0) > most) {
+      return problem(422, 'UPLOAD_NOT_ACCEPTED', 'This file is larger than the upload limit.', false, { field: 'size_bytes', max_bytes: most });
     }
     const errs: FieldError[] = [];
     if (!body.name?.trim()) errs.push({ loc: ['body', 'name'], msg: 'must not be blank', type: 'value_error' });
@@ -980,35 +1056,6 @@ const ROUTES: Record<string, Handler> = {
     }));
   },
 
-  'GET /approvals/:id': (req) => {
-    const denied = needCap(req, 'creative:read');
-    if (denied) return denied;
-    syncReviewQueue(req);
-    const a = ws(req).approvals.find((x) => x.approval_id === req.params.id);
-    return a ? json(200, { ...a, is_own: a.submitted_by === req.user.user_id }) : problem(404, 'NOT_FOUND', 'This review request does not exist or is not available to you.');
-  },
-
-  'POST /approvals/:id/decision': (req) => {
-    const denied = needCap(req, 'approval:decide');
-    if (denied) return denied;
-    syncReviewQueue(req);
-    const a = ws(req).approvals.find((x) => x.approval_id === req.params.id);
-    if (!a) return problem(404, 'NOT_FOUND', 'This review request does not exist or is not available to you.');
-    const b = req.body as { decision?: string; reason?: string; creative_version?: number };
-    if (a.submitted_by === req.user.user_id) return problem(403, 'SELF_APPROVAL', 'You cannot decide on your own submission.');
-    if (a.state !== 'PENDING') return problem(409, 'NOT_PENDING', 'This request was already decided or is out of date.');
-    if (b.creative_version !== a.creative_version) return problem(409, 'VERSION_CONFLICT', 'The draft changed. Reload before deciding.', false, { current_version: a.creative_version });
-    if (!a.validation.is_current || a.validation.outcome === 'FAIL') return problem(409, 'NOT_ELIGIBLE', 'Validation for this version did not pass. It cannot be approved.');
-    if (!['APPROVE', 'REQUEST_CHANGES', 'REJECT'].includes(b.decision ?? '')) return fieldsProblem([{ loc: ['body', 'decision'], msg: 'Choose a decision.', type: 'missing' }]);
-    if (b.decision !== 'APPROVE' && !b.reason?.trim()) return fieldsProblem([{ loc: ['body', 'reason'], msg: 'Say what needs to change.', type: 'missing' }]);
-    a.state = b.decision === 'APPROVE' ? 'APPROVED' : b.decision === 'REJECT' ? 'REJECTED' : 'CHANGES_REQUESTED';
-    a.decided_by = req.user.user_id;
-    a.decided_at = new Date().toISOString();
-    a.reason = b.reason?.trim() || null;
-    logActivity(req, a.state === 'APPROVED' ? 'approved' : a.state === 'REJECTED' ? 'rejected' : 'requested changes on', `${a.creative_id} v${a.creative_version}`, `/marketing/approvals/${a.approval_id}`);
-    return json(200, { ...a, is_own: false });
-  },
-
   /* ---------- Post review (NRC-12): the manifest, the decision and its history, for one post ---------- */
 
   'GET /creatives/:id/approval-manifest': (req) => {
@@ -1063,11 +1110,21 @@ const ROUTES: Record<string, Handler> = {
       return problem(409, 'DECISION_CONFLICT', 'Someone else decided on this creative first. Reload the history.', false, { current_sequence: m.latest_sequence });
     }
     if (b.decision !== 'APPROVE' && !b.reason?.trim()) return fieldsProblem([{ loc: ['body', 'reason'], msg: 'Say what needs to change.', type: 'missing' }]);
+    const acks = b.gap_acknowledgements ?? [];
+    // As ApprovalCreate validates it: acknowledgements only with APPROVE, each a note of 20 characters or more.
+    if (b.decision !== 'APPROVE' && acks.length) return fieldsProblem([{ loc: ['body'], msg: 'adjudications and gap_acknowledgements are only allowed with APPROVE', type: 'value_error' }]);
+    const shortNote = acks.findIndex((g) => (g.note ?? '').trim().length < MIN_GAP_NOTE_CHARS);
+    if (shortNote >= 0) return fieldsProblem([{ loc: ['body', 'gap_acknowledgements', String(shortNote), 'note'], msg: `note must have at least ${MIN_GAP_NOTE_CHARS} characters`, type: 'value_error' }]);
     if (b.decision === 'APPROVE') {
       const given = b.adjudications ?? [];
       const missing = m.adjudications_required.filter((a) => !given.some((g) => g.validation_run_id === a.validation_run_id && g.rule_id === a.rule_id && g.reason?.trim()));
-      if (m.blockers.length || missing.length) {
-        return problem(409, 'APPROVAL_NOT_ALLOWED', 'This creative version cannot be approved yet.', false, { blockers: m.blockers, missing_adjudications: missing, invalid_adjudications: [] });
+      const sameGap = (a: { validation_run_id: string; gap_id: string }, g: { validation_run_id: string; gap_id: string }) => a.validation_run_id === g.validation_run_id && a.gap_id === g.gap_id;
+      const missingGaps = m.gap_acknowledgements_required.filter((a) => !acks.some((g) => sameGap(a, g)));
+      const invalidGaps = acks.filter((g) => !m.gap_acknowledgements_required.some((a) => sameGap(a, g))).map((g) => ({ validation_run_id: g.validation_run_id, gap_id: g.gap_id }));
+      if (m.blockers.length || missing.length || missingGaps.length || invalidGaps.length) {
+        return problem(409, 'APPROVAL_NOT_ALLOWED', 'This creative version cannot be approved yet.', false, {
+          blockers: m.blockers, missing_adjudications: missing, invalid_adjudications: [], missing_gap_acknowledgements: missingGaps, invalid_gap_acknowledgements: invalidGaps,
+        });
       }
     }
     const sim = req.data.REVIEW_SIM;
@@ -1082,6 +1139,10 @@ const ROUTES: Record<string, Handler> = {
         const need = m.adjudications_required.find((a) => a.validation_run_id === g.validation_run_id && a.rule_id === g.rule_id);
         return { validation_run_id: g.validation_run_id, input_kind: need?.input_kind ?? 'brief', rule_id: g.rule_id, rule_version: need?.rule_version ?? 1, result: need?.result ?? 'NEEDS_REVIEW', reason: g.reason, evidence: g.evidence ?? null };
       }),
+      gap_acknowledgements: acks.map((g) => {
+        const need = m.gap_acknowledgements_required.find((a) => a.validation_run_id === g.validation_run_id && a.gap_id === g.gap_id)!;
+        return { validation_run_id: g.validation_run_id, input_kind: need.input_kind, gap_id: g.gap_id, code: need.code, reason: need.reason, note: g.note.trim(), acknowledged_by: req.user.user_id, acknowledged_at: new Date(now).toISOString() };
+      }),
       permission_policy: { policy: 'approval-permissions-v1', capability: 'approval:decide', approver_roles: ['reviewer'], separation_required: true, validity_days: sim.validity_hours / 24 },
       expires_at: new Date(now + sim.validity_hours * 3600_000).toISOString(), created_at: new Date(now).toISOString(),
       fresh: null, stale_reasons: [], invalidations: [],
@@ -1089,6 +1150,7 @@ const ROUTES: Record<string, Handler> = {
     const list = reviewDecisions(req, c);
     list.push({ key, payload: JSON.stringify(b), approval });
     mockServer.decisions.set(`${req.tenantId}:${c.id}`, list);
+    queueDecision(req, c, approval);
     return json(201, reviewRead(req, c, approval));
   },
 
@@ -1174,23 +1236,6 @@ const ROUTES: Record<string, Handler> = {
   'GET /accounts': (req) => {
     const denied = needCap(req, 'creative:read');
     return denied ?? json(200, ws(req).accounts);
-  },
-
-  'GET /social-sets': (req) => {
-    const denied = needCap(req, 'creative:read');
-    if (denied) return denied;
-    // The count is what the set holds now, so it moves when accounts are connected or removed.
-    const sets = (ws(req).social_sets ?? []).map((s) => ({ ...s, account_count: ws(req).accounts.filter((a) => a.social_set_id === s.social_set_id).length }));
-    // The real contract (SocialSetPage, API main) always asks for a page size; the older proposed screens read a plain list.
-    if (req.query.has('limit')) {
-      const limit = Math.max(1, Math.min(100, Number(req.query.get('limit')) || 50));
-      const fake = new Date(0).toISOString();
-      const items = sets.slice(0, limit).map((s) => ({
-        id: s.social_set_id, name: s.name, description: s.region, account_count: s.account_count, permission: null, created_by: 'sim-admin', created_at: fake, updated_at: fake,
-      }));
-      return json(200, { items, next_cursor: sets.length > limit ? `sim-set-cursor-${limit}` : null });
-    }
-    return json(200, sets);
   },
 
   'GET /publications': (req) => {
@@ -1345,217 +1390,6 @@ const ROUTES: Record<string, Handler> = {
     return json(200, m);
   },
 
-  /* ---------- Client posts: validation only (NRC-41, proposed contract) ---------- */
-
-  'POST /client-uploads': (req) => {
-    const denied = needCap(req, 'creative:write');
-    if (denied) return denied;
-    const b = req.body as { file_name?: string; mime_type?: string; size_bytes?: number };
-    if (!b.file_name?.trim()) return fieldsProblem([{ loc: ['body', 'file_name'], msg: 'Choose a file to upload.', type: 'missing' }]);
-    const kind = b.mime_type?.startsWith('video/') ? 'video' as const : b.mime_type?.startsWith('image/') ? 'image' as const : null;
-    // As the server would after inspecting the bytes: wrong type, too large or unreadable files are rejected with a reason.
-    const reason = !kind ? 'Only images and videos can be checked.'
-      : (b.size_bytes ?? 0) > MAX_UPLOAD_BYTES ? 'The file is larger than 200 MB.'
-        : /corrupt/i.test(b.file_name) ? 'The file could not be read. It may be damaged; export it again and upload the new file.'
-          : null;
-    const media: MockClientMedia = {
-      tenant_id: req.tenantId ?? '', asset_id: `sim-upload-${crypto.randomUUID().slice(0, 8)}`,
-      kind: kind ?? 'image', file_name: b.file_name, mime_type: b.mime_type ?? 'application/octet-stream', size_bytes: b.size_bytes ?? 0,
-      width_px: kind === 'video' ? 1080 : 1080, height_px: kind === 'video' ? 1920 : 1080, duration_s: kind === 'video' ? 15 : null,
-      state: reason ? 'REJECTED' : 'READY', state_reason: reason,
-    };
-    mockServer.client().media.set(media.asset_id, media);
-    mockServer.saveClient();
-    return json(201, clientMediaRead(media));
-  },
-
-  'POST /client-posts': (req) => {
-    const denied = needCap(req, 'creative:write');
-    if (denied) return denied;
-    const key = req.idempotencyKey;
-    if (!key) return fieldsProblem([{ loc: ['header', 'Idempotency-Key'], msg: 'Send an Idempotency-Key.', type: 'missing' }]);
-    const b = req.body as { study_id?: string; language?: string; channel?: string; post_format?: string; caption?: string | null; asset_ids?: string[] };
-    const payload = JSON.stringify(b);
-    const earlier = mockServer.idempotency.get(`${req.tenantId}:client:${key}`);
-    if (earlier) {
-      if (earlier.payload !== payload) return problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request.');
-      return clientPostRead(req, 200, mockServer.client().posts.get(earlier.id)!);
-    }
-    const study = (req.data.STUDIES[req.tenantId ?? ''] ?? []).find((s) => s.study_id === b.study_id);
-    const errs = [...checkSetup(req.data, b), ...clientContentErrors(req, b.caption ?? null, b.asset_ids ?? [])];
-    if (!study) errs.push({ loc: ['body', 'study_id'], msg: 'Choose a study.', type: 'missing' });
-    else if (study.recruitment_status !== 'recruiting') errs.push({ loc: ['body', 'study_id'], msg: 'This study is closed to recruitment.', type: 'value_error' });
-    if (errs.length) return fieldsProblem(errs);
-    const now = new Date().toISOString();
-    const post: MockClientPost = {
-      tenant_id: req.tenantId ?? '', id: `sim-cp-${crypto.randomUUID().slice(0, 8)}`, version: 1,
-      study_id: b.study_id!, language: b.language as MockClientPost['language'], channel: b.channel as MockClientPost['channel'],
-      post_format: b.post_format as MockClientPost['post_format'], origin: 'CLIENT_UPLOAD', workflow_mode: 'VALIDATION_ONLY',
-      caption: b.caption?.trim() ? b.caption : null, asset_ids: b.asset_ids ?? [], created_by: req.user.user_id,
-      created_at: now, updated_at: now, change_note: 'Uploaded', history: [], generation_requests: 0,
-    };
-    mockServer.client().posts.set(post.id, post);
-    mockServer.saveClient();
-    mockServer.idempotency.set(`${req.tenantId}:client:${key}`, { payload, id: post.id });
-    return clientPostRead(req, 201, post);
-  },
-
-  'GET /client-posts/:id': (req) => {
-    const denied = needCap(req, 'creative:read');
-    if (denied) return denied;
-    const post = findClientPost(req);
-    return post ? clientPostRead(req, 200, post) : problem(404, 'NOT_FOUND', 'This post does not exist or is not available to you.');
-  },
-
-  'PATCH /client-posts/:id': (req) => {
-    const denied = needCap(req, 'creative:write');
-    if (denied) return denied;
-    const post = findClientPost(req);
-    if (!post) return problem(404, 'NOT_FOUND', 'This post does not exist or is not available to you.');
-    if (!req.ifMatch) return problem(428, 'PRECONDITION_REQUIRED', 'Send If-Match with the version you edited.');
-    if (req.ifMatch !== `"${post.version}"`) {
-      return problem(412, 'VERSION_CONFLICT', 'The post changed since you loaded it. Reload it and try again.', false, { current_version: post.version });
-    }
-    const b = req.body as { caption?: string | null; asset_ids?: string[]; change_note?: string };
-    const caption = b.caption === undefined ? post.caption : b.caption?.trim() ? b.caption : null;
-    const assetIds = b.asset_ids ?? post.asset_ids;
-    const errs = clientContentErrors(req, caption, assetIds);
-    if (errs.length) return fieldsProblem(errs);
-    post.history.push({
-      version: post.version, caption: post.caption, asset_ids: post.asset_ids, change_note: post.change_note,
-      created_by: post.updated_by ?? post.created_by, created_at: post.updated_at,
-    });
-    post.caption = caption;
-    post.asset_ids = assetIds;
-    post.version += 1;
-    post.change_note = b.change_note?.trim() || 'Edited';
-    post.updated_at = new Date().toISOString();
-    post.updated_by = req.user.user_id;
-    mockServer.saveClient();
-    return clientPostRead(req, 200, post);
-  },
-
-  'POST /client-posts/:id/checks': (req) => {
-    const denied = needCap(req, 'validation:run');
-    if (denied) return denied;
-    const post = findClientPost(req);
-    if (!post) return problem(404, 'NOT_FOUND', 'This post does not exist or is not available to you.');
-    const key = req.idempotencyKey;
-    if (!key) return fieldsProblem([{ loc: ['header', 'Idempotency-Key'], msg: 'Send an Idempotency-Key.', type: 'missing' }]);
-    const b = req.body as { post_version?: number };
-    const payload = JSON.stringify({ id: post.id, ...b });
-    const earlier = mockServer.idempotency.get(`${req.tenantId}:client-check:${key}`);
-    if (earlier) {
-      if (earlier.payload !== payload) return problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request.');
-      return json(202, { check_id: earlier.id, state: 'QUEUED' });
-    }
-    if (b.post_version !== post.version) {
-      return problem(409, 'VERSION_CONFLICT', 'The post changed since you loaded it. Reload it and check the latest version.', false, { current_version: post.version });
-    }
-    const check = clientCheckOf(req, post);
-    mockServer.client().checks.set(check.final.check_id, check);
-    mockServer.saveClient();
-    mockServer.idempotency.set(`${req.tenantId}:client-check:${key}`, { payload, id: check.final.check_id });
-    return json(202, { check_id: check.final.check_id, state: 'QUEUED' });
-  },
-
-  'GET /client-posts/:id/checks/latest': (req) => {
-    const denied = needCap(req, 'creative:read');
-    if (denied) return denied;
-    const post = findClientPost(req);
-    if (!post) return problem(404, 'NOT_FOUND', 'This post does not exist or is not available to you.');
-    const latest = [...mockServer.client().checks.values()]
-      .filter((c) => c.post_id === post.id && c.tenant_id === req.tenantId)
-      .sort((a, b) => b.started_ms - a.started_ms)[0];
-    return latest ? json(200, readClientCheck(latest, post)) : problem(404, 'NOT_FOUND', 'This post has not been checked yet.');
-  },
-
-  'GET /client-posts/:id/versions': (req) => {
-    const denied = needCap(req, 'creative:read');
-    if (denied) return denied;
-    const post = findClientPost(req);
-    if (!post) return problem(404, 'NOT_FOUND', 'This post does not exist or is not available to you.');
-    const files = mockServer.client().media;
-    const checks = [...mockServer.client().checks.values()]
-      .filter((c) => c.post_id === post.id && c.tenant_id === req.tenantId)
-      .sort((a, b) => b.started_ms - a.started_ms);
-    const all = [
-      { version: post.version, caption: post.caption, asset_ids: post.asset_ids, change_note: post.change_note, created_by: post.updated_by ?? post.created_by, created_at: post.updated_at },
-      ...[...post.history].reverse(),
-    ];
-    const items = all.map((v) => {
-      const c = checks.find((x) => x.final.post_version === v.version);
-      const read = c ? readClientCheck(c, post) : null;
-      const createdBy = v.created_by ?? post.created_by;
-      return {
-        version: v.version, caption: v.caption, change_note: v.change_note,
-        media: v.asset_ids.flatMap((assetId) => { const m = files.get(assetId); return m?.tenant_id === req.tenantId ? [clientMediaRead(m)] : []; }),
-        created_by: createdBy, created_by_name: displayName(req, createdBy), created_at: v.created_at ?? post.created_at,
-        check: read && {
-          check_id: read.check_id, state: read.state, outcome: read.outcome, evaluated_at: read.evaluated_at,
-          has_coverage_gaps: read.parts.some((p) => p.coverage_gaps.length > 0),
-        },
-      };
-    });
-    return json(200, { items });
-  },
-
-  'POST /client-posts/:id/ai-fixes': (req) => {
-    const denied = needCap(req, 'generation:run');
-    if (denied) return denied;
-    const post = findClientPost(req);
-    if (!post) return problem(404, 'NOT_FOUND', 'This post does not exist or is not available to you.');
-    const key = req.idempotencyKey;
-    if (!key) return fieldsProblem([{ loc: ['header', 'Idempotency-Key'], msg: 'Send an Idempotency-Key.', type: 'missing' }]);
-    const b = req.body as { post_version?: number; asset_id?: string; instructions?: string | null };
-    const payload = JSON.stringify({ id: post.id, ...b });
-    const earlier = mockServer.idempotency.get(`${req.tenantId}:ai-fix:${key}`);
-    if (earlier) {
-      if (earlier.payload !== payload) return problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request.');
-      return json(202, readAiFix(mockServer.client().fixes.get(earlier.id)!));
-    }
-    if (b.instructions && codePoints(b.instructions) > 500) {
-      return fieldsProblem([{ loc: ['body', 'instructions'], msg: 'Shorten the instructions to 500 characters.', type: 'string_too_long' }]);
-    }
-    if (b.post_version !== post.version) {
-      return problem(409, 'VERSION_CONFLICT', 'The post changed since you loaded it. Reload it and try again.', false, { current_version: post.version });
-    }
-    // Only an image the current, finished check flagged can be fixed.
-    const latest = [...mockServer.client().checks.values()]
-      .filter((c) => c.post_id === post.id && c.tenant_id === req.tenantId)
-      .sort((x, y) => y.started_ms - x.started_ms)[0];
-    const read = latest ? readClientCheck(latest, post) : null;
-    const part = read?.is_current && read.state === 'SUCCEEDED' ? read.parts.find((p) => p.asset_id === b.asset_id) : undefined;
-    if (part?.target !== 'image' || !part.findings.length) {
-      return problem(409, 'AI_FIX_NOT_ELIGIBLE', 'Only an image flagged by the check of the current version can be fixed with AI.');
-    }
-    const source = mockServer.client().media.get(b.asset_id ?? '')!;
-    const suffix = crypto.randomUUID().slice(0, 8);
-    const fix: MockAiFix = {
-      tenant_id: post.tenant_id, fix_id: `sim-fix-${suffix}`, post_id: post.id, post_version: post.version, asset_id: source.asset_id,
-      instructions: b.instructions?.trim() || null, started_ms: Date.now(), created_by: req.user.user_id,
-      // No flagged words in the name: the fake checker reads the name as the text on the image.
-      result: {
-        tenant_id: post.tenant_id, asset_id: `sim-upload-${suffix}`, kind: 'image', file_name: `ai-fixed-image-${suffix}.png`, mime_type: 'image/png',
-        size_bytes: 600, width_px: source.width_px, height_px: source.height_px, duration_s: null, state: 'READY', state_reason: null, origin: 'ai_fix',
-      },
-    };
-    mockServer.client().fixes.set(fix.fix_id, fix);
-    mockServer.client().media.set(fix.result.asset_id, fix.result);
-    post.generation_requests = (post.generation_requests ?? 0) + 1;
-    mockServer.saveClient();
-    mockServer.idempotency.set(`${req.tenantId}:ai-fix:${key}`, { payload, id: fix.fix_id });
-    return json(202, readAiFix(fix));
-  },
-
-  'GET /client-posts/:id/ai-fixes/:fixId': (req) => {
-    const denied = needCap(req, 'creative:read');
-    if (denied) return denied;
-    const fix = mockServer.client().fixes.get(req.params.fixId);
-    if (fix?.tenant_id !== req.tenantId || fix.post_id !== req.params.id) return problem(404, 'NOT_FOUND', 'This AI fix does not exist or is not available to you.');
-    return json(200, readAiFix(fix));
-  },
-
   /* ---------- Generation usage and balance (NRC-44, proposed contract) ---------- */
 
   'GET /usage/balance': (req) => {
@@ -1599,76 +1433,6 @@ const ROUTES: Record<string, Handler> = {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
     return req.data.PRICES ? json(200, req.data.PRICES) : problem(503, 'PRICES_UNAVAILABLE', 'Prices are not available right now.', true);
-  },
-
-  /* ---------- Dashboards (NRC-46, proposed contract in api/analytics.ts) ---------- */
-
-  'GET /analytics/dashboard': (req) => {
-    const denied = needCap(req, 'creative:read');
-    if (denied) return denied;
-    const q = req.query;
-    const from = q.get('from'); const to = q.get('to'); const workflow = q.get('workflow'); const setId = q.get('social_set_id');
-    const inRange = (iso: string | null) => !!iso && (!from || iso >= `${from}T00:00`) && (!to || iso <= `${to}T23:59:59Z`);
-
-    // Usage: the same attempts the usage page lists, so the two always agree.
-    const attempts = (req.data.USAGE?.[req.tenantId ?? '']?.attempts ?? [])
-      .filter((a) => inRange(a.created_at) && (!workflow || a.workflow === workflow));
-    const usable = attempts.filter((a) => a.outcome === 'USED');
-    const confirmed = sumMoney(attempts.map((a) => a.confirmed).filter((v): v is string => v != null));
-    const publications = ws(req).publications.filter((p) => inRange(p.publish_at ?? p.created_at));
-    const publishedPosts = new Set(publications.filter((p) => p.channels.some((c) => c.state === 'PUBLISHED')).map((p) => p.creative_id)).size;
-    const per = (n: number) => (n ? fromMicros(toMicros(confirmed) / BigInt(n)) : null);
-    const models = [...new Set(attempts.map((a) => a.model_label))].map((label) => {
-      const rows = attempts.filter((a) => a.model_label === label);
-      return { model_label: label, attempts: rows.length, usable: rows.filter((a) => a.outcome === 'USED').length, confirmed: sumMoney(rows.map((a) => a.confirmed ?? '0')) };
-    });
-
-    // Validation: every finished run in this organisation.
-    const runs = [...mockServer.runs(req.data.VALIDATION_RUNS).values()]
-      .filter((r) => r.tenant_id === req.tenantId && r.final.state === 'SUCCEEDED' && (!r.final.evaluated_at || inRange(r.final.evaluated_at)));
-    const counts = new Map<string, number>();
-    for (const r of runs) for (const f of r.final.findings) counts.set(f.rule_id, (counts.get(f.rule_id) ?? 0) + 1);
-    const rule = (id: string) => req.data.VALIDATION_RULES.find((x) => x.rule_id === id);
-
-    // Social: per account only; a figure the network does not report stays null.
-    const accounts = ws(req).accounts.filter((a) => !setId || a.social_set_id === setId);
-    const channelState = (s: string) => publications.flatMap((p) => p.channels).filter((c) => accounts.some((a) => a.account_id === c.account_id) && c.state === s).length;
-
-    return json(200, {
-      generated_at: new Date().toISOString(),
-      usage: {
-        freshness: { as_of: req.data.USAGE?.[req.tenantId ?? ''] ? new Date(Date.now() - 10 * 60_000).toISOString() : null, partial: attempts.some((a) => a.status === 'UNKNOWN') ? 'Some attempts are not billed yet; their estimates are shown apart.' : null },
-        attempts: attempts.length, usable_outputs: usable.length, published_posts: publishedPosts,
-        confirmed, unconfirmed_estimate: sumMoney(attempts.filter((a) => a.confirmed == null).map((a) => a.estimated)),
-        cost_per_usable: per(usable.length), cost_per_published: per(publishedPosts),
-        median_latency_s: attempts.length ? 38 : null,
-        by_model: models,
-      },
-      validation: {
-        freshness: { as_of: new Date(Date.now() - 2 * 60_000).toISOString(), partial: null },
-        runs: runs.length,
-        pass: runs.filter((r) => r.final.outcome === 'PASS').length,
-        fail: runs.filter((r) => r.final.outcome === 'FAIL').length,
-        needs_review: runs.filter((r) => r.final.outcome === 'NEEDS_REVIEW').length,
-        unable_to_assess: runs.filter((r) => r.final.rule_results.some((x) => x.mandatory && x.result === 'UNABLE_TO_ASSESS')).length,
-        avg_correction_rounds: runs.some((r) => r.final.outcome === 'PASS') ? 2.3 : null,
-        top_rules: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
-          .map(([id, n]) => ({ rule_id: id, title: rule(id)?.explanation ?? id, findings: n })),
-      },
-      social: {
-        freshness: { as_of: new Date(Date.now() - 6 * 3600_000).toISOString(), partial: 'Networks update their figures at different times; some accounts report none.' },
-        published: channelState('PUBLISHED'), failed: channelState('FAILED'), unknown: channelState('UNKNOWN'), partial: publications.filter((p) => p.state === 'PARTIAL').length, manual: channelState('MANUAL'),
-        by_account: accounts.map((a) => {
-          const m = req.data.SOCIAL_METRICS?.[a.account_id];
-          return {
-            account_id: a.account_id, channel: a.channel, account_name: a.name,
-            posts: publications.filter((p) => p.channels.some((c) => c.account_id === a.account_id && c.state === 'PUBLISHED')).length,
-            impressions: m?.impressions ?? null, engagements: m?.engagements ?? null, video_views: m?.video_views ?? null,
-            unavailable_reason: m ? null : a.publish_mode === 'MANUAL' ? 'Posted by hand: no figures come back.' : 'The network has not reported figures for this account.',
-          };
-        }),
-      },
-    });
   },
 
   /* Simulation tools, for testing failure paths by hand and in e2e. */
@@ -1796,6 +1560,8 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
   const text = inputKind === 'image' ? '' : textOfKind(c, inputKind);
   const failure = mockServer.nextValidationFailure;
   mockServer.nextValidationFailure = null;
+  const lowOcr = inputKind === 'image' && mockServer.nextImageLowOcr;
+  if (lowOcr) mockServer.nextImageLowOcr = false;
   const id = `sim-run-${crypto.randomUUID().slice(0, 8)}`;
   const result = failure
     ? {
@@ -1807,6 +1573,7 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
             : 'The text could not be read for checking (simulation). Nothing was assessed.',
         }],
       }
+    : lowOcr ? IMAGE_LOW_OCR_RESULT
     : inputKind === 'image' ? IMAGE_RESULT
       // A few words on an image are never "too short to assess": only the phrase rules apply to them.
       : evaluate(text, inputKind === 'image_text' ? req.data.VALIDATION_RULES.filter((r) => r.check.kind === 'phrases') : req.data.VALIDATION_RULES);
@@ -1921,13 +1688,13 @@ const briefFieldsOf = (c: MockCreative) => ({
 });
 
 /** A dummy study as the API sends it: the approved wording records default to none. */
-const studyWire = (s: MockStudy): StudySnapshot => ({
-  ...s, study_title_source: s.study_title_source ?? 'source', recruitment_starts_at: s.recruitment_starts_at ?? null, recruitment_ends_at: s.recruitment_ends_at ?? null,
-  facts: { ...s.facts, approved_claim_records: s.facts.approved_claim_records ?? [], required_disclosure_records: s.facts.required_disclosure_records ?? [] },
-});
 
 /** Files removed from the library in this tab (key tenant:asset), as the API's archive events. */
 const archivedAssets = new Map<string, { archived_at: string; archived_by: string; reason: string | null }>();
+
+/** Instagram copies made in this tab (key tenant:asset), and the attach answers by Idempotency-Key (key tenant:key). */
+const convertedAssets = new Map<string, MockAsset>();
+const attachReplays = new Map<string, { payload: string; result: Schemas['AttachedMedia'] }>();
 
 const isAdmin = (req: MockRequest): boolean => !!req.tenantId && (req.user.grants[req.tenantId]?.roles ?? []).includes('admin');
 
@@ -1944,10 +1711,14 @@ function libraryFile(req: MockRequest, assetId: string): { asset_id: string; cre
 
 const versionOf = (c: MockCreative) => ({
   ...briefFieldsOf(c), version: c.version, current_prompt: c.current_prompt, caption: c.caption, image_text: c.image_text ?? null, study_snapshot_id: c.study_snapshot_id,
-  language: c.language, channel: c.channel, post_format: c.post_format, created_by: c.created_by, created_by_name: null, created_at: c.updated_at,
-  // The newest image of the version (API #69); the simulation keeps no per-version image.
-  asset_id: null,
+  language: c.language, channel: c.channel, post_format: c.post_format, asset_id: c.asset_id ?? null, created_by: c.created_by, created_by_name: null, created_at: c.updated_at,
 });
+
+/** The first version of a draft that had this image: the version it was made for. */
+const madeForVersion = (creatives: MockCreative[], assetId: string): number | undefined => {
+  const c = creatives.find((x) => x.asset_id === assetId || x.history?.some((v) => v.asset_id === assetId));
+  return c ? [...(c.history ?? []), versionOf(c)].find((v) => v.asset_id === assetId)?.version : undefined;
+};
 
 /** The display name of a user in the simulation, or null when there is none (as the API answers). */
 const displayName = (req: MockRequest, userId: string): string | null => req.data.USERS.find((u) => u.user_id === userId)?.display_name ?? null;
@@ -2005,7 +1776,11 @@ function withPolicyUpload(req: MockRequest, fn: (u: NonNullable<MockWorkspace['p
 /* ---------- Picture uploads (NRC-18 on NRC-3) ---------- */
 
 /** As GET /assets/upload-limits answers on staging: PNG and JPEG, 20 MB. */
-const SIM_UPLOAD_LIMITS: Schemas['UploadLimits'] = { image_types: ['image/png', 'image/jpeg'], image_max_bytes: 20_971_520, upload_url_ttl_seconds: 600 };
+// As the backend example (contracts/examples/uploads.json): images, and MP4 video up to 100 MB and 90 seconds.
+const SIM_UPLOAD_LIMITS: Schemas['UploadLimits'] = {
+  image_types: ['image/png', 'image/jpeg'], image_max_bytes: 20_971_520, upload_url_ttl_seconds: 600,
+  video_types: ['video/mp4'], video_max_bytes: 104_857_600, video_max_seconds: 90, video_max_long_edge_px: 1920, video_max_short_edge_px: 1080, video_max_fps: 60,
+};
 
 const mediaUploads = (req: MockRequest): MockMediaUpload[] => (ws(req).media_uploads ??= []);
 
@@ -2164,11 +1939,28 @@ function seedApproval(req: MockRequest, c: MockCreative): void {
     approval: {
       approval_id: `sim-approval-seed-${c.id.slice(-4)}`, creative_id: c.id, creative_version: c.version, sequence: 1, decision: 'APPROVE',
       manifest_sha256: m.manifest_sha256, manifest: m.manifest,
-      approver_sub: 'sim-reviewer', approver_name: displayName(req, 'sim-reviewer'), approver_roles: ['reviewer'], reason: null, adjudications: [],
+      approver_sub: 'sim-reviewer', approver_name: displayName(req, 'sim-reviewer'), approver_roles: ['reviewer'], reason: null, adjudications: [], gap_acknowledgements: [],
       permission_policy: { policy: 'approval-permissions-v1', capability: 'approval:decide', approver_roles: ['reviewer'], separation_required: true, validity_days: sim.validity_hours / 24 },
       expires_at: new Date(at + sim.validity_hours * 3600_000).toISOString(), created_at: new Date(at).toISOString(), fresh: null, stale_reasons: [], invalidations: [],
     },
   });
+}
+
+/** As the approval gate's MIN_ADJUDICATION_REASON_CHARS (API main, app/schemas/approvals.py). */
+const MIN_GAP_NOTE_CHARS = 20;
+/** Gap codes a person looking at the image may acknowledge (approval_gate.REVIEWABLE_GAPS). */
+const REVIEWABLE_GAPS: readonly string[] = ['LOW_OCR_CONFIDENCE'];
+
+/**
+ * A run's gaps that name no rule it has a result for, and those a reviewer may acknowledge, each
+ * with its id: its code and its place in the run's coverage_gaps (approval_gate.gap_id).
+ */
+function reviewableGaps(run: ValidationRunRead): { uncovered: number; reviewable: { gap_id: string; code: Schemas['CoverageGapCode']; reason: string }[] } {
+  const withResult = new Set(run.rule_results.map((r) => r.rule_id));
+  const uncovered = run.coverage_gaps.map((g, i) => ({ g, i })).filter(({ g }) => !g.rule_id || !withResult.has(g.rule_id));
+  const reviewable = uncovered.filter(({ g }) => !!g.code && REVIEWABLE_GAPS.includes(g.code))
+    .map(({ g, i }) => ({ gap_id: `${g.code}:${i}`, code: g.code!, reason: g.reason }));
+  return { uncovered: uncovered.length, reviewable };
 }
 
 /** Everyone who wrote a version: they cannot approve it. */
@@ -2184,6 +1976,7 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
   if (accountId && !reviewAccounts(req).some((a) => a.id === accountId)) return problem(404, 'NOT_FOUND', 'This channel account does not exist or is not available to you.');
   const blockers: ReviewManifest['blockers'] = [];
   const adjudications: ReviewManifest['adjudications_required'] = [];
+  const gapsRequired: ReviewManifest['gap_acknowledgements_required'] = [];
   const block = (code: ReviewManifest['blockers'][number]['code'], message: string, kind?: 'brief' | 'text' | 'image', run?: string) =>
     blockers.push({ code, message, input_kind: kind ?? null, validation_run_id: run ?? null, rule_id: null });
   if (asked !== undefined && asked !== c.version) block('NOT_CURRENT_VERSION', `Version ${asked} is not the current version. Review version ${c.version}.`);
@@ -2202,12 +1995,15 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
     const run = readRun(mine, c);
     validation_runs.push({ input_kind: kind, validation_run_id: run.validation_run_id, outcome: run.outcome, input_hash: run.input_hash, policy_bundle_version: run.policy_bundle_version ?? req.data.POLICY_BUNDLE_VERSION });
     const id = run.validation_run_id;
+    const gaps = reviewableGaps(run);
     if (run.state !== 'SUCCEEDED' || !run.outcome) block('VALIDATION_INCOMPLETE', `The ${word[kind]} check is still running.`, kind, id);
     else if (run.outcome === 'FAIL') block('VALIDATION_FAILED', `The ${word[kind]} failed its validation. The creator must fix it and check the new version.`, kind, id);
+    else if (gaps.uncovered > gaps.reviewable.length) block('VALIDATION_INCOMPLETE', `Part of the ${word[kind]} could not be checked, and a person cannot clear it here.`, kind, id);
     else if (run.outcome === 'NEEDS_REVIEW') {
       const open = run.rule_results.filter((r) => r.result === 'NEEDS_REVIEW' && !r.mandatory);
-      if (!open.length) block('VALIDATION_UNRESOLVED', `The ${word[kind]} check needs a person to look at it, and no rule can be adjudicated here.`, kind, id);
+      if (!open.length && !gaps.reviewable.length) block('VALIDATION_UNRESOLVED', `The ${word[kind]} check needs a person to look at it, and no rule can be adjudicated here.`, kind, id);
       adjudications.push(...open.map((r) => ({ validation_run_id: id, input_kind: kind, rule_id: r.rule_id, rule_version: r.rule_version, mandatory: r.mandatory, result: r.result })));
+      gapsRequired.push(...gaps.reviewable.map((g) => ({ validation_run_id: id, input_kind: kind, ...g })));
     }
   }
   const manifest: ReviewManifest['manifest'] = {
@@ -2223,7 +2019,7 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
   };
   return {
     creative_id: c.id, creative_version: c.version, manifest, manifest_sha256: fakeHash(sim.hash_prefix, JSON.stringify(manifest)),
-    approvable: !blockers.length, blockers, adjudications_required: adjudications, latest_sequence: reviewDecisions(req, c).length,
+    approvable: !blockers.length, blockers, adjudications_required: adjudications, gap_acknowledgements_required: gapsRequired, latest_sequence: reviewDecisions(req, c).length,
   };
 }
 
@@ -2274,8 +2070,7 @@ const RESIDUAL_RISK = 'Meta may already show this post. It cannot be withdrawn f
 function newAttempt(number: number, trigger: 'create' | 'retry', state: Schemas['PublicationState'], dueAt: string, createdAt: string): Schemas['PublicationAttemptRead'] {
   return {
     attempt_id: crypto.randomUUID(), number, state, trigger, due_at: dueAt, validating_at: null, submitted_at: null, finished_at: null, due_to_submit_ms: null,
-    provider_post_id: null, provider_media_id: null, provider_trace_id: null, simulated: false, failure_code: null, failure_message: null,
-    provider_container_id: null, provider_child_ids: [], publish_requested_at: null,
+    provider_post_id: null, provider_media_id: null, provider_container_id: null, provider_child_ids: [], publish_requested_at: null, provider_trace_id: null, simulated: false, failure_code: null, failure_message: null,
     outcome_source: null, resolved_by: null, resolution_note: null, created_at: createdAt,
   };
 }
@@ -2518,7 +2313,8 @@ function findAsset(req: MockRequest, assetId: string): MockAsset | undefined {
   const mine = (a: MockAsset) => a.asset_id === assetId && a.tenant_id === req.tenantId;
   return req.data.ASSETS.find(mine)
     ?? [...mockServer.jobs().values()].filter(jobMadeImage).map((j) => j.asset).find(mine)
-    ?? readyUploads(req).map((u) => uploadAsset(req, u)).find(mine);
+    ?? readyUploads(req).map((u) => uploadAsset(req, u)).find(mine)
+    ?? convertedAssets.get(`${req.tenantId}:${assetId}`);
 }
 
 const JOB_DONE_MS = 3200;
@@ -2593,6 +2389,14 @@ const IMAGE_RESULT: Pick<ValidationRunRead, 'outcome' | 'gates' | 'rule_results'
   coverage_gaps: [],
 };
 
+/** The image check with words read below the OCR confidence floor: a person must look (PR 70). */
+const IMAGE_LOW_OCR_RESULT: typeof IMAGE_RESULT = {
+  ...IMAGE_RESULT,
+  outcome: 'NEEDS_REVIEW',
+  gates: [{ gate: 'media', outcome: 'NEEDS_REVIEW' }],
+  coverage_gaps: [{ rule_id: null, code: 'LOW_OCR_CONFIDENCE', reason: '2 words on the image were read below the minimum OCR confidence (simulation). Look at the image to confirm what they say.' }],
+};
+
 /** The asset with a short-lived link: a labelled placeholder picture, clearly not a real generated image. */
 function assetRead(a: MockAsset) {
   const { tenant_id: _tenant, ...asset } = a;
@@ -2614,123 +2418,8 @@ function placeholderImage(w: number, h: number, caption = 'Simulation image', no
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-/* ---------- Client post helpers (NRC-41) ---------- */
-
-const MAX_UPLOAD_BYTES = 200_000_000;
 /** Attempts per page of the usage list (NRC-44). */
 const USAGE_PAGE = 8;
-
-const findClientPost = (req: MockRequest): MockClientPost | undefined => {
-  const p = mockServer.client().posts.get(req.params.id);
-  return p?.tenant_id === req.tenantId ? p : undefined;
-};
-
-function clientMediaRead(m: MockClientMedia) {
-  const { tenant_id: _tenant, origin, ...media } = m;
-  const label = m.kind === 'video' ? `Video: ${m.file_name}` : origin === 'ai_fix' ? 'AI fixed image' : m.file_name;
-  const note = origin === 'ai_fix' ? 'Simulation: not a real generated image' : 'Simulation stand-in for the uploaded file';
-  return { ...media, preview_url: m.state === 'READY' ? placeholderImage(m.width_px ?? 1080, m.height_px ?? 1080, label, note) : null };
-}
-
-/** An AI fix as it reads now: queued, then running, then its new picture. "fail" in the instructions makes it fail. */
-function readAiFix(f: MockAiFix): AiFix {
-  const elapsed = Date.now() - f.started_ms;
-  const base = { fix_id: f.fix_id, post_id: f.post_id, post_version: f.post_version, asset_id: f.asset_id, generation_requests: 1, created_at: new Date(f.started_ms).toISOString() };
-  if (elapsed < RUNNING_MS) return { ...base, state: elapsed < QUEUED_MS ? 'QUEUED' : 'RUNNING', result: null, error: null };
-  if (f.instructions && /\bfail\b/i.test(f.instructions)) return { ...base, state: 'FAILED', result: null, error: 'The new image could not be made. Try again, or replace the file yourself.' };
-  return { ...base, state: 'SUCCEEDED', result: clientMediaRead(f.result), error: null };
-}
-
-/** Strips the internal fields, puts the files in, and sends the ETag header. */
-function clientPostRead(req: MockRequest, status: number, p: MockClientPost) {
-  const { tenant_id: _tenant, asset_ids, history: _history, updated_by: _by, ...post } = p;
-  const files = mockServer.client().media;
-  const media = asset_ids.flatMap((assetId) => { const m = files.get(assetId); return m?.tenant_id === req.tenantId ? [clientMediaRead(m)] : []; });
-  return json(status, { ...post, media, generation_requests: p.generation_requests ?? 0 }, { ETag: `"${p.version}"` });
-}
-
-/** A post needs a caption or files; files are up to 10 ready images or one ready video, never both. */
-function clientContentErrors(req: MockRequest, caption: string | null, assetIds: string[]): FieldError[] {
-  const errs: FieldError[] = [];
-  if (caption && codePoints(caption) > CAPTION_MAX) errs.push({ loc: ['body', 'caption'], msg: `Shorten the caption to ${CAPTION_MAX} characters.`, type: 'string_too_long' });
-  if (!caption?.trim() && !assetIds.length) errs.push({ loc: ['body', 'caption'], msg: 'Add the caption, the files, or both.', type: 'missing' });
-  const files = assetIds.map((assetId) => mockServer.client().media.get(assetId));
-  if (files.some((m) => m?.tenant_id !== req.tenantId || m.state !== 'READY')) {
-    errs.push({ loc: ['body', 'asset_ids'], msg: 'Remove the files that are not ready.', type: 'value_error' });
-  }
-  const videos = files.filter((m) => m?.kind === 'video').length;
-  if (videos && (videos > 1 || files.length > 1)) errs.push({ loc: ['body', 'asset_ids'], msg: 'A post holds images or one video, not both.', type: 'value_error' });
-  if (!videos && files.length > 10) errs.push({ loc: ['body', 'asset_ids'], msg: 'A carousel holds up to 10 images.', type: 'value_error' });
-  return errs;
-}
-
-/**
- * The fake combined check. It proves nothing about compliance: the caption is
- * checked with the placeholder rules; for an image or video only the words in
- * its file name stand in for the text read from it; pictures, audio and
- * scenes are not inspected. A video is never passed. No generation request is made.
- */
-function clientCheckOf(req: MockRequest, post: MockClientPost): MockClientCheck {
-  const rules = req.data.VALIDATION_RULES;
-  const files = mockServer.client().media;
-  const parts: ClientCheck['parts'] = [];
-  if (post.caption) {
-    const r = evaluate(post.caption, rules);
-    // A visibly fake replacement, so the comparison and accept steps can be tried; real wording comes from NRC-11.
-    const findings = r.findings.map((f) => ({ ...f, replacement_text: f.text_span && f.suggested_correction ? '[approved wording]' : null }));
-    parts.push({ target: 'caption', asset_id: null, state: 'SUCCEEDED', ...r, findings });
-  }
-  for (const assetId of post.asset_ids) {
-    const m = files.get(assetId);
-    if (!m) continue;
-    const read = m.file_name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
-    const r = evaluate(read, rules.filter((x) => x.check.kind === 'phrases'));
-    const findings = r.findings.map((f) => ({
-      ...f, text_span: null,
-      image_region: m.kind === 'image' ? { x: 0.12, y: 0.55, width: 0.76, height: 0.22 } : null,
-      region_source: m.kind === 'image' ? ('model_estimate' as const) : null,
-      time_range: m.kind === 'video' ? { start_s: 3, end_s: 6 } : null,
-    }));
-    if (m.kind === 'image') {
-      parts.push({
-        target: 'image', asset_id: assetId, state: 'SUCCEEDED', ...r, findings,
-        coverage_gaps: [{ rule_id: null, reason: 'Simulation: only the text on the image is checked; the picture itself is not inspected.' }],
-      });
-    } else {
-      parts.push({
-        target: 'video', asset_id: assetId, state: 'SUCCEEDED', outcome: r.outcome === 'FAIL' ? 'FAIL' : 'NEEDS_REVIEW', gates: [{ gate: 'media', outcome: r.outcome === 'FAIL' ? 'FAIL' : 'NEEDS_REVIEW' }],
-        rule_results: [...r.rule_results, { rule_id: 'SIM-VID-1', rule_version: 1, mandatory: true, result: 'UNABLE_TO_ASSESS', reason: 'Video checks (audio, on-screen text and scenes) are not available yet.' }],
-        findings,
-        coverage_gaps: [{ rule_id: 'SIM-VID-1', reason: 'Video checks (audio, on-screen text and scenes) are not available yet. A person must review the video.' }],
-      });
-    }
-  }
-  const outcomes = parts.map((p) => p.outcome);
-  const outcome = outcomes.includes('FAIL') ? 'FAIL' : outcomes.includes('NEEDS_REVIEW') ? 'NEEDS_REVIEW' : 'PASS';
-  const study = (req.data.STUDIES[post.tenant_id] ?? []).find((s) => s.study_id === post.study_id);
-  return {
-    tenant_id: post.tenant_id, post_id: post.id, started_ms: Date.now(),
-    final: {
-      check_id: `sim-check-${crypto.randomUUID().slice(0, 8)}`, post_id: post.id, post_version: post.version,
-      state: 'SUCCEEDED', outcome, is_current: true, evaluated_at: null,
-      study_snapshot_version: study?.version ?? 1, policy_bundle_version: req.data.POLICY_BUNDLE_VERSION,
-      parts, generation_requests: 0,
-    },
-  };
-}
-
-/** The check as it reads now: queued, then running, then its result. Not current once the post moved on. */
-function readClientCheck(c: MockClientCheck, post: MockClientPost): ClientCheck {
-  const elapsed = Date.now() - c.started_ms;
-  const is_current = c.final.post_version === post.version;
-  if (elapsed < RUNNING_MS) {
-    return {
-      ...c.final, state: elapsed < QUEUED_MS ? 'QUEUED' : 'RUNNING', outcome: null, is_current, evaluated_at: null,
-      parts: c.final.parts.map((p) => ({ ...p, state: 'RUNNING', outcome: null, gates: [], rule_results: [], findings: [], coverage_gaps: [] })),
-    };
-  }
-  return { ...c.final, is_current, evaluated_at: new Date(c.started_ms + RUNNING_MS).toISOString() };
-}
 
 /* ---------- Workspace helpers ---------- */
 
@@ -2804,6 +2493,34 @@ function syncReviewQueue(req: MockRequest) {
     changed = true;
   }
   if (changed) saveWorkspaces();
+}
+
+/**
+ * A decision recorded on the review page (POST /approvals) as the queue shows it: the entry for that
+ * version moves to its decision, as in the real API, where both read one store.
+ */
+function queueDecision(req: MockRequest, c: MockCreative, approval: ApprovalRead) {
+  syncReviewQueue(req);
+  const queue = ws(req).approvals;
+  let entry = queue.find((a) => a.creative_id === c.id && a.creative_version === approval.creative_version);
+  if (!entry) {
+    const study = (req.data.STUDIES[c.tenant_id] ?? []).find((st) => st.study_id === c.study_id);
+    entry = {
+      approval_id: approval.approval_id, creative_id: c.id, creative_version: approval.creative_version,
+      study_title: study?.study_title ?? c.study_id, caption: c.caption ?? '', prompt: c.current_prompt,
+      channel_label: `${c.channel === 'instagram' ? 'Instagram' : 'Facebook'} · Feed image`,
+      submitted_by: c.created_by, submitted_at: c.updated_at, due_at: null, state: 'PENDING',
+      validation: { outcome: 'PASS', is_current: true, run_id: readyForReview(req, c) ?? '', open_findings: 0 },
+      decided_by: null, decided_at: null, reason: null,
+    };
+    queue.unshift(entry);
+  }
+  entry.approval_id = approval.approval_id;
+  entry.state = approval.decision === 'APPROVE' ? 'APPROVED' : approval.decision === 'REJECT' ? 'REJECTED' : 'CHANGES_REQUESTED';
+  entry.decided_by = approval.approver_sub;
+  entry.decided_at = approval.created_at;
+  entry.reason = approval.reason;
+  logActivity(req, entry.state === 'APPROVED' ? 'approved' : entry.state === 'REJECTED' ? 'rejected' : 'requested changes on', `${c.id} v${approval.creative_version}`, `/marketing/approvals/post/${encodeURIComponent(c.id)}`);
 }
 
 function logActivity(req: MockRequest, action: string, target: string, href: string | null) {

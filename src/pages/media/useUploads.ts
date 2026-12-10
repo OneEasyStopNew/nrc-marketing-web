@@ -46,7 +46,7 @@ export const UPLOAD_STEP_WORD: Record<UploadStep, string> = {
 };
 
 /** The form's answers: everything the API needs except what is read from the file. */
-export type UploadForm = Pick<UploadCreate, 'study_id' | 'authorization'>;
+export type UploadForm = Pick<UploadCreate, 'study_id' | 'authorization' | 'creative_id'>;
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** How many times "complete" is retried while the storage has not seen the file yet. */
@@ -77,31 +77,10 @@ export function useMediaUpload(): { upload: UseMutationResult<Upload, Error, [Fi
 
   const upload = useMutation({
     mutationFn: async ([file, form]: [File, UploadForm]): Promise<Upload> => {
-      setStep('fingerprint');
-      const checksum = await fileChecksum(file);
-      const body: UploadCreate = { ...form, name: file.name.slice(0, 255), mime_type: file.type, size_bytes: file.size, checksum_sha256: checksum };
-      const fingerprint = JSON.stringify(body);
-      if (command.current?.fingerprint !== fingerprint) command.current = { fingerprint, key: newKey() };
-
-      let u = await uploadsApi.start(body, command.current.key);
-      if (u.status === 'PENDING_UPLOAD' || u.status === 'EXPIRED') {
-        if (!u.upload) u = await uploadsApi.uploadUrl(u.asset_id);
-        setStep('sending');
-        try {
-          if (u.upload) await sendFile(u.upload, file);
-        } catch {
-          // The address may have expired while the file was read: one fresh address, one more try.
-          u = await uploadsApi.uploadUrl(u.asset_id);
-          if (u.upload) await sendFile(u.upload, file);
-        }
-        u = await completeWhenReceived(u.asset_id, sim);
-      }
-
-      setStep('checking');
-      for (let i = 0; i < CHECK_TRIES && isUploadMoving(u.status); i++) {
-        await wait(sim ? FOLLOW_MS_SIM / 4 : FOLLOW_MS);
-        u = await uploadsApi.get(u.asset_id);
-      }
+      const u = await runUpload(file, form, { sim, onStep: setStep, keyFor: (fingerprint) => {
+        if (command.current?.fingerprint !== fingerprint) command.current = { fingerprint, key: newKey() };
+        return command.current.key;
+      } });
       // A finished upload (any outcome) is a new command next time, even for the same file.
       if (!isUploadMoving(u.status)) command.current = null;
       return u;
@@ -113,6 +92,43 @@ export function useMediaUpload(): { upload: UseMutationResult<Upload, Error, [Fi
     },
   });
   return { upload, step };
+}
+
+/**
+ * One upload from start to the server's answer: fingerprint, start, send the bytes, complete,
+ * then follow the inspection for a while. `keyFor` gives the Idempotency-Key for this exact file
+ * and form, so a retry continues the same upload. Shared by the Media page and Check an existing post.
+ */
+export async function runUpload(file: File, form: UploadForm, opts: {
+  sim: boolean;
+  onStep?: (step: UploadStep) => void;
+  keyFor?: (fingerprint: string) => string;
+}): Promise<Upload> {
+  opts.onStep?.('fingerprint');
+  const checksum = await fileChecksum(file);
+  const body: UploadCreate = { ...form, name: file.name.slice(0, 255), mime_type: file.type, size_bytes: file.size, checksum_sha256: checksum };
+  const key = opts.keyFor?.(JSON.stringify(body)) ?? newKey();
+
+  let u = await uploadsApi.start(body, key);
+  if (u.status === 'PENDING_UPLOAD' || u.status === 'EXPIRED') {
+    if (!u.upload) u = await uploadsApi.uploadUrl(u.asset_id);
+    opts.onStep?.('sending');
+    try {
+      if (u.upload) await sendFile(u.upload, file);
+    } catch {
+      // The address may have expired while the file was read: one fresh address, one more try.
+      u = await uploadsApi.uploadUrl(u.asset_id);
+      if (u.upload) await sendFile(u.upload, file);
+    }
+    u = await completeWhenReceived(u.asset_id, opts.sim);
+  }
+
+  opts.onStep?.('checking');
+  for (let i = 0; i < CHECK_TRIES && isUploadMoving(u.status); i++) {
+    await wait(opts.sim ? FOLLOW_MS_SIM / 4 : FOLLOW_MS);
+    u = await uploadsApi.get(u.asset_id);
+  }
+  return u;
 }
 
 /** POST complete, retried briefly while storage has not seen the file yet (409 UPLOAD_NOT_RECEIVED). */

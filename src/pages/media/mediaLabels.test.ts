@@ -54,8 +54,12 @@ describe('mediaName', () => {
 });
 
 describe('mediaDraftHref', () => {
-  it('links to the draft the image was made for', () => {
-    expect(mediaDraftHref(item())).toBe('/marketing/create/cccccccc-2222-4222-8222-222222222222');
+  it('links to the draft version the image was made for, not just the draft', () => {
+    expect(mediaDraftHref(item())).toBe('/marketing/create/cccccccc-2222-4222-8222-222222222222/versions/3');
+  });
+
+  it('links to the draft itself when the version was not sent', () => {
+    expect(mediaDraftHref(item({ creative_version: null }))).toBe('/marketing/create/cccccccc-2222-4222-8222-222222222222');
   });
 
   it('has no link for a file that belongs to no draft', () => {
@@ -63,7 +67,7 @@ describe('mediaDraftHref', () => {
   });
 
   it('encodes the id so it cannot change the path', () => {
-    expect(mediaDraftHref(item({ creative_id: '../admin' }))).toBe('/marketing/create/..%2Fadmin');
+    expect(mediaDraftHref(item({ creative_id: '../admin' }))).toBe('/marketing/create/..%2Fadmin/versions/3');
   });
 });
 

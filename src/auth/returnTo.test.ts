@@ -42,6 +42,24 @@ describe('safeReturnTo', () => {
     });
   });
 
+  describe('the outcome of a Threads, TikTok, LinkedIn or YouTube login (NRC-34 to NRC-37)', () => {
+    const CID = 'd4a2b8e1-6c3f-4a7b-9e5d-2f1a0b3c4d51';
+    it('keeps each network\'s connection id and outcome on the accounts page', () => {
+      for (const [n, outcome] of [['threads', 'confirm_account'], ['tiktok', 'confirm_account'], ['linkedin', 'select_accounts'], ['youtube', 'select_channel']]) {
+        const ok = `/marketing/integrations?${n}_connection=${CID}&${n}_connect=${outcome}`;
+        expect(safeReturnTo(`${ok}&code=y`)).toBe(ok);
+      }
+      expect(safeReturnTo('/marketing/integrations?tiktok_connect=failed&reason=account_mismatch')).toBe('/marketing/integrations?tiktok_connect=failed&reason=account_mismatch');
+    });
+    it("sends the backend's own /accounts landing to the accounts page", () => {
+      expect(safeReturnTo(`/accounts?youtube_connection=${CID}&youtube_connect=select_channel`)).toBe(`/marketing/integrations?youtube_connection=${CID}&youtube_connect=select_channel`);
+    });
+    it('keeps nothing that does not pass the check, and nothing on other pages', () => {
+      expect(safeReturnTo('/marketing/integrations?threads_connect=select_channel')).toBe('/marketing/integrations');
+      expect(safeReturnTo(`/marketing/create?threads_connection=${CID}&threads_connect=confirm_account`)).toBe('/marketing/create');
+    });
+  });
+
   it.each([
     ['absolute URL', 'https://evil.example/marketing'],
     ['protocol-relative', '//evil.example/marketing'],

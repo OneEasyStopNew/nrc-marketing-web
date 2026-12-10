@@ -643,6 +643,13 @@ export type ApprovalCheck = z.infer<typeof ApprovalCheck>;
 export const ApprovalDecision = z.enum(["APPROVE", "REJECT", "REQUEST_CHANGES"]);
 export type ApprovalDecision = z.infer<typeof ApprovalDecision>;
 
+export const GapAcknowledgementCreate = z.object({
+  validation_run_id: z.string(),
+  gap_id: z.string(),
+  note: z.string().min(1).max(2000),
+});
+export type GapAcknowledgementCreate = z.infer<typeof GapAcknowledgementCreate>;
+
 export const ApprovalCreate = z.object({
   creative_id: z.string(),
   creative_version: z.number().int().min(1),
@@ -651,6 +658,7 @@ export const ApprovalCreate = z.object({
   decision: ApprovalDecision,
   reason: z.string().min(1).max(2000).nullable().optional(),
   adjudications: z.array(AdjudicationCreate).optional(),
+  gap_acknowledgements: z.array(GapAcknowledgementCreate).optional(),
   expected_sequence: z.number().int().min(0),
 });
 export type ApprovalCreate = z.infer<typeof ApprovalCreate>;
@@ -753,6 +761,23 @@ export const ApprovalManifest = z.object({
 });
 export type ApprovalManifest = z.infer<typeof ApprovalManifest>;
 
+/** What kind of gap it is, set where the gap is made. Stored with the run, so a value is never renamed. Runs stored before codes existed have none (null). */
+export const CoverageGapCode = z.enum(["LOW_OCR_CONFIDENCE", "SIMULATED_OCR", "OCR_FAILED", "IMAGE_READ_FAILED", "OCR_TOO_LARGE", "DEADLINE_PASSED", "MEDIA_AUTHORIZATION", "SIMULATED_REVIEW", "NO_RULES_SELECTED", "PHRASE_AND_FACT_ONLY", "CONTEXT_UNAVAILABLE", "DEMO_STUB"]);
+export type CoverageGapCode = z.infer<typeof CoverageGapCode>;
+
+/** A coverage gap the approver acknowledged: who, when, and what they checked. */
+export const GapAcknowledgement = z.object({
+  validation_run_id: z.string(),
+  input_kind: ValidationInputKind,
+  gap_id: z.string(),
+  code: CoverageGapCode,
+  reason: z.string(),
+  note: z.string(),
+  acknowledged_by: z.string(),
+  acknowledged_at: z.iso.datetime({ offset: true }),
+});
+export type GapAcknowledgement = z.infer<typeof GapAcknowledgement>;
+
 /** The permission rules applied to a decision, stored with it. */
 export const PermissionPolicy = z.object({
   policy: z.literal("approval-permissions-v1").optional(),
@@ -791,6 +816,7 @@ export const ApprovalRead = z.object({
   approver_roles: z.array(z.string()),
   reason: z.string().nullable(),
   adjudications: z.array(Adjudication),
+  gap_acknowledgements: z.array(GapAcknowledgement),
   permission_policy: PermissionPolicy,
   expires_at: z.iso.datetime({ offset: true }).nullable(),
   created_at: z.iso.datetime({ offset: true }),
@@ -836,6 +862,16 @@ export const RequiredAdjudication = z.object({
 });
 export type RequiredAdjudication = z.infer<typeof RequiredAdjudication>;
 
+/** A coverage gap a reviewer must explicitly acknowledge, with a note, to approve: the gap asks a person to look at the image (code LOW_OCR_CONFIDENCE). */
+export const RequiredGapAcknowledgement = z.object({
+  validation_run_id: z.string(),
+  input_kind: ValidationInputKind,
+  gap_id: z.string(),
+  code: CoverageGapCode,
+  reason: z.string(),
+});
+export type RequiredGapAcknowledgement = z.infer<typeof RequiredGapAcknowledgement>;
+
 export const ApprovalManifestRead = z.object({
   creative_id: z.string(),
   creative_version: z.number().int(),
@@ -844,6 +880,7 @@ export const ApprovalManifestRead = z.object({
   approvable: z.boolean(),
   blockers: z.array(ApprovalBlocker),
   adjudications_required: z.array(RequiredAdjudication),
+  gap_acknowledgements_required: z.array(RequiredGapAcknowledgement),
   latest_sequence: z.number().int(),
 });
 export type ApprovalManifestRead = z.infer<typeof ApprovalManifestRead>;
@@ -1361,6 +1398,7 @@ export type Finding = z.infer<typeof Finding>;
 export const CoverageGap = z.object({
   rule_id: z.string().nullable().optional(),
   reason: z.string(),
+  code: CoverageGapCode.nullable().optional(),
 });
 export type CoverageGap = z.infer<typeof CoverageGap>;
 
@@ -3542,7 +3580,7 @@ export interface Schemas {
   AdRead: AdRead;
   AdPage: AdPage;
   AdRunAction: AdRunAction;
-  BudgetType_Input: BudgetType_Input;
+  'BudgetType-Input': BudgetType_Input;
   AdRunCreate: AdRunCreate;
   AdRunEventRead: AdRunEventRead;
   AdRunEventList: AdRunEventList;
@@ -3572,6 +3610,7 @@ export interface Schemas {
   ApprovalBlocker: ApprovalBlocker;
   ApprovalCheck: ApprovalCheck;
   ApprovalDecision: ApprovalDecision;
+  GapAcknowledgementCreate: GapAcknowledgementCreate;
   ApprovalCreate: ApprovalCreate;
   ManifestCreative: ManifestCreative;
   Language: Language;
@@ -3587,6 +3626,8 @@ export interface Schemas {
   IdentifiablePerson: IdentifiablePerson;
   ManifestMediaAuthorization: ManifestMediaAuthorization;
   ApprovalManifest: ApprovalManifest;
+  CoverageGapCode: CoverageGapCode;
+  GapAcknowledgement: GapAcknowledgement;
   PermissionPolicy: PermissionPolicy;
   StaleReason: StaleReason;
   InvalidationSource: InvalidationSource;
@@ -3597,6 +3638,7 @@ export interface Schemas {
   EffectiveApproval: EffectiveApproval;
   ApprovalHistory: ApprovalHistory;
   RequiredAdjudication: RequiredAdjudication;
+  RequiredGapAcknowledgement: RequiredGapAcknowledgement;
   ApprovalManifestRead: ApprovalManifestRead;
   ReviewStatus: ReviewStatus;
   CheckOutcome: CheckOutcome;

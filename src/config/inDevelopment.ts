@@ -10,11 +10,14 @@ export const IN_DEVELOPMENT = {
   /** Team page, inviting people and changing roles: in no ticket. */
   team: true,
   /**
-   * The approvals queue and reviewer decisions (NRC-23 full scope): "Formal
-   * approvals" are outside the 13 Nov demo, and the backend has no /approvals
-   * endpoints yet.
+   * The approvals queue (NRC-23): live on POST /approvals/search (NRC-12, in API main). A row
+   * opens the post's review page, where the decision is recorded (POST /approvals).
+   * Safe before API #70 (gap acknowledgements) ships: the page asks for gap notes only when the
+   * manifest lists gap_acknowledgements_required, which only #70 sends. Without #70 a coverage gap
+   * is a VALIDATION_INCOMPLETE blocker, so Approve stays off and the API refuses the approval
+   * (tests in pages/approvals/PostReview.test.tsx, "on an API without PR 70").
    */
-  approvals: true,
+  approvals: false,
   /**
    * The publishing planner at /marketing/publications/planner (NRC-24, NRC-39): the calendar and
    * scheduling to several networks, on sample data. Outside the demo; the next release. The
@@ -32,37 +35,21 @@ export const IN_DEVELOPMENT = {
   /** Video in the media library (NRC-18): "video remains later". */
   mediaVideo: true,
   /**
-   * The list of drafts (`GET /creatives`): not in the backend's API or its
-   * documentation (only POST /creatives exists; GET answers 405). While true
-   * the app does not call it. Used by "Your drafts" on Create post and the
-   * Validation start page.
+   * The list of drafts: POST /creatives/search (API #62, body DraftQuery; there
+   * is no GET /creatives, which answers 405). Used by "Your drafts" on Create
+   * post and the Validation start page.
    */
-  draftList: true,
-  /**
-   * Checking a client's existing post without generating (NRC-41). The
-   * endpoints are a frontend proposal (api/clientPosts.ts) until Dinesh's
-   * NRC-40 and Firoz's uploads (NRC-3) and validators (NRC-8/9) exist. While
-   * true, real builds hide the entry; the simulation shows it so the screens
-   * can be built and reviewed. Set to false when the backend endpoints are live.
-   */
-  validationOnly: true,
-  /**
-   * The optional, paid AI fix of a flagged client image (NRC-41). Needs the
-   * generation service (Firoz, NRC-5) and the proposed /client-posts/{id}/ai-fixes
-   * endpoints (Dinesh, NRC-40). While true, real builds do not offer it; the
-   * simulation does. Set to false when those endpoints are live.
-   */
-  clientAiFix: true,
+  draftList: false,
   /**
    * Usage and balance (NRC-44). The endpoints are a frontend proposal
    * (api/usage.ts) until Firoz's NRC-42/NRC-43 exist. Set to false when they are live.
    */
   usage: true,
   /**
-   * Dashboards (NRC-46). The analytics endpoint is a frontend proposal
-   * (api/analytics.ts) until Dinesh's NRC-45 exists. Set to false when it is live.
+   * Dashboards (NRC-46). Live on Dinesh's analytics API (NRC-45): /analytics/generation,
+   * /validation and /social (api/analytics.ts).
    */
-  analytics: true,
+  analytics: false,
   /**
    * Choosing the image model and "Text in image" (NRC-21): GET /generation-models
    * (Firoz, NRC-10 #24) and image_text on the creative (Dinesh, NRC-2 #32/#35) are in API main.
@@ -90,14 +77,12 @@ export const IN_DEVELOPMENT = {
    */
   reviewQueue: true,
   /**
-   * Run as ad and campaigns (NRC-55): run an approved, published Facebook post as an ad, the
-   * second-person approval, the emergency stop and spend per campaign. The endpoints are a
-   * frontend proposal (api/ads.ts) until NRC-52/53/54 exist. While true, real builds label these
-   * "Available Dec 15" on the Ads page and never call /ads/*; the simulation shows the screens
-   * with sample data. The ad account itself (NRC-51, API PR #55, api/adAccounts.ts) is live and
-   * not behind this flag. Set to false when the campaign endpoints are live.
+   * Search, availability and date filters, order and a total on the Studies page (8 Dec 2026).
+   * Needs POST /studies/search (a frontend proposal in api/studies.ts) from Dinesh: GET /studies
+   * takes only cursor and limit. While true, real builds keep the plain paged list; the
+   * simulation runs the filters. Set to false when the endpoint is live.
    */
-  adCampaigns: true,
+  studySearch: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;

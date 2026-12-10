@@ -47,7 +47,7 @@ vi.mock('./useDraftChecks', () => ({
 vi.mock('./useDraftEditor', () => ({
   useDraftEditor: (): DraftEditor => ({
     base: null, text: { prompt: 'A brief (test).', caption: '', imageText: '' }, errors: {}, setErrors: vi.fn(), state: h.state as DraftEditor['state'], dirty: false,
-    setField: vi.fn(), save: vi.fn(), create: h.create, takeServerVersion: vi.fn(), saveMineOnTop: vi.fn(),
+    setField: vi.fn(), save: vi.fn(), create: h.create, takeServerVersion: vi.fn(), saveMineOnTop: vi.fn(), adopt: vi.fn(),
   }),
 }));
 

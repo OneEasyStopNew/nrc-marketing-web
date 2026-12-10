@@ -1,7 +1,7 @@
-import { useReducer, useState, type ReactElement } from 'react';
+import { useReducer, type ReactElement } from 'react';
 import { AspectRatio } from '@astryxdesign/core/AspectRatio';
 import { Center } from '@astryxdesign/core/Center';
-import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Section } from '@astryxdesign/core/Section';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Text } from '@astryxdesign/core/Text';
@@ -11,8 +11,8 @@ import { isApiError } from '@/api/errors';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon, type IconName } from '@/components/ui/Icon';
-import { Modal } from '@/components/ui/Overlay';
 import { fmtDateTime } from '@/lib/utils';
+import { ImageFrame } from './ImageFrame';
 import { initialRenewal, renewalStep } from './imageRenewal';
 
 /**
@@ -36,7 +36,7 @@ export function GeneratedImagePreview({
   ratio?: number;
   /** Show origin, provider, size, time and checksum under the image. Off where the page shows them already. */
   provenance?: boolean;
-  /** Only the picture, with no "Open full size" bar (a small thumbnail beside other content). */
+  /** Only the picture, filling its parent's width, with no Preview button (a small thumbnail beside other content). */
   thumbnail?: boolean;
 }): ReactElement {
   // A new asset starts from scratch: no error or renewal state carries over.
@@ -58,7 +58,6 @@ function ImagePreview({
 }): ReactElement {
   const asset = useAsset(assetId);
   const [renewal, dispatch] = useReducer(renewalStep, initialRenewal);
-  const [fullSize, setFullSize] = useState(false);
   const { refetch } = asset;
 
   // Renewal runs in the event that needs it. The reducer ignores late answers, and the
@@ -146,25 +145,20 @@ function ImagePreview({
           {status}
         </span>
       </VisuallyHidden>
-      <AspectRatio ratio={ratio} fit={drawing ? 'cover' : undefined}>
-        {frame}
-      </AspectRatio>
-      {data && drawing && renewal.phase === 'shown' && !thumbnail && (
-        <Section variant="transparent" padding={4}>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">{provenance ? <AssetProvenance asset={data} /> : null}</StackItem>
-            <Button variant="ghost" size="sm" icon="eye" onClick={() => setFullSize(true)}>
-              Open full size
-            </Button>
-          </HStack>
-        </Section>
+      {thumbnail ? (
+        <AspectRatio ratio={ratio} fit={drawing ? 'cover' : undefined}>
+          {frame}
+        </AspectRatio>
+      ) : (
+        // At most IMAGE_MAX_HEIGHT tall and centred (8 Dec 2026); Preview opens the whole file full screen.
+        <ImageFrame ratio={ratio} fit={drawing ? 'cover' : 'none'} preview={data?.download_url && renewal.phase === 'shown' ? { src: data.download_url, alt: fullAlt } : undefined}>
+          {frame}
+        </ImageFrame>
       )}
-      {data?.download_url && (
-        <Modal open={fullSize} onClose={() => setFullSize(false)} size="xl" icon="img" title="Image at full size">
-          <AspectRatio ratio={data.width_px / data.height_px} fit="contain">
-            <img src={data.download_url} alt={fullAlt} />
-          </AspectRatio>
-        </Modal>
+      {data && drawing && renewal.phase === 'shown' && !thumbnail && provenance && (
+        <Section variant="transparent" padding={4}>
+          <AssetProvenance asset={data} />
+        </Section>
       )}
     </>
   );

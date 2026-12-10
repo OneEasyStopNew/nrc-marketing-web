@@ -75,6 +75,24 @@ export function mediaFileProblem(file: { type: string; size: number }, limits: U
   return null;
 }
 
+/**
+ * The same early check for Check an existing post, which takes images and, where the server
+ * allows them (video_types), videos too.
+ */
+export function clientFileProblem(file: { type: string; size: number }, limits: UploadLimits): string | null {
+  if (file.size === 0) return 'The file is empty.';
+  const videoTypes = limits.video_types ?? [];
+  if (file.type.startsWith('video/') && !videoTypes.length) return `Choose a ${typeWords(limits.image_types)} image. Videos cannot be uploaded here yet.`;
+  if (videoTypes.includes(file.type)) {
+    return limits.video_max_bytes != null && file.size > limits.video_max_bytes ? `The video is larger than ${megabytes(limits.video_max_bytes)}.` : null;
+  }
+  if (!limits.image_types.includes(file.type)) {
+    return `Choose a ${typeWords(limits.image_types)} image${videoTypes.length ? `, or an ${typeWords(videoTypes)} video` : ''}.`;
+  }
+  if (file.size > limits.image_max_bytes) return `The file is larger than ${megabytes(limits.image_max_bytes)}.`;
+  return null;
+}
+
 /** A release reference as the API accepts it: a record id, not the document. */
 export const RELEASE_REF = /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/;
 export const RELEASE_REF_MAX = 200;

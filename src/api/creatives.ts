@@ -108,6 +108,8 @@ export interface CreativesApi {
   versionText(creative: Creative, version: number, signal?: AbortSignal): Promise<BriefText | null>;
   /** `hadImageText`: the version being edited has words on the image, so clearing them must be sent. */
   update(id: string, etag: string, text: BriefText, hadImageText?: boolean): Promise<Versioned>;
+  /** Instagram feed drafts: an uploaded image of the draft's study becomes the current version's image (no new version). */
+  attachUpload(id: string, etag: string, assetId: string, idempotencyKey: string): Promise<S.AttachedMedia>;
 }
 
 export const creativesApi: CreativesApi = {
@@ -163,6 +165,14 @@ export const creativesApi: CreativesApi = {
         ...(text.imageText.trim() ? { image_text: text.imageText } : hadImageText ? { image_text: null } : {}),
       },
     })),
+
+  /**
+   * The API makes one Instagram-ready JPEG of the upload (white bars, never a crop) and that copy is
+   * what is validated, approved and posted. 412 when `etag` is no longer current; send the same key
+   * only when retrying the same request.
+   */
+  attachUpload: (id, etag, assetId, idempotencyKey) =>
+    http.post(`/creatives/${encodeURIComponent(id)}/media`, S.AttachedMedia, { asset_id: assetId }, { etag, idempotencyKey }),
 };
 
 /**

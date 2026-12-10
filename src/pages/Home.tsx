@@ -1,3 +1,4 @@
+import { reviewHref } from '@/pages/approvals/queueList';
 import { useState, type ReactNode, type ReactElement } from 'react';
 import { countOf } from '@/lib/utils';
 
@@ -226,7 +227,7 @@ const approvalColumns: TableColumn<ApprovalRequest>[] = [
     key: 'caption', header: 'Post', width: proportional(3, { minWidth: 240 }),
     renderCell: (a) => (
       <VStack gap={0.5}>
-        <Link href={`/marketing/approvals/${encodeURIComponent(a.approval_id)}`}>{a.creative_id} · version {a.creative_version}</Link>
+        <Link href={reviewHref(a.creative_id)}>{a.creative_id} · version {a.creative_version}</Link>
         <Text type="supporting" color="secondary" maxLines={1}>{a.caption}</Text>
       </VStack>
     ),
