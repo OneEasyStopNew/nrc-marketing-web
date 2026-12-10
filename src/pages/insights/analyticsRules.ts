@@ -58,3 +58,48 @@ export function spendParts(s: Pick<S.GenerationSpend, 'provider_reported_usd' | 
     reserved: Number(s.reserved_usd) > 0 ? fmtUsd(s.reserved_usd) : null,
   };
 }
+
+/* ---------- Engagement (Dinesh's API PR #101, NRC-45) ---------- */
+
+/** Why one figure of one post is missing, in plain words. A missing figure is never shown as 0. */
+export const METRIC_REASON_WORD: Record<string, string> = {
+  UNSUPPORTED_METRIC: 'The network does not give this figure',
+  DATA_DELAYED: 'The network has not reported it yet',
+  NOT_COLLECTED_YET: 'Not collected yet',
+  PERMISSION_MISSING: 'The account did not allow reading figures',
+  TOKEN_INVALID: 'The account needs reconnecting',
+  TOKEN_UNREADABLE: 'The account needs reconnecting',
+  ACCOUNT_NOT_CONNECTED: 'The account is not connected',
+  THROTTLED: 'Meta limited reading for now; tried again at the next collection',
+  META_ERROR: 'Meta answered with an error; tried again at the next collection',
+  POST_DELETED: 'The post was deleted; figures kept from before',
+  STORY_EXPIRED: 'The story ended after 24 hours; figures kept from before',
+  UNSUPPORTED_FORMAT: 'Not read for this kind of post',
+};
+export const reasonWord = (r: string | null, t: Tx = plainTx): string => t(r ? METRIC_REASON_WORD[r] ?? 'Not available' : 'Not available');
+
+const countFmt = new Intl.NumberFormat('en-US');
+
+/** A figure as written: a count, or a watch time; null is "Not available", never 0. */
+export function figureText(value: number | null, unit: 'count' | 'milliseconds', t: Tx = plainTx): string {
+  if (value == null) return t('Not available');
+  return unit === 'milliseconds' ? durationText(value, t) : countFmt.format(value);
+}
+
+/** One post's figure: its value, or "Not available" with the reason. */
+export function postFigure(m: { value: number | null; unit: 'count' | 'milliseconds'; reason: string | null } | undefined, t: Tx = plainTx): { text: string; note?: string } {
+  if (!m) return { text: t('Not available') };
+  return m.value == null ? { text: t('Not available'), note: reasonWord(m.reason, t) } : { text: figureText(m.value, m.unit, t) };
+}
+
+/**
+ * A network's total for one figure. Reach is never added up (the same person reached by two posts
+ * would count twice), and a figure no post reported has no total.
+ */
+export function totalText(x: { additive: boolean; total: number | null; unit: 'count' | 'milliseconds'; posts_reporting: number; posts_unavailable: number }, t: Tx = plainTx): { text: string; note: string } {
+  const posts = (k: number): string => (k === 1 ? t('From {n} post', { n: k }) : t('From {n} posts', { n: k }));
+  const from = x.posts_unavailable ? t('{from}; {n} without it', { from: posts(x.posts_reporting), n: x.posts_unavailable }) : posts(x.posts_reporting);
+  if (!x.additive) return { text: t('Not added up'), note: t('People reached by two posts would count twice, so see each post') };
+  if (x.total == null) return { text: t('Not available'), note: x.posts_reporting ? from : t('No post reported it') };
+  return { text: figureText(x.total, x.unit, t), note: from };
+}
