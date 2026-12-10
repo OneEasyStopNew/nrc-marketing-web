@@ -186,7 +186,8 @@ export function VerdictWarnings({ run, stale }: { run: ValidationRun; stale: boo
       )}
       {unassessed.length > 0 && (
         <Alert tone="blocked" title="A required check could not be assessed">
-          {unassessed.map((r) => r.reason ?? `${r.rule_id} could not be assessed.`).join(' ')} The {what} cannot move on until it is.
+          {/* NRC-57: several rules can give the same reason (one blocked image); say it once. */}
+          {[...new Set(unassessed.map((r) => r.reason ?? `${r.rule_id} could not be assessed.`))].join(' ')} The {what} cannot move on until it is.
         </Alert>
       )}
     </VStack>

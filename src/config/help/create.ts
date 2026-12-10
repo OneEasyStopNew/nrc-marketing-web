@@ -3,7 +3,7 @@ import type { Term, TourStep } from './types';
 /** Words on the create page, shown behind its info icons. */
 export const CREATE_TERMS = {
   approvedFacts: { term: 'Approved facts', meaning: 'The study details approved for Marketing, shown as they were approved. You cannot edit them, and the post is checked against them.' },
-  brief: { term: 'Brief', meaning: 'What you want the post to say and show. It is checked against the study facts and rules before anything is generated.' },
+  brief: { term: 'Brief', meaning: 'Describe the post and the picture you want: the image is generated from this brief. It is checked against the study facts and rules before anything is generated.' },
   imageText: { term: 'Text on the image', meaning: 'Words the image model draws into the picture. They are saved with each version and checked along with the brief and caption.' },
 } satisfies Record<string, Term>;
 

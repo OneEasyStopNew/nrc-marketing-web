@@ -159,9 +159,9 @@ test('media and connected accounts show their fixtures and what needs fixing', a
 test('features that are not planned yet show the in-development screen, not dummy data', async ({ page }) => {
   const inDevelopment = (feature: string) => page.getByRole('heading', { name: `In development: ${feature}` });
 
-  // Home: the role dashboards.
+  // Home: while the role dashboards wait, Home opens on the sections this login may use (NRC-57).
   await signInAt(page, '/marketing', 'admin');
-  if (IN_DEVELOPMENT.dashboards) await expect(inDevelopment('Your dashboard')).toBeVisible();
+  if (IN_DEVELOPMENT.dashboards) await expect(page.getByRole('region', { name: 'Start here' })).toBeVisible();
 
   // Whole pages. Each is opened directly (simulation signs in again on every load).
   for (const [path, title, feature, on] of [

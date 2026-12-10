@@ -16,7 +16,7 @@ const PUBLISHER: Role[] = ['publisher', 'admin'];
 /** The home page tour, in order. */
 export const HOME_TOUR: TourStep[] = [
   { target: 'welcome', title: 'Your role here', text: 'Your name, the roles you hold and the organisation you are working in. Your roles decide which sections you see below.' },
-  { target: 'in-development', optional: true, title: 'Dashboard coming soon', text: 'Your overview is still being built. Use the menu on the left to open each section.' },
+  { target: 'start-here', optional: true, title: 'Start here', text: 'The sections your role may open, with what each one is for. The menu on the left has the same list.' },
   { target: 'org-overview', for: ['admin'], optional: true, title: 'Organisation overview', text: 'Counts of members, drafts, reviews and scheduled posts. Manage team opens the people in this organisation.' },
   { target: 'your-drafts', for: CREATOR, optional: true, title: 'Your drafts', text: 'Where your briefs stand: fixes needed, checks to run and reviews pending. Create post starts a new brief.' },
   { target: 'review-queue', for: REVIEWER, optional: true, title: 'Review queue', text: 'Posts waiting for your decision. Open the queue to approve a post or ask for changes.' },
