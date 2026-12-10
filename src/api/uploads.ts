@@ -93,6 +93,8 @@ export function clientFileProblem(file: { type: string; size: number }, limits: 
   if (file.size === 0) return 'The file is empty.';
   const videoTypes = limits.video_types ?? [];
   if (file.type.startsWith('video/') && !videoTypes.length) return `Choose a ${typeWords(limits.image_types)} image. Videos cannot be uploaded here yet.`;
+  // An iPhone MOV and other video types: the API asks for an MP4 export (contracts/examples/uploads.md).
+  if (file.type.startsWith('video/') && !videoTypes.includes(file.type)) return `This video type is not accepted. Export it as an ${typeWords(videoTypes)} and upload that file.`;
   if (videoTypes.includes(file.type)) {
     return limits.video_max_bytes != null && file.size > limits.video_max_bytes ? `The video is larger than ${megabytes(limits.video_max_bytes)}.` : null;
   }

@@ -36,6 +36,7 @@ describe('clientFileProblem', () => {
   it('takes images and, where the server allows them, videos', () => {
     expect(clientFileProblem({ type: 'image/png', size: 1024 }, WITH_VIDEO)).toBeNull();
     expect(clientFileProblem({ type: 'video/mp4', size: 1024 }, WITH_VIDEO)).toBeNull();
+    expect(clientFileProblem({ type: 'video/quicktime', size: 1024 }, WITH_VIDEO)).toBe('This video type is not accepted. Export it as an MP4 and upload that file.');
     expect(clientFileProblem({ type: 'video/mp4', size: 104_857_601 }, WITH_VIDEO)).toBe('The video is larger than 100 MB.');
     expect(clientFileProblem({ type: 'image/gif', size: 1024 }, WITH_VIDEO)).toBe('Choose a PNG or JPEG image, or an MP4 video.');
     expect(clientFileProblem({ type: 'image/png', size: 0 }, WITH_VIDEO)).toBe('The file is empty.');

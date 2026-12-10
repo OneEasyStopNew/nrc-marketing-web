@@ -85,6 +85,14 @@ test('a file the server refuses says why and stays listed under uploads in progr
   await expect(page.getByRole('button', { name: 'sim-reject-photo.png. Open details' })).toHaveCount(0);
 });
 
+test('an iPhone MOV is stopped before upload with the MP4 export advice', async ({ page }) => {
+  await openUpload(page, 'sim-clip.mov', 'video/quicktime');
+  await dialog(page).getByRole('radio', { name: 'No', exact: true }).check();
+  await send(page);
+  await expect(dialog(page).getByText('This video type is not accepted. Export it as an MP4 and upload that file.').first()).toBeVisible();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/${test.info().project.name}-mov-hint.png` });
+});
+
 test('a video is uploaded, found under Videos, and plays from its details without sound', async ({ page }) => {
   await openUpload(page, 'sim-walkthrough.mp4', 'video/mp4');
   await dialog(page).getByRole('radio', { name: 'No', exact: true }).check();
