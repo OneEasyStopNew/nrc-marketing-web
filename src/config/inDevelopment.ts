@@ -95,6 +95,13 @@ export const IN_DEVELOPMENT = {
    * passes the link, no-link and rejected-host checks on staging. Set to false then.
    */
   applyLink: true,
+  /**
+   * The IRB number as optional in Study ad settings (NRC-65, Dinesh's API #90). An API before #90
+   * refuses a cap saved without an IRB number, so until #90 ships, real builds keep it required
+   * and never send it blank (Vishnu's review of web PR #27). Set to false in the deploy that
+   * ships API #90 with this web build.
+   */
+  optionalIrb: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;
