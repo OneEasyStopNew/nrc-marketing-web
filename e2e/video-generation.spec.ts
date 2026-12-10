@@ -30,6 +30,12 @@ test('Video in step 3 swaps the text question for the video inputs, and a video 
   await settle(page);
   await shoot(page, `${project}-1-image`);
 
+  // The info icon by Media explains Image and Video.
+  await page.getByRole('button', { name: 'About Media' }).hover();
+  await expect(page.getByRole('tooltip')).toContainText('Video: step 4 makes a short clip');
+  await page.screenshot({ path: `e2e-results/video-generation/${project}-1b-media-tooltip.png` });
+  await page.mouse.move(0, 0);
+
   await page.getByRole('radio', { name: 'Video', exact: true }).check();
   await expect(page.getByRole('radiogroup', { name: 'Will the image show text?' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: /Video/ })).toBeVisible();

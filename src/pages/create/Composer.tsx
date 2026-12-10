@@ -395,13 +395,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
 
       <Step n={3} icon="write" title="Write the post">
         <VStack gap={4}>
-          {/* data-flag-host: the words the last check flagged are underlined inside the box (TextFlags, src/index.css). */}
-          <div data-flag-host="" data-tour="create-brief">
-            <Textarea ref={promptRef} label="Brief" required info={TERMS.create.brief.meaning} rows={5} value={ed.text.prompt} disabled={disabled}
-              limit={limits.prompt} error={ed.errors.prompt}
-              onChange={(e) => ed.setField('prompt', e.target.value)} />
-            <TextFlags target={promptRef} text={ed.text.prompt} ranges={flagRanges('prompt')} {...fixProps('prompt')} />
-          </div>
+          {/* Media first (Praneeth, 10 Dec 2026): Image or Video, above the brief. */}
           {videoOn && (
             <MediaQuestion value={media} disabled={disabled || gen.active || gen.starting}
               onChange={(m) => {
@@ -410,6 +404,13 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
                 if (m === 'video') { setWantsWords(false); if (ed.text.imageText) ed.setField('imageText', ''); }
               }} />
           )}
+          {/* data-flag-host: the words the last check flagged are underlined inside the box (TextFlags, src/index.css). */}
+          <div data-flag-host="" data-tour="create-brief">
+            <Textarea ref={promptRef} label="Brief" required info={TERMS.create.brief.meaning} rows={5} value={ed.text.prompt} disabled={disabled}
+              limit={limits.prompt} error={ed.errors.prompt}
+              onChange={(e) => ed.setField('prompt', e.target.value)} />
+            <TextFlags target={promptRef} text={ed.text.prompt} ranges={flagRanges('prompt')} {...fixProps('prompt')} />
+          </div>
           {wordsOn && !isVideo && (
             <ImageTextQuestion limit={limits.imageText} withWords={withWords} canHaveWords={canHaveWords} disabled={disabled}
               onChoose={(w) => {
@@ -434,7 +435,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
         </VStack>
       </Step>
 
-      <Step n={4} icon={isVideo ? 'video' : 'img'} title={isVideo ? 'Video' : 'Image'}
+      <Step n={4} icon={isVideo ? 'film' : 'img'} title={isVideo ? 'Video' : 'Image'}
         aside={isVideo ? undefined : imageStepAside}>
         {creative && isVideo
           ? <VideoGenerationStep creative={creative} editing={editing} canGenerate={can('generation:run') && !disabled}
