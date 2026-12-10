@@ -82,7 +82,7 @@ test('an Instagram feed draft can use an image uploaded for its study, without a
   const name = `sim-hallway-${Date.now()}.png`;
   await signInAt(page, '/marketing/media', 'creator');
   await page.getByRole('button', { name: 'Upload', exact: true }).click();
-  await expect(uploadDialog(page).getByText(/PNG or JPEG, up to 20 MB/)).toBeVisible();
+  await expect(uploadDialog(page).getByText(/PNG or JPEG up to 20 MB/)).toBeVisible();
   await uploadDialog(page).locator('input[type=file]').setInputFiles({ name, mimeType: 'image/png', buffer: Buffer.from('placeholder png bytes') });
   await uploadDialog(page).getByRole('combobox', { name: /Study/ }).click();
   await page.getByRole('option', { name: /Study A/ }).click();
