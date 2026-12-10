@@ -51,6 +51,19 @@ export type StudyAdSettingsWrite = Omit<S.StudyAdSettingsWrite, 'irb_number'> & 
  * form passes the campaign code through; read leniently so a later number does not break the page.
  * An API before #86 answers 404.
  */
+/**
+ * NRC-54 recruitment figures (Dinesh's API branch feature/NRC-54-recruitment-results): leads,
+ * screened and enrolled that NRC imports per campaign code. NOT_REPORTED (all counts null) until
+ * recruitment is live, which is the answer for 15 Dec. An API before the branch sends none, and an
+ * object this page cannot read is treated the same, so the spend figures always load.
+ */
+const RecruitmentIn = z.object({
+  status: z.enum(['REPORTED', 'NOT_REPORTED']),
+  enrolled: z.number().int().nonnegative().nullable(),
+}).optional().catch(undefined);
+export type Recruitment = z.infer<typeof RecruitmentIn>;
+const AdSpendSummaryIn = S.AdSpendSummaryRead.extend({ recruitment: RecruitmentIn });
+
 const AdRunResultsRead = z.object({
   ad_run_id: z.string(),
   publication_id: z.string(),
@@ -65,9 +78,10 @@ const AdRunResultsRead = z.object({
   last_day: z.string().nullable(),
   last_synced_at: z.string().nullable(),
   leads: z.number().int().nonnegative().nullable().catch(null),
+  recruitment: RecruitmentIn,
 });
 export type AdRunResults = z.infer<typeof AdRunResultsRead>;
-export type AdSpendSummary = S.AdSpendSummaryRead;
+export type AdSpendSummary = z.infer<typeof AdSpendSummaryIn>;
 export type AdCampaignPage = S.AdCampaignPage;
 export type AdCampaign = S.AdCampaignPage['items'][number];
 export type AdPage = S.AdPage;
@@ -157,7 +171,7 @@ const windowQuery = (q: SpendPageQuery | SpendWindow) => ({
 /** Administrators only. Figures are from the last sync (about every hour); nothing here calls Meta. */
 export const adSpendApi = {
   summary: async (setId: string, w: SpendWindow, signal?: AbortSignal): Promise<AdSpendSummary> =>
-    http.get(set(setId, 'ad-spend'), S.AdSpendSummaryRead, { query: windowQuery(w), signal }),
+    http.get(set(setId, 'ad-spend'), AdSpendSummaryIn, { query: windowQuery(w), signal }),
   campaigns: async (setId: string, q: SpendPageQuery, signal?: AbortSignal): Promise<AdCampaignPage> =>
     http.get(set(setId, 'ad-campaigns'), S.AdCampaignPage, { query: windowQuery(q), signal }),
   /** `campaignId` is Meta's campaign id (digits). */

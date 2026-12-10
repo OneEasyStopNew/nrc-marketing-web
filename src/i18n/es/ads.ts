@@ -432,4 +432,7 @@ export const ES_ADS: Readonly<Record<string, string>> = {
   'Save settings': 'Guardar ajustes',
   'Now {irb}, {cap} a month · changed {date} by {name}': 'Ahora {irb}, {cap} al mes · cambiado el {date} por {name}',
   'no IRB number': 'sin número de IRB',
+  // NRC-54 recruitment figures (Dinesh, 10 Dec).
+  'Enrolled': 'Inscritos',
+  'Shown once recruitment is live': 'Se muestra cuando el reclutamiento esté activo',
 };

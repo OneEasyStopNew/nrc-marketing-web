@@ -19,7 +19,7 @@ import { useT } from '@/context/LanguageContext';
 import { safeExternalHref } from '@/lib/safeUrl';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState, useInDevelopment } from '@/pages/shared/ui';
-import { actorWord, budgetWords, clickRate, fmtCents, fmtDecimal, runActions, syncedDays, toCents, unknownNotice, type RunAction, type Tr } from './adRunRules';
+import { actorWord, budgetWords, clickRate, enrolledWords, fmtCents, fmtDecimal, runActions, syncedDays, toCents, unknownNotice, type RunAction, type Tr } from './adRunRules';
 import { ADS_PATH, AdProblem, RunStateBadge, audienceWords } from './parts';
 import { useAdControls, useAdRun, useAdRunEvents, useAdRunResults, useAdsMutation } from './useAdRuns';
 
@@ -196,6 +196,7 @@ function ResultFigures({ r }: { r: AdRunResults }): ReactElement {
       <MetadataListItem label={t('Impressions')}><Text type="body" hasTabularNumbers>{r.impressions.toLocaleString('en-US')}</Text></MetadataListItem>
       <MetadataListItem label={t('Clicks')}><Text type="body" hasTabularNumbers>{t('{clicks} · {rate} of impressions', { clicks: r.clicks.toLocaleString('en-US'), rate: clickRate(r.clicks, r.impressions) })}</Text></MetadataListItem>
       <MetadataListItem label={t('Leads')}>{r.leads != null ? r.leads.toLocaleString('en-US') : t("Not known yet: NRC's apply form reports them by campaign code")}</MetadataListItem>
+      <MetadataListItem label={t('Enrolled')}>{enrolledWords(r.recruitment, t)}</MetadataListItem>
       <MetadataListItem label={t('Days counted')}>{r.days_synced}{syncedDays(r.first_day, r.last_day, t) ? ` · ${syncedDays(r.first_day, r.last_day, t)}` : ''}</MetadataListItem>
       <MetadataListItem label={t('Last updated')}>{r.last_synced_at ? fmtDateTime(r.last_synced_at) : t('Not synced yet')}</MetadataListItem>
     </MetadataList>

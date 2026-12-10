@@ -1,4 +1,4 @@
-import type { AdControls, AdRun } from '@/api/adRuns';
+import type { AdControls, AdRun, Recruitment } from '@/api/adRuns';
 import { isApiError } from '@/api/errors';
 import type { Capability } from '@/api/session';
 import type { BadgeVariant } from '@/components/ui/Badge';
@@ -249,6 +249,14 @@ export function adRunProblem(e: unknown, t: Tr = en): { title: string; text: str
 /** Clicks per impression as a percent with one decimal ("1.4%"), or a dash before any impression. */
 export const clickRate = (clicks: number, impressions: number): string =>
   impressions > 0 ? `${(Math.round((clicks / impressions) * 1000) / 10).toFixed(1)}%` : '–';
+
+/**
+ * Enrolled people (NRC-54): the count once NRC's figures are reported; until recruitment is live the
+ * API answers NOT_REPORTED (Dinesh, 10 Dec), and an older API sends nothing. An empty count is never 0.
+ */
+export function enrolledWords(r: Recruitment, t: Tr = en): string {
+  return r?.status === 'REPORTED' && r.enrolled != null ? r.enrolled.toLocaleString('en-US') : t('Shown once recruitment is live');
+}
 
 /** "10 Dec to 11 Dec" for the synced days, or one day when they are the same. */
 export function syncedDays(first: string | null, last: string | null, t: Tr = en): string | null {
