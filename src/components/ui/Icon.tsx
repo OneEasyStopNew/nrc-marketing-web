@@ -6,7 +6,7 @@ import {
   ClockIcon, CodeBracketIcon, Cog6ToothIcon, CurrencyDollarIcon, DocumentDuplicateIcon, DocumentTextIcon, EllipsisHorizontalCircleIcon, EllipsisHorizontalIcon, EnvelopeIcon, MinusCircleIcon,
   ExclamationTriangleIcon, EyeIcon, FlagIcon, FunnelIcon, GlobeAltIcon, HomeIcon, InformationCircleIcon, KeyIcon, LinkIcon, LockClosedIcon,
   MagnifyingGlassIcon, MapPinIcon, MegaphoneIcon, PaperAirplaneIcon, PaperClipIcon, PencilIcon, PhoneIcon, PhotoIcon, PlayIcon, PlusIcon, RectangleGroupIcon,
-  CheckCircleIcon, ClipboardDocumentListIcon, ExclamationCircleIcon, PencilSquareIcon, XCircleIcon, ShieldCheckIcon, SparklesIcon, StarIcon, StopIcon, TrashIcon, UserIcon, UsersIcon, VideoCameraIcon, XMarkIcon,
+  CheckCircleIcon, ClipboardDocumentListIcon, ExclamationCircleIcon, PencilSquareIcon, XCircleIcon, ShieldCheckIcon, SparklesIcon, StarIcon, StopIcon, TrashIcon, UserIcon, UsersIcon, VideoCameraIcon, XMarkIcon, SpeakerWaveIcon, SpeakerXMarkIcon,
 } from '@heroicons/react/24/outline';
 import {
   ChartBarIcon as ChartBarSolid, CheckIcon as CheckSolid, CurrencyDollarIcon as CurrencyDollarSolid, DocumentTextIcon as DocumentTextSolid,
@@ -26,7 +26,7 @@ const ICONS = {
   bell: BellIcon, cal: CalendarIcon, user: UserIcon, users: UsersIcon, home: HomeIcon, chart: ChartBarIcon, mega: MegaphoneIcon, dollar: CurrencyDollarIcon,
   clip: PaperClipIcon, gear: Cog6ToothIcon, more: EllipsisHorizontalIcon, dl: ArrowDownTrayIcon, up: ArrowUpTrayIcon, mail: EnvelopeIcon, phone: PhoneIcon,
   msg: ChatBubbleLeftIcon, eye: EyeIcon, edit: PencilIcon, trash: TrashIcon, clock: ClockIcon, spark: SparklesIcon, img: PhotoIcon, code: CodeBracketIcon,
-  video: VideoCameraIcon, play: PlayIcon, pin: MapPinIcon, flag: FlagIcon, send: PaperAirplaneIcon, copy: DocumentDuplicateIcon, filter: FunnelIcon,
+  video: VideoCameraIcon, sound: SpeakerWaveIcon, muted: SpeakerXMarkIcon, play: PlayIcon, pin: MapPinIcon, flag: FlagIcon, send: PaperAirplaneIcon, copy: DocumentDuplicateIcon, filter: FunnelIcon,
   sort: ArrowsUpDownIcon, refresh: ArrowPathIcon, globe: GlobeAltIcon, key: KeyIcon, sliders: AdjustmentsHorizontalIcon, wand: SparklesIcon,
   doc: DocumentTextIcon, menu: Bars3Icon, star: StarIcon, link: LinkIcon, logout: ArrowRightStartOnRectangleIcon, stop: StopIcon,
   study: ClipboardDocumentListIcon, write: PencilSquareIcon, sets: RectangleGroupIcon,

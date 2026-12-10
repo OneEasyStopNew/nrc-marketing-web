@@ -89,6 +89,13 @@ export const IN_DEVELOPMENT = {
    * false in the deploy that ships NRC-9.
    */
   videoValidation: true,
+  /**
+   * Video generation in Create post (NRC-10 on Firoz's API PR #108, not merged): step 3 asks Image
+   * or Video, and for a video step 4 offers model, length, sound and shape from GET /video-models.
+   * Today's API has no /video-models and refuses kind video_generation. Set to false in the deploy
+   * that ships PR #108.
+   */
+  videoGeneration: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;
