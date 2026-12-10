@@ -4,7 +4,7 @@ import { ApiError } from '@/api/errors';
 import type { Capability } from '@/api/session';
 import runs from '@/api/__fixtures__/adRuns.nrc52.json';
 import {
-  actorWord, adRunProblem, budgetWords, fmtCents, fmtDecimal, runActions, runStateLook, runWindow, toCents, unknownWords,
+  actorWord, adRunProblem, budgetWords, fmtCents, fmtDecimal, runActions, runStateLook, runWindow, stillSettling, toCents, unknownWords,
 } from './adRunRules';
 
 const paused = runs.ad_run_created_paused.body as unknown as AdRun;
@@ -65,7 +65,7 @@ describe('runStateLook', () => {
   // NRC-55: the API marks a lost Meta answer UNKNOWN with a code saying which step was not confirmed.
   it('names the step Meta did not confirm', () => {
     const live = { ...unknown, activated_at: '2026-12-15T13:55:42Z' };
-    expect(runStateLook({ ...live, state_code: 'PAUSE_UNCONFIRMED' })).toEqual({ label: 'Pause not confirmed', variant: 'waiting' });
+    expect(runStateLook({ ...live, state_code: 'PAUSE_UNCONFIRMED' })).toEqual({ label: 'Pause requested', variant: 'waiting' });
     expect(runStateLook({ ...live, state_code: 'ACTIVATION_UNCONFIRMED' })).toEqual({ label: 'Activation not confirmed', variant: 'waiting' });
     expect(runStateLook({ ...live, state_code: 'BUDGET_UNCONFIRMED' })).toEqual({ label: 'Budget change not confirmed', variant: 'waiting' });
     expect(runStateLook({ ...live, state_code: 'SOMETHING_NEW' }).label).toBe('Outcome not known');
@@ -73,10 +73,11 @@ describe('runStateLook', () => {
 });
 
 describe('unknownWords', () => {
-  it('says an unconfirmed pause may still spend, and what to do', () => {
+  // Dinesh's API fix/NRC-52-unconfirmed-compensating-pause (docs/ads.md, "Web"): the API keeps retrying the pause.
+  it('says a pause is requested and the ad may still spend until Meta confirms', () => {
     expect(unknownWords('PAUSE_UNCONFIRMED')).toEqual({
-      title: 'Meta did not confirm the pause',
-      text: 'The ad may still be running and spending. Pause again to send the pause once more, or Check with Meta to look it up.',
+      title: 'Pause requested, may still be spending until Meta confirms',
+      text: 'NRC keeps sending the pause until Meta confirms it, and this page updates by itself. Pause again sends it once more now.',
     });
   });
 
@@ -206,5 +207,22 @@ describe('runWindow', () => {
     expect(runWindow('2026-12-13', '2026-12-20', now)).toBe('The start date has passed. Choose today or later.');
     expect(runWindow('2026-12-20', '2026-12-19', now)).toBe('The end date is before the start date.');
     expect(runWindow('2026-12-15', '2027-03-20', now)).toBe('An ad runs for 92 days at most.');
+  });
+});
+
+// Dinesh's API fix/NRC-52-unconfirmed-compensating-pause: refresh until the run is PAUSED.
+describe('stillSettling', () => {
+  it('reads a run again while Meta has not settled a change, an unconfirmed pause included', () => {
+    expect(stillSettling({ state: 'CREATING', state_code: null, pending_operation: null })).toBe(true);
+    expect(stillSettling({ state: 'ACTIVE', state_code: null, pending_operation: 'BUDGET' })).toBe(true);
+    expect(stillSettling({ state: 'UNKNOWN', state_code: 'PAUSE_UNCONFIRMED', pending_operation: 'PAUSE' })).toBe(true);
+    // Meta refused the retried pause: the claim is gone, the pause is still not confirmed.
+    expect(stillSettling({ state: 'UNKNOWN', state_code: 'PAUSE_UNCONFIRMED', pending_operation: null })).toBe(true);
+  });
+
+  it('stops once the run is settled', () => {
+    expect(stillSettling({ state: 'PAUSED', state_code: null, pending_operation: null })).toBe(false);
+    expect(stillSettling({ state: 'ACTIVE', state_code: null, pending_operation: null })).toBe(false);
+    expect(stillSettling({ state: 'UNKNOWN', state_code: 'ACTIVATION_UNCONFIRMED', pending_operation: null })).toBe(false);
   });
 });
