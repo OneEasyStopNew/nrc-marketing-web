@@ -413,7 +413,7 @@ const id = encodeURIComponent;
  * from GET /publications/{id} right before the change.
  */
 async function changePublication<T extends z.ZodType>(publicationId: string, command: 'reschedule' | 'cancel', schema: T, body?: unknown): Promise<z.output<T>> {
-  const { version } = await http.get(`/publications/${id(publicationId)}`, S.PublicationRead);
+  const { version } = await http.get(`/publications/${id(publicationId)}`, PublicationReadSchema);
   try {
     return (await requestWithMeta('POST', `/publications/${id(publicationId)}/${command}`, schema, { body, etag: `"${version}"`, idempotencyKey: newKey(command) })).data;
   } catch (e) {
@@ -445,7 +445,7 @@ export const workspaceApi: WorkspaceApi = {
   searchPublications: (query, signal) => http.post('/publications/search', PublicationPageSchema, query, { signal }),
   schedule: async (body) => (await requestWithMeta('POST', '/publications', PublicationSchema, { body, idempotencyKey: newKey('publish') })).data,
   // The answer is a PublicationRead, not a planner row; the planner reloads its list after.
-  cancelPublication: async (publicationId) => { await changePublication(publicationId, 'cancel', S.PublicationRead); },
+  cancelPublication: async (publicationId) => { await changePublication(publicationId, 'cancel', PublicationReadSchema); },
   // The contract's PublicationReschedule: wall time with seconds, no offset; the answer is a PublicationRead.
   reschedule: async (publicationId, publishAt, timezone) => {
     const local = publishAt.length === 16 ? `${publishAt}:00` : publishAt;
