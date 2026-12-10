@@ -11,8 +11,9 @@ import { isApiError } from '@/api/errors';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Form';
-import { Alert, PageHeader } from '@/components/ui/Misc';
+import { PageHeader } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
+import { PageNotice } from '@/components/ui/PageNotice';
 import { useToast } from '@/components/ui/Toast';
 import { safeExternalHref } from '@/lib/safeUrl';
 import { fmtDateTime } from '@/lib/utils';
@@ -85,34 +86,35 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
   return (
     <VStack gap={6}>
       {!!error && <AdProblem error={error} />}
+      {/* Where the run stands, as toasts at the bottom-right (PageNotice; in the page on a phone). */}
       {r.state === 'FAILED' && (
-        <Alert tone="blocked" title="Meta refused a step">
-          {r.state_message ?? r.state_code}
-          {' Retry continues from that step; what Meta already made is kept.'}
-        </Alert>
+        <PageNotice id="ad-run-state" tone="blocked" title="Meta refused a step">
+          {`${r.state_message ?? r.state_code ?? ''} Retry continues from that step; what Meta already made is kept.`.trim()}
+        </PageNotice>
       )}
       {r.state === 'UNKNOWN' && (
-        <Alert tone="waiting" title={unknownWords(r.state_code).title}>
-          {unknownWords(r.state_code).text}
-          {r.state_message ? ` Meta's last answer: ${r.state_message}.` : ''}
-        </Alert>
+        <PageNotice id="ad-run-state" tone="waiting" title={unknownWords(r.state_code).title}>
+          {/* For an unconfirmed pause the API's state_message explains the retry; for the others it is Meta's answer. */}
+          {unknownWords(r.state_code).text + (r.state_message && r.state_code !== 'PAUSE_UNCONFIRMED' ? ` Meta's last answer: ${r.state_message}.` : '')}
+        </PageNotice>
       )}
       {r.state === 'PAUSED' && !r.activated_at && !allowed.activate && (
-        <Alert tone="waiting" title="Waiting for a second person">
+        <PageNotice id="ad-run-second-person" tone="waiting" title="Waiting for a second person">
           {r.created_by === me.user_id
             ? 'You created this ad, so someone else with approval rights activates it. Nothing spends until then.'
             : 'A person with approval rights, other than who created it, activates it. Nothing spends until then.'}
-        </Alert>
+        </PageNotice>
       )}
-      {r.pending_operation && (
-        <Alert tone="waiting" title="A change is being sent to Meta">
+      {/* An unconfirmed pause has its own words, which already say the page updates by itself. */}
+      {r.pending_operation && r.state_code !== 'PAUSE_UNCONFIRMED' && (
+        <PageNotice id="ad-run-in-flight" tone="waiting" title="A change is being sent to Meta">
           This page checks again by itself. Until Meta settles it, only Pause is offered.
-        </Alert>
+        </PageNotice>
       )}
       {p && (
-        <Alert tone="waiting" title={`Budget change to ${budgetWords(r.budget_type, p.budget_amount, r.currency)} waiting for approval`}>
-          Asked by {p.requested_by} on {fmtDateTime(p.requested_at)}. Someone other than who asked approves it; until then the budget stays {budgetWords(r.budget_type, r.budget_amount, r.currency)}.
-        </Alert>
+        <PageNotice id="ad-run-budget" tone="waiting" title={`Budget change to ${budgetWords(r.budget_type, p.budget_amount, r.currency)} waiting for approval`}>
+          {`Asked by ${p.requested_by} on ${fmtDateTime(p.requested_at)}. Someone other than who asked approves it; until then the budget stays ${budgetWords(r.budget_type, r.budget_amount, r.currency)}.`}
+        </PageNotice>
       )}
       {(primary || secondary.length > 0 || allowed.requestBudget) && (
         <HStack gap={2} wrap="wrap" data-tour="ads-run-actions">
