@@ -426,7 +426,8 @@ function OneClickReadiness({ creative, editing, checks, generation, oneClick, re
         </VStack>
       </section>
       <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
-        <Button variant="primary" icon="shield" disabled={!!oneClick.disabled || editing || checks.some((c) => c.inProgress)}
+        {/* Blue until the brief passes; then the blue moves on to "Generate image" / "Generate video" (Praneeth, 10 Dec 2026). */}
+        <Button variant={generation.variant === 'done' ? 'secondary' : 'primary'} icon="shield" disabled={!!oneClick.disabled || editing || checks.some((c) => c.inProgress)}
           loading={oneClick.busy} onClick={oneClick.onClick}>
           {t('Validate version {n}', { n: creative.version })}
         </Button>
@@ -480,7 +481,8 @@ export function ReadinessCard({ creative, editing, checks, generation, actions, 
       </CardBody>
       <CardFoot>
         <HStack gap={2} vAlign="center" wrap="wrap">
-          <Button variant="primary" icon="shield" disabled={!actions.brief || !!actions.brief.disabled || editing || !!brief?.inProgress}
+          {/* Blue until the brief passes; then the blue moves on to the generate button (Praneeth, 10 Dec 2026). */}
+          <Button variant={generation.variant === 'done' ? 'secondary' : 'primary'} icon="shield" disabled={!actions.brief || !!actions.brief.disabled || editing || !!brief?.inProgress}
             loading={actions.brief?.busy} onClick={actions.brief?.onClick}>
             {t('Validate version {n}', { n: creative.version })}
           </Button>
