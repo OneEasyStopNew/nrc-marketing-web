@@ -9,6 +9,7 @@ import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { SkeletonRows } from '@/components/ui/Misc';
 import { fmtDateTime } from '@/lib/utils';
 import { useInDevelopment } from '@/pages/shared/ui';
+import { useT } from '@/context/LanguageContext';
 import { AttemptStatusBadge, OUTCOME_LABEL, billedText, settingsOf } from './parts';
 import { useAttemptPage } from './useUsage';
 
@@ -19,6 +20,7 @@ import { useAttemptPage } from './useUsage';
  */
 export function PostCost({ creativeId }: { creativeId: string }): ReactElement | null {
   const usageInDev = useInDevelopment('usage');
+  const t = useT();
   const q = useAttemptPage({ creative_id: creativeId }, null, !usageInDev);
   if (usageInDev) return null;
   const rows = q.data?.items ?? [];
@@ -26,29 +28,29 @@ export function PostCost({ creativeId }: { creativeId: string }): ReactElement |
 
   return (
     <Card>
-      <CardHead title="Generation cost" icon="dollar" />
+      <CardHead title={t('Generation cost')} icon="dollar" />
       <CardBody>
         {q.isPending ? <SkeletonRows rows={2} />
-          : q.isError ? <Text type="body" color="secondary">The cost of this post is not available right now.</Text>
-            : !totals?.attempts ? <Text type="body" color="secondary">No paid generation for this post yet.</Text>
+          : q.isError ? <Text type="body" color="secondary">{t('The cost of this post is not available right now.')}</Text>
+            : !totals?.attempts ? <Text type="body" color="secondary">{t('No paid generation for this post yet.')}</Text>
               : (
                 <VStack gap={3}>
                   <MetadataList>
-                    <MetadataListItem label="Attempts">{totals.attempts}</MetadataListItem>
-                    <MetadataListItem label="Billed">{fmtUsd(totals.confirmed)}</MetadataListItem>
-                    {totals.refunded !== '0.00' && <MetadataListItem label="Refunded">{fmtUsd(totals.refunded)}</MetadataListItem>}
-                    {totals.reserved !== '0.00' && <MetadataListItem label="Reserved">{fmtUsd(totals.reserved)} (not billed yet)</MetadataListItem>}
-                    {totals.unknown > 0 && <MetadataListItem label="Billing unknown">{totals.unknown} {totals.unknown === 1 ? 'attempt' : 'attempts'}</MetadataListItem>}
+                    <MetadataListItem label={t('Attempts')}>{totals.attempts}</MetadataListItem>
+                    <MetadataListItem label={t('Billed')}>{fmtUsd(totals.confirmed)}</MetadataListItem>
+                    {totals.refunded !== '0.00' && <MetadataListItem label={t('Refunded')}>{fmtUsd(totals.refunded)}</MetadataListItem>}
+                    {totals.reserved !== '0.00' && <MetadataListItem label={t('Reserved')}>{t('{amount} (not billed yet)', { amount: fmtUsd(totals.reserved) })}</MetadataListItem>}
+                    {totals.unknown > 0 && <MetadataListItem label={t('Billing unknown')}>{t(totals.unknown === 1 ? '{n} attempt' : '{n} attempts', { n: totals.unknown })}</MetadataListItem>}
                   </MetadataList>
-                  <List hasDividers density="compact" aria-label="Generation attempts for this post">
+                  <List hasDividers density="compact" aria-label={t('Generation attempts for this post')}>
                     {rows.map((a) => (
                       <ListItem key={a.attempt_id} align="start"
-                        label={<Text type="body" wordBreak="break-word">Version {a.creative_version} · {a.model_label}</Text>}
+                        label={<Text type="body" wordBreak="break-word">{t('Version {n} · {model}', { n: a.creative_version, model: a.model_label })}</Text>}
                         description={(
                           <VStack gap={0.5} hAlign="start">
-                            <Text type="supporting" color="secondary" wordBreak="break-word">{settingsOf(a)} · {fmtDateTime(a.created_at)}</Text>
+                            <Text type="supporting" color="secondary" wordBreak="break-word">{settingsOf(a, t)} · {fmtDateTime(a.created_at)}</Text>
                             <Text type="supporting" color="secondary" wordBreak="break-word">
-                              Billed {billedText(a)} · estimated {fmtUsd(a.estimated)}{a.refunded ? ` · refunded ${fmtUsd(a.refunded)}` : ''} · {OUTCOME_LABEL[a.outcome]}
+                              {[t('Billed {text}', { text: billedText(a, t) }), t('estimated {amount}', { amount: fmtUsd(a.estimated) }), a.refunded ? t('refunded {amount}', { amount: fmtUsd(a.refunded) }) : null, t(OUTCOME_LABEL[a.outcome])].filter(Boolean).join(' · ')}
                             </Text>
                           </VStack>
                         )}
@@ -57,11 +59,11 @@ export function PostCost({ creativeId }: { creativeId: string }): ReactElement |
                   </List>
                   {/* Only the newest page fits here; the Usage list pages through the rest. */}
                   {q.data?.next_cursor && (
-                    <Text type="supporting" color="secondary">Showing the newest {rows.length} of {totals.attempts} attempts.</Text>
+                    <Text type="supporting" color="secondary">{t('Showing the newest {n} of {total} attempts.', { n: rows.length, total: totals.attempts })}</Text>
                   )}
                   <HStack gap={4} wrap="wrap">
-                    {q.data?.next_cursor && <Link href={`/marketing/usage?creative_id=${encodeURIComponent(creativeId)}`}>Every attempt for this post</Link>}
-                    <Link href="/marketing/usage">All usage and the balance</Link>
+                    {q.data?.next_cursor && <Link href={`/marketing/usage?creative_id=${encodeURIComponent(creativeId)}`}>{t('Every attempt for this post')}</Link>}
+                    <Link href="/marketing/usage">{t('All usage and the balance')}</Link>
                   </HStack>
                 </VStack>
               )}

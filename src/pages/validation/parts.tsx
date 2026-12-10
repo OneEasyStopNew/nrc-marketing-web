@@ -20,6 +20,8 @@ import { Select } from '@/components/ui/Form';
 import { Alert } from '@/components/ui/Misc';
 import { cn, fmtDateTime } from '@/lib/utils';
 import { segmentByCodePoints } from '@/lib/spans';
+import { useT } from '@/context/LanguageContext';
+import { plainTx, type Tx } from '@/pages/create/tx';
 
 /* ---------- Labels ---------- */
 
@@ -87,12 +89,13 @@ function GateBadge({ outcome }: { outcome: Outcome | undefined }) {
  * report shows "Not assessed", never green. `children` adds rows after them.
  */
 export function GateChecks({ run, stale, children }: { run: ValidationRun; stale: boolean; children?: ReactNode }): ReactElement {
+  const t = useT();
   const done = !isInProgress(run.state);
   const gateOutcome = (g: Gate) => run.gates.find((x) => x.gate === g)?.outcome;
   return (
-    <List hasDividers density="compact" aria-label="Checks by area">
+    <List hasDividers density="compact" aria-label={t('Checks by area')}>
       {GATES.map((g) => (
-        <ListItem key={g} label={GATE_LABEL[g]}
+        <ListItem key={g} label={t(GATE_LABEL[g])}
           endContent={!done ? <Badge>Waiting</Badge> : stale ? <Badge variant="waiting">Out of date</Badge> : <GateBadge outcome={gateOutcome(g)} />} />
       ))}
       {children}
@@ -114,6 +117,7 @@ export function RunSummary({ run, currentVersion, stale, policyName }: {
   /** Name of the tenant's active policy, shown when the run used that version. */
   policyName?: string;
 }): ReactElement {
+  const t = useT();
   const done = !isInProgress(run.state);
   return (
     <VStack gap={4}>
@@ -121,17 +125,17 @@ export function RunSummary({ run, currentVersion, stale, policyName }: {
         <Pair k="Run">{<ExecutionBadge state={run.state} />}</Pair>
         <Pair k="Result">
           {!done ? <Badge>No result yet</Badge>
-            : stale ? <HStack gap={2} vAlign="center" wrap="wrap"><Badge variant="waiting">Out of date</Badge><Text type="supporting" color="secondary">Historical result: {run.outcome ?? 'none'}</Text></HStack>
+            : stale ? <HStack gap={2} vAlign="center" wrap="wrap"><Badge variant="waiting">Out of date</Badge><Text type="supporting" color="secondary">{t('Historical result: {outcome}', { outcome: run.outcome ?? t('none') })}</Text></HStack>
               : <OutcomeBadge outcome={run.outcome} />}
         </Pair>
         <Pair k="Checked">
-          {CHECKED_LABEL[run.input_kind]}, version {run.creative_version}
-          {currentVersion != null && currentVersion !== run.creative_version && <Text type="body" color="secondary"> (the draft is now version {currentVersion})</Text>}
+          {t('{what}, version {n}', { what: t(CHECKED_LABEL[run.input_kind]), n: run.creative_version })}
+          {currentVersion != null && currentVersion !== run.creative_version && <Text type="body" color="secondary"> {t('(the draft is now version {n})', { n: currentVersion })}</Text>}
         </Pair>
-        <Pair k="Study snapshot">version {run.study_snapshot_version}</Pair>
+        <Pair k="Study snapshot">{t('version {n}', { n: run.study_snapshot_version })}</Pair>
         <Pair k="Policy rules">
           {run.policy_bundle_version != null
-            ? <>version {run.policy_bundle_version}{policyName && <Text type="body" color="secondary"> · {policyName}</Text>}</>
+            ? <>{t('version {n}', { n: run.policy_bundle_version })}{policyName && <Text type="body" color="secondary"> · {policyName}</Text>}</>
             : <Text type="body" color="secondary">Not reported</Text>}
         </Pair>
         <Pair k="Evaluated">{run.evaluated_at ? fmtDateTime(run.evaluated_at) : <Text type="body" color="secondary">Not yet</Text>}</Pair>
@@ -139,22 +143,23 @@ export function RunSummary({ run, currentVersion, stale, policyName }: {
 
       <VStack gap={2}>
         <HStack gap={1} vAlign="center">
-          <Heading level={3}>Checks</Heading>
-          <InfoTip text={TERMS.validation.areas.meaning} label={`What "${TERMS.validation.areas.term}" means`} />
+          <Heading level={3}>{t('Checks')}</Heading>
+          <InfoTip text={t(TERMS.validation.areas.meaning)} label={t('What "{label}" means', { label: t(TERMS.validation.areas.term) })} />
         </HStack>
         <GateChecks run={run} stale={stale}>
-          <ListItem label="Human approval" endContent={<Badge>Separate step</Badge>} />
-          <ListItem label="Ready to publish" endContent={<Badge>Not decided here</Badge>} />
+          <ListItem label={t('Human approval')} endContent={<Badge>Separate step</Badge>} />
+          <ListItem label={t('Ready to publish')} endContent={<Badge>Not decided here</Badge>} />
         </GateChecks>
-        <Text type="supporting" color="secondary">Validation is an automated check, not an approval. A reviewer approves separately.</Text>
+        <Text type="supporting" color="secondary">{t('Validation is an automated check, not an approval. A reviewer approves separately.')}</Text>
       </VStack>
     </VStack>
   );
 }
 
 function Pair({ k, children }: { k: string; children: ReactNode }) {
+  const t = useT();
   return (
-    <MetadataListItem label={k}>{children}</MetadataListItem>
+    <MetadataListItem label={t(k)}>{children}</MetadataListItem>
   );
 }
 
@@ -166,13 +171,14 @@ function Pair({ k, children }: { k: string; children: ReactNode }) {
  * side panel).
  */
 export function VerdictWarnings({ run, stale }: { run: ValidationRun; stale: boolean }): ReactElement | null {
+  const t = useT();
   const unassessed = unassessedMandatory(run);
-  const what = KIND_WORD[run.input_kind];
+  const what = t(KIND_THE[run.input_kind]);
   if (isInProgress(run.state)) return null;
   if (run.state === 'FAILED' || run.state === 'CANCELLED') {
     return (
       <Alert tone="blocked" title="Validation could not finish">
-        {run.coverage_gaps[0]?.reason ?? 'Nothing was assessed.'} Run validation again; this is not a result about the {what}.
+        {run.coverage_gaps[0]?.reason ?? t('Nothing was assessed.')} {t('Run validation again; this is not a result about {what}.', { what })}
       </Alert>
     );
   }
@@ -181,12 +187,12 @@ export function VerdictWarnings({ run, stale }: { run: ValidationRun; stale: boo
     <VStack gap={3}>
       {stale && (
         <Alert tone="waiting" title="This result is out of date">
-          It is for version {run.creative_version}. The draft changed afterwards, so this result no longer applies. Validate the current version.
+          {t('It is for version {n}. The draft changed afterwards, so this result no longer applies. Validate the current version.', { n: run.creative_version })}
         </Alert>
       )}
       {unassessed.length > 0 && (
         <Alert tone="blocked" title="A required check could not be assessed">
-          {unassessed.map((r) => r.reason ?? `${r.rule_id} could not be assessed.`).join(' ')} The {what} cannot move on until it is.
+          {unassessed.map((r) => r.reason ?? t('{rule} could not be assessed.', { rule: r.rule_id })).join(' ')} {t('{what} cannot move on until it is.', { what: capital(what) })}
         </Alert>
       )}
     </VStack>
@@ -199,10 +205,11 @@ export function VerdictWarnings({ run, stale }: { run: ValidationRun; stale: boo
  * findings list alone is never treated as a pass.
  */
 export function Verdict({ run, stale }: { run: ValidationRun; stale: boolean }): ReactElement {
+  const t = useT();
   const unassessed = unassessedMandatory(run);
-  const what = KIND_WORD[run.input_kind];
+  const what = t(KIND_THE[run.input_kind]);
   if (isInProgress(run.state)) {
-    return <Alert tone="info" icon="clock" title={`Checking the ${what}`}>Results appear here when the run finishes. You can leave this page; the run continues.</Alert>;
+    return <Alert tone="info" icon="clock" title={t('Checking {what}', { what })}>Results appear here when the run finishes. You can leave this page; the run continues.</Alert>;
   }
   if (run.state === 'FAILED' || run.state === 'CANCELLED') return <VerdictWarnings run={run} stale={stale} />;
   return (
@@ -210,7 +217,7 @@ export function Verdict({ run, stale }: { run: ValidationRun; stale: boolean }):
       <VerdictWarnings run={run} stale={stale} />
       {!stale && passedAssessedChecks(run) && (
         <Alert tone="done" title="Passed the assessed checks">
-          For version {run.creative_version}. This is not approval; a reviewer still decides.
+          {t('For version {n}. This is not approval; a reviewer still decides.', { n: run.creative_version })}
         </Alert>
       )}
       {!stale && run.outcome === 'FAIL' && <Alert tone="blocked" title="Failed">Fix the findings below, then validate again.</Alert>}
@@ -225,6 +232,9 @@ export function Verdict({ run, stale }: { run: ValidationRun; stale: boolean }):
 
 /** What a run checked, as a word for sentences. */
 export const KIND_WORD: Record<ValidationRun['input_kind'], string> = { brief: 'brief', image_text: 'text on the image', text: 'caption', image: 'image', video: 'video' };
+/** The same with "the", for sentences. */
+export const KIND_THE: Record<ValidationRun['input_kind'], string> = { brief: 'the brief', image_text: 'the text on the image', text: 'the caption', image: 'the image', video: 'the video' };
+const capital = (s: string): string => (s ? `${s[0].toUpperCase()}${s.slice(1)}` : s);
 const CHECKED_LABEL: Record<ValidationRun['input_kind'], string> = { brief: 'Brief', image_text: 'Text on the image', text: 'Caption', image: 'Image', video: 'Video' };
 
 type Region = NonNullable<Finding['image_region']>;
@@ -234,17 +244,18 @@ const pct = (n: number) => `${Math.round(n * 100)}%`;
  * Where on the picture a finding points, in words. Regions are fractions of
  * the image's width and height, measured from its top-left corner.
  */
-export function regionWords(r: Region): string {
+export function regionWords(r: Region, t: Tx = plainTx): string {
   const cx = r.x + r.width / 2;
   const cy = r.y + r.height / 2;
   const across = r.width >= 0.7 ? 'across the width' : cx < 1 / 3 ? 'on the left' : cx > 2 / 3 ? 'on the right' : 'in the centre';
   const down = r.height >= 0.7 ? 'the full height' : cy < 1 / 3 ? 'near the top' : cy > 2 / 3 ? 'near the bottom' : 'in the middle';
-  return `${down[0].toUpperCase()}${down.slice(1)}, ${across}: starts ${pct(r.x)} from the left and ${pct(r.y)} from the top, ${pct(r.width)} wide and ${pct(r.height)} tall.`;
+  return t('{down}, {across}: starts {x} from the left and {y} from the top, {w} wide and {h} tall.',
+    { down: capital(t(down)), across: t(across), x: pct(r.x), y: pct(r.y), w: pct(r.width), h: pct(r.height) });
 }
 
 /** How a finding's image area is introduced: an estimate by the vision model says it is approximate. */
-export function areaLabel(source: Finding['region_source']): string {
-  return source === 'model_estimate' ? 'Approximate area of the image (estimated by the model)' : 'Area of the image';
+export function areaLabel(source: Finding['region_source'], t: Tx = plainTx): string {
+  return t(source === 'model_estimate' ? 'Approximate area of the image (estimated by the model)' : 'Area of the image');
 }
 
 type Filter = 'all' | 'blocking' | 'minor' | 'decision';
@@ -279,6 +290,7 @@ export function FindingsList({ findings, selected, onSelect, canShowInText, rule
   /** The rule a finding cites, from the active policy, when it is still that version. */
   ruleOf?: (ruleId: string, ruleVersion: number) => ActiveRule | undefined;
 }): ReactElement {
+  const t = useT();
   const [filter, setFilter] = useState<Filter>('all');
   const indexed = useMemo(
     () => findings.map((f, i) => ({ f, i })).sort((a, b) => SEVERITY_ORDER.indexOf(a.f.severity) - SEVERITY_ORDER.indexOf(b.f.severity)),
@@ -289,21 +301,21 @@ export function FindingsList({ findings, selected, onSelect, canShowInText, rule
   const count = (pred: (f: Finding) => boolean) => findings.filter(pred).length;
 
   if (!findings.length) {
-    return <Text type="body" color="secondary">No findings were reported. This alone does not mean the brief passed; see the result above.</Text>;
+    return <Text type="body" color="secondary">{t('No findings were reported. This alone does not mean the brief passed; see the result above.')}</Text>;
   }
 
   return (
     <VStack gap={3}>
       <>
-        <Select label="Show" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
-          <option value="all">All findings ({findings.length})</option>
-          <option value="blocking">Critical and major ({count((f) => f.severity !== 'minor')})</option>
-          <option value="minor">Minor ({count((f) => f.severity === 'minor')})</option>
-          <option value="decision">Needs a decision ({count((f) => f.needs_human_decision)})</option>
+        <Select label={t('Show')} value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
+          <option value="all">{t('All findings ({n})', { n: findings.length })}</option>
+          <option value="blocking">{t('Critical and major ({n})', { n: count((f) => f.severity !== 'minor') })}</option>
+          <option value="minor">{t('Minor ({n})', { n: count((f) => f.severity === 'minor') })}</option>
+          <option value="decision">{t('Needs a decision ({n})', { n: count((f) => f.needs_human_decision) })}</option>
         </Select>
       </>
-      {!shown.length && <Text type="body" color="secondary">No findings match this filter.</Text>}
-      <List hasDividers aria-label="Findings">
+      {!shown.length && <Text type="body" color="secondary">{t('No findings match this filter.')}</Text>}
+      <List hasDividers aria-label={t('Findings')}>
         {shown.map(({ f, i }) => {
           const sev = SEVERITY[f.severity];
           const rule = ruleOf?.(f.rule_id, f.rule_version);
@@ -320,18 +332,18 @@ export function FindingsList({ findings, selected, onSelect, canShowInText, rule
               description={(
               <VStack gap={2}>
                 <Text type="body" wordBreak="break-word">{f.explanation}</Text>
-                {f.offending_excerpt && <Text type="body" color="secondary">Text: <q>{f.offending_excerpt}</q></Text>}
-                {f.image_region && <Text type="body" color="secondary">{areaLabel(f.region_source)}: {regionWords(f.image_region)}</Text>}
-                {f.suggested_correction && <Text type="body" color="secondary">Suggested: {f.suggested_correction}</Text>}
-                <Collapsible trigger={`Source: ${f.source.clause}`} defaultIsOpen={false}>
+                {f.offending_excerpt && <Text type="body" color="secondary">{t('Text:')} <q>{f.offending_excerpt}</q></Text>}
+                {f.image_region && <Text type="body" color="secondary">{areaLabel(f.region_source, t)}: {regionWords(f.image_region, t)}</Text>}
+                {f.suggested_correction && <Text type="body" color="secondary">{t('Suggested:')} {f.suggested_correction}</Text>}
+                <Collapsible trigger={t('Source: {clause}', { clause: f.source.clause })} defaultIsOpen={false}>
                   <VStack gap={1}>
-                    {rule && <Text type="body" wordBreak="break-word">Rule: {rule.requirement}</Text>}
-                    <Text type="supporting" color="secondary">Source {f.source.source_id}, {f.source.clause}</Text>
-                    <Blockquote>{f.source.excerpt ?? 'No excerpt provided.'}</Blockquote>
+                    {rule && <Text type="body" wordBreak="break-word">{t('Rule:')} {rule.requirement}</Text>}
+                    <Text type="supporting" color="secondary">{t('Source {id}, {clause}', { id: f.source.source_id, clause: f.source.clause })}</Text>
+                    <Blockquote>{f.source.excerpt ?? t('No excerpt provided.')}</Blockquote>
                   </VStack>
                 </Collapsible>
                 {f.text_span && canShowInText && (
-                  <HStack><Button size="sm" variant="ghost" icon="search" aria-label={`Show in text: ${f.rule_id}`} onClick={() => onSelect(i)}>Show in text</Button></HStack>
+                  <HStack><Button size="sm" variant="ghost" icon="search" aria-label={t('Show in text: {rule}', { rule: f.rule_id })} onClick={() => onSelect(i)}>Show in text</Button></HStack>
                 )}
               </VStack>
               )} />
@@ -350,11 +362,12 @@ export function FindingsList({ findings, selected, onSelect, canShowInText, rule
  * "Show in text" can move keyboard and screen-reader focus to them.
  */
 export function EvidenceText({ text, findings, selected }: { text: string; findings: Finding[]; selected: number | null }): ReactElement {
+  const t = useT();
   const segments = useMemo(
     () => segmentByCodePoints(text, findings.flatMap((f, i) => (f.text_span ? [{ key: i, span: f.text_span }] : []))),
     [text, findings],
   );
-  if (!text) return <Text type="body" color="secondary">The checked text is empty.</Text>;
+  if (!text) return <Text type="body" color="secondary">{t('The checked text is empty.')}</Text>;
   const target = selected == null ? -1 : segments.findIndex((s) => s.keys.includes(selected));
   return (
     <Text type="body" wordBreak="break-word" as="p">
@@ -367,7 +380,7 @@ export function EvidenceText({ text, findings, selected }: { text: string; findi
           <mark key={n} id={n === target ? findingKey(selected!) : undefined}
             tabIndex={n === target ? -1 : undefined}
             className={cn(SEVERITY[worst].mark, isSelected && 'mark-selected')}
-            aria-label={`${SEVERITY[worst].label} finding ${findings[first].rule_id}: ${s.text}`}>
+            aria-label={t('{severity} finding {rule}: {text}', { severity: t(SEVERITY[worst].label), rule: findings[first].rule_id, text: s.text })}>
             {s.text}
           </mark>
         );

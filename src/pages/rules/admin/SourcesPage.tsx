@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/Form';
 import { Alert, EmptyState, ListPager, PageHeader, TwoColumn } from '@/components/ui/Misc';
 import { Select } from '@/components/ui/Select';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState, useIsSimulation } from '@/pages/shared/ui';
 import { ExtractionDot } from './labels';
@@ -34,19 +35,20 @@ import { usePolicySourcePage, useRulebookChange } from './useRulebooks';
  * people who may upload, and under it on narrow screens.
  */
 export default function SourcesPage(): ReactElement {
+  const t = useT();
   // The API pages with a cursor and sends no total: the cursors of the pages seen so far.
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const sources = usePolicySourcePage(cursors[cursors.length - 1]);
-  const columns = useMemo(() => sourceColumns(), []);
+  const columns = useMemo(() => sourceColumns(t), [t]);
   const { can } = useAuth();
   const list = sources.data?.items;
   const next = sources.data?.next_cursor ?? undefined;
   // A count only when every file is on this one page; otherwise it would be short.
   const count = list && cursors.length === 1 && !next ? list.length : undefined;
   const library = (
-    <Card aria-label="Policy library">
-      <CardHead title="Policy library"
-        badge={count !== undefined && <Text type="body" color="secondary">{count === 1 ? '1 file' : `${count} files`}</Text>} />
+    <Card aria-label={t('Policy library')}>
+      <CardHead title={t('Policy library')}
+        badge={count !== undefined && <Text type="body" color="secondary">{count === 1 ? t('1 file') : t('{n} files', { n: count })}</Text>} />
       <QueryState query={{ isPending: sources.isPending, isError: sources.isError, error: sources.error, data: list, refetch: sources.refetch }} what="the policy files"
         empty={<EmptyState icon="doc" title="No policy files yet" description="Upload the first source document with the form Upload a policy file." />}>
         {(rows) => (
@@ -76,10 +78,10 @@ export default function SourcesPage(): ReactElement {
   );
 }
 
-function sourceColumns(): TableColumn<PolicySource>[] {
+function sourceColumns(t: ReturnType<typeof useT>): TableColumn<PolicySource>[] {
   return [
     {
-      key: 'title', header: 'File', width: proportional(1, { minWidth: 180 }),
+      key: 'title', header: t('File'), width: proportional(1, { minWidth: 180 }),
       renderCell: (s) => (
         <HStack gap={2} vAlign="start">
           <Icon name="doc" color="secondary" />
@@ -90,9 +92,9 @@ function sourceColumns(): TableColumn<PolicySource>[] {
         </HStack>
       ),
     },
-    { key: 'extraction_state', header: 'Clauses', width: pixel(140), renderCell: (s) => <ExtractionDot state={s.extraction_state} /> },
-    { key: 'page_count', header: 'Pages', width: pixel(64), align: 'end', renderCell: (s) => <Text type="body" hasTabularNumbers>{s.page_count ?? '–'}</Text> },
-    { key: 'created_at', header: 'Added', width: pixel(136), renderCell: (s) => <Text type="body" color="secondary">{fmtDateTime(s.created_at)}</Text> },
+    { key: 'extraction_state', header: t('Clauses'), width: pixel(140), renderCell: (s) => <ExtractionDot state={s.extraction_state} /> },
+    { key: 'page_count', header: t('Pages'), width: pixel(64), align: 'end', renderCell: (s) => <Text type="body" hasTabularNumbers>{s.page_count ?? '–'}</Text> },
+    { key: 'created_at', header: t('Added'), width: pixel(136), renderCell: (s) => <Text type="body" color="secondary">{fmtDateTime(s.created_at)}</Text> },
   ];
 }
 
@@ -108,6 +110,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function UploadCard(): ReactElement {
   const { toast } = useToast();
+  const t = useT();
   const navigate = useNavigate();
   const sim = useIsSimulation();
   const [file, setFile] = useState<File | null>(null);
@@ -144,14 +147,14 @@ function UploadCard(): ReactElement {
   });
 
   const submit = () => {
-    if (!file) { if (!refused) setErrors({ file: 'Choose a file.' }); return; }
+    if (!file) { if (!refused) setErrors({ file: t('Choose a file.') }); return; }
     const fileProblem = policyFileProblem(file);
-    if (fileProblem) { setErrors({ file: fileProblem }); return; }
-    if (!title.trim()) { setErrors({ title: 'Give the file a title.' }); return; }
+    if (fileProblem) { setErrors({ file: t(fileProblem) }); return; }
+    if (!title.trim()) { setErrors({ title: t('Give the file a title.') }); return; }
     setErrors({});
     register.mutate([file], {
       onSuccess: (s) => {
-        toast('Policy file added', 'done', 'The server is reading its clauses. No rulebook changed.');
+        toast(t('Policy file added'), 'done', t('The server is reading its clauses. No rulebook changed.'));
         key.current = null;
         void navigate(sourceHref(s.id));
       },
@@ -160,9 +163,9 @@ function UploadCard(): ReactElement {
   };
 
   return (
-    <Card aria-label="Upload a policy file">
-      <CardHead title="Upload a policy file" />
-      <FileInput label="File" mode="dropzone" placeholder="Choose a file or drop it here" accept="application/pdf,text/plain,text/markdown" isRequired value={file}
+    <Card aria-label={t('Upload a policy file')}>
+      <CardHead title={t('Upload a policy file')} />
+      <FileInput label={t('File')} mode="dropzone" placeholder={t('Choose a file or drop it here')} accept="application/pdf,text/plain,text/markdown" isRequired value={file}
         onChange={(f) => {
           const next = Array.isArray(f) ? f[0] ?? null : f;
           // The field reports a file it refused as "no file". With nothing attached before, that can only be a refusal.
@@ -170,16 +173,16 @@ function UploadCard(): ReactElement {
           setFile(next);
           setErrors({});
         }}
-        description="PDF, plain text or Markdown, up to 50 MB"
+        description={t('PDF, plain text or Markdown, up to 50 MB')}
         status={errors.file ? { type: 'error', message: errors.file } : undefined} statusVariant="detached" />
-      <Input label="Title" required value={title} help="How the file is named in the policy library." error={errors.title}
+      <Input label={t('Title')} required value={title} help={t('How the file is named in the policy library.')} error={errors.title}
         onChange={(e) => { setTitle(e.target.value); setErrors((x) => ({ ...x, title: undefined })); }} />
-      <Select label="Language" value={language} onChange={(e) => setLanguage(e.target.value as 'en' | 'es')}>
-        <option value="en">English</option><option value="es">Spanish</option>
+      <Select label={t('Language')} value={language} onChange={(e) => setLanguage(e.target.value as 'en' | 'es')}>
+        <option value="en">{t('English')}</option><option value="es">{t('Spanish')}</option>
       </Select>
-      <Switch label="Synthetic test document" value={synthetic} onChange={setSynthetic} description="For placeholder documents used for testing, never the real policy." />
+      <Switch label={t('Synthetic test document')} value={synthetic} onChange={setSynthetic} description={t('For placeholder documents used for testing, never the real policy.')} />
       {register.error && <Alert tone="blocked" title="The file was not added">{isApiError(register.error) ? register.error.message : register.error.message}</Alert>}
-      {step !== 'idle' && <Text type="body" color="secondary" role="status">{STEP_WORD[step]}</Text>}
+      {step !== 'idle' && <Text type="body" color="secondary" role="status">{t(STEP_WORD[step])}</Text>}
       <HStack gap={3} vAlign="center" wrap="wrap">
         <Button variant="primary" icon="up" loading={register.isPending} onClick={submit}>Upload</Button>
       </HStack>

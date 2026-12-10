@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Alert, EmptyState, PageHeader, SkeletonRows } from '@/components/ui/Misc';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { readyForImage, tabOrder, withChosen, type TextResult } from './checksFlow';
 import { useStartChecks, useTextSet } from './useChecks';
 import { CheckCards, LiveLine, VerdictLine, type CheckCard } from './ResultParts';
@@ -53,6 +54,7 @@ type TabState =
 const isKind = (v: string | null): v is ValidationInputKind => !!v && (KINDS as readonly string[]).includes(v);
 
 export function ChecksWorkspace(): ReactElement {
+  const t = useT();
   const { creativeId = '', textId = null, imageId = null } = useParams();
   const [params, setParams] = useSearchParams();
   const { context } = useSession();
@@ -115,8 +117,8 @@ export function ChecksWorkspace(): ReactElement {
       await again.start(saved.creative, saved.creative.asset_id ?? null, tab);
     } catch (e) {
       if (!isApiError(e)) throw e;
-      toast('The suggestion was not saved', 'blocked',
-        e.kind === 'conflict' ? 'The draft changed somewhere else. Reload the page and choose again.' : e.message);
+      toast(t('The suggestion was not saved'), 'blocked',
+        e.kind === 'conflict' ? t('The draft changed somewhere else. Reload the page and choose again.') : e.message);
     } finally {
       setSaving(false);
     }
@@ -144,7 +146,7 @@ export function ChecksWorkspace(): ReactElement {
           {nextIsImage && <Button variant="primary" icon="img" href={draftLink}>Go back and generate image</Button>}
           {creative && canValidate && (stale || didNotFinish) && (
             <Button variant="primary" icon="shield" data-tour="revalidate" loading={again.starting} onClick={() => void again.start(creative, imageOfVersion)}>
-              Validate version {creative.version}
+              {t('Validate version {n}', { n: creative.version })}
             </Button>
           )}
         </>
@@ -181,12 +183,12 @@ export function ChecksWorkspace(): ReactElement {
   return (
     <VStack gap={6}>
       {header(
-        inView ? undefined : version ? `Version ${version}: every check of this version, together.` : undefined,
+        inView ? undefined : version ? t('Version {n}: every check of this version, together.', { n: version }) : undefined,
         inView ? <VerdictLine run={inView} stale={staleRun(inView)} />
           // Nothing is known about the check in view yet: say so in the same moving text a running check uses.
-          : current.kind === 'loading' ? <Text type="large"><span className="live-text">Loading the checks…</span></Text> : undefined,
+          : current.kind === 'loading' ? <Text type="large"><span className="live-text">{t('Loading the checks…')}</span></Text> : undefined,
       )}
-      <VisuallyHidden><span role="status" aria-live="polite">{allDone ? 'Validation finished' : 'Validation is running'}</span></VisuallyHidden>
+      <VisuallyHidden><span role="status" aria-live="polite">{allDone ? t('Validation finished') : t('Validation is running')}</span></VisuallyHidden>
 
       <VStack gap={2}>
         <CheckCards cards={order.map((k) => cardOf(k, states[k], staleRun))} value={tab} onChoose={choose} />
@@ -198,7 +200,7 @@ export function ChecksWorkspace(): ReactElement {
         <Card><EmptyState icon="info" title={NOT_GIVEN[tab].title} description={NOT_GIVEN[tab].text} /></Card>
       )}
       {current.kind === 'loading' && (
-        <Card><SkeletonRows rows={5} /><VisuallyHidden><span role="status">Loading the {TAB_LABEL[tab].toLowerCase()} results</span></VisuallyHidden></Card>
+        <Card><SkeletonRows rows={5} /><VisuallyHidden><span role="status">{t('Loading the {what} results', { what: t(KIND_WORD[tab]) })}</span></VisuallyHidden></Card>
       )}
       {current.kind === 'run' && creative && (
         <VStack gap={6} key={tab}>
@@ -242,6 +244,7 @@ function SuggestionCard({ set, kind, run, creative, canEdit, chosen, onChoose, o
   onClear: () => void;
   validate: ReactNode;
 }): ReactElement | null {
+  const t = useT();
   const { context } = useSession();
   const s = suggestionsFor(set, kind);
   // The text this run checked (the same cache entry as the results below).
@@ -261,7 +264,7 @@ function SuggestionCard({ set, kind, run, creative, canEdit, chosen, onChoose, o
         checking={isInProgress(run.state) || suggestionsGoing}
         outcome={run.outcome} items={s}
         canUse={canEdit && sameVersion}
-        useBlockedTip={sameVersion ? undefined : `Made for version ${set.creative_version}; the draft is now at version ${creative.version}.`}
+        useBlockedTip={sameVersion ? undefined : t('Made for version {a}; the draft is now at version {b}.', { a: set.creative_version, b: creative.version })}
         chosen={chosen} onClear={onClear} validate={validate}
         onUse={(text, what) => onChoose({ text, what })} />
   );

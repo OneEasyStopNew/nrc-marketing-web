@@ -3,6 +3,7 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { Text } from '@astryxdesign/core/Text';
 import type { Finding } from '@/api/validations';
 import { regionWords } from './parts';
+import { useT } from '@/context/LanguageContext';
 
 type Region = NonNullable<Finding['image_region']>;
 
@@ -37,13 +38,14 @@ export function RegionImage({ src, alt, widthPx, heightPx, marks }: {
   heightPx: number;
   marks: RegionMark[];
 }): ReactElement {
+  const t = useT();
   const w = widthPx, h = heightPx;
   // Line and tag sizes follow the picture's size, so they look the same once it is scaled down.
   const unit = Math.max(w, h) / 1000;
   const line = Math.max(2, round(6 * unit));
   const tag = round(48 * unit);
   const label = marks.length
-    ? `${alt}, with ${marks.length} marked area${marks.length === 1 ? '' : 's'} listed below`
+    ? t(marks.length === 1 ? '{alt}, with {n} marked area listed below' : '{alt}, with {n} marked areas listed below', { alt, n: marks.length })
     : alt;
   return (
     <Text color="accent" display="block">
@@ -73,13 +75,15 @@ export function RegionImage({ src, alt, widthPx, heightPx, marks }: {
 
 /** The boxes in words, under the image: each line starts with its box number, so a box and its finding match. */
 export function RegionList({ marks }: { marks: RegionMark[] }): ReactElement | null {
+  const t = useT();
   if (!marks.length) return null;
   return (
-    <List density="compact" aria-label="Marked areas">
+    <List density="compact" aria-label={t('Marked areas')}>
       {marks.map((m) => (
         <ListItem key={m.n} label={(
           <Text type="body" wordBreak="break-word">
-            <Text type="body" weight="semibold">Box {m.n} · {m.ruleId}</Text> points to this {m.estimated ? 'approximate area (estimated by the model)' : 'area'}: {regionWords(m.region)}
+            <Text type="body" weight="semibold">{t('Box {n} · {rule}', { n: m.n, rule: m.ruleId })}</Text>{' '}
+            {t('points to this {kind}: {words}', { kind: t(m.estimated ? 'approximate area (estimated by the model)' : 'area'), words: regionWords(m.region, t) })}
           </Text>
         )} />
       ))}

@@ -40,6 +40,11 @@ export function useLanguage(): LanguageValue {
   return c;
 }
 
+/** The chosen language; English outside a LanguageProvider (unit tests). */
+export function useLang(): Language {
+  return useContext(Ctx)?.language ?? 'en';
+}
+
 /** The translate function of the chosen language; English outside a LanguageProvider (unit tests). */
 export function useT(): LanguageValue['t'] {
   const c = useContext(Ctx);

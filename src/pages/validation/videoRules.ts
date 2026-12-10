@@ -1,3 +1,4 @@
+import { plainTx, type Tx } from '@/pages/create/tx';
 import type { MediaItem } from '@/api/assets';
 import type { Finding, TimeSpan, VideoCheckOutcome, VideoCoverage, VideoEvidence } from '@/api/validations';
 
@@ -48,19 +49,19 @@ export function splitByTime(findings: Finding[]): { timed: TimedFinding[]; untim
 }
 
 /** How the frames were sampled, in one line: "31 frames, one every 1 s · text read on 30". */
-export function framesText(f: VideoCoverage['frames']): string {
+export function framesText(f: VideoCoverage['frames'], t: Tx = plainTx): string {
   const every = f.interval_ms % 1000 === 0 ? `${f.interval_ms / 1000} s` : `${(f.interval_ms / 1000).toFixed(1)} s`;
-  const parts = [`${f.sampled} ${f.sampled === 1 ? 'frame' : 'frames'}, one every ${every}`, `text read on ${f.ocr_read}`];
-  if (f.ocr_failed) parts.push(`unreadable on ${f.ocr_failed}`);
-  if (f.skipped) parts.push(`${f.skipped} left out by the frame limit`);
+  const parts = [t(f.sampled === 1 ? '{n} frame, one every {every}' : '{n} frames, one every {every}', { n: f.sampled, every }), t('text read on {n}', { n: f.ocr_read })];
+  if (f.ocr_failed) parts.push(t('unreadable on {n}', { n: f.ocr_failed }));
+  if (f.skipped) parts.push(t('{n} left out by the frame limit', { n: f.skipped }));
   return parts.join(' · ');
 }
 
 /** Stretches nobody looked at: not examined first, then unreadable, each as a time span. */
-export function gapsOf(c: VideoCoverage): { label: string; span: TimeSpan }[] {
+export function gapsOf(c: VideoCoverage, t: Tx = plainTx): { label: string; span: TimeSpan }[] {
   return [
-    ...c.unexamined_spans.map((span) => ({ label: 'Not examined', span })),
-    ...c.unreadable_spans.map((span) => ({ label: 'Text could not be read', span })),
+    ...c.unexamined_spans.map((span) => ({ label: t('Not examined'), span })),
+    ...c.unreadable_spans.map((span) => ({ label: t('Text could not be read'), span })),
   ];
 }
 

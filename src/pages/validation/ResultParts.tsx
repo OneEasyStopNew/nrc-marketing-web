@@ -5,7 +5,8 @@ import { SelectableCard } from '@astryxdesign/core/SelectableCard';
 import { Text } from '@astryxdesign/core/Text';
 import type { ValidationInputKind, ValidationRun } from '@/api/validations';
 import { Icon, type IconColor, type IconName } from '@/components/ui/Icon';
-import { KIND_WORD } from './parts';
+import { KIND_THE } from './parts';
+import { useT } from '@/context/LanguageContext';
 import { verdictSummary, type VerdictSummary } from './resultWords';
 
 /**
@@ -23,9 +24,10 @@ const TONE_ICON: Record<VerdictSummary['tone'], [IconName, IconColor]> = {
 /* ---------- The result, in one line under the page title ---------- */
 
 export function VerdictLine({ run, stale }: { run: ValidationRun; stale: boolean }): ReactElement {
-  const verdict = verdictSummary(run, stale);
+  const t = useT();
+  const verdict = verdictSummary(run, stale, t);
   if (!verdict) {
-    return <Text type="large"><span className="live-text">Checking the {KIND_WORD[run.input_kind]} against the rules…</span></Text>;
+    return <Text type="large"><span className="live-text">{t('Checking {what} against the rules…', { what: t(KIND_THE[run.input_kind]) })}</span></Text>;
   }
   const [icon, color] = TONE_ICON[verdict.tone];
   return (
@@ -65,20 +67,21 @@ export function CheckCards({ cards, value, onChoose }: {
   value: ValidationInputKind;
   onChoose: (kind: ValidationInputKind) => void;
 }): ReactElement {
+  const t = useT();
   return (
-    <Grid columns={{ minWidth: 240, repeat: 'fill' }} gap={3} role="group" aria-label="Checks of this version" data-tour="check-cards">
+    <Grid columns={{ minWidth: 240, repeat: 'fill' }} gap={3} role="group" aria-label={t('Checks of this version')} data-tour="check-cards">
       {cards.map((c) => {
         const [icon, color] = MARK_ICON[c.mark];
         return (
-          <SelectableCard key={c.kind} label={`${c.label}: ${c.word}`} isSelected={c.kind === value} padding={3}
+          <SelectableCard key={c.kind} label={`${t(c.label)}: ${t(c.word)}`} isSelected={c.kind === value} padding={3}
             onChange={(on) => { if (on) onChoose(c.kind); }}>
             <HStack gap={2} vAlign="center" wrap="wrap">
               <Icon name={icon} size={20} color={color} />
               {/* The check in view reads bolder; its round icon keeps its pass or fail colour. */}
-              <Text type="body" weight={c.kind === value ? 'semibold' : 'normal'}>{c.label}</Text>
+              <Text type="body" weight={c.kind === value ? 'semibold' : 'normal'}>{t(c.label)}</Text>
               {c.mark === 'checking'
-                ? <Text type="body"><span className="live-text">{c.word}</span></Text>
-                : <Text type="body" color="secondary">{c.word}</Text>}
+                ? <Text type="body"><span className="live-text">{t(c.word)}</span></Text>
+                : <Text type="body" color="secondary">{t(c.word)}</Text>}
             </HStack>
           </SelectableCard>
         );
@@ -95,5 +98,6 @@ export function CheckCards({ cards, value, onChoose }: {
  * is too tall under the cards.
  */
 export function LiveLine({ label }: { label: string }): ReactElement {
-  return <span className="live-line" role="progressbar" aria-label={label} />;
+  const t = useT();
+  return <span className="live-line" role="progressbar" aria-label={t(label)} />;
 }

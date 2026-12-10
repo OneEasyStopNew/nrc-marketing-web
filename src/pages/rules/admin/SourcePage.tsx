@@ -7,6 +7,7 @@ import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
 import { Text } from '@astryxdesign/core/Text';
 import { Card, CardHead } from '@/components/ui/Card';
 import { Alert, PageHeader } from '@/components/ui/Misc';
+import { useT } from '@/context/LanguageContext';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState } from '@/pages/shared/ui';
 import { ExtractionBadge } from './labels';
@@ -19,6 +20,7 @@ import { usePolicyClauses, usePolicySource } from './useRulebooks';
  * clauses are being read, the page looks again by itself.
  */
 export default function SourcePage(): ReactElement {
+  const t = useT();
   const { sourceId = '' } = useParams();
   const source = usePolicySource(sourceId);
   const s = source.data;
@@ -39,31 +41,31 @@ export default function SourcePage(): ReactElement {
               <Alert tone="info" title="Reading the clauses">The server is reading this file. This page updates by itself.</Alert>
             )}
             {f.extraction_state === 'FAILED' && (
-              <Alert tone="blocked" title="The clauses could not be read">{`Reason code: ${f.extraction_error_code ?? 'not given'}. Upload the file again to retry.`}</Alert>
+              <Alert tone="blocked" title="The clauses could not be read">{t('Reason code: {code}. Upload the file again to retry.', { code: f.extraction_error_code ?? t('not given') })}</Alert>
             )}
-            <Card aria-label="Details">
-              <CardHead title="Details" icon="info" />
+            <Card aria-label={t('Details')}>
+              <CardHead title={t('Details')} icon="info" />
               <MetadataList>
-                <MetadataListItem label="Reference">{f.source_ref}</MetadataListItem>
-                <MetadataListItem label="Language">{f.language === 'es' ? 'Spanish' : 'English'}</MetadataListItem>
-                <MetadataListItem label="Pages">{f.page_count ?? 'Not known yet'}</MetadataListItem>
-                <MetadataListItem label="Added">{`${fmtDateTime(f.created_at)} by ${f.created_by}`}</MetadataListItem>
-                <MetadataListItem label="Clauses read">{f.extracted_at ? fmtDateTime(f.extracted_at) : 'Not yet'}</MetadataListItem>
+                <MetadataListItem label={t('Reference')}>{f.source_ref}</MetadataListItem>
+                <MetadataListItem label={t('Language')}>{t(f.language === 'es' ? 'Spanish' : 'English')}</MetadataListItem>
+                <MetadataListItem label={t('Pages')}>{f.page_count ?? t('Not known yet')}</MetadataListItem>
+                <MetadataListItem label={t('Added')}>{t('{date} by {name}', { date: fmtDateTime(f.created_at), name: f.created_by })}</MetadataListItem>
+                <MetadataListItem label={t('Clauses read')}>{f.extracted_at ? fmtDateTime(f.extracted_at) : t('Not yet')}</MetadataListItem>
               </MetadataList>
             </Card>
             {f.extraction_state === 'EXTRACTED' && (
-              <Card aria-label="Clauses">
-                <CardHead title="Clauses" icon="doc" />
+              <Card aria-label={t('Clauses')}>
+                <CardHead title={t('Clauses')} icon="doc" />
                 <QueryState query={clauses} what="the clauses of this file"
-                  empty={<Text type="body" color="secondary">No clauses were found in this file.</Text>}>
+                  empty={<Text type="body" color="secondary">{t('No clauses were found in this file.')}</Text>}>
                   {(list) => (
                     <VStack gap={4}>
                       {list.map((c, i) => (
                         <Fragment key={c.id}>
                           {i > 0 && <Divider />}
                           <VStack gap={1}>
-                            <Text type="body" weight="semibold">{`Clause ${c.clause_ref}`}</Text>
-                            <Text type="supporting" color="secondary">{[c.section, c.page ? `page ${c.page}` : null].filter(Boolean).join(' · ') || 'No section or page given'}</Text>
+                            <Text type="body" weight="semibold">{t('Clause {ref}', { ref: c.clause_ref })}</Text>
+                            <Text type="supporting" color="secondary">{[c.section, c.page ? t('page {n}', { n: c.page }) : null].filter(Boolean).join(' · ') || t('No section or page given')}</Text>
                             <Blockquote>{c.text}</Blockquote>
                           </VStack>
                         </Fragment>

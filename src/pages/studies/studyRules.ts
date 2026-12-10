@@ -1,5 +1,6 @@
 import type { StudyAvailability } from '@/api/studies';
 import type { BadgeVariant } from '@/components/ui/Badge';
+import { plainTx, type Tx } from '@/pages/create/tx';
 
 /** Each availability as a word and a colour; recruiting and not-yet-recruiting studies take new drafts (API main). */
 export const AVAILABILITY: Record<StudyAvailability, { word: string; variant: BadgeVariant; takesDrafts: boolean }> = {
@@ -11,9 +12,9 @@ export const AVAILABILITY: Record<StudyAvailability, { word: string; variant: Ba
 };
 
 /** The approved recruitment dates; a date the source did not give is said to be missing, never filled in. */
-export function recruitmentWindow(startsAt: string | null, endsAt: string | null, format: (iso: string) => string): string {
-  if (startsAt && endsAt) return `${format(startsAt)} to ${format(endsAt)}`;
-  if (endsAt) return `Start not given, ends ${format(endsAt)}`;
-  if (startsAt) return `From ${format(startsAt)}, no end date given`;
-  return 'No dates given';
+export function recruitmentWindow(startsAt: string | null, endsAt: string | null, format: (iso: string) => string, t: Tx = plainTx): string {
+  if (startsAt && endsAt) return t('{start} to {end}', { start: format(startsAt), end: format(endsAt) });
+  if (endsAt) return t('Start not given, ends {end}', { end: format(endsAt) });
+  if (startsAt) return t('From {start}, no end date given', { start: format(startsAt) });
+  return t('No dates given');
 }

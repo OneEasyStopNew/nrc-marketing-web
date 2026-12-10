@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Card, CardHead } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { Alert, PageHeader } from '@/components/ui/Misc';
+import { useT } from '@/context/LanguageContext';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState } from '@/pages/shared/ui';
 import { AUDIT_WORD, BUILD_FAILURE_WORD, BundleStateBadge, BundleStateDot, STATE_HINT, STATE_NOTE } from './labels';
@@ -35,7 +36,8 @@ export default function RulebookPage(): ReactElement {
   const { bundleId = '' } = useParams();
   const bundle = useRulebook(bundleId);
   const b = bundle.data;
-  const title = b ? `Version ${b.version}` : 'Rulebook';
+  const t = useT();
+  const title = b ? t('Version {n}', { n: b.version }) : t('Rulebook');
   const { can } = useAuth();
 
   return (
@@ -59,7 +61,7 @@ export default function RulebookPage(): ReactElement {
         {(b) => (
           <VStack gap={6}>
             {b.last_error_code && (
-              <Alert tone="blocked" title="The last build failed">{BUILD_FAILURE_WORD[b.last_error_code]} The rulebook stays approved; it can be built again.</Alert>
+              <Alert tone="blocked" title="The last build failed">{t(BUILD_FAILURE_WORD[b.last_error_code])}{' '}{t('The rulebook stays approved; it can be built again.')}</Alert>
             )}
             <JourneyCard bundle={b} />
             <RulesList bundle={b} />
@@ -78,6 +80,7 @@ export default function RulebookPage(): ReactElement {
 
 /** Created, sent for review, approved, built, activated: each with its date and person, then what the status means and why. */
 function JourneyCard({ bundle: b }: { bundle: PolicyBundleDetail }): ReactElement {
+  const t = useT();
   const history = useRulebookHistory(b.id);
   const journey = journeyOf(b, history.data ?? []);
   const state = b.lifecycle_state;
@@ -86,10 +89,10 @@ function JourneyCard({ bundle: b }: { bundle: PolicyBundleDetail }): ReactElemen
   const narrow = useMediaQuery('(max-width: 640px)');
 
   return (
-    <Card aria-label="Journey to active" data-tour="journey">
-      <Stepper activeStep={journey.done} label="Steps to active" orientation={narrow ? 'vertical' : 'horizontal'} horizontalOptions={{ minimumStepWidth: 112, collapsedVariant: 'withLabel' }}>
+    <Card aria-label={t('Journey to active')} data-tour="journey">
+      <Stepper activeStep={journey.done} label={t('Steps to active')} orientation={narrow ? 'vertical' : 'horizontal'} horizontalOptions={{ minimumStepWidth: 112, collapsedVariant: 'withLabel' }}>
         {journey.steps.map((s, i) => (
-          <Step key={s.label} step={i} label={s.label}
+          <Step key={s.label} step={i} label={t(s.label)}
             status={s.failed ? 'error' : i < journey.done ? 'success' : undefined}
             // A step still to come gets a quiet icon, not Astryx's small number badge (too small to read).
             indicator={s.failed ? <Icon name="x" size={16} /> : i < journey.done ? 'auto' : <Icon name="dots-circle" size={16} color="secondary" />}
@@ -103,8 +106,8 @@ function JourneyCard({ bundle: b }: { bundle: PolicyBundleDetail }): ReactElemen
         <Icon name={state === 'ACTIVE' ? 'check-circle' : state === 'REJECTED' ? 'x-circle' : 'info'} size={20} color={tone} />
         <StackItem size="fill">
           <HStack gap={6} vAlign="center" wrap="wrap">
-            <Text type="body" weight="medium">{STATE_HINT[state]}</Text>
-            {journey.reason && <Text type="body" color="secondary" wordBreak="break-word">{`Reason: ${journey.reason}`}</Text>}
+            <Text type="body" weight="medium">{t(STATE_HINT[state])}</Text>
+            {journey.reason && <Text type="body" color="secondary" wordBreak="break-word">{t('Reason: {reason}', { reason: journey.reason })}</Text>}
           </HStack>
         </StackItem>
       </HStack>
@@ -114,17 +117,18 @@ function JourneyCard({ bundle: b }: { bundle: PolicyBundleDetail }): ReactElemen
 }
 
 function Details({ bundle: b }: { bundle: PolicyBundleDetail }): ReactElement {
+  const t = useT();
   const editing = b.lifecycle_state === 'DRAFT' || b.lifecycle_state === 'REVIEW';
   return (
-    <Card aria-label="Details">
-      <Heading level={3}>Details</Heading>
+    <Card aria-label={t('Details')}>
+      <Heading level={3}>{t('Details')}</Heading>
       <MetadataList>
-        <MetadataListItem label="Based on">{b.based_on_bundle_id ? <Link href={rulebookHref(b.based_on_bundle_id)}>The previous version</Link> : 'Nothing; written from scratch'}</MetadataListItem>
-        <MetadataListItem label="Source"><Text type="code">{b.source_ref}</Text></MetadataListItem>
-        <MetadataListItem label="Approved">{b.approved_at ? `${fmtDateTime(b.approved_at)} by ${b.approved_by ?? 'unknown'}` : 'Not approved'}</MetadataListItem>
-        <MetadataListItem label="Activated">{b.activated_at ? `${fmtDateTime(b.activated_at)} by ${b.activated_by ?? 'unknown'}` : 'Never'}</MetadataListItem>
-        <MetadataListItem label="Created">{fmtDateTime(b.created_at)}</MetadataListItem>
-        {editing && <MetadataListItem label="Last change">{`${fmtDateTime(b.updated_at)} (change number ${b.revision})`}</MetadataListItem>}
+        <MetadataListItem label={t('Based on')}>{b.based_on_bundle_id ? <Link href={rulebookHref(b.based_on_bundle_id)}>{t('The previous version')}</Link> : t('Nothing; written from scratch')}</MetadataListItem>
+        <MetadataListItem label={t('Source')}><Text type="code">{b.source_ref}</Text></MetadataListItem>
+        <MetadataListItem label={t('Approved')}>{b.approved_at ? t('{date} by {name}', { date: fmtDateTime(b.approved_at), name: b.approved_by ?? t('unknown') }) : t('Not approved')}</MetadataListItem>
+        <MetadataListItem label={t('Activated')}>{b.activated_at ? t('{date} by {name}', { date: fmtDateTime(b.activated_at), name: b.activated_by ?? t('unknown') }) : t('Never')}</MetadataListItem>
+        <MetadataListItem label={t('Created')}>{fmtDateTime(b.created_at)}</MetadataListItem>
+        {editing && <MetadataListItem label={t('Last change')}>{t('{date} (change number {n})', { date: fmtDateTime(b.updated_at), n: b.revision })}</MetadataListItem>}
       </MetadataList>
     </Card>
   );
@@ -132,26 +136,29 @@ function Details({ bundle: b }: { bundle: PolicyBundleDetail }): ReactElement {
 
 /** What the status means for editing, and the synthetic warning, in one plain line. */
 function FootNote({ bundle: b }: { bundle: PolicyBundleDetail }): ReactElement | null {
-  const parts = [STATE_NOTE[b.lifecycle_state], b.is_synthetic ? 'Placeholder rules for testing. They are not the approved IPB policy.' : undefined].filter(Boolean);
+  const t = useT();
+  const note = STATE_NOTE[b.lifecycle_state];
+  const parts = [note && t(note), b.is_synthetic ? t('Placeholder rules for testing. They are not the approved IPB policy.') : undefined].filter(Boolean);
   return parts.length ? <Text type="body" color="secondary">{parts.join(' ')}</Text> : null;
 }
 
 function History({ bundleId }: { bundleId: string }): ReactElement {
+  const t = useT();
   const history = useRulebookHistory(bundleId);
   return (
-    <Card aria-label="History" data-tour="rulebook-history">
-      <CardHead title="History" icon="clock" />
+    <Card aria-label={t('History')} data-tour="rulebook-history">
+      <CardHead title={t('History')} icon="clock" />
       <QueryState query={history} what="the history of this rulebook">
         {(list) => (
           <VStack gap={3}>
             {list.map((a: PolicyAuditEntry) => (
               <VStack key={a.id} gap={0.5}>
                 <HStack gap={2} vAlign="center" wrap="wrap">
-                  <Text type="body" weight="semibold">{AUDIT_WORD[a.action]}</Text>
+                  <Text type="body" weight="semibold">{t(AUDIT_WORD[a.action])}</Text>
                   {a.to_state && a.from_state !== a.to_state && <BundleStateBadge state={a.to_state} />}
                 </HStack>
                 <Text type="supporting" color="secondary">{`${fmtDateTime(a.created_at)} · ${a.actor}`}</Text>
-                {a.reason && <Text type="body" wordBreak="break-word">{`Reason: ${a.reason}`}</Text>}
+                {a.reason && <Text type="body" wordBreak="break-word">{t('Reason: {reason}', { reason: a.reason })}</Text>}
               </VStack>
             ))}
           </VStack>

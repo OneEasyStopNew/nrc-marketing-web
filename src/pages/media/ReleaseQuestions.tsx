@@ -5,6 +5,7 @@ import { VStack } from '@astryxdesign/core/Layout';
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Alert } from '@/components/ui/Misc';
+import { useT } from '@/context/LanguageContext';
 import { asksRelease, type PersonAnswer, type ReleaseAnswers, type ReleaseErrors } from './releaseRules';
 
 type ISODate = NonNullable<ComponentProps<typeof DateInput>['value']>;
@@ -26,32 +27,33 @@ export function ReleaseQuestions({ value, onChange, errors = {}, disabled = fals
   /** Asked once for several files: the words say "any of the files". */
   many?: boolean;
 }): ReactElement {
-  const status = (k: keyof ReleaseErrors) => (errors[k] ? { type: 'error' as const, message: errors[k] } : undefined);
+  const t = useT();
+  const status = (k: keyof ReleaseErrors) => (errors[k] ? { type: 'error' as const, message: t(errors[k]) } : undefined);
   const set = (patch: Partial<ReleaseAnswers>) => onChange({ ...value, ...patch });
   return (
     <VStack gap={4}>
-      <RadioList label={many ? 'Can a person be identified in any of the files?' : 'Can a person be identified in it?'} isRequired isDisabled={disabled} value={value.person}
-        description="A face or anything else that shows who someone is. This is your declaration, not a check."
-        labelTooltip={PERSON_TIP}
+      <RadioList label={t(many ? 'Can a person be identified in any of the files?' : 'Can a person be identified in it?')} isRequired isDisabled={disabled} value={value.person}
+        description={t('A face or anything else that shows who someone is. This is your declaration, not a check.')}
+        labelTooltip={t(PERSON_TIP)}
         onChange={(v) => set({ person: v as PersonAnswer })}
         status={status('person')}>
-        <RadioListItem value="no" label="No" />
-        <RadioListItem value="yes" label="Yes" />
-        <RadioListItem value="unknown" label="Not sure" />
+        <RadioListItem value="no" label={t('No')} />
+        <RadioListItem value="yes" label={t('Yes')} />
+        <RadioListItem value="unknown" label={t('Not sure')} />
       </RadioList>
       {asksRelease(value) && (
         <VStack gap={4}>
-          <TextInput label="Release reference" isRequired={value.person === 'yes'} isOptional={value.person !== 'yes'} value={value.ref} isDisabled={disabled}
+          <TextInput label={t('Release reference')} isRequired={value.person === 'yes'} isOptional={value.person !== 'yes'} value={value.ref} isDisabled={disabled}
             onChange={(v) => set({ ref: v })} placeholder="RELEASE-2026-0142" width="100%"
-            description="The id of the signed release record, not the document itself."
-            labelTooltip={REF_TIP}
+            description={t('The id of the signed release record, not the document itself.')}
+            labelTooltip={t(REF_TIP)}
             status={status('ref')} statusVariant="detached" />
-          <CheckboxInput label="The release covers Facebook" value={value.facebook} onChange={(v) => set({ facebook: v })} isDisabled={disabled}
-            description="Tick only if the signed form allows Facebook. Leave it unticked if the form names no place, or only other places." />
-          <DateInput label="Release ends" isOptional value={value.ends as ISODate | undefined} onChange={(v) => set({ ends: v ?? undefined })} isDisabled={disabled}
-            description="Leave empty if it does not expire." labelTooltip={ENDS_TIP} status={status('ends')} />
+          <CheckboxInput label={t('The release covers Facebook')} value={value.facebook} onChange={(v) => set({ facebook: v })} isDisabled={disabled}
+            description={t('Tick only if the signed form allows Facebook. Leave it unticked if the form names no place, or only other places.')} />
+          <DateInput label={t('Release ends')} isOptional value={value.ends as ISODate | undefined} onChange={(v) => set({ ends: v ?? undefined })} isDisabled={disabled}
+            description={t('Leave empty if it does not expire.')} labelTooltip={t(ENDS_TIP)} status={status('ends')} />
           {value.person === 'unknown' && !value.ref.trim() && (
-            <Alert tone="waiting">Without a release reference, a post using {many ? 'these files' : 'this file'} cannot be approved or published.</Alert>
+            <Alert tone="waiting">{t(many ? 'Without a release reference, a post using these files cannot be approved or published.' : 'Without a release reference, a post using this file cannot be approved or published.')}</Alert>
           )}
         </VStack>
       )}

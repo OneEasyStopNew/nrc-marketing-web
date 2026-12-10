@@ -25,6 +25,8 @@ import { useToast } from '@/components/ui/Toast';
 import { TERMS } from '@/config/help';
 import { saveFile } from '@/lib/download';
 import { fmtDateTime } from '@/lib/utils';
+import { useT } from '@/context/LanguageContext';
+import type { Tx } from '@/pages/create/tx';
 import { InDevelopment, QueryState, StatCard, useInDevelopment } from '@/pages/shared/ui';
 import { AttemptStatusBadge, OUTCOME_LABEL, attemptsCsv, billedText, postHref, settingsOf } from './parts';
 import { useAttemptPage, useBalance, usePrices } from './useUsage';
@@ -73,23 +75,28 @@ export function spendable(b: Balance): bigint | null {
 }
 
 function BalanceSection({ balance: b }: { balance: Balance }) {
+  const t = useT();
   const { can } = useAuth();
   const [recording, setRecording] = useState(false);
   const free = spendable(b);
   const low = free != null && free < toMicros(b.low_threshold);
   const exhausted = b.allocation != null && toMicros(b.allocation.remaining) <= 0n;
   const label = b.source === 'LIVE' ? 'Balance now' : b.source === 'SNAPSHOT' ? 'Last known balance' : 'Balance';
+  // The link sits inside the sentence, so the sentence is translated whole and cut at the link.
+  const fundsText = t('Funds are added in the {link}, not here.', { link: '{link}' }).split('{link}');
 
   return (
     <VStack gap={4}>
       {b.source === 'UNAVAILABLE' && (
         <Alert tone="waiting" title="The balance is not available">
-          {b.provider} did not report a balance. Generation may still be refused if funds run out. Try again later, or ask an administrator to check the provider account.
+          {t('{provider} did not report a balance. Generation may still be refused if funds run out. Try again later, or ask an administrator to check the provider account.', { provider: b.provider })}
         </Alert>
       )}
       {b.source === 'SNAPSHOT' && (
         <Alert tone="waiting" title="This balance is not current">
-          It is the last figure {b.provider} reported{b.as_of ? `, on ${fmtDateTime(b.as_of)}` : ''}. Spending since then is not included, so no forecast count is shown.
+          {b.as_of
+            ? t('It is the last figure {provider} reported, on {date}. Spending since then is not included, so no forecast count is shown.', { provider: b.provider, date: fmtDateTime(b.as_of) })
+            : t('It is the last figure {provider} reported. Spending since then is not included, so no forecast count is shown.', { provider: b.provider })}
         </Alert>
       )}
       {exhausted && (
@@ -99,28 +106,28 @@ function BalanceSection({ balance: b }: { balance: Balance }) {
       )}
       {low && !exhausted && (
         <Alert tone="waiting" title="The balance is low">
-          {fmtUsd(fromMicros(free))} can still be spent, below the {fmtUsd(b.low_threshold)} warning level. Ask an administrator to add funds before large video runs.
+          {t('{amount} can still be spent, below the {level} warning level. Ask an administrator to add funds before large video runs.', { amount: fmtUsd(fromMicros(free)), level: fmtUsd(b.low_threshold) })}
         </Alert>
       )}
       <Grid columns={{ minWidth: 200 }} gap={4} data-tour="usage-balance">
-        <StatCard label={label} value={b.amount != null ? fmtUsd(b.amount) : 'Not available'}
-          note={b.as_of ? `${b.provider} · ${b.source === 'LIVE' ? 'reported' : 'as of'} ${fmtDateTime(b.as_of)}` : b.provider} />
+        <StatCard label={label} value={b.amount != null ? fmtUsd(b.amount) : t('Not available')}
+          note={b.as_of ? t(b.source === 'LIVE' ? '{provider} · reported {date}' : '{provider} · as of {date}', { provider: b.provider, date: fmtDateTime(b.as_of) }) : b.provider} />
         <StatCard label="Reserved" value={fmtUsd(b.reserved)} note="Held for generations still running; not billed yet."
           info={TERMS.usage.reserved.meaning} />
         {b.allocation && (
           <StatCard label="Allocation left" value={fmtUsd(b.allocation.remaining)}
-            note={`Of ${fmtUsd(b.allocation.allocated)} for this organisation · ${fmtUsd(b.allocation.confirmed_used)} billed · ${fmtUsd(b.allocation.reserved)} reserved`}
+            note={t('Of {allocated} for this organisation · {billed} billed · {reserved} reserved', { allocated: fmtUsd(b.allocation.allocated), billed: fmtUsd(b.allocation.confirmed_used), reserved: fmtUsd(b.allocation.reserved) })}
             info={TERMS.usage.allocation.meaning} />
         )}
-        <StatCard label="Can be spent now" value={free != null ? fmtUsd(fromMicros(free)) : 'Not known'}
+        <StatCard label="Can be spent now" value={free != null ? fmtUsd(fromMicros(free)) : t('Not known')}
           note={free != null ? 'Balance less reservations, within the allocation.' : 'Needs a current balance.'}
           info={TERMS.usage.spendable.meaning} />
       </Grid>
-      {b.provider_tokens != null && <Text type="supporting" color="secondary">{b.provider} also reports {b.provider_tokens} tokens. Tokens are the provider's own unit, not dollars.</Text>}
+      {b.provider_tokens != null && <Text type="supporting" color="secondary">{t("{provider} also reports {tokens} tokens. Tokens are the provider's own unit, not dollars.", { provider: b.provider, tokens: b.provider_tokens })}</Text>}
       {(b.recharge_url || can('membership:manage')) && (
         <HStack gap={3} vAlign="center" wrap="wrap">
           {b.recharge_url && (
-            <Text type="body">Funds are added in the <Link href={b.recharge_url} target="_blank">provider console</Link>, not here.</Text>
+            <Text type="body">{fundsText[0]}<Link href={b.recharge_url} target="_blank">{t('provider console')}</Link>{fundsText[1]}</Text>
           )}
           {can('membership:manage') && <Button variant="secondary" size="sm" onClick={() => setRecording(true)}>Record balance</Button>}
         </HStack>
@@ -134,7 +141,8 @@ function BalanceSection({ balance: b }: { balance: Balance }) {
 function RecordBalance({ onClose }: { onClose: () => void }) {
   const { toast } = useToast();
   const qc = useQueryClient();
-  const t = useSession().context.tenant.tenant_id;
+  const tenant = useSession().context.tenant.tenant_id;
+  const t = useT();
   const [kind, setKind] = useState<BalanceEntry['kind']>('SNAPSHOT');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -142,32 +150,32 @@ function RecordBalance({ onClose }: { onClose: () => void }) {
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
-    if (!/^\d+(\.\d{1,2})?$/.test(amount.trim())) { setError('Enter an amount in dollars, like 50.00.'); return; }
+    if (!/^\d+(\.\d{1,2})?$/.test(amount.trim())) { setError(t('Enter an amount in dollars, like 50.00.')); return; }
     setSaving(true);
     try {
       await usageApi.recordBalance({ kind, amount: amount.trim(), note: note.trim() || null });
-      await qc.invalidateQueries({ queryKey: ['usage', t] });
-      toast('Balance recorded', 'done');
+      await qc.invalidateQueries({ queryKey: ['usage', tenant] });
+      toast(t('Balance recorded'), 'done');
       onClose();
     } catch (e) {
-      setError(fieldMessagesOf(e).amount ?? (isApiError(e) ? e.message : 'The balance was not recorded.'));
+      setError(fieldMessagesOf(e).amount ?? (isApiError(e) ? e.message : t('The balance was not recorded.')));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Modal open onClose={onClose} title="Record balance"
+    <Modal open onClose={onClose} title={t('Record balance')}
       footer={(<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={saving} onClick={() => void save()}>Record</Button></>)}>
       <VStack gap={4}>
-        <SegmentedControl label="What you are recording" value={kind} onChange={(v) => setKind(v as BalanceEntry['kind'])}>
-          <SegmentedControlItem value="SNAPSHOT" label="Console balance" />
-          <SegmentedControlItem value="TOP_UP" label="Funds added" />
+        <SegmentedControl label={t('What you are recording')} value={kind} onChange={(v) => setKind(v as BalanceEntry['kind'])}>
+          <SegmentedControlItem value="SNAPSHOT" label={t('Console balance')} />
+          <SegmentedControlItem value="TOP_UP" label={t('Funds added')} />
         </SegmentedControl>
-        <Input label="Amount (USD)" required value={amount} placeholder="50.00" error={error || undefined}
-          help={kind === 'SNAPSHOT' ? 'The balance the provider console shows now.' : 'Added since the last console balance.'}
+        <Input label={t('Amount (USD)')} required value={amount} placeholder="50.00" error={error || undefined}
+          help={kind === 'SNAPSHOT' ? t('The balance the provider console shows now.') : t('Added since the last console balance.')}
           onChange={(e) => { setAmount(e.target.value); setError(''); }} />
-        <Input label="Note" value={note} onChange={(e) => setNote(e.target.value)} />
+        <Input label={t('Note')} value={note} onChange={(e) => setNote(e.target.value)} />
       </VStack>
     </Modal>
   );
@@ -194,13 +202,14 @@ export function costPerPost(plan: Plan, image: Price | undefined, images: number
 }
 
 function Forecast({ balance, prices }: { balance: Balance | undefined; prices: ReturnType<typeof usePrices> }) {
+  const t = useT();
   return (
     <Card data-tour="usage-forecast">
-      <CardHead title="What the balance can still make" icon="chart" />
+      <CardHead title={t('What the balance can still make')} icon="chart" />
       <CardBody>
         {prices.isPending ? <SkeletonRows rows={3} />
           : prices.isError || !prices.data
-            ? <Alert tone="waiting" title="Prices are not available">{isApiError(prices.error) ? prices.error.message : 'Try again later.'} No forecast is shown without prices.</Alert>
+            ? <Alert tone="waiting" title="Prices are not available">{t('{reason} No forecast is shown without prices.', { reason: isApiError(prices.error) ? prices.error.message : t('Try again later.') })}</Alert>
             : <ForecastForm balance={balance} prices={prices.data} />}
       </CardBody>
     </Card>
@@ -208,6 +217,7 @@ function Forecast({ balance, prices }: { balance: Balance | undefined; prices: R
 }
 
 function ForecastForm({ balance, prices }: { balance: Balance | undefined; prices: PriceList }) {
+  const t = useT();
   const images = prices.items.filter((p) => p.kind === 'image');
   const videos = prices.items.filter((p) => p.kind === 'video');
   const [plan, setPlan] = useState<Plan>('image');
@@ -228,37 +238,37 @@ function ForecastForm({ balance, prices }: { balance: Balance | undefined; price
   return (
     <VStack gap={4}>
       <Grid columns={{ minWidth: 220 }} gap={4}>
-        <Select label="Each post has" value={plan} onChange={(e) => setPlan(e.target.value as Plan)}>
-          <option value="image">Images only</option>
-          <option value="video">One video</option>
-          <option value="mixed">Images and a video</option>
+        <Select label={t('Each post has')} value={plan} onChange={(e) => setPlan(e.target.value as Plan)}>
+          <option value="image">{t('Images only')}</option>
+          <option value="video">{t('One video')}</option>
+          <option value="mixed">{t('Images and a video')}</option>
         </Select>
         {plan !== 'video' && (
           <>
-            <Select label="Image model" value={imageKey} onChange={(e) => setImageKey(e.target.value)}>
-              {images.map((p) => <option key={priceKey(p)} value={priceKey(p)}>{p.label} · {p.resolution} · {fmtUsd(p.unit_price)} each</option>)}
+            <Select label={t('Image model')} value={imageKey} onChange={(e) => setImageKey(e.target.value)}>
+              {images.map((p) => <option key={priceKey(p)} value={priceKey(p)}>{t('{label} · {resolution} · {price} each', { label: p.label, resolution: p.resolution, price: fmtUsd(p.unit_price) })}</option>)}
             </Select>
-            <Select label="Images per post" value={String(imageCount)} onChange={(e) => setImageCount(Number(e.target.value))}>
+            <Select label={t('Images per post')} value={String(imageCount)} onChange={(e) => setImageCount(Number(e.target.value))}>
               {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n} value={n}>{n}</option>)}
             </Select>
           </>
         )}
         {plan !== 'image' && (
           <>
-            <Select label="Video model" value={videoKey} onChange={(e) => setVideoKey(e.target.value)}>
-              {videos.map((p) => <option key={priceKey(p)} value={priceKey(p)}>{p.label} · {p.resolution} · {fmtUsd(p.unit_price)} a second</option>)}
+            <Select label={t('Video model')} value={videoKey} onChange={(e) => setVideoKey(e.target.value)}>
+              {videos.map((p) => <option key={priceKey(p)} value={priceKey(p)}>{t('{label} · {resolution} · {price} a second', { label: p.label, resolution: p.resolution, price: fmtUsd(p.unit_price) })}</option>)}
             </Select>
-            <Select label="Video length" value={String(dur)} onChange={(e) => setDuration(Number(e.target.value))}>
-              {durations.map((d) => <option key={d} value={d}>{d} seconds</option>)}
+            <Select label={t('Video length')} value={String(dur)} onChange={(e) => setDuration(Number(e.target.value))}>
+              {durations.map((d) => <option key={d} value={d}>{t('{n} seconds', { n: d })}</option>)}
             </Select>
-            <Switch label={`Audio${video?.audio_unit_price ? ` (+${fmtUsd(video.audio_unit_price)} a second)` : ''}`} value={audio} onChange={setAudio} />
+            <Switch label={video?.audio_unit_price ? t('Audio (+{price} a second)', { price: fmtUsd(video.audio_unit_price) }) : t('Audio')} value={audio} onChange={setAudio} />
           </>
         )}
       </Grid>
 
       <Grid columns={{ minWidth: 200 }} gap={4}>
-        <StatCard label="Cost of one post" value={cost != null ? fmtUsd(fromMicros(cost)) : 'Not known'} note="One attempt each, before any retries." />
-        <StatCard label="Posts the balance covers" value={count != null ? `About ${count.toString()}` : 'Not shown'}
+        <StatCard label="Cost of one post" value={cost != null ? fmtUsd(fromMicros(cost)) : t('Not known')} note="One attempt each, before any retries." />
+        <StatCard label="Posts the balance covers" value={count != null ? t('About {n}', { n: count.toString() }) : t('Not shown')}
           note={count != null ? 'If every attempt is used and none is retried.' : 'Needs a current balance.'} />
       </Grid>
       {free == null && (
@@ -268,11 +278,11 @@ function ForecastForm({ balance, prices }: { balance: Balance | undefined; price
       )}
 
       <VStack gap={1}>
-        <Heading level={3}>Assumptions</Heading>
+        <Heading level={3}>{t('Assumptions')}</Heading>
         <List listStyle="disc" density="compact">
-          <ListItem label={<Text type="body" wordBreak="break-word">Prices as of {fmtDateTime(prices.as_of)}{balance?.as_of ? `; balance as of ${fmtDateTime(balance.as_of)}` : ''}.</Text>} />
-          <ListItem label={<Text type="body" wordBreak="break-word">Rejected or retried attempts cost the same again, so real posts are usually fewer.</Text>} />
-          <ListItem label={<Text type="body" wordBreak="break-word">Image-only and video-only counts use the same balance. They are alternatives and cannot be added together.</Text>} />
+          <ListItem label={<Text type="body" wordBreak="break-word">{balance?.as_of ? t('Prices as of {date}; balance as of {balanceDate}.', { date: fmtDateTime(prices.as_of), balanceDate: fmtDateTime(balance.as_of) }) : t('Prices as of {date}.', { date: fmtDateTime(prices.as_of) })}</Text>} />
+          <ListItem label={<Text type="body" wordBreak="break-word">{t('Rejected or retried attempts cost the same again, so real posts are usually fewer.')}</Text>} />
+          <ListItem label={<Text type="body" wordBreak="break-word">{t('Image-only and video-only counts use the same balance. They are alternatives and cannot be added together.')}</Text>} />
         </List>
       </VStack>
     </VStack>
@@ -289,6 +299,7 @@ const ATTEMPT_KEYS = ['from', 'to', 'model', 'creative_id'] as const;
 function Attempts() {
   const { context } = useSession();
   const { toast } = useToast();
+  const t = useT();
   const prices = usePrices();
   // The filters are in the address, so Back and a refresh keep them.
   const [raw, setRaw] = useUrlFilters(ATTEMPT_KEYS, ['from', 'to']);
@@ -311,7 +322,7 @@ function Attempts() {
   });
   // Every page but the last is as long as the first.
   const pageSize = first.data?.items.length ?? 0;
-  const columns = useMemo(() => attemptColumns(), []);
+  const columns = useMemo(() => attemptColumns(t), [t]);
   const models = [...new Map((prices.data?.items ?? []).map((p) => [p.model, p.label])).entries()];
   const set = (patch: Partial<typeof filter>) => setRaw(patch);
 
@@ -329,7 +340,7 @@ function Attempts() {
       }
       saveFile(`usage-${context.tenant.tenant_id}-${new Date().toISOString().slice(0, 10)}.csv`, new Blob([attemptsCsv(all)], { type: 'text/csv' }));
     } catch (e) {
-      toast('The statement could not be downloaded', 'blocked', isApiError(e) ? e.message : 'Try again in a moment.');
+      toast(t('The statement could not be downloaded'), 'blocked', isApiError(e) ? e.message : t('Try again in a moment.'));
     } finally {
       setExporting(false);
     }
@@ -337,28 +348,28 @@ function Attempts() {
 
   return (
     <Card data-tour="usage-attempts">
-      <CardHead title="Generation attempts" icon="clock">
+      <CardHead title={t('Generation attempts')} icon="clock">
         <Button variant="secondary" size="sm" icon="dl" data-tour="usage-download" tip="Save every attempt in the dates and filters you chose as a CSV file. It is not limited to the rows shown." loading={exporting} disabled={!totals?.attempts} onClick={() => void exportCsv()}>Download CSV</Button>
       </CardHead>
       <CardBody>
         <Grid columns={{ minWidth: 180 }} gap={3} data-tour="usage-filters">
-          <DateInput label="From" value={filter.from} max={filter.to} onChange={(v) => set({ from: v })} width="100%" />
-          <DateInput label="To" value={filter.to} min={filter.from} onChange={(v) => set({ to: v })} width="100%" />
-          <Select label="Model" value={filter.model ?? 'all'} onChange={(e) => set({ model: e.target.value === 'all' ? undefined : e.target.value })}>
-            <option value="all">All models</option>
+          <DateInput label={t('From')} value={filter.from} max={filter.to} onChange={(v) => set({ from: v })} width="100%" />
+          <DateInput label={t('To')} value={filter.to} min={filter.from} onChange={(v) => set({ to: v })} width="100%" />
+          <Select label={t('Model')} value={filter.model ?? 'all'} onChange={(e) => set({ model: e.target.value === 'all' ? undefined : e.target.value })}>
+            <option value="all">{t('All models')}</option>
             {models.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </Select>
-          <Input label="Post" value={filter.creative_id ?? ''} placeholder="Post ID" onChange={(e) => set({ creative_id: e.target.value.trim() || undefined })} />
+          <Input label={t('Post')} value={filter.creative_id ?? ''} placeholder={t('Post ID')} onChange={(e) => set({ creative_id: e.target.value.trim() || undefined })} />
         </Grid>
 
         {totals && (
-          <MetadataList aria-label="Totals for the filtered attempts">
-            <MetadataListItem label="Attempts">{totals.attempts}</MetadataListItem>
-            <MetadataListItem label="Confirmed (billed)">{fmtUsd(totals.confirmed)}</MetadataListItem>
-            <MetadataListItem label="Refunded">{fmtUsd(totals.refunded)}</MetadataListItem>
-            <MetadataListItem label="Reserved (not billed yet)">{fmtUsd(totals.reserved)}</MetadataListItem>
-            <MetadataListItem label="Estimated before each request">{fmtUsd(totals.estimated)}</MetadataListItem>
-            {totals.unknown > 0 && <MetadataListItem label="Billing unknown">{totals.unknown} {totals.unknown === 1 ? 'attempt' : 'attempts'}: not in the billed total until the provider confirms</MetadataListItem>}
+          <MetadataList aria-label={t('Totals for the filtered attempts')}>
+            <MetadataListItem label={t('Attempts')}>{totals.attempts}</MetadataListItem>
+            <MetadataListItem label={t('Confirmed (billed)')}>{fmtUsd(totals.confirmed)}</MetadataListItem>
+            <MetadataListItem label={t('Refunded')}>{fmtUsd(totals.refunded)}</MetadataListItem>
+            <MetadataListItem label={t('Reserved (not billed yet)')}>{fmtUsd(totals.reserved)}</MetadataListItem>
+            <MetadataListItem label={t('Estimated before each request')}>{fmtUsd(totals.estimated)}</MetadataListItem>
+            {totals.unknown > 0 && <MetadataListItem label={t('Billing unknown')}>{t(totals.unknown === 1 ? '{n} attempt: not in the billed total until the provider confirms' : '{n} attempts: not in the billed total until the provider confirms', { n: totals.unknown })}</MetadataListItem>}
           </MetadataList>
         )}
 
@@ -377,36 +388,35 @@ function Attempts() {
   );
 }
 
-function attemptColumns(): TableColumn<Attempt>[] {
+function attemptColumns(t: Tx): TableColumn<Attempt>[] {
   return [
-    { key: 'created_at', header: 'When', width: pixel(120), renderCell: (a) => <Text type="body" hasTabularNumbers>{fmtDateTime(a.created_at)}</Text> },
+    { key: 'created_at', header: t('When'), width: pixel(120), renderCell: (a) => <Text type="body" hasTabularNumbers>{fmtDateTime(a.created_at)}</Text> },
     {
-      key: 'creative_id', header: 'Post', width: proportional(2, { minWidth: 160 }),
+      key: 'creative_id', header: t('Post'), width: proportional(2, { minWidth: 160 }),
       renderCell: (a) => (
         <VStack gap={0.5} hAlign="start">
-          <Link href={postHref(a)}>{a.creative_id} · version {a.creative_version}</Link>
-          <Text type="supporting" color="secondary" wordBreak="break-word">{a.workflow === 'VALIDATION_ONLY' ? 'AI fix of a client post' : 'Create with AI'} · {OUTCOME_LABEL[a.outcome]}</Text>
+          <Link href={postHref(a)}>{t('{id} · version {version}', { id: a.creative_id, version: a.creative_version })}</Link>
+          <Text type="supporting" color="secondary" wordBreak="break-word">{t(a.workflow === 'VALIDATION_ONLY' ? 'AI fix of a client post' : 'Create with AI')} · {t(OUTCOME_LABEL[a.outcome])}</Text>
         </VStack>
       ),
     },
     {
-      key: 'model', header: 'Model and settings', width: proportional(2, { minWidth: 180 }),
+      key: 'model', header: t('Model and settings'), width: proportional(2, { minWidth: 180 }),
       renderCell: (a) => (
         <VStack gap={0.5}>
           <Text type="body" wordBreak="break-word">{a.model_label}</Text>
-          <Text type="supporting" color="secondary">{settingsOf(a)}</Text>
+          <Text type="supporting" color="secondary">{settingsOf(a, t)}</Text>
         </VStack>
       ),
     },
     {
-      key: 'amounts', header: 'Billing (USD)', width: proportional(2, { minWidth: 200 }),
+      key: 'amounts', header: t('Billing (USD)'), width: proportional(2, { minWidth: 200 }),
       renderCell: (a) => (
         <VStack gap={1} hAlign="start">
           <AttemptStatusBadge value={a.status} />
-          <Text type="body" hasTabularNumbers>Billed: {billedText(a)}</Text>
+          <Text type="body" hasTabularNumbers>{t('Billed: {text}', { text: billedText(a, t) })}</Text>
           <Text type="supporting" color="secondary" hasTabularNumbers wordBreak="break-word">
-            Estimated {fmtUsd(a.estimated)}{a.refunded ? ` · refunded ${fmtUsd(a.refunded)}` : ''}
-            {a.confirmed != null && a.confirmed !== a.estimated && a.status === 'CONFIRMED' ? ' · billed differs from the estimate' : ''}
+            {[t('Estimated {amount}', { amount: fmtUsd(a.estimated) }), a.refunded ? t('refunded {amount}', { amount: fmtUsd(a.refunded) }) : null, a.confirmed != null && a.confirmed !== a.estimated && a.status === 'CONFIRMED' ? t('billed differs from the estimate') : null].filter(Boolean).join(' · ')}
           </Text>
         </VStack>
       ),

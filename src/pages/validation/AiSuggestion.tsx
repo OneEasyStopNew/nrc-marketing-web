@@ -8,6 +8,8 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
+import { useT } from '@/context/LanguageContext';
+import { plainTx, type Tx } from '@/pages/create/tx';
 import { flagParts, optionsOf, TIMING, tokensOf, writingPlan, type SuggestedOption, type SuggestionScope } from './suggestionText';
 
 /**
@@ -62,13 +64,14 @@ export interface AiSuggestionProps {
 }
 
 /** What a suggestion replaces, in a sentence about the field ("brief"). */
-const scopeWords = (scope: SuggestionScope, noun: string): string =>
-  scope === 'WHOLE_FIELD' ? `Rewrites the whole ${noun}` : 'Changes only the flagged parts';
+const scopeWords = (scope: SuggestionScope, noun: string, t: Tx = plainTx): string =>
+  scope === 'WHOLE_FIELD' ? t('Rewrites the whole {noun}', { noun: t(noun) }) : t('Changes only the flagged parts');
 
 const stillMotion = (): boolean => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
   const { label, noun, version, text, checking, outcome, items, canUse, useBlockedTip, badge, onUse, chosen, onClear, validate } = props;
+  const t = useT();
   const [phase, setPhase] = useState<Phase>(checking ? 'checking' : 'ready');
   const [step, setStep] = useState(0);
   const [elapsed, setElapsed] = useState(0);
@@ -111,7 +114,7 @@ export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
       <Card>
         <HStack gap={3} vAlign="center">
           <Icon name="check" size={20} color="success" />
-          <StackItem size="fill"><Heading level={3}>{label} passed</Heading></StackItem>
+          <StackItem size="fill"><Heading level={3}>{t('{label} passed', { label: t(label) })}</Heading></StackItem>
           <Badge variant="done">Passed</Badge>
         </HStack>
         <YourText noun={noun} version={version}>{text != null && <OneLine>{text}</OneLine>}</YourText>
@@ -121,10 +124,10 @@ export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
 
   const busy = phase === 'thinking' || phase === 'writing';
   const status: ReactNode = phase === 'checking'
-    ? live([`Reading your ${noun}…`, 'Checking against the study facts…', 'Checking the policy rules…'][step])
-    : phase === 'thinking' ? live(step ? 'Writing suggestions…' : `Reading your ${noun}…`)
-      : phase === 'writing' ? live('Writing suggestions…')
-        : <Text type="body" color="secondary">{options.length} {options.length === 1 ? 'option' : 'options'}</Text>;
+    ? live([t('Reading your {noun}…', { noun: t(noun) }), t('Checking against the study facts…'), t('Checking the policy rules…')][step])
+    : phase === 'thinking' ? live(step ? t('Writing suggestions…') : t('Reading your {noun}…', { noun: t(noun) }))
+      : phase === 'writing' ? live(t('Writing suggestions…'))
+        : <Text type="body" color="secondary">{t(options.length === 1 ? '{n} option' : '{n} options', { n: options.length })}</Text>;
 
   const original = text == null ? null : phase === 'checking' ? <span data-ai-scan-text="">{text}</span> : text;
 
@@ -133,15 +136,15 @@ export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
       <HStack gap={3} vAlign="center" justify="between" wrap="wrap">
         <HStack gap={2} vAlign="center">
           <span data-ai-spark={busy ? 'busy' : ''}><Icon name="spark" size={20} color="accent" /></span>
-          <Heading level={3}>Suggested rewrite</Heading>
+          <Heading level={3}>{t('Suggested rewrite')}</Heading>
           {badge}
         </HStack>
         {status}
       </HStack>
-      <VisuallyHidden><span role="status" aria-live="polite">{phase === 'ready' ? `${options.length} suggested ${options.length === 1 ? 'rewrite' : 'rewrites'} ready` : phase === 'checking' ? `Checking the ${noun}` : 'Writing suggestions'}</span></VisuallyHidden>
+      <VisuallyHidden><span role="status" aria-live="polite">{phase === 'ready' ? t(options.length === 1 ? '{n} suggested rewrite ready' : '{n} suggested rewrites ready', { n: options.length }) : phase === 'checking' ? t('Checking {what}', { what: t(`the ${noun}`) }) : t('Writing suggestions')}</span></VisuallyHidden>
 
       <YourText noun={noun} version={version} scanning={phase === 'checking'}
-        badge={phase === 'checking' ? live('Checking…', 'supporting') : undefined}>
+        badge={phase === 'checking' ? live(t('Checking…'), 'supporting') : undefined}>
         {original != null && <OneLine>{original}</OneLine>}
       </YourText>
 
@@ -150,11 +153,11 @@ export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
           <VStack gap={3}>
             <HStack gap={2} vAlign="center">
               <Icon name="check" size={20} color="success" />
-              <StackItem size="fill"><Text type="body" weight="semibold">Chosen: {chosen.what}</Text></StackItem>
+              <StackItem size="fill"><Text type="body" weight="semibold">{t('Chosen: {what}', { what: t(chosen.what) })}</Text></StackItem>
             </HStack>
             <OneLine>{chosen.text}</OneLine>
             <HStack gap={3} vAlign="center" wrap="wrap">
-              <StackItem size="fill"><Text type="supporting" color="secondary">Not saved yet. Validating saves it as a new version and checks it.</Text></StackItem>
+              <StackItem size="fill"><Text type="supporting" color="secondary">{t('Not saved yet. Validating saves it as a new version and checks it.')}</Text></StackItem>
               <Button variant="secondary" size="sm" onClick={onClear}>Remove choice</Button>
               {validate}
             </HStack>
@@ -166,14 +169,14 @@ export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
         ? (
           <HStack gap={3} vAlign="center" padding={4} data-ai-wait="">
             <Icon name="spark" size={20} color="secondary" />
-            <Text type="body" color="secondary">Suggested rewrites are written after the check finishes.</Text>
+            <Text type="body" color="secondary">{t('Suggested rewrites are written after the check finishes.')}</Text>
           </HStack>
         )
         : (
           <VStack gap={0}>
             <HStack gap={3} vAlign="center" justify="between">
-              <Text type="body" weight="semibold">Suggested rewrites</Text>
-              <Text type="supporting" color="secondary">Use one as it is</Text>
+              <Text type="body" weight="semibold">{t('Suggested rewrites')}</Text>
+              <Text type="supporting" color="secondary">{t('Use one as it is')}</Text>
             </HStack>
             {options.map((o, i) => (
               <VStack key={i} gap={0}>
@@ -187,14 +190,14 @@ export function AiSuggestion(props: AiSuggestionProps): ReactElement | null {
                         <VStack gap={1}>
                           <OneLine>{changedParts(o)}</OneLine>
                           <Text type="supporting" color="secondary">
-                            {scopeWords(shown[i].scope, noun)}{shown[i].rationale ? ` · ${shown[i].rationale}` : ''}
+                            {scopeWords(shown[i].scope, noun, t)}{shown[i].rationale ? ` · ${shown[i].rationale}` : ''}
                           </Text>
                         </VStack>
                       </StackItem>
                       <StackItem size="static">
                         {chosen?.text === o.text
                           ? <Button size="sm" active onClick={onClear}>Chosen</Button>
-                          : <Button size="sm" disabled={!canUse} tip={canUse ? undefined : useBlockedTip} onClick={() => onUse(o.text, `Suggestion ${i + 1}`)}>Use this</Button>}
+                          : <Button size="sm" disabled={!canUse} tip={canUse ? undefined : useBlockedTip} onClick={() => onUse(o.text, t('Suggestion {n}', { n: i + 1 }))}>Use this</Button>}
                       </StackItem>
                     </>
                   )}
@@ -216,13 +219,14 @@ function live(words: string, type: 'body' | 'supporting' = 'body'): ReactElement
 function YourText({ noun, version, scanning, badge, children }: {
   noun: string; version: number; scanning?: boolean; badge?: ReactNode; children?: ReactNode;
 }): ReactElement {
+  const t = useT();
   return (
     <AxCard variant="muted" padding={4} data-ai-scan={scanning ? '' : undefined}>
       <VStack gap={2}>
         <HStack gap={3} vAlign="center" justify="between">
           <HStack gap={2} vAlign="center">
-            <Text type="body" weight="semibold">Your {noun}</Text>
-            <Text type="supporting" color="secondary">Version {version}</Text>
+            <Text type="body" weight="semibold">{t('Your {noun}', { noun: t(noun) })}</Text>
+            <Text type="supporting" color="secondary">{t('Version {n}', { n: version })}</Text>
           </HStack>
           {badge}
         </HStack>

@@ -17,6 +17,8 @@ import { Textarea } from '@/components/ui/Form';
 import { Alert } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
+import type { Tx } from '@/pages/create/tx';
 import { ISSUE_WORD, STATE_WORD } from './labels';
 import { useRulebookChange } from './useRulebooks';
 
@@ -28,7 +30,7 @@ import { useRulebookChange } from './useRulebooks';
  * also ask for a reason. The API stays the authority (403, 409, 412).
  */
 
-const COMMAND: Record<BundleCommand, { label: string; does: (b: PolicyBundleDetail) => string; danger?: boolean }> = {
+const COMMAND: Record<BundleCommand, { label: string; does: (b: PolicyBundleDetail, t: Tx) => string; danger?: boolean }> = {
   submit: { label: 'Send for review', does: () => 'The policy owner will approve or reject it. It cannot be edited while it is in review.' },
   approve: { label: 'Approve', does: () => 'It becomes approved and its search index is built. It is not in use until a policy administrator activates it.' },
   reject: { label: 'Reject', does: () => 'It is rejected and stays in the history. It can never be activated.', danger: true },
@@ -36,11 +38,11 @@ const COMMAND: Record<BundleCommand, { label: string; does: (b: PolicyBundleDeta
   build: { label: 'Build again', does: () => 'The search index is built again after the failed build. It still needs activating afterwards.' },
   activate: {
     label: 'Activate',
-    does: (b) => `Version ${b.version} becomes the rulebook every brief, caption and image is checked against. The version in use now is retired. Validation results and approvals made under it are marked out of date.`,
+    does: (b, t) => t('Version {n} becomes the rulebook every brief, caption and image is checked against. The version in use now is retired. Validation results and approvals made under it are marked out of date.', { n: b.version }),
   },
   rollback: {
     label: 'Roll back to this version',
-    does: (b) => `Version ${b.version} becomes active again. The version in use now is retired. Validation results and approvals made under it are marked out of date.`,
+    does: (b, t) => t('Version {n} becomes active again. The version in use now is retired. Validation results and approvals made under it are marked out of date.', { n: b.version }),
   },
   retire: {
     label: 'Retire',
@@ -65,6 +67,7 @@ export function StatusActions({ bundle: b, extra }: {
   extra?: (primary: boolean) => ReactNode;
 }): ReactElement | null {
   const caps = useSession().context.capabilities;
+  const t = useT();
   const mine = commandsFor(b.lifecycle_state, caps, !!b.activated_at);
   const [open, setOpen] = useState<BundleCommand | null>(null);
   const primary = mine.find((c) => !COMMAND[c].danger);
@@ -73,9 +76,9 @@ export function StatusActions({ bundle: b, extra }: {
   if (mine.length === 0 && !more && !open) return null;
 
   return (
-    <HStack gap={2} vAlign="center" wrap="wrap" role="group" aria-label="Status actions" data-tour="status-actions">
+    <HStack gap={2} vAlign="center" wrap="wrap" role="group" aria-label={t('Status actions')} data-tour="status-actions">
       {mine.map((c) => (
-        <Button key={c} variant={c === primary ? 'primary' : 'secondary'} tip={COMMAND[c].does(b)} onClick={() => setOpen(c)}>{COMMAND[c].label}</Button>
+        <Button key={c} variant={c === primary ? 'primary' : 'secondary'} tip={COMMAND[c].does(b, t)} onClick={() => setOpen(c)}>{COMMAND[c].label}</Button>
       ))}
       {more}
       {open && <ConfirmCommand bundle={b} command={open} onClose={() => setOpen(null)} />}
@@ -86,12 +89,13 @@ export function StatusActions({ bundle: b, extra }: {
 /** The commands this status offers that another role holds, named so nobody wonders why a button is missing. */
 export function OthersCanDo({ bundle: b }: { bundle: PolicyBundleDetail }): ReactElement | null {
   const caps = useSession().context.capabilities;
+  const t = useT();
   const others = commandsForOthers(b.lifecycle_state, caps, !!b.activated_at);
   if (others.length === 0) return null;
   return (
     <VStack gap={1}>
       {others.map((c) => (
-        <Text key={c} type="supporting" color="secondary">{`${COMMAND[c].label}: only ${WHO[c]} can do this.`}</Text>
+        <Text key={c} type="supporting" color="secondary">{t('{label}: only {who} can do this.', { label: t(COMMAND[c].label), who: t(WHO[c]) })}</Text>
       ))}
     </VStack>
   );
@@ -99,25 +103,26 @@ export function OthersCanDo({ bundle: b }: { bundle: PolicyBundleDetail }): Reac
 
 function ConfirmCommand({ bundle: b, command, onClose }: { bundle: PolicyBundleDetail; command: BundleCommand; onClose: () => void }): ReactElement {
   const { toast } = useToast();
+  const t = useT();
   const [reason, setReason] = useState('');
   const [missing, setMissing] = useState(false);
   const change = useRulebookChange((why: string | null) => policyAdminApi.transition(b.id, b.revision, command, why));
   const spec = COMMAND[command];
   const reasonNeeded = needsReason(command);
-  const failure = change.error ? failureOf(change.error) : null;
+  const failure = change.error ? failureOf(change.error, t) : null;
 
   const run = () => {
     if (reasonNeeded && !reason.trim()) { setMissing(true); return; }
     change.mutate([reasonNeeded ? reason : null], {
       onSuccess: (next) => {
-        toast(`Version ${next.version} is now ${STATE_WORD[next.lifecycle_state][1].toLowerCase()}`, 'done');
+        toast(t('Version {n} is now {state}', { n: next.version, state: t(STATE_WORD[next.lifecycle_state][1]).toLowerCase() }), 'done');
         onClose();
       },
     });
   };
 
   return (
-    <Modal open onClose={onClose} title={`${spec.label}: version ${b.version}`}
+    <Modal open onClose={onClose} title={t('{label}: version {n}', { label: t(spec.label), n: b.version })}
       footer={(
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -125,11 +130,11 @@ function ConfirmCommand({ bundle: b, command, onClose }: { bundle: PolicyBundleD
         </>
       )}>
       <VStack gap={4}>
-        <Text type="body">{spec.does(b)}</Text>
+        <Text type="body">{spec.does(b, t)}</Text>
         {reasonNeeded && (
-          <Textarea label="Reason" required rows={3} limit={1000} value={reason}
-            help="Kept in the history with your name."
-            error={missing && !reason.trim() ? 'Give a reason.' : undefined}
+          <Textarea label={t('Reason')} required rows={3} limit={1000} value={reason}
+            help={t('Kept in the history with your name.')}
+            error={missing && !reason.trim() ? t('Give a reason.') : undefined}
             onChange={(e) => setReason(e.target.value)} />
         )}
         {failure}
@@ -139,19 +144,19 @@ function ConfirmCommand({ bundle: b, command, onClose }: { bundle: PolicyBundleD
 }
 
 /** What went wrong, in words, with the blocking problems listed when the server sends them. */
-function failureOf(e: Error): ReactElement {
+function failureOf(e: Error, t: Tx): ReactElement {
   const conflict = bundleConflict(e);
   if (conflict?.kind === 'issues') {
     return (
       <Alert tone="blocked" title="Problems block this">
         <VStack gap={1}>
-          {conflict.issues.map((i, n) => <Text key={`${i.subject}-${n}`} type="body" wordBreak="break-word">{`${ISSUE_WORD[i.code]}: ${i.message}`}</Text>)}
+          {conflict.issues.map((i, n) => <Text key={`${i.subject}-${n}`} type="body" wordBreak="break-word">{t('{issue}: {message}', { issue: t(ISSUE_WORD[i.code]), message: i.message })}</Text>)}
         </VStack>
       </Alert>
     );
   }
   if (conflict?.kind === 'state') {
-    return <Alert tone="blocked" title="The status changed">{`This rulebook is now ${STATE_WORD[conflict.state][1].toLowerCase()}. Close this and look again.`}</Alert>;
+    return <Alert tone="blocked" title="The status changed">{t('This rulebook is now {state}. Close this and look again.', { state: t(STATE_WORD[conflict.state][1]).toLowerCase() })}</Alert>;
   }
   if (isApiError(e) && e.kind === 'stale') return <Alert tone="blocked" title="Someone changed this rulebook">Close this; the page shows the latest version. Then try again.</Alert>;
   if (isApiError(e) && e.kind === 'forbidden') return <Alert tone="blocked" title="Not allowed">Your role cannot do this. Nothing was changed.</Alert>;

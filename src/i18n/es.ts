@@ -7,6 +7,9 @@ import { ES_ADS } from './es/ads';
 import { ES_CREATE } from './es/create';
 import { ES_PUBLISH } from './es/publish';
 import { ES_REVIEW } from './es/review';
+import { ES_RULES } from './es/rules';
+import { ES_VALIDATION } from './es/validation';
+import { ES_WORKSPACE } from './es/workspace';
 
 export const ES: Readonly<Record<string, string>> = {
   // Each area keeps its own list (i18n/es/*); the shared words below win when both have one.
@@ -14,6 +17,9 @@ export const ES: Readonly<Record<string, string>> = {
   ...ES_REVIEW,
   ...ES_PUBLISH,
   ...ES_ADS,
+  ...ES_VALIDATION,
+  ...ES_RULES,
+  ...ES_WORKSPACE,
 
   // Account menu
   'Account menu': 'Menú de la cuenta',

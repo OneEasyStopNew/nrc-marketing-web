@@ -20,6 +20,7 @@ import { simToolsOn } from '@/lib/simTools';
 import { inDevelopmentNow, type InDevelopmentFeature } from '@/config/inDevelopment';
 import { useAuth } from '@/auth/AuthProvider';
 import { UI_LOCALE } from '@/lib/utils';
+import type { Language } from '@/i18n/translate';
 import { useT } from '@/context/LanguageContext';
 
 /* ---------- Status badges: one word each, never colour alone ---------- */
@@ -202,8 +203,9 @@ export function InDevelopment({ feature, description }: { feature: string; descr
 
 /** The same, in a dialog: for a button whose action is still being developed. */
 export function InDevelopmentDialog({ feature, description, onClose }: { feature: string; description?: string; onClose: () => void }): ReactElement {
+  const t = useT();
   return (
-    <Modal open onClose={onClose} title={feature} footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+    <Modal open onClose={onClose} title={t(feature)} footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
       <InDevelopment feature={feature} description={description} />
     </Modal>
   );
@@ -215,7 +217,10 @@ const SIZE = {
   kilobyte: new Intl.NumberFormat(undefined, { style: 'unit', unit: 'kilobyte', unitDisplay: 'short', maximumFractionDigits: 0 }),
   megabyte: new Intl.NumberFormat(undefined, { style: 'unit', unit: 'megabyte', unitDisplay: 'short', maximumFractionDigits: 1 }),
 };
-const RELATIVE = new Intl.RelativeTimeFormat(UI_LOCALE, { numeric: 'auto' });
+const RELATIVE: Record<Language, Intl.RelativeTimeFormat> = {
+  en: new Intl.RelativeTimeFormat(UI_LOCALE, { numeric: 'auto' }),
+  es: new Intl.RelativeTimeFormat('es', { numeric: 'auto' }),
+};
 
 /** File size in decimal units: "512 byte", "48 kB", "3.2 MB". */
 export function fmtBytes(n: number): string {
@@ -225,12 +230,12 @@ export function fmtBytes(n: number): string {
 }
 
 /**
- * "3 hours ago", "in 2 days": for lists. Exact time goes in a tooltip or detail
+ * "3 hours ago", "in 2 days" ("hace 3 horas" in Spanish): for lists. Exact time goes in a tooltip or detail
  * view. `now` is required and comes from useNow(), never Date.now() in render.
  */
-export function relTime(iso: string, now: number): string {
+export function relTime(iso: string, now: number, lang: Language = 'en'): string {
   const d = (Date.parse(iso) - now) / 1000;
-  const rtf = RELATIVE;
+  const rtf = RELATIVE[lang];
   const abs = Math.abs(d);
   if (abs < 60) return rtf.format(Math.round(d), 'second');
   if (abs < 3600) return rtf.format(Math.round(d / 60), 'minute');

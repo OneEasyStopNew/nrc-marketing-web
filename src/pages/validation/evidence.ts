@@ -1,5 +1,6 @@
 import { exhaustive } from '@/lib/exhaustive';
 import { isApiError } from '@/api/errors';
+import { plainTx, type Tx } from '@/pages/create/tx';
 import type { ContextEvidence, ContextRule, MissingContext, ValidationContext } from '@/api/validations';
 
 /**
@@ -51,8 +52,8 @@ function missingContextWords(code: MissingContext['code']): string {
 const capitalise = (s: string): string => s[0].toUpperCase() + s.slice(1);
 
 /** One gap in the context, as a sentence: the rule it is about, what happened, and the service's own detail. */
-export function missingContextNote(m: MissingContext): string {
-  const words = missingContextWords(m.code);
+export function missingContextNote(m: MissingContext, t: Tx = plainTx): string {
+  const words = t(missingContextWords(m.code));
   const lead = m.rule_id ? `${m.rule_id}: ${words}` : capitalise(words);
   return m.detail ? `${lead} ${m.detail}` : lead;
 }

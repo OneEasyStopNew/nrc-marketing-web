@@ -6,6 +6,7 @@ import type { Creative } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
 import { isTerminal, newValidationKey, validationsApi, type RunKind, type ValidationContext, type ValidationRun } from '@/api/validations';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { rememberRun } from './knownRuns';
 import { startFailure } from './startFailure';
 
@@ -66,6 +67,7 @@ export interface StartValidation {
 export function useStartValidation(): StartValidation {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const t = useT();
   const { context } = useSession();
   const [startingKind, setStartingKind] = useState<RunKind | null>(null);
   /** Same key when the same request is retried; a new one for anything else. */
@@ -91,7 +93,7 @@ export function useStartValidation(): StartValidation {
     } catch (e) {
       if (!isApiError(e)) throw e;
       const failure = startFailure(e);
-      toast(failure.title, failure.tone, failure.detail);
+      toast(t(failure.title), failure.tone, failure.detail && t(failure.detail));
       if (!e.retryable) pending.current = null;
     } finally {
       setStartingKind(null);

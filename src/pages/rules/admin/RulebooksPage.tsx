@@ -16,6 +16,7 @@ import { Card, CardHead } from '@/components/ui/Card';
 import { TERMS } from '@/config/help';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { Alert, EmptyState, ListPager, PageHeader } from '@/components/ui/Misc';
+import { useT } from '@/context/LanguageContext';
 import { fmtDateTime } from '@/lib/utils';
 import { useUrlChoice } from '@/lib/urlState';
 import { QueryState } from '@/pages/shared/ui';
@@ -36,6 +37,7 @@ const ANY = 'any';
  * Read-only here; the status buttons live on each version's page.
  */
 export default function RulebooksPage(): ReactElement {
+  const t = useT();
   // The status is in the address (?status=DRAFT), so Back and the links back return to it.
   const [picked, pick] = useUrlChoice<BundleState | typeof ANY>('status', ANY, [ANY, ...STATES]);
   const state = picked === ANY ? null : picked;
@@ -52,7 +54,7 @@ export default function RulebooksPage(): ReactElement {
   const active = (counted ? rows : activeQuery.data?.items ?? []).find((b) => b.lifecycle_state === 'ACTIVE');
   const others = useMemo(() => rows.filter((b) => b.lifecycle_state !== 'ACTIVE'), [rows]);
   const shown = useMemo(() => (state && counted ? others.filter((b) => b.lifecycle_state === state) : others), [others, state, counted]);
-  const columns = useMemo(() => rulebookColumns(), []);
+  const columns = useMemo(() => rulebookColumns(t), [t]);
   const next = paged.data?.next_cursor ?? undefined;
   const choose = (v: BundleState | null) => { setState(v); setCursors([undefined]); };
 
@@ -72,8 +74,8 @@ export default function RulebooksPage(): ReactElement {
               ? <ActiveRulebook bundle={active} />
               : <Alert tone="waiting" title="No rulebook is active.">Validation cannot pass anything until a rulebook is activated.</Alert>}
             {others.length > 0 && (
-              <Card aria-label="Other versions" data-tour="other-versions">
-                <CardHead title="Other versions" info={TERMS.rules.status.meaning} badge={counted ? <Text type="body" color="secondary" hasTabularNumbers>{others.length}</Text> : undefined} />
+              <Card aria-label={t('Other versions')} data-tour="other-versions">
+                <CardHead title={t('Other versions')} info={t(TERMS.rules.status.meaning)} badge={counted ? <Text type="body" color="secondary" hasTabularNumbers>{others.length}</Text> : undefined} />
                 {/* Its own row: beside the title it would cover the title on a phone. */}
                 <StatusFilter others={others} value={state} onChange={choose} counted={counted} />
                 {shown.length > 0
@@ -99,31 +101,32 @@ export default function RulebooksPage(): ReactElement {
  */
 function ActiveRulebook({ bundle }: { bundle: PolicyBundleDetail }): ReactElement {
   const narrow = useMediaQuery('(max-width: 900px)');
+  const t = useT();
   const facts = (
     <VStack gap={4} hAlign="start">
       <MetadataList>
-        <MetadataListItem label="Rules"><Text type="body" hasTabularNumbers>{bundle.rule_count}</Text></MetadataListItem>
-        <MetadataListItem label="Activated">{bundle.activated_at ? fmtDateTime(bundle.activated_at) : 'Never'}</MetadataListItem>
+        <MetadataListItem label={t('Rules')}><Text type="body" hasTabularNumbers>{bundle.rule_count}</Text></MetadataListItem>
+        <MetadataListItem label={t('Activated')}>{bundle.activated_at ? fmtDateTime(bundle.activated_at) : t('Never')}</MetadataListItem>
       </MetadataList>
-      <Link href={rulebookHref(bundle.id)}>Open the active rules</Link>
+      <Link href={rulebookHref(bundle.id)}>{t('Open the active rules')}</Link>
     </VStack>
   );
   return (
-    <AxCard data-card="" data-active-rulebook="" data-tour="active-rulebook" aria-label="Active rulebook" padding={6}>
+    <AxCard data-card="" data-active-rulebook="" data-tour="active-rulebook" aria-label={t('Active rulebook')} padding={6}>
       <HStack gap={6} vAlign="stretch" wrap="wrap">
         <StackItem size="fill">
           <VStack gap={2}>
             <HStack gap={2} vAlign="center" wrap="wrap">
-              <StatusDot variant="success" label="Active" />
-              <Text type="label">Active rulebook</Text>
-              <InfoTip text={TERMS.rules.rulebook.meaning} label={`What "${TERMS.rules.rulebook.term}" means`} />
+              <StatusDot variant="success" label={t('Active')} />
+              <Text type="label">{t('Active rulebook')}</Text>
+              <InfoTip text={t(TERMS.rules.rulebook.meaning)} label={t('What "{label}" means', { label: t(TERMS.rules.rulebook.term) })} />
               {bundle.is_synthetic && <Badge variant="neutral">Synthetic</Badge>}
             </HStack>
             <HStack gap={3} vAlign="end" wrap="wrap">
-              <Heading level={2}>{`Version ${bundle.version}`}</Heading>
+              <Heading level={2}>{t('Version {n}', { n: bundle.version })}</Heading>
               <Text type="body" color="secondary" wordBreak="break-word">{bundle.name}</Text>
             </HStack>
-            <Text type="body" color="secondary">Every brief, caption and image is checked against it.</Text>
+            <Text type="body" color="secondary">{t('Every brief, caption and image is checked against it.')}</Text>
           </VStack>
         </StackItem>
         {narrow ? <StackItem size="fill">{facts}</StackItem> : (
@@ -144,22 +147,23 @@ function StatusFilter({ others, value, onChange, counted }: {
   onChange: (v: BundleState | null) => void;
   counted: boolean;
 }): ReactElement {
+  const t = useT();
   // Counted: the statuses on the page. Paged: every status, since the server filters.
   const present = counted ? STATES.filter((s) => others.some((b) => b.lifecycle_state === s)) : STATES.filter((s) => s !== 'ACTIVE');
   const count = (n: number) => (counted ? <Text type="supporting" color="secondary" hasTabularNumbers>{n}</Text> : null);
   // On a phone the statuses do not fit on one line: stacked, each keeps its whole word and count.
   const narrow = useMediaQuery('(max-width: 640px)');
   return (
-    <ToggleButtonGroup type="single" label="Status" size="sm" value={value ?? ANY} orientation={narrow ? 'vertical' : 'horizontal'}
+    <ToggleButtonGroup type="single" label={t('Status')} size="sm" value={value ?? ANY} orientation={narrow ? 'vertical' : 'horizontal'}
       onChange={(v) => onChange(present.find((s) => s === v) ?? null)}>
-      <ToggleButton value={ANY} label={counted ? `Any status, ${others.length}` : 'Any status'}>
-        <HStack gap={2} vAlign="center">Any status{count(others.length)}</HStack>
+      <ToggleButton value={ANY} label={counted ? t('Any status, {n}', { n: others.length }) : t('Any status')}>
+        <HStack gap={2} vAlign="center">{t('Any status')}{count(others.length)}</HStack>
       </ToggleButton>
       {present.map((s) => {
         const n = others.filter((b) => b.lifecycle_state === s).length;
-        const word = STATE_WORD[s][1];
+        const word = t(STATE_WORD[s][1]);
         return (
-          <ToggleButton key={s} value={s} label={counted ? `${word}, ${n}` : word}>
+          <ToggleButton key={s} value={s} label={counted ? t('{word}, {n}', { word, n }) : word}>
             <HStack gap={2} vAlign="center">{word}{count(n)}</HStack>
           </ToggleButton>
         );
@@ -168,18 +172,18 @@ function StatusFilter({ others, value, onChange, counted }: {
   );
 }
 
-function rulebookColumns(): TableColumn<PolicyBundleDetail>[] {
+function rulebookColumns(t: ReturnType<typeof useT>): TableColumn<PolicyBundleDetail>[] {
   return [
     {
-      key: 'version', header: 'Version', width: proportional(1, { minWidth: 120 }),
-      renderCell: (b) => <Link href={rulebookHref(b.id)}>{`Version ${b.version}`}</Link>,
+      key: 'version', header: t('Version'), width: proportional(1, { minWidth: 120 }),
+      renderCell: (b) => <Link href={rulebookHref(b.id)}>{t('Version {n}', { n: b.version })}</Link>,
     },
-    { key: 'lifecycle_state', header: 'Status', width: proportional(1, { minWidth: 160 }), renderCell: (b) => <BundleStateDot state={b.lifecycle_state} /> },
-    { key: 'rule_count', header: 'Rules', width: pixel(80), align: 'end', renderCell: (b) => <Text type="body" hasTabularNumbers>{b.rule_count}</Text> },
+    { key: 'lifecycle_state', header: t('Status'), width: proportional(1, { minWidth: 160 }), renderCell: (b) => <BundleStateDot state={b.lifecycle_state} /> },
+    { key: 'rule_count', header: t('Rules'), width: pixel(80), align: 'end', renderCell: (b) => <Text type="body" hasTabularNumbers>{b.rule_count}</Text> },
     {
-      key: 'activated_at', header: 'Activated', width: proportional(1, { minWidth: 150 }),
-      renderCell: (b) => <Text type="body" color={b.activated_at ? 'primary' : 'secondary'}>{b.activated_at ? fmtDateTime(b.activated_at) : 'Never'}</Text>,
+      key: 'activated_at', header: t('Activated'), width: proportional(1, { minWidth: 150 }),
+      renderCell: (b) => <Text type="body" color={b.activated_at ? 'primary' : 'secondary'}>{b.activated_at ? fmtDateTime(b.activated_at) : t('Never')}</Text>,
     },
-    { key: 'updated_at', header: 'Last change', width: proportional(1, { minWidth: 150 }), renderCell: (b) => <Text type="body" color="secondary">{fmtDateTime(b.updated_at)}</Text> },
+    { key: 'updated_at', header: t('Last change'), width: proportional(1, { minWidth: 150 }), renderCell: (b) => <Text type="body" color="secondary">{fmtDateTime(b.updated_at)}</Text> },
   ];
 }

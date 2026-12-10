@@ -4,6 +4,7 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import type { BundleState, PolicyAuditEntry, PolicyIssue, PolicyNode, PolicyWording } from '@/api/policyAdmin';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
+import { useT } from '@/context/LanguageContext';
 
 /**
  * Words for the rulebook screens (NRC-20). Status is always a word plus a
@@ -60,10 +61,11 @@ const REVIEW_DOT: Record<ReviewState, 'success' | 'warning' | 'error'> = { PROPO
 
 /** The review state as a coloured dot and its word, for rule rows and linked items. */
 export function ReviewDot({ state }: { state: ReviewState }): ReactElement {
+  const t = useT();
   return (
     <HStack gap={1.5} vAlign="center">
-      <StatusDot variant={REVIEW_DOT[state]} label="Review" />
-      <Text type="body" weight="medium">{REVIEW_WORD[state][1]}</Text>
+      <StatusDot variant={REVIEW_DOT[state]} label={t('Review')} />
+      <Text type="body" weight="medium">{t(REVIEW_WORD[state][1])}</Text>
     </HStack>
   );
 }
@@ -150,22 +152,24 @@ const EXTRACTION_DOT: Record<BadgeVariant, 'success' | 'warning' | 'error' | 'ac
 
 /** The same status as a coloured dot and its words, for the rows of the policy library. */
 export function ExtractionDot({ state }: { state: ExtractionState }): ReactElement {
+  const t = useT();
   const [variant, text] = EXTRACTION_WORD[state];
   return (
     <HStack gap={1.5} vAlign="center">
-      <StatusDot variant={EXTRACTION_DOT[variant]} label="Clauses" isPulsing={state === 'EXTRACTING'} />
-      <Text type="body" weight="medium">{text}</Text>
+      <StatusDot variant={EXTRACTION_DOT[variant]} label={t('Clauses')} isPulsing={state === 'EXTRACTING'} />
+      <Text type="body" weight="medium">{t(text)}</Text>
     </HStack>
   );
 }
 
 /** The status as a coloured dot and its word, for the rows of the Rulebooks list ("Active version first" design). */
 export function BundleStateDot({ state }: { state: BundleState }): ReactElement {
+  const t = useT();
   const [variant, text] = STATE_WORD[state];
   return (
     <HStack gap={1.5} vAlign="center">
-      <StatusDot variant={EXTRACTION_DOT[variant]} label="Status" isPulsing={state === 'BUILDING'} />
-      <Text type="body" weight="medium">{text}</Text>
+      <StatusDot variant={EXTRACTION_DOT[variant]} label={t('Status')} isPulsing={state === 'BUILDING'} />
+      <Text type="body" weight="medium">{t(text)}</Text>
     </HStack>
   );
 }

@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Alert, SkeletonRows } from '@/components/ui/Misc';
 import { Drawer } from '@/components/ui/Overlay';
+import { useT } from '@/context/LanguageContext';
 import { GATE_LABEL, SeverityBadge } from '@/pages/shared/ui';
 import { labelFor } from './activePolicy';
 import { applicabilityLines, CHECK_TYPE_WORD, sourceLine } from './ruleDetail';
@@ -28,6 +29,7 @@ const RULES_STALE_MS = 30 * 60_000;
  */
 export function RuleDetailDrawer({ bundleId, ruleId, onClose }: { bundleId: string; ruleId: string; onClose: () => void }): ReactElement {
   const { context } = useSession();
+  const t = useT();
   const rules = useQuery({
     queryKey: bundleRulesKey(context.tenant.tenant_id, bundleId),
     queryFn: ({ signal }) => policyBundleRulesApi.get(bundleId, signal),
@@ -36,12 +38,12 @@ export function RuleDetailDrawer({ bundleId, ruleId, onClose }: { bundleId: stri
   });
   const rule = rules.data ? ruleOf(rules.data, ruleId) : undefined;
   return (
-    <Drawer open onClose={onClose} title={rule?.title ?? `Rule ${ruleId}`} width={640}
-      subtitle={`${ruleId}${rule ? ` · rule version ${rule.rule_version}` : ''}`}
+    <Drawer open onClose={onClose} title={rule?.title ?? t('Rule {id}', { id: ruleId })} width={640}
+      subtitle={rule ? t('{id} · rule version {n}', { id: ruleId, n: rule.rule_version }) : ruleId}
       badge={rule ? <SeverityBadge value={rule.severity} /> : undefined}
       footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
       {rules.isPending ? (
-        <><SkeletonRows rows={4} /><VisuallyHidden><span role="status">Loading the rule details</span></VisuallyHidden></>
+        <><SkeletonRows rows={4} /><VisuallyHidden><span role="status">{t('Loading the rule details')}</span></VisuallyHidden></>
       ) : rules.isError ? (
         <Alert tone="waiting" title="Rule details not available"
           action={rules.error && 'retryable' in rules.error && rules.error.retryable
@@ -58,53 +60,54 @@ export function RuleDetailDrawer({ bundleId, ruleId, onClose }: { bundleId: stri
 }
 
 function RuleBody({ rule: r }: { rule: BundleRule }): ReactElement {
+  const t = useT();
   return (
     <VStack gap={6}>
       {r.requirement.trim() !== r.title.trim() && <Text type="body">{r.requirement}</Text>}
       <MetadataList columns={2}>
-        <MetadataListItem label="Check area">{labelFor(GATE_LABEL, r.gate)}</MetadataListItem>
-        <MetadataListItem label="Required">{r.mandatory ? <Badge variant="regulatory">Mandatory</Badge> : <Badge variant="neutral">Optional</Badge>}</MetadataListItem>
-        <MetadataListItem label="How it is checked">{CHECK_TYPE_WORD[r.check_type]}</MetadataListItem>
-        <MetadataListItem label="Where it applies">
-          <VStack gap={1}>{applicabilityLines(r.applicability, day).map((l) => <Text key={l} type="body">{l}</Text>)}</VStack>
+        <MetadataListItem label={t('Check area')}>{t(labelFor(GATE_LABEL, r.gate))}</MetadataListItem>
+        <MetadataListItem label={t('Required')}>{r.mandatory ? <Badge variant="regulatory">Mandatory</Badge> : <Badge variant="neutral">Optional</Badge>}</MetadataListItem>
+        <MetadataListItem label={t('How it is checked')}>{t(CHECK_TYPE_WORD[r.check_type])}</MetadataListItem>
+        <MetadataListItem label={t('Where it applies')}>
+          <VStack gap={1}>{applicabilityLines(r.applicability, day, t).map((l) => <Text key={l} type="body">{l}</Text>)}</VStack>
         </MetadataListItem>
       </MetadataList>
 
       {r.exact_wording !== null && (
-        <Section title="Exact wording the post must use"><Blockquote>{r.exact_wording}</Blockquote></Section>
+        <Section title={t('Exact wording the post must use')}><Blockquote>{r.exact_wording}</Blockquote></Section>
       )}
       {r.prohibited_phrases.length > 0 && (
-        <Section title="Phrases the post must not use">
+        <Section title={t('Phrases the post must not use')}>
           <VStack gap={1}>{r.prohibited_phrases.map((p) => <Text key={p} type="body">“{p}”</Text>)}</VStack>
         </Section>
       )}
-      <TextList title="Wording the post must carry" items={r.disclosures} />
-      <TextList title="Approved readings of this rule" items={r.interpretations} />
-      <TextList title="Examples" items={r.examples} />
+      <TextList title={t('Wording the post must carry')} items={r.disclosures} />
+      <TextList title={t('Approved readings of this rule')} items={r.interpretations} />
+      <TextList title={t('Examples')} items={r.examples} />
       {r.exceptions.length > 0 && (
-        <Section title="Exceptions">
+        <Section title={t('Exceptions')}>
           <VStack gap={4}>
             {r.exceptions.map((x) => (
               <VStack key={x.node_key} gap={1}>
                 <Text type="body">{x.text}</Text>
-                {x.requires_study_fact && <Text type="supporting" color="secondary">Only when the study facts include: {x.requires_study_fact}</Text>}
-                <Text type="supporting" color="secondary">{applicabilityLines(x.applicability, day).join(' · ')}</Text>
+                {x.requires_study_fact && <Text type="supporting" color="secondary">{t('Only when the study facts include: {fact}', { fact: x.requires_study_fact })}</Text>}
+                <Text type="supporting" color="secondary">{applicabilityLines(x.applicability, day, t).join(' · ')}</Text>
               </VStack>
             ))}
           </VStack>
         </Section>
       )}
-      <Section title="Sources">
+      <Section title={t('Sources')}>
         {r.sources.length ? (
           <VStack gap={4}>
             {r.sources.map((s, i) => (
               <VStack key={`${s.clause_ref}-${i}`} gap={2}>
-                <Text type="label">{sourceLine(s)}</Text>
+                <Text type="label">{sourceLine(s, t)}</Text>
                 {s.excerpt && <Blockquote>{s.excerpt}</Blockquote>}
               </VStack>
             ))}
           </VStack>
-        ) : <Text type="body" color="secondary">The policy names no source for this rule.</Text>}
+        ) : <Text type="body" color="secondary">{t('The policy names no source for this rule.')}</Text>}
       </Section>
     </VStack>
   );

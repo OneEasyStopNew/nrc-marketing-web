@@ -31,8 +31,9 @@ import { useDraftSearch } from '@/pages/shared/queries';
 import { InDevelopment, QueryState, ReviewBadge, StatCard, ValidationBadge, relTime, reviewWord, useInDevelopment, useSimTools, validationWord } from '@/pages/shared/ui';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Icon } from '@/components/ui/Icon';
+import type { Tx } from '@/pages/create/tx';
 import { Drawer } from '@/components/ui/Overlay';
-import { EvidenceText, FindingsList, KIND_WORD, RunSummary, useSelectedFinding, Verdict } from './parts';
+import { EvidenceText, FindingsList, KIND_THE, RunSummary, useSelectedFinding, Verdict } from './parts';
 import { RegionImage, RegionList, regionMarks } from './RegionImage';
 import { VideoResult } from './VideoResult';
 import { VerdictLine } from './ResultParts';
@@ -44,6 +45,8 @@ import { evidencePanel } from './evidence';
 import { PolicyEvidence } from './PolicyEvidence';
 import { ChecksWorkspace } from './ChecksPage';
 import { TERMS } from '@/config/help';
+import { useLang, useT } from '@/context/LanguageContext';
+import type { Language } from '@/i18n/translate';
 import { useStartValidation, useValidationContext, useValidationRun } from './useValidation';
 
 /** The way back to the draft names what was checked. */
@@ -51,6 +54,8 @@ import { useStartValidation, useValidationContext, useValidationRun } from './us
 export const checkedTextOf = (t: BriefText, kind: ValidationInputKind): string =>
   kind === 'text' ? t.caption : kind === 'image_text' ? t.imageText : t.prompt;
 
+/** The title of the card that shows what a run checked. */
+const CHECKED_TITLE: Record<RunKind, string> = { brief: 'Checked brief', image_text: 'Checked text on the image', text: 'Checked caption', image: 'Checked image', video: 'Checked video' };
 const REVISE_LABEL: Record<RunKind, string> = { brief: 'Revise the brief', image_text: 'Revise the text on the image', text: 'Revise the caption', image: 'Back to the draft', video: 'Back to the draft' };
 /** The text a run checked, or null for a picture or a video (they have none). */
 const textKindOf = (kind: RunKind): ValidationInputKind | null => (kind === 'image' || kind === 'video' ? null : kind);
@@ -67,6 +72,7 @@ export default function ValidationPage(): ReactElement {
 }
 
 function Start() {
+  const t = useT();
   const draftListInDev = useInDevelopment('draftList');
   const { context } = useSession();
   const list = useUrlList({ filters: DRAFT_FILTER_KEYS, dates: DRAFT_DATE_KEYS, sorts: DRAFT_SORTS, defaultSort: DEFAULT_SORT });
@@ -83,7 +89,8 @@ function Start() {
   const open = rows.find((d) => d.id === openId);
   const n = (...v: DraftSummary['validation'][]) => v.reduce((sum, st) => sum + (page?.counts[st] ?? 0), 0);
   const now = useNow();
-  const columns = useMemo(() => validationColumns(now), [now]);
+  const language = useLang();
+  const columns = useMemo(() => validationColumns(now, t, language), [now, t, language]);
   const sortPlugin = useTableSortable<DraftSummary>({ sort: [list.sort], onSortChange: (st) => setSort(asDraftSort(st[0])), allowUnsortedState: false });
   // The whole row opens the side panel: a click anywhere on it, or Enter or Space with the keyboard.
   const openPlugin = useMemo(() => rowOpens<DraftSummary>((d) => setOpenId(d.id)), []);
@@ -92,6 +99,7 @@ function Start() {
   const active = (['check', 'review', 'study'] as const).filter((k) => list.filters[k]).length
     + (list.filters.updated_from ? 1 : 0) + (list.filters.created_from ? 1 : 0);
   const filtered = !!settled.trim() || active > 0;
+  const datePresets = useMemo(() => DATE_PRESETS.map((p) => ({ ...p, label: t(p.label) })), [t]);
   const clearFilters = () => {
     setSearch('');
     setFilters(Object.fromEntries(DRAFT_FILTER_KEYS.filter((k) => k !== 'show').map((k) => [k, undefined])));
@@ -100,7 +108,7 @@ function Start() {
   if (draftListInDev) {
     return (
       <VStack gap={6}>
-        <section aria-label="Validation" data-tour="validation-header"><PageHeader title="Validation" description="Automated checks of a brief against the approved study facts and the policy rules, with the evidence for each finding." /></section>
+        <section aria-label={t('Validation')} data-tour="validation-header"><PageHeader title="Validation" description="Automated checks of a brief against the approved study facts and the policy rules, with the evidence for each finding." /></section>
         <InDevelopment feature="Drafts overview" description="A list of every draft with its latest check is being built and will be available soon. To validate, open a draft in Create post and choose Validate; its results open here." />
       </VStack>
     );
@@ -109,7 +117,7 @@ function Start() {
   const checkOptions = TAB_STATES[tab].length ? TAB_STATES[tab] : DraftValidation.options;
   return (
     <VStack gap={6}>
-      <section aria-label="Validation" data-tour="validation-header"><PageHeader title="Validation" description="Automated checks of a brief against the approved study facts and the policy rules, with the evidence for each finding." /></section>
+      <section aria-label={t('Validation')} data-tour="validation-header"><PageHeader title="Validation" description="Automated checks of a brief against the approved study facts and the policy rules, with the evidence for each finding." /></section>
       <Grid columns={{ minWidth: 180, repeat: 'fill' }} gap={4} data-tour="validation-summary">
         <StatCard label="Passed" value={n('PASS')} icon="check" tone="done" />
         <StatCard label="Failed" value={n('FAIL')} icon="x" tone="blocked" />
@@ -122,25 +130,25 @@ function Start() {
           tabs={VALIDATION_FILTERS.map((f) => ({ id: f.id, label: f.label, count: tabCount(page?.counts, f.id) }))} />
         <VStack gap={6}>
         <ListFilters data-tour="validation-filters" active={active} onClear={filtered ? clearFilters : undefined}
-          search={<TextInput label="Search briefs" type="search" placeholder="Brief, study or person" value={search} onChange={setSearch} hasClear
+          search={<TextInput label={t('Search briefs')} type="search" placeholder={t('Brief, study or person')} value={search} onChange={setSearch} hasClear
             startIcon={<Icon name="search" />} />}>
           {checkOptions.length > 1 && (
-            <Selector label="Check result" width="100%" hasClear placeholder="Any result" value={list.filters.check ?? null}
-              options={checkOptions.map((v) => ({ value: v, label: validationWord(v) }))}
+            <Selector label={t('Check result')} width="100%" hasClear placeholder={t('Any result')} value={list.filters.check ?? null}
+              options={checkOptions.map((v) => ({ value: v, label: t(validationWord(v)) }))}
               onChange={(v) => setFilters({ check: v ?? undefined })} />
           )}
-          <Selector label="Review" width="100%" hasClear placeholder="Any review" value={list.filters.review ?? null}
-            options={ReviewState.options.map((v) => ({ value: v, label: reviewWord(v) }))}
+          <Selector label={t('Review')} width="100%" hasClear placeholder={t('Any review')} value={list.filters.review ?? null}
+            options={ReviewState.options.map((v) => ({ value: v, label: t(reviewWord(v)) }))}
             onChange={(v) => setFilters({ review: v ?? undefined })} />
           {context.studies.length > 1 && (
-            <Selector label="Study" width="100%" hasClear placeholder="Every study" value={list.filters.study ?? null}
+            <Selector label={t('Study')} width="100%" hasClear placeholder={t('Every study')} value={list.filters.study ?? null}
               options={context.studies.map((st) => ({ value: st.study_id, label: st.study_title }))}
               onChange={(v) => setFilters({ study: v ?? undefined })} />
           )}
-          <DateRangeInput label="Updated" width="100%" placeholder="Any date" presets={DATE_PRESETS}
+          <DateRangeInput label={t('Updated')} width="100%" placeholder={t('Any date')} presets={datePresets}
             value={rangeOf(list.filters.updated_from, list.filters.updated_to)}
             onChange={(r) => setFilters({ updated_from: r?.start, updated_to: r?.end })} />
-          <DateRangeInput label="Created" width="100%" placeholder="Any date" presets={DATE_PRESETS}
+          <DateRangeInput label={t('Created')} width="100%" placeholder={t('Any date')} presets={datePresets}
             value={rangeOf(list.filters.created_from, list.filters.created_to)}
             onChange={(r) => setFilters({ created_from: r?.start, created_to: r?.end })} />
         </ListFilters>
@@ -178,6 +186,7 @@ const asDraftSort = (e: { sortKey: string; direction: SortEntry['direction'] } |
  * the list. It reads the draft for its runs, then the newest run.
  */
 function DraftCheckDrawer({ draft, now, onClose }: { draft: DraftSummary; now: number; onClose: () => void }) {
+  const t = useT();
   const { context } = useSession();
   const { can } = useAuth();
   const tenantId = context.tenant.tenant_id;
@@ -219,7 +228,7 @@ function DraftCheckDrawer({ draft, now, onClose }: { draft: DraftSummary; now: n
   const draftId = encodeURIComponent(draft.id);
 
   return (
-    <Drawer open onClose={onClose} title="Compliance check" badge={<ValidationBadge value={draft.validation} />} width={480}
+    <Drawer open onClose={onClose} title={t('Compliance check')} badge={<ValidationBadge value={draft.validation} />} width={480}
       footer={(
         <>
           {runId && <Button variant="ghost" href={`/marketing/validation/${draftId}/${encodeURIComponent(runId)}`}>Open full results</Button>}
@@ -237,24 +246,25 @@ function DraftCheckDrawer({ draft, now, onClose }: { draft: DraftSummary; now: n
   );
 }
 
-const validationColumns = (now: number): TableColumn<DraftSummary>[] => [
+const validationColumns = (now: number, t: Tx, lang: Language): TableColumn<DraftSummary>[] => [
   {
-    key: 'prompt_preview', header: 'Brief', width: proportional(3, { minWidth: 240 }), sortable: true,
+    key: 'prompt_preview', header: t('Brief'), width: proportional(3, { minWidth: 240 }), sortable: true,
     renderCell: (d) => (
       <VStack gap={0.5}>
         {/* Plain text, not a link: the row itself opens the side panel (rowOpens). */}
         <Text type="body">{d.prompt_preview}</Text>
-        <Text type="supporting" display="block">{d.study_title} · version {d.version} · {d.created_by}</Text>
+        <Text type="supporting" display="block">{d.study_title} · {t('version {n}', { n: d.version })} · {d.created_by}</Text>
       </VStack>
     ),
   },
-  { key: 'validation', header: 'Validation', width: pixel(160), renderCell: (d) => <ValidationBadge value={d.validation} /> },
-  { key: 'review', header: 'Review', width: pixel(170), renderCell: (d) => <ReviewBadge value={d.review} /> },
-  { key: 'created_at', header: 'Created', width: pixel(120), sortable: true, renderCell: (d) => <Text type="supporting">{d.created_at ? relTime(d.created_at, now) : 'Not given'}</Text> },
-  { key: 'updated_at', header: 'Updated', width: pixel(120), sortable: true, renderCell: (d) => <Text type="supporting">{relTime(d.updated_at, now)}</Text> },
+  { key: 'validation', header: t('Validation'), width: pixel(160), renderCell: (d) => <ValidationBadge value={d.validation} /> },
+  { key: 'review', header: t('Review'), width: pixel(170), renderCell: (d) => <ReviewBadge value={d.review} /> },
+  { key: 'created_at', header: t('Created'), width: pixel(120), sortable: true, renderCell: (d) => <Text type="supporting">{d.created_at ? relTime(d.created_at, now, lang) : t('Not given')}</Text> },
+  { key: 'updated_at', header: t('Updated'), width: pixel(120), sortable: true, renderCell: (d) => <Text type="supporting">{relTime(d.updated_at, now, lang)}</Text> },
 ];
 
 function Workspace() {
+  const t = useT();
   const { creativeId = '', runId = '' } = useParams();
   const { context } = useSession();
   const { can } = useAuth();
@@ -307,7 +317,7 @@ function Workspace() {
     return (
       <VStack gap={6}>
         <PageHeader title="Validation results" crumbs={crumbs} />
-        <Card><SkeletonRows rows={5} /><VisuallyHidden><span role="status">Loading the results</span></VisuallyHidden></Card>
+        <Card><SkeletonRows rows={5} /><VisuallyHidden><span role="status">{t('Loading the results')}</span></VisuallyHidden></Card>
       </VStack>
     );
   }
@@ -320,7 +330,7 @@ function Workspace() {
             <Button variant="secondary" href={draftLink}>{REVISE_LABEL[r.input_kind]}</Button>
             {canValidate && (stale || r.state === 'FAILED' || r.state === 'CANCELLED') && (
               <Button variant="primary" data-tour="revalidate" loading={starting} onClick={() => void start(creative, r.input_kind, r.asset_id)}>
-                Validate version {creative.version}
+                {t('Validate version {n}', { n: creative.version })}
               </Button>
             )}
           </>
@@ -343,6 +353,7 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
    */
   oneScroll?: boolean;
 }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const simTools = useSimTools();
   const { toast } = useToast();
@@ -363,6 +374,7 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
   const checkedText = checked.data && textKind ? checkedTextOf(checked.data, textKind) : null;
   // The exact picture an image run checked, and the rules its findings cite.
   const image = useAsset(r.input_kind === 'image' ? r.asset_id : null);
+  const imageAlt = t(image.data && isPlaceholderImage(image.data) ? 'The visual that was checked (a placeholder, not generated)' : 'The visual that was checked');
   // The areas the findings point to, drawn as numbered boxes over the checked image and listed under it.
   const marks = regionMarks(r.findings);
   const policy = useActivePolicy();
@@ -388,7 +400,7 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
     <>
 
       <VisuallyHidden><span role="status" aria-live="polite">
-        {isInProgress(r.state) ? `Checking the ${KIND_WORD[r.input_kind]}` : 'Validation finished'}
+        {isInProgress(r.state) ? t('Checking {what}', { what: t(KIND_THE[r.input_kind]) }) : t('Validation finished')}
       </span></VisuallyHidden>
       {(() => {
       const main = (
@@ -397,7 +409,7 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
               the caption and the image, whatever the result. While the run is going the placeholders say so instead. */}
           {finished && <Verdict run={r} stale={stale} />}
           <Card data-tour="result-summary">
-            <CardHead title="Summary" icon="shield" regulatory info={TERMS.validation.summary.meaning} />
+            <CardHead title={t('Summary')} icon="shield" regulatory info={t(TERMS.validation.summary.meaning)} />
             {/* While the run is going, placeholders stand where its summary will be. */}
             <CardBody>
               {finished ? <RunSummary run={r} currentVersion={creative.version} stale={stale} policyName={policyName} /> : <SkeletonRows rows={5} />}
@@ -405,7 +417,7 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
             </CardBody>
           </Card>
           <Card data-tour="checked-item">
-            <CardHead title={`Checked ${KIND_WORD[r.input_kind]}`} />
+            <CardHead title={t(CHECKED_TITLE[r.input_kind])} />
             <CardBody>
               {r.input_kind === 'video'
                 ? <VideoResult run={r} />
@@ -416,18 +428,18 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
                     {image.isError && <Alert tone="waiting" title="The image could not be loaded">Findings are listed with the area they point to.</Alert>}
                     {image.data?.download_url && (
                       <ImageFrame ratio={image.data.width_px / image.data.height_px} fit="contain"
-                        preview={{ src: image.data.download_url, alt: `The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}` }}>
+                        preview={{ src: image.data.download_url, alt: imageAlt }}>
                         {marks.length
                           ? <RegionImage src={image.data.download_url} widthPx={image.data.width_px} heightPx={image.data.height_px} marks={marks}
-                              alt={`The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}`} />
+                              alt={imageAlt} />
                           : <img src={image.data.download_url}
-                              alt={`The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}`} />}
+                              alt={imageAlt} />}
                       </ImageFrame>
                     )}
                     {image.data && (
                       <Text type="supporting" color="secondary">
                         {image.data.width_px}×{image.data.height_px}
-                        {isPlaceholderImage(image.data) && ' · placeholder picture from the staging service, not a generated image'}
+                        {isPlaceholderImage(image.data) && ` · ${t('placeholder picture from the staging service, not a generated image')}`}
                       </Text>
                     )}
                     <RegionList marks={marks} />
@@ -442,7 +454,7 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
           </Card>
           {r.coverage_gaps.length > 0 && r.state !== 'FAILED' && (
             <Card>
-              <CardHead title="Not assessed" icon="info" info={TERMS.validation.notAssessed.meaning} />
+              <CardHead title={t('Not assessed')} icon="info" info={t(TERMS.validation.notAssessed.meaning)} />
               <CardBody>
                 <List listStyle="disc" density="compact">
                   {r.coverage_gaps.map((g, i) => <ListItem key={i} label={g.reason} description={g.rule_id ?? undefined} />)}
@@ -453,20 +465,20 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
           {/* While the run is going the card is already there, with placeholders where its rules will be. */}
           {!finished && textKind != null && (
             <Card data-tour="policy-evidence">
-              <CardHead title="Policy evidence" icon="doc" regulatory info={TERMS.validation.policyEvidence.meaning} />
+              <CardHead title={t('Policy evidence')} icon="doc" regulatory info={t(TERMS.validation.policyEvidence.meaning)} />
               <CardBody><SkeletonRows rows={5} /></CardBody>
             </Card>
           )}
           {hasEvidence && (
             <Card data-tour="policy-evidence">
-              <CardHead title="Policy evidence" icon="doc" regulatory info={TERMS.validation.policyEvidence.meaning} />
+              <CardHead title={t('Policy evidence')} icon="doc" regulatory info={t(TERMS.validation.policyEvidence.meaning)} />
               <CardBody>
                 {evidence.kind === 'loading' && <SkeletonRows rows={3} />}
-                {evidence.kind === 'none' && <Text type="body" color="secondary">No policy evidence was stored for this run.</Text>}
+                {evidence.kind === 'none' && <Text type="body" color="secondary">{t('No policy evidence was stored for this run.')}</Text>}
                 {evidence.kind === 'failed' && (
                   <Alert tone="waiting" title="The policy evidence could not be loaded"
                     action={<Button variant="secondary" size="sm" icon="refresh" onClick={() => void evidenceQuery.refetch()}>Try again</Button>}>
-                    {evidence.message} The result above is not affected.
+                    {t(evidence.message)} {t('The result above is not affected.')}
                   </Alert>
                 )}
                 {evidence.kind === 'ready' && (
@@ -488,16 +500,16 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
       );
       if (noFindings) return <VStack gap={6}>{main}{simCard}</VStack>;
       return (
-      <TwoColumn mainLabel="Validation summary" sideLabel="Findings" scrollSeparately={!oneScroll}>
+      <TwoColumn mainLabel={t('Validation summary')} sideLabel={t('Findings')} scrollSeparately={!oneScroll}>
         {main}
         <VStack gap={6}>
           <Card data-tour="findings">
-            <CardHead title="Findings" icon="flag" info={TERMS.validation.findings.meaning} />
+            <CardHead title={t('Findings')} icon="flag" info={t(TERMS.validation.findings.meaning)} />
             {isInProgress(r.state)
               ? <CardBody><SkeletonRows rows={2} /></CardBody>
               : <FindingsList findings={r.findings} selected={selected} onSelect={setSelected} canShowInText={checkedText != null} ruleOf={ruleLookup(policy.data)} />}
           </Card>
-          {isInProgress(r.state) && <Text type="body" color="secondary">You can leave this page. The run keeps going.</Text>}
+          {isInProgress(r.state) && <Text type="body" color="secondary">{t('You can leave this page. The run keeps going.')}</Text>}
           {simCard}
         </VStack>
       </TwoColumn>

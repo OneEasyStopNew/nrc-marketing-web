@@ -4,6 +4,7 @@ import { useSession } from '@/auth/AuthProvider';
 import { policyAdminApi, reviewCapability, type PolicyBundleDetail, type ReviewItem } from '@/api/policyAdmin';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { isApiError } from '@/api/errors';
 import { useRulebookChange } from './useRulebooks';
 
@@ -24,22 +25,23 @@ export function ReviewButtons({ bundle, item, id, name }: {
 }): ReactElement | null {
   const caps = useSession().context.capabilities;
   const { toast } = useToast();
+  const t = useT();
   const review = useRulebookChange((decision: 'APPROVED' | 'REJECTED') =>
     policyAdminApi.review(bundle.id, bundle.revision, { item_kind: item.kind, item_id: id, decision, note: null }));
   const open = bundle.lifecycle_state === 'DRAFT' || bundle.lifecycle_state === 'REVIEW';
   if (!open || !caps.includes(reviewCapability(item))) return null;
 
   const decide = (decision: 'APPROVED' | 'REJECTED') => review.mutate([decision], {
-    onSuccess: () => toast(decision === 'APPROVED' ? `Approved ${name}` : `Rejected ${name}`, 'done'),
-    onError: (e) => toast(`Could not review ${name}`, 'blocked', isApiError(e) && e.kind === 'stale' ? 'Someone changed this rulebook. The page now shows the latest version; try again.' : e.message),
+    onSuccess: () => toast(decision === 'APPROVED' ? t('Approved {name}', { name }) : t('Rejected {name}', { name }), 'done'),
+    onError: (e) => toast(t('Could not review {name}', { name }), 'blocked', isApiError(e) && e.kind === 'stale' ? t('Someone changed this rulebook. The page now shows the latest version; try again.') : e.message),
   });
 
   return (
     <HStack gap={2} wrap="wrap">
       <Button size="sm" variant="secondary" icon="check" loading={review.isPending && review.variables?.[0] === 'APPROVED'}
-        tip="Mark this item as reviewed" aria-label={`Approve ${name}`} onClick={() => decide('APPROVED')}>Approve</Button>
+        tip="Mark this item as reviewed" aria-label={t('Approve {name}', { name })} onClick={() => decide('APPROVED')}>Approve</Button>
       <Button size="sm" variant="danger-outline" icon="x" loading={review.isPending && review.variables?.[0] === 'REJECTED'}
-        tip="Mark this item as rejected" aria-label={`Reject ${name}`} onClick={() => decide('REJECTED')}>Reject</Button>
+        tip="Mark this item as rejected" aria-label={t('Reject {name}', { name })} onClick={() => decide('REJECTED')}>Reject</Button>
     </HStack>
   );
 }

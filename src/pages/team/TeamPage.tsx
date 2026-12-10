@@ -23,6 +23,8 @@ import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
 import { useMembers, useWorkspaceMutation } from '@/pages/shared/queries';
 import { InDevelopment, QueryState, ROLE_LABEL, useInDevelopment } from '@/pages/shared/ui';
+import { useT } from '@/context/LanguageContext';
+import type { Tx } from '@/pages/create/tx';
 
 import {
   isRole, isTeamStatus, teamCounts, teamPage, TEAM_DEFAULT_SORT, TEAM_FILTER_KEYS, TEAM_ROLES, TEAM_SORTS,
@@ -49,6 +51,7 @@ const STATUS_BADGE: Record<Member['status'], { label: string; tone: 'done' | 'wa
  * manages roles inside the tenant.
  */
 export default function TeamPage(): ReactElement {
+  const t = useT();
   const teamInDev = useInDevelopment('team');
   // Not fetched while team management is in development: the backend has no /members yet.
   const members = useMembers(!teamInDev);
@@ -89,17 +92,17 @@ export default function TeamPage(): ReactElement {
         ]} />
         <ListFilters data-tour="team-search" active={role ? 1 : 0}
           onClear={filtered ? () => { setSearch(''); setFilters({ role: undefined }); } : undefined}
-          search={<TextInput label="Search people" type="search" placeholder="Name or email" value={search} onChange={setSearch} hasClear
+          search={<TextInput label={t('Search people')} type="search" placeholder={t('Name or email')} value={search} onChange={setSearch} hasClear
             startIcon={<Icon name="search" />} />}>
-          <Selector label="Role" width="100%" value={role ?? null} hasClear placeholder="Any role"
+          <Selector label={t('Role')} width="100%" value={role ?? null} hasClear placeholder={t('Any role')}
             onChange={(v) => setFilters({ role: isRole(v ?? undefined) ? (v ?? undefined) : undefined })}
-            options={TEAM_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} />
+            options={TEAM_ROLES.map((r) => ({ value: r, label: t(ROLE_LABEL[r]) }))} />
         </ListFilters>
         <QueryState query={members} what="the team">
           {() => page.items.length
             ? (
               <VStack gap={4}>
-                <Table<Member> data-tour="team-list" data={page.items} columns={columns((m) => setDialog(m))} idKey="user_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
+                <Table<Member> data-tour="team-list" data={page.items} columns={columns((m) => setDialog(m), t)} idKey="user_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
                 <ListPager page={page.page} pageSize={page.page_size} total={page.total} what="people" onPage={setPage} onPageSize={list.setPageSize} />
               </VStack>
             )
@@ -114,10 +117,10 @@ export default function TeamPage(): ReactElement {
 const asTeamSort = (e: { sortKey: string; direction: SortEntry['direction'] } | undefined): SortEntry<TeamSort> | undefined =>
   e && (TEAM_SORTS as readonly string[]).includes(e.sortKey) ? { sortKey: e.sortKey as TeamSort, direction: e.direction } : undefined;
 
-function columns(onEdit: (m: Member) => void): TableColumn<Member>[] {
+function columns(onEdit: (m: Member) => void, t: Tx): TableColumn<Member>[] {
   return [
     {
-      key: 'name', header: 'Person', width: proportional(2, { minWidth: 220 }), sortable: true,
+      key: 'name', header: t('Person'), width: proportional(2, { minWidth: 220 }), sortable: true,
       renderCell: (m) => (
         <HStack gap={3} vAlign="center">
           <Avatar name={m.name} size="sm" />
@@ -129,20 +132,21 @@ function columns(onEdit: (m: Member) => void): TableColumn<Member>[] {
       ),
     },
     {
-      key: 'roles', header: <HStack gap={1} vAlign="center">Roles<InfoTip text={TERMS.team.roles.meaning} label={`What "Roles" means`} /></HStack>, width: proportional(2, { minWidth: 200 }),
+      key: 'roles', header: <HStack gap={1} vAlign="center">{t('Roles')}<InfoTip text={TERMS.team.roles.meaning} label={t('What "{label}" means', { label: t('Roles') })} /></HStack>, width: proportional(2, { minWidth: 200 }),
       renderCell: (m) => <HStack gap={1} wrap="wrap">{m.roles.map((r) => <Badge key={r} variant={r === 'admin' ? 'brand' : 'neutral'}>{ROLE_LABEL[r]}</Badge>)}</HStack>,
     },
-    { key: 'status', header: 'Status', width: pixel(110), renderCell: (m) => <Badge variant={STATUS_BADGE[m.status].tone}>{STATUS_BADGE[m.status].label}</Badge> },
-    { key: 'mfa', header: <HStack gap={1} vAlign="center">Two-step sign-in<InfoTip text={TERMS.team.twoStep.meaning} label={`What "Two-step sign-in" means`} /></HStack>, width: pixel(140), renderCell: (m) => <Text type="body" color={m.mfa ? 'primary' : 'secondary'}>{m.mfa ? 'On' : 'Off'}</Text> },
-    { key: 'last_active_at', header: 'Last active', width: pixel(130), sortable: true, renderCell: (m) => (m.last_active_at ? <Timestamp value={m.last_active_at} format="relative" type="supporting" color="secondary" /> : <Text type="supporting" color="secondary">Never</Text>) },
+    { key: 'status', header: t('Status'), width: pixel(110), renderCell: (m) => <Badge variant={STATUS_BADGE[m.status].tone}>{STATUS_BADGE[m.status].label}</Badge> },
+    { key: 'mfa', header: <HStack gap={1} vAlign="center">{t('Two-step sign-in')}<InfoTip text={TERMS.team.twoStep.meaning} label={t('What "{label}" means', { label: t('Two-step sign-in') })} /></HStack>, width: pixel(140), renderCell: (m) => <Text type="body" color={m.mfa ? 'primary' : 'secondary'}>{m.mfa ? t('On') : t('Off')}</Text> },
+    { key: 'last_active_at', header: t('Last active'), width: pixel(130), sortable: true, renderCell: (m) => (m.last_active_at ? <Timestamp value={m.last_active_at} format="relative" type="supporting" color="secondary" /> : <Text type="supporting" color="secondary">{t('Never')}</Text>) },
     {
-      key: 'actions', header: <VisuallyHidden>Actions</VisuallyHidden>, width: pixel(110), align: 'end',
-      renderCell: (m) => <Button variant="ghost" size="sm" data-tour="change-roles" tip="Change what this person may do" aria-label={`Change roles for ${m.name}`} onClick={() => onEdit(m)}>Roles</Button>,
+      key: 'actions', header: <VisuallyHidden>{t('Actions')}</VisuallyHidden>, width: pixel(110), align: 'end',
+      renderCell: (m) => <Button variant="ghost" size="sm" data-tour="change-roles" tip="Change what this person may do" aria-label={t('Change roles for {name}', { name: m.name })} onClick={() => onEdit(m)}>Roles</Button>,
     },
   ];
 }
 
 function MemberDialog({ member, onClose }: { member: Member | null; onClose: () => void }) {
+  const t = useT();
   const { toast } = useToast();
   const { context } = useSession();
   const [name, setName] = useState(member?.name ?? '');
@@ -155,29 +159,29 @@ function MemberDialog({ member, onClose }: { member: Member | null; onClose: () 
 
   const submit = async () => {
     const local: Record<string, string> = {};
-    if (!member && !name.trim()) local.name = 'Enter their name.';
-    if (!member && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) local.email = 'Enter a valid email address.';
-    if (!roles.length) local.roles = 'Choose at least one role.';
+    if (!member && !name.trim()) local.name = t('Enter their name.');
+    if (!member && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) local.email = t('Enter a valid email address.');
+    if (!roles.length) local.roles = t('Choose at least one role.');
     setErrors(local);
     if (Object.keys(local).length) return;
     try {
       if (member) {
         await update.mutateAsync([member.user_id, roles]);
-        toast(`Roles updated for ${member.name}`, 'done', 'The change applies the next time they load a page.');
+        toast(t('Roles updated for {name}', { name: member.name }), 'done', t('The change applies the next time they load a page.'));
       } else {
         const m = await invite.mutateAsync([{ name: name.trim(), email: email.trim(), roles }]);
-        toast(`${m.name} invited`, 'done', 'They get an email with a sign-in link.');
+        toast(t('{name} invited', { name: m.name }), 'done', t('They get an email with a sign-in link.'));
       }
       onClose();
     } catch (e) {
       const f = fieldMessagesOf(e);
       if (Object.keys(f).length) setErrors(f);
-      else toast(isApiError(e) ? e.message : 'The change could not be saved', 'blocked');
+      else toast(isApiError(e) ? e.message : t('The change could not be saved'), 'blocked');
     }
   };
 
   return (
-    <Modal open onClose={onClose} title={member ? `Roles for ${member.name}` : 'Invite someone'}
+    <Modal open onClose={onClose} title={member ? t('Roles for {name}', { name: member.name }) : t('Invite someone')}
       footer={(
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -187,16 +191,16 @@ function MemberDialog({ member, onClose }: { member: Member | null; onClose: () 
       <VStack gap={5}>
         {!member && (
           <>
-            <TextInput label="Name" value={name} onChange={(v) => { setName(v); setErrors((e) => ({ ...e, name: '' })); }} isRequired
+            <TextInput label={t('Name')} value={name} onChange={(v) => { setName(v); setErrors((e) => ({ ...e, name: '' })); }} isRequired
               status={errors.name ? { type: 'error', message: errors.name } : undefined} statusVariant="detached" />
-            <TextInput label="Work email" type="email" value={email} onChange={(v) => { setEmail(v); setErrors((e) => ({ ...e, email: '' })); }} isRequired
-              placeholder="name@organisation.org" description={`They sign in with their ${context.tenant.name} account.`}
+            <TextInput label={t('Work email')} type="email" value={email} onChange={(v) => { setEmail(v); setErrors((e) => ({ ...e, email: '' })); }} isRequired
+              placeholder="name@organisation.org" description={t('They sign in with their {tenant} account.', { tenant: context.tenant.name })}
               status={errors.email ? { type: 'error', message: errors.email } : undefined} statusVariant="detached" />
           </>
         )}
-        <CheckboxList label="Roles" value={roles} onChange={(v) => { setRoles(v as Role[]); setErrors((e) => ({ ...e, roles: '' })); }}
+        <CheckboxList label={t('Roles')} value={roles} onChange={(v) => { setRoles(v as Role[]); setErrors((e) => ({ ...e, roles: '' })); }}
           status={errors.roles ? { type: 'error', message: errors.roles } : undefined}>
-          {ROLES.map((r) => <CheckboxListItem key={r.value} value={r.value} label={ROLE_LABEL[r.value]} description={r.description} />)}
+          {ROLES.map((r) => <CheckboxListItem key={r.value} value={r.value} label={t(ROLE_LABEL[r.value])} description={t(r.description)} />)}
         </CheckboxList>
       </VStack>
     </Modal>
