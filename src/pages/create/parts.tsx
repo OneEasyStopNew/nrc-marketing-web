@@ -45,8 +45,9 @@ const languageNames = (() => {
 export const languageLabel = (code: string, t: Tx = plainTx): string => t(languageNames?.of(code) ?? code);
 
 const words = (s: string) => s.replace(/[_-]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
-export const formatLabel = (f: Pick<PostFormat, 'channel' | 'post_format'> & { aspect_ratio?: string }, t: Tx = plainTx): string =>
-  `${words(f.channel)} · ${t(words(f.post_format))}${f.aspect_ratio ? ` (${f.aspect_ratio})` : ''}`;
+/** A text post (API #95, NRC-14) has no image, so no size. */
+export const formatLabel = (f: Pick<PostFormat, 'channel' | 'post_format'> & { aspect_ratio?: string | null }, t: Tx = plainTx): string =>
+  `${words(f.channel)} · ${f.post_format === 'text' ? t('Text post') : t(words(f.post_format))}${f.aspect_ratio ? ` (${f.aspect_ratio})` : ''}`;
 export const formatKey = (f: Pick<PostFormat, 'channel' | 'post_format'>): string => `${f.channel}|${f.post_format}`;
 
 /* ---------- Step section (from the NRC Connect "Create post" studio) ---------- */
@@ -186,7 +187,9 @@ export function PostPreview({ tenantName, caption, format, image, full, generati
   reveal?: boolean;
 }): ReactElement {
   const t = useT();
-  const ratio = format ? format.width_px / format.height_px : 1;
+  // A text post (API #95) is its caption only: no picture area.
+  if (format?.has_image === false) return <PreviewCard tenantName={tenantName} caption={caption} format={format}>{null}</PreviewCard>;
+  const ratio = format?.width_px && format.height_px ? format.width_px / format.height_px : 1;
   if (generating) {
     // While a job runs an earlier image is not its result, so the glass hides it.
     return (

@@ -42,6 +42,12 @@ describe('the exact words for an expired approval', () => {
     expect(publishProblem(err(409, 'PUBLICATION_NOT_ALLOWED', { reason: 'APPROVAL_PLACEMENT_MISMATCH', fields: ['channel_account_id'] })).expired).toBe(false);
   });
 
+  it('says what to do when the kind of post does not fit the draft (CONTENT_TYPE_MISMATCH, API #95)', () => {
+    const p = publishProblem(err(409, 'PUBLICATION_NOT_ALLOWED', { reason: 'CONTENT_TYPE_MISMATCH', content_type: 'image', post_format: 'text' }));
+    expect(p.message).toBe('Blocked: the kind of post did not fit the draft (a text post goes out as text, and only a text post does). Nothing was sent to Meta. Reload the page, then try again.');
+    expect(p.reload).toBe(true);
+  });
+
   it('says the post changed when the approval is stale for another reason', () => {
     const p = publishProblem(err(409, 'PUBLICATION_NOT_ALLOWED', { reason: 'APPROVAL_NOT_FRESH', stale_reasons: ['CONTENT_CHANGED'] }));
     expect(p.expired).toBe(false);
@@ -123,6 +129,15 @@ describe('buildCreate and buildReschedule', () => {
 
   it('a post with no image is a text post with no asset', () => {
     const b = buildCreate({ ...a, manifest: { ...a.manifest, asset: null } }, { when: 'now' });
+    expect(b.content_type).toBe('text');
+    expect(b.asset_id).toBeUndefined();
+  });
+
+  // Dinesh's API #95 (NRC-14): a text post goes out as content_type text with no asset_id.
+  it('a text post is sent as text with no asset, by its post format', () => {
+    // Even with an asset on the manifest, the post format decides: a text post never sends one.
+    const text = { ...a, manifest: { ...a.manifest, placement: { ...a.manifest.placement, post_format: 'text' as const } } };
+    const b = buildCreate(text, { when: 'now' });
     expect(b.content_type).toBe('text');
     expect(b.asset_id).toBeUndefined();
   });

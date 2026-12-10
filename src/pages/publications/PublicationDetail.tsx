@@ -91,7 +91,8 @@ function Detail(): ReactElement {
 
   const act = actionsFor(p);
   // Meta ads (NRC-52): a post live on a Facebook Page can run as an ad. The Ads page checks the rest.
-  const runAsAdButton = can('publication:manage') && p.state === 'PUBLISHED' && p.channel === 'facebook'
+  // Not a text post (API #95): whether Meta ads take one is not confirmed yet, so it is not offered.
+  const runAsAdButton = can('publication:manage') && p.state === 'PUBLISHED' && p.channel === 'facebook' && p.content_type !== 'text'
     ? <Button variant="secondary" icon="mega" href={runAsAdHref(p.publication_id)} tip="Use this Facebook post as a Meta ad. You set the audience and budget; it starts paused until a second person activates it.">Run as ad</Button>
     : null;
   const blocked = publicationBlocked(p);

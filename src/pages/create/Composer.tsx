@@ -254,6 +254,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
     // The backend always lists at least one language and format; if not, Create draft fails with field errors.
     : { language: context.languages[0] ?? 'en', channel: firstFormat?.channel ?? 'facebook', post_format: firstFormat?.post_format ?? 'feed_image' });
   const format = context.post_formats.find((f) => f.channel === setup.channel && f.post_format === setup.post_format);
+  /** A Facebook text post (API #95, NRC-14): the caption is the whole post, with no image. */
+  const textPost = format ? format.has_image === false : setup.post_format === 'text';
 
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [conflictOpen, setConflictOpen] = useState(true);
@@ -313,7 +315,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
     const e: FieldErrors = {};
     if (!ed.text.prompt.trim()) e.prompt = t('Describe the post you want.');
     else if (charCount(ed.text.prompt) > limits.prompt) e.prompt = t('Shorten the brief to {n} characters.', { n: limits.prompt });
-    if (charCount(ed.text.caption) > limits.caption) e.caption = t('Shorten the caption to {n} characters.', { n: limits.caption });
+    if (textPost && !ed.text.caption.trim()) e.caption = t('Write the caption. A text post is its caption only.');
+    else if (charCount(ed.text.caption) > limits.caption) e.caption = t('Shorten the caption to {n} characters.', { n: limits.caption });
     if (wordsProblem) e.imageText = wordsProblem;
     return e;
   };
@@ -373,6 +376,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               onChange={(e) => {
                 const f = context.post_formats.find((x) => formatKey(x) === e.target.value);
                 if (f) setSetup((s) => ({ ...s, channel: f.channel, post_format: f.post_format }));
+                // A text post has no image, so no words on one.
+                if (f?.has_image === false) { setWantsWords(false); ed.setField('imageText', ''); }
               }}>
               {context.post_formats.map((f) => <option key={formatKey(f)} value={formatKey(f)}>{formatLabel(f, t)}</option>)}
             </Select>
@@ -393,7 +398,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               onChange={(e) => ed.setField('prompt', e.target.value)} />
             <TextFlags target={promptRef} text={ed.text.prompt} ranges={flagRanges('prompt')} {...fixProps('prompt')} />
           </div>
-          {wordsOn && (
+          {wordsOn && !textPost && (
             <ImageTextQuestion limit={limits.imageText} withWords={withWords} canHaveWords={canHaveWords} disabled={disabled}
               onChoose={(w) => {
                 setWantsWords(w);
@@ -406,8 +411,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               textRef={imageTextRef} flags={flagRanges('imageText')} {...fixProps('imageText')} />
           )}
           <div data-flag-host="">
-            <Textarea ref={captionRef} label={t('Caption')} rows={4} value={ed.text.caption} disabled={disabled}
-              info={t('The text posted with the image. Optional until you validate.')}
+            <Textarea ref={captionRef} label={t('Caption')} required={textPost} rows={4} value={ed.text.caption} disabled={disabled}
+              info={textPost ? t('The whole post: a text post has no image.') : t('The text posted with the image. Optional until you validate.')}
               limit={limits.caption} error={ed.errors.caption}
               onChange={(e) => ed.setField('caption', e.target.value)} />
             <TextFlags target={captionRef} text={ed.text.caption} ranges={flagRanges('caption')} {...fixProps('caption')} />
@@ -417,6 +422,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
         </VStack>
       </Step>
 
+      {/* A text post (API #95, NRC-14) has no image: no image step, no generation, no upload. */}
+      {!textPost && (
       <Step n={4} icon="img" title="Image"
         aside={imageStepAside}>
         {creative
@@ -440,6 +447,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
           <CheckVideo creative={creative} disabled={ed.state.kind !== 'saved'} />
         )}
       </Step>
+      )}
 
       {!disabled && (
         <CardFoot>
@@ -507,11 +515,12 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
       case 'checks':
         return (
           <ReadinessCard key="checks" creative={creative} editing={editing} checks={checks}
-            generation={generationView(t, editing, eligibility.data, isApiError(eligibility.error) && eligibility.error.kind === 'not_implemented')}
+            generation={textPost ? { variant: 'neutral', text: t('No image'), note: t('A text post is its caption only.') }
+              : generationView(t, editing, eligibility.data, isApiError(eligibility.error) && eligibility.error.kind === 'not_implemented')}
             actions={can('validation:run') && !disabled && ed.state.kind === 'saved' ? {
               brief: { onClick: () => void validation.start(creative, 'brief'), busy: validation.startingKind === 'brief' },
               text: { onClick: () => void validation.start(creative, 'text'), busy: validation.startingKind === 'text', disabled: !creative.caption?.trim() },
-              image: { onClick: () => void validation.start(creative, 'image', gen.assetId), busy: validation.startingKind === 'image', disabled: !gen.assetId },
+              ...(textPost ? {} : { image: { onClick: () => void validation.start(creative, 'image', gen.assetId), busy: validation.startingKind === 'image', disabled: !gen.assetId } }),
             } : {}}
             review={reviewOn ? reviewView(t, creative.id, creative.version, editing, reviews.data) : undefined}
             oneClick={oneClickInDev ? undefined : {

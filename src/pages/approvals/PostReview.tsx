@@ -254,7 +254,7 @@ function Review(): ReactElement {
             <Heading level={3}>{t('What you are approving')}</Heading>
             <MetadataList>
               <MetadataListItem label={t('Post')}>{t('Version {n}', { n: m.creative_version })}</MetadataListItem>
-              <MetadataListItem label={t('Placement')}>{`${placement.channel === 'facebook' ? 'Facebook' : placement.channel} · ${placement.post_format.replace('_', ' ')}`}</MetadataListItem>
+              <MetadataListItem label={t('Placement')}>{`${placement.channel === 'facebook' ? 'Facebook' : placement.channel} · ${placement.post_format === 'text' ? t('Text post') : placement.post_format.replace('_', ' ')}`}</MetadataListItem>
               <MetadataListItem label={t('Study')}>{t('Study snapshot version {n}', { n: m.manifest.study.snapshot_version })}</MetadataListItem>
               <MetadataListItem label={t('Rules')}>{m.manifest.policy ? t('Policy version {n}', { n: m.manifest.policy.version }) : t('No policy recorded')}</MetadataListItem>
               <MetadataListItem label={t('Written by')}>{m.manifest.creative.authors.join(', ') || '—'}</MetadataListItem>

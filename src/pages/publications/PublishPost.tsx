@@ -29,7 +29,7 @@ import NoPermission from '@/pages/NoPermission';
 import { QueryState, accountWord } from '@/pages/shared/ui';
 import { PublicationBadge, ProblemText, PublishingControls } from './publishParts';
 import {
-  BLOCKED_EXPIRED, TIMEZONES, buildCreate, defaultZone, publishCheckWord, publishProblem, publishableApproval, scheduleProblem, translateMessage, type PublishProblem, type When,
+  BLOCKED_EXPIRED, TIMEZONES, buildCreate, contentTypeOf, defaultZone, publishCheckWord, publishProblem, publishableApproval, scheduleProblem, translateMessage, type PublishProblem, type When,
 } from './publishRules';
 
 type T = ReturnType<typeof useT>;
@@ -78,7 +78,7 @@ function Publish(): ReactElement {
   const approvalNow = history.data ? publishableApproval(history.data) : null;
   const target = approvalNow?.ok ? {
     account_id: approvalNow.approval.manifest.placement.channel_account_id,
-    content_type: approvalNow.approval.manifest.asset ? 'image' as const : 'text' as const,
+    content_type: contentTypeOf(approvalNow.approval),
     study_id: approvalNow.approval.manifest.study.study_id,
   } : null;
   const check = useQuery({

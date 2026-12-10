@@ -371,4 +371,6 @@ export const ES_PUBLISH: Readonly<Record<string, string>> = {
   Thu: 'jue',
   Fri: 'vie',
   Sat: 'sáb',
+  // Facebook text posts (API #95, NRC-14).
+  'Blocked: the kind of post did not fit the draft (a text post goes out as text, and only a text post does). Nothing was sent to Meta. Reload the page, then try again.': 'Bloqueada: el tipo de publicación no coincidía con el borrador (una publicación de texto sale como texto, y solo ella). No se envió nada a Meta. Vuelve a cargar la página y luego inténtalo de nuevo.',
 };

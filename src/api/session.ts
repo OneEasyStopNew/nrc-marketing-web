@@ -51,7 +51,12 @@ export const ChannelOption = z.union([S.Channel, z.literal('instagram')]);
 export type Language = z.infer<typeof LanguageOption>;
 export type Channel = z.infer<typeof ChannelOption>;
 export type PostFormatKind = S.PostFormat;
-const PostFormatChoice = S.PostFormatOption.extend({ channel: ChannelOption });
+/**
+ * has_image comes with Dinesh's API #95 (NRC-14 text posts). An API before it does not send it, so it
+ * is read leniently and worked out from the format then: only a text post has no image.
+ */
+const PostFormatChoice = S.PostFormatOption.extend({ channel: ChannelOption, has_image: z.boolean().optional() })
+  .transform((f) => ({ ...f, has_image: f.has_image ?? f.post_format !== 'text' }));
 export type PostFormat = z.infer<typeof PostFormatChoice>;
 
 export interface MarketingContext {

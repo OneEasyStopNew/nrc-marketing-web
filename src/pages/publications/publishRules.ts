@@ -144,12 +144,18 @@ export function buildReschedule(w: When): PublicationReschedule {
   return w.when === 'now' ? { publish_now: true } : { publish_now: false, scheduled_local_time: wall(w.localTime), timezone: w.timezone };
 }
 
+/** The kind of post an approval goes out as: a text post format (API #95) is text; otherwise an image post when it has one. */
+export function contentTypeOf(a: ApprovalRead): 'image' | 'text' {
+  return a.manifest.placement.post_format === 'text' || !a.manifest.asset ? 'text' : 'image';
+}
+
 /**
  * The request for one approved post. The approval covers one account, so that is the account it
- * goes to. A post with an image is an image post; one without is text.
+ * goes to. A text post (API #95) goes out as text with no asset_id; an image post with its image.
  */
 export function buildCreate(a: ApprovalRead, w: When): PublicationCreate {
-  const asset = a.manifest.asset?.asset_id;
+  const type = contentTypeOf(a);
+  const asset = type === 'image' ? a.manifest.asset?.asset_id : undefined;
   const accountId = a.manifest.placement.channel_account_id;
   if (!accountId) throw new Error('The approval names no channel account.');
   return {
@@ -159,7 +165,7 @@ export function buildCreate(a: ApprovalRead, w: When): PublicationCreate {
     approval_id: a.approval_id,
     approval_manifest_hash: a.manifest_sha256,
     channel_account_id: accountId,
-    content_type: asset ? 'image' : 'text',
+    content_type: type,
     ...(asset ? { asset_id: asset } : {}),
   };
 }
@@ -185,6 +191,9 @@ export function publishProblem(e: unknown): PublishProblem {
     const reasons = d.stale_reasons ?? [];
     if (!reasons.length || reasons.includes('EXPIRED')) return { ...base, message: BLOCKED_EXPIRED, expired: true };
     return { ...base, message: `Blocked: the approval no longer covers the post (${reasons.map(staleWord).join(', ')}). Nothing was sent to Meta. Get a new approval.` };
+  }
+  if (e.code === 'PUBLICATION_NOT_ALLOWED' && d.reason === 'CONTENT_TYPE_MISMATCH') {
+    return { ...base, reload: true, message: 'Blocked: the kind of post did not fit the draft (a text post goes out as text, and only a text post does). Nothing was sent to Meta. Reload the page, then try again.' };
   }
   switch (e.code) {
     case 'VERSION_CONFLICT':

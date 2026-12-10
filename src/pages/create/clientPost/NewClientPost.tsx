@@ -212,7 +212,8 @@ export function NewClientPost(): ReactElement {
               const f = context.post_formats.find((x) => formatKey(x) === e.target.value);
               if (f) setSetup((s) => ({ ...s, channel: f.channel, post_format: f.post_format }));
             }}>
-            {context.post_formats.map((f) => <option key={formatKey(f)} value={formatKey(f)}>{formatLabel(f, t)}</option>)}
+            {/* Checking an existing post is about its images: a text post format (API #95) has none. */}
+            {context.post_formats.filter((f) => f.has_image !== false).map((f) => <option key={formatKey(f)} value={formatKey(f)}>{formatLabel(f, t)}</option>)}
           </Select>
           <Select label={t('Language')} value={setup.language} error={errors.language}
             onChange={(e) => { const l = context.languages.find((x) => x === e.target.value); if (l) setSetup((s) => ({ ...s, language: l })); }}>

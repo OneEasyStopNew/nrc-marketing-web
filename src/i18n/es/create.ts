@@ -739,4 +739,9 @@ export const ES_CREATE: Readonly<Record<string, string>> = {
   'The draft could not be saved. Your text is still here.': 'No se pudo guardar el borrador. Tu texto sigue aquí.',
   'Brief passed validation': 'El resumen pasó la validación',
   'A post is checked against a recruiting study\'s approved facts. Checking opens again when a study is recruiting.': 'Una publicación se revisa con los datos aprobados de un estudio que está reclutando. La revisión se abre de nuevo cuando un estudio esté reclutando.',
+  // Facebook text posts (API #95, NRC-14).
+  'Write the caption. A text post is its caption only.': 'Escribe el texto de la publicación. Una publicación de texto es solo su texto.',
+  'The whole post: a text post has no image.': 'Toda la publicación: una publicación de texto no tiene imagen.',
+  'No image': 'Sin imagen',
+  'A text post is its caption only.': 'Una publicación de texto es solo su texto.',
 };
