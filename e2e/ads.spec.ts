@@ -267,3 +267,21 @@ test('an apply page on the study turns its ads into link ads with a campaign cod
   await settle(page);
   await shoot(page, '6-ad-results');
 });
+
+// Vishnu's review of web PR #26, on Dinesh's API PR #96: Meta refused the stop for good after an
+// activation it never confirmed (activated_at null). The ad may still spend, so Pause stays; the
+// operator action says to pause it in Meta Ads Manager first, then Pause again settles it.
+test('a refused pause keeps Pause, says what the operator does, and Pause again settles it', async ({ page }) => {
+  await signInAt(page, '/marketing/ads/runs/sim-adrun-0032', 'admin');
+  await expect(page.getByText('Pause refused', { exact: true }).first()).toBeVisible();
+  await expect(seen(page, 'Pause this ad in Meta Ads Manager, then press Pause again')).toBeVisible();
+  await page.getByRole('button', { name: 'Read more' }).first().click();
+  await expect(seen(page, /Meta: \(#200\) Permissions error/)).toBeVisible();
+  // The worker stopped retrying: nothing says the page updates by itself.
+  await expect(page.getByText('A change is being sent to Meta')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(seen(page, 'Ad paused')).toBeVisible();
+  await expect(seen(page, 'Pause this ad in Meta Ads Manager, then press Pause again')).toHaveCount(0);
+  await expect(page.getByText('Pause refused', { exact: true })).toHaveCount(0);
+});

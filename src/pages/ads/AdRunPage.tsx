@@ -18,7 +18,7 @@ import { useToast } from '@/components/ui/Toast';
 import { safeExternalHref } from '@/lib/safeUrl';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState, useInDevelopment } from '@/pages/shared/ui';
-import { actorWord, budgetWords, clickRate, fmtCents, fmtDecimal, runActions, syncedDays, toCents, unknownWords, type RunAction } from './adRunRules';
+import { actorWord, budgetWords, clickRate, fmtCents, fmtDecimal, runActions, syncedDays, toCents, unknownNotice, type RunAction } from './adRunRules';
 import { ADS_PATH, AdProblem, RunStateBadge } from './parts';
 import { useAdControls, useAdRun, useAdRunEvents, useAdRunResults, useAdsMutation } from './useAdRuns';
 
@@ -92,12 +92,11 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
           {`${r.state_message ?? r.state_code ?? ''} Retry continues from that step; what Meta already made is kept.`.trim()}
         </PageNotice>
       )}
-      {r.state === 'UNKNOWN' && (
-        <PageNotice id="ad-run-state" tone="waiting" title={unknownWords(r.state_code).title}>
-          {/* For an unconfirmed pause the API's state_message explains the retry; for the others it is Meta's answer. */}
-          {unknownWords(r.state_code).text + (r.state_message && r.state_code !== 'PAUSE_UNCONFIRMED' ? ` Meta's last answer: ${r.state_message}.` : '')}
-        </PageNotice>
-      )}
+      {r.state === 'UNKNOWN' && (() => {
+        // A refused pause (API #96) needs a person: it says what to do, with the API's message as it is.
+        const notice = unknownNotice(r);
+        return <PageNotice id="ad-run-state" tone={notice.tone} title={notice.title}>{notice.text}</PageNotice>;
+      })()}
       {r.state === 'PAUSED' && !r.activated_at && !allowed.activate && (
         <PageNotice id="ad-run-second-person" tone="waiting" title="Waiting for a second person">
           {r.created_by === me.user_id

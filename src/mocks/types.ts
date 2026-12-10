@@ -224,7 +224,8 @@ export interface MockAds {
   social_set_id: string;
   /** Site key to its label: the backend's ADS_SITE_PRESETS (no endpoint lists them). */
   site_presets: Record<string, string>;
-  runs: Schemas['AdRunRead'][];
+  /** Without may_be_spending and operator_action: the fake server works them out when it answers, as API #96 does. */
+  runs: Omit<Schemas['AdRunRead'], 'may_be_spending' | 'operator_action'>[];
   study_settings: Schemas['StudyAdSettingsRead'][];
   /** Spend reports of any set with an ad account; days outside `summary.daily` read as not synced. */
   spend: { summary: Schemas['AdSpendSummaryRead']; campaigns: Schemas['AdCampaignRead'][]; ads: Schemas['AdRead'][] };

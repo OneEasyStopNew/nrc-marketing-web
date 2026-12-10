@@ -21,7 +21,18 @@ interface AdsRequest {
   query: URLSearchParams;
   body: unknown;
 }
-type Run = Schemas['AdRunRead'];
+type Run = MockAds['runs'][number];
+
+/**
+ * A run as API #96 answers it: may_be_spending while the ad may deliver (ACTIVE, or UNKNOWN after an
+ * activation or a stop Meta did not confirm or refused), and the step a person takes after a refused stop.
+ */
+const SPENDING_CODES = ['ACTIVATION_UNCONFIRMED', 'PAUSE_UNCONFIRMED', 'PAUSE_REFUSED'];
+const out = (r: Run): Schemas['AdRunRead'] => ({
+  ...r,
+  may_be_spending: r.state === 'ACTIVE' || (r.state === 'UNKNOWN' && SPENDING_CODES.includes(r.state_code ?? '')),
+  operator_action: r.state === 'UNKNOWN' && r.state_code === 'PAUSE_REFUSED' ? 'PAUSE_IN_ADS_MANAGER' : null,
+});
 type Controls = Schemas['AdControlsRead'];
 type Settings = Omit<Schemas['StudyAdSettingsRead'], 'irb_number'> & { irb_number: string | null; apply_url?: string | null };
 /** As ADS_APPLY_HOSTS on the API (NRC-63, PR #86): the only hosts an apply link may point to here. */
@@ -105,7 +116,7 @@ function secondPerson(req: AdsRequest, a: TenantAds, r: Run, resume: boolean): R
   Object.assign(r, { state: 'ACTIVE', pause_reason: null, state_code: null, state_message: null, activated_by: req.user.user_id, activated_at: now() });
   touch(r);
   log(a, r, req, 'ACTIVATED', { campaign_id: r.meta.campaign_id });
-  return json(200, r);
+  return json(200, out(r));
 }
 
 /** The spend seed with the asked-for window, days outside the seed shown as not synced. */
@@ -172,7 +183,7 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
       .filter((r) => (!st || r.state === st) && (!study || r.study_id === study) && (!before || r.created_at < before));
     // Keyset paging on created_at, as the API does: next_before is the creation time of the last run shown.
     const items = all.slice(0, limit);
-    return json(200, { items, next_before: all.length > limit ? items.at(-1)!.created_at : null });
+    return json(200, { items: items.map(out), next_before: all.length > limit ? items.at(-1)!.created_at : null });
   },
   'POST /ad-runs': (req) => {
     const a = adsOf(req);
@@ -186,7 +197,7 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     const seen = a.keys.get(req.idempotencyKey);
     if (seen) {
       return seen.payload === payload
-        ? json(201, a.runs.find((r) => r.ad_run_id === seen.id), { 'Idempotent-Replayed': 'true' })
+        ? json(201, out(a.runs.find((r) => r.ad_run_id === seen.id)!), { 'Idempotent-Replayed': 'true' })
         : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request.');
     }
     const b = (req.body ?? {}) as Partial<Schemas['AdRunCreate']>;
@@ -236,9 +247,9 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     a.keys.set(req.idempotencyKey, { payload, id });
     log(a, run, req, 'CREATE_REQUESTED', { budget_type: run.budget_type, budget_amount: run.budget_amount, site_key: au.site_key });
     log(a, run, req, 'CREATED_PAUSED', { ad_id: run.meta.ad_id });
-    return json(201, run);
+    return json(201, out(run));
   },
-  'GET /ad-runs/:id': (req) => need(req, 'creative:read') ?? withRun(req, (_a, r) => json(200, r, { ETag: `"${r.version}"` })),
+  'GET /ad-runs/:id': (req) => need(req, 'creative:read') ?? withRun(req, (_a, r) => json(200, out(r), { ETag: `"${r.version}"` })),
   // NRC-63 (PR #86): the ad's figures. A run that never ran has none; after activation the simulation
   // reports two synced days (visibly round sample numbers, as Dinesh's example).
   'GET /ad-runs/:id/results': (req) => need(req, 'creative:read') ?? withRun(req, (_a, r) => {
@@ -256,13 +267,14 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
   'POST /ad-runs/:id/pause': (req) => withRun(req, (a, r) => {
     const denied = need(req, 'publication:manage', 'approval:decide') ?? off(a);
     if (denied) return denied;
-    // The API pauses whatever may deliver: a running ad, or an unknown one that ran or whose activation was not confirmed.
-    if (r.state === 'ACTIVE' || (r.state === 'UNKNOWN' && (r.activated_at || r.state_code === 'ACTIVATION_UNCONFIRMED'))) {
+    // The API pauses whatever may deliver: a running ad, or an unknown one that ran, whose activation was not
+    // confirmed, or whose stop Meta did not confirm or refused (API #96: once paused in Ads Manager, Pause again settles it).
+    if (r.state === 'ACTIVE' || (r.state === 'UNKNOWN' && (r.activated_at || SPENDING_CODES.includes(r.state_code ?? '')))) {
       Object.assign(r, { state: 'PAUSED', state_code: null, state_message: null, pause_reason: 'MANUAL', pending_operation: null, pending_step: null, paused_by: req.user.user_id, paused_at: now() });
       touch(r);
       log(a, r, req, 'PAUSED', { campaign_id: r.meta.campaign_id });
     }
-    return json(200, r);
+    return json(200, out(r));
   }),
   'POST /ad-runs/:id/retry': (req) => withRun(req, (a, r) => {
     const denied = need(req, 'publication:manage') ?? off(a) ?? versionCheck(req, r.version);
@@ -271,7 +283,7 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     Object.assign(r, { state: 'PAUSED', state_code: null, state_message: null, pending_step: null });
     touch(r);
     log(a, r, req, 'CREATED_PAUSED', {});
-    return json(200, r);
+    return json(200, out(r));
   }),
   'POST /ad-runs/:id/reconcile': (req) => withRun(req, (a, r) => {
     const denied = need(req, 'publication:manage') ?? off(a);
@@ -282,7 +294,7 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     Object.assign(r, { state: r.activated_at && !paused ? 'ACTIVE' : 'PAUSED', state_code: null, state_message: null, pending_operation: null, pending_step: null, ...(paused ? { pause_reason: 'MANUAL' } : {}) });
     touch(r);
     log(a, r, req, 'RECONCILED', {});
-    return json(200, r);
+    return json(200, out(r));
   }),
   'POST /ad-runs/:id/budget-change': (req) => withRun(req, (a, r) => {
     const denied = need(req, 'publication:manage') ?? off(a) ?? versionCheck(req, r.version);
@@ -295,7 +307,7 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     r.pending_budget = { budget_amount: amount, requested_by: req.user.user_id, requested_at: now() };
     touch(r);
     log(a, r, req, 'BUDGET_CHANGE_REQUESTED', { budget_amount: amount });
-    return json(200, r);
+    return json(200, out(r));
   }),
   'POST /ad-runs/:id/budget-change/approve': (req) => withRun(req, (a, r) => {
     const denied = need(req, 'approval:decide') ?? off(a) ?? versionCheck(req, r.version);
@@ -307,7 +319,7 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     r.pending_budget = null;
     touch(r);
     log(a, r, req, 'BUDGET_CHANGED', { budget_amount: r.budget_amount });
-    return json(200, r);
+    return json(200, out(r));
   }),
   'POST /ad-runs/:id/budget-change/reject': (req) => withRun(req, (a, r) => {
     const denied = off(a) ?? versionCheck(req, r.version);
@@ -318,7 +330,7 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     r.pending_budget = null;
     touch(r);
     log(a, r, req, 'BUDGET_CHANGE_REJECTED', { budget_amount: dropped });
-    return json(200, r);
+    return json(200, out(r));
   }),
 
   /* ---------- Study ad settings ---------- */
