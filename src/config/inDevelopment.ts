@@ -84,11 +84,11 @@ export const IN_DEVELOPMENT = {
    */
   studySearch: true,
   /**
-   * "Post for ad?" and the IRB details on the review page (NRC-12): Dinesh's API #81, on API main
-   * since 10 Dec 2026 (Prabhu). An API without #81 refuses the fields (422) and the page tells the
-   * reviewer to choose No and approve again, so nothing is recorded as an approval by mistake.
+   * "Post for ad?" and the IRB details on the review page (NRC-12): Dinesh's API #81. The API
+   * refuses fields it does not know (422), so until #81 ships, real builds do not ask. Set to false
+   * in the deploy that ships API #81 with this web build (Vishnu's review of web PR #23).
    */
-  postForAd: false,
+  postForAd: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;
