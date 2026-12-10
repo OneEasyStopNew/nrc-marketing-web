@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { inDevelopmentNow } from './inDevelopment';
 
 describe('Post for ad (API #81)', () => {
-  it('shows in real builds now that API #81 is on API main', () => {
-    expect(inDevelopmentNow('postForAd', false)).toBe(false);
+  it('is hidden in real builds until API #81 ships in the same deploy', () => {
+    expect(inDevelopmentNow('postForAd', false)).toBe(true);
   });
 
   it('shows in the simulation, which answers like API #81', () => {
