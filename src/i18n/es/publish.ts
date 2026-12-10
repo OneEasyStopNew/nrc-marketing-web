@@ -250,7 +250,7 @@ export const ES_PUBLISH: Readonly<Record<string, string>> = {
   'Schedule a post': 'Programar una publicación',
   'Pick an approved version and the accounts to post it to': 'Elige una versión aprobada y las cuentas en las que publicarla',
   'Next release · preview': 'Próxima versión · vista previa',
-  'The calendar and scheduling to several networks come in the next release. This page shows sample data. Posts sent to Facebook Pages are on the Publications page.': 'El calendario y la programación en varias redes llegan en la próxima versión. Esta página muestra datos de ejemplo. Las publicaciones enviadas a páginas de Facebook están en la página Publicaciones.',
+  'The calendar and scheduling to several networks come in the next release. Posts sent to Facebook Pages are on the Publications page.': 'El calendario y la programación en varias redes llegan en la próxima versión. Las publicaciones enviadas a páginas de Facebook están en la página Publicaciones.',
   Upcoming: 'Próximas',
   Calendar: 'Calendario',
   History: 'Historial',

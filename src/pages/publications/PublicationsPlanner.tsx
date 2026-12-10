@@ -104,7 +104,7 @@ export default function PublicationsPlanner(): ReactElement {
       <PageHeader crumbs={PLANNER_CRUMBS} title="Publishing planner" description="Schedule approved posts and follow each account's result." info={TERMS.publications.scheduledVsPublished.meaning}
         actions={can('publication:manage') ? <Button variant="primary" icon="cal" data-tour="schedule-post" tip="Pick an approved version and the accounts to post it to" onClick={() => setScheduling('')}>Schedule a post</Button> : undefined} />
       <Alert tone="info" icon="clock" title="Next release · preview">
-        The calendar and scheduling to several networks come in the next release. This page shows sample data. Posts sent to Facebook Pages are on the Publications page.
+        The calendar and scheduling to several networks come in the next release. Posts sent to Facebook Pages are on the Publications page.
       </Alert>
       <VStack gap={4}>
         <Tabs<View> data-tour="publication-tabs" value={view}
