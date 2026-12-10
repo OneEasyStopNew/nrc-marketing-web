@@ -404,6 +404,9 @@ export type AdControlsRead = z.infer<typeof AdControlsRead>;
 export const AdOperation = z.enum(["CREATE", "ACTIVATE", "PAUSE", "BUDGET"]);
 export type AdOperation = z.infer<typeof AdOperation>;
 
+export const AdOperatorAction = z.enum(["PAUSE_IN_ADS_MANAGER"]);
+export type AdOperatorAction = z.infer<typeof AdOperatorAction>;
+
 export const AdRead = z.object({
   meta_ad_id: z.string(),
   meta_campaign_id: z.string(),
@@ -498,6 +501,8 @@ export const AdRunRead = z.object({
   pause_reason: PauseReason.nullable(),
   pending_operation: AdOperation.nullable(),
   pending_step: AdStep.nullable(),
+  may_be_spending: z.boolean(),
+  operator_action: AdOperatorAction.nullable(),
   version: z.number().int(),
   objective: z.string(),
   optimization_goal: z.string(),
@@ -3622,6 +3627,7 @@ export interface Schemas {
   AdPauseOutcome: AdPauseOutcome;
   AdControlsRead: AdControlsRead;
   AdOperation: AdOperation;
+  AdOperatorAction: AdOperatorAction;
   AdRead: AdRead;
   AdPage: AdPage;
   AdRunAction: AdRunAction;
