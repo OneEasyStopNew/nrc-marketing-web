@@ -187,7 +187,7 @@ function Review(): ReactElement {
             <Heading level={3}>What you are approving</Heading>
             <MetadataList>
               <MetadataListItem label="Post">{`Version ${m.creative_version}`}</MetadataListItem>
-              <MetadataListItem label="Placement">{`${placement.channel === 'facebook' ? 'Facebook' : placement.channel} · ${placement.post_format.replace('_', ' ')}`}</MetadataListItem>
+              <MetadataListItem label="Placement">{`${placement.channel === 'facebook' ? 'Facebook' : placement.channel} · ${placement.post_format === 'text' ? 'Text post' : placement.post_format.replace('_', ' ')}`}</MetadataListItem>
               <MetadataListItem label="Study">{`Study snapshot version ${m.manifest.study.snapshot_version}`}</MetadataListItem>
               <MetadataListItem label="Rules">{m.manifest.policy ? `Policy version ${m.manifest.policy.version}` : 'No policy recorded'}</MetadataListItem>
               <MetadataListItem label="Written by">{m.manifest.creative.authors.join(', ') || '—'}</MetadataListItem>

@@ -25,6 +25,7 @@ import { fitForInstagram } from './instagramCopy';
 import type { ApprovalManifestRead, ApprovalRead, ChannelAccountRead } from '@/api/approvals';
 import type { PublicationRead } from '@/api/publications';
 import { zonedToUtc } from './publishing';
+import { formatImage } from './postFormats';
 
 /**
  * Fake Marketing API for simulation mode, following the backend's published
@@ -89,8 +90,7 @@ const ROUTES: Record<string, Handler> = {
       studies: (data.STUDIES[tenant.tenant_id] ?? []).map(studyWire),
       languages: data.LANGUAGES,
       post_formats: data.POST_FORMATS.map((f) => ({
-        ...f, link_fields: f.link_fields ?? [], refused_fields: f.refused_fields ?? [],
-        mime_type: f.mime_type ?? (f.channel === 'instagram' ? 'image/jpeg' : 'image/png'),
+        ...f, link_fields: f.link_fields ?? [], refused_fields: f.refused_fields ?? [], ...formatImage(f),
       })),
       call_to_actions: ['learn_more', 'sign_up', 'apply_now', 'contact_us'],
       active_policy: hasActivePolicy(data, tenant.tenant_id) ? {
@@ -238,6 +238,9 @@ const ROUTES: Record<string, Handler> = {
       return json(201, earlier.result);
     }
     if (req.ifMatch !== etagOf(c)) return problem(412, 'VERSION_CONFLICT', 'Someone saved a newer version of this draft.', false, { current_version: c.version });
+    if (c.post_format === 'text') {
+      return problem(409, 'MEDIA_ATTACH_NOT_SUPPORTED', 'A text post has no image.', false, { channel: c.channel, post_format: c.post_format });
+    }
     if (c.channel !== 'instagram' || c.post_format !== 'feed_image') {
       return problem(409, 'MEDIA_ATTACH_NOT_SUPPORTED', 'Uploaded images can be attached to Instagram feed posts only.', false, { channel: c.channel, post_format: c.post_format });
     }
@@ -494,6 +497,8 @@ const ROUTES: Record<string, Handler> = {
     }
     const c = store(req).get(body.creative_id ?? '');
     if (c?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
+    // API #95 (NRC-14): a Facebook text post has no image to generate.
+    if (c.post_format === 'text') return problem(409, 'GENERATION_NOT_ELIGIBLE', 'A text post has no image to generate.', false, { reason: 'FORMAT_NOT_ALLOWED' });
     const e = eligibilityOf(req, c, body.creative_version);
     if (!e.eligible) return problem(409, 'GENERATION_NOT_ELIGIBLE', e.message, false, { reason: e.reason });
     // API main: only `model` is taken (extra fields such as image_text are refused). The model must
@@ -1985,7 +1990,9 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
   if (!accountId) block('PLACEMENT_MISSING', 'Choose the channel account the post goes to. An approval covers that account only.');
 
   const asset = c.asset_id ? findAsset(req, c.asset_id) : undefined;
-  if (!asset) block('IMAGE_MISSING', 'This post has no image yet.', 'image');
+  // API #95 (NRC-14): a text post is approved on its brief and caption; the caption is the whole post.
+  if (c.post_format === 'text') { if (!c.caption?.trim()) block('CAPTION_MISSING', 'A text post needs a caption: the caption is the whole post.', 'text'); }
+  else if (!asset) block('IMAGE_MISSING', 'This post has no image yet.', 'image');
   const word = { brief: 'brief', text: 'caption', image: 'image' } as const;
   const validation_runs: ReviewManifest['manifest']['validation_runs'] = [];
   for (const kind of ['brief', 'text', 'image'] as const) {
@@ -2010,7 +2017,7 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
     manifest_schema: 'approval-manifest-v1',
     creative: { creative_id: c.id, version: c.version, authors: reviewAuthors(c) },
     content: { prompt: c.current_prompt, caption: c.caption, language: 'en', script: null },
-    placement: { channel: 'facebook', post_format: c.post_format === 'story_image' ? 'story_image' : 'feed_image', channel_account_id: accountId, audience: null, site: null, destination_url: null },
+    placement: { channel: 'facebook', post_format: c.post_format === 'story_image' || c.post_format === 'text' ? c.post_format : 'feed_image', channel_account_id: accountId, audience: null, site: null, destination_url: null },
     asset: asset ? { asset_id: asset.asset_id, checksum_sha256: asset.checksum_sha256, s3_version_id: null, mime_type: asset.mime_type, size_bytes: asset.size_bytes, width_px: asset.width_px, height_px: asset.height_px } : null,
     study: { study_id: c.study_id, snapshot_id: c.study_snapshot_id ?? study?.snapshot_id ?? 'sim-snapshot', snapshot_version: c.study_snapshot_version ?? study?.version ?? 1 },
     policy: { policy_bundle_id: SIM_POLICY_BUNDLE_ID, version: req.data.POLICY_BUNDLE_VERSION },
@@ -2228,6 +2235,11 @@ function publicationCreate(req: MockRequest): Response {
   if (!b.content_type) errs.push({ loc: ['body', 'content_type'], msg: 'Say what kind of post it is.', type: 'missing' });
   else if (b.content_type !== 'text' && !b.asset_id) errs.push({ loc: ['body', 'asset_id'], msg: 'A post with an image or video needs its asset.', type: 'missing' });
   if (errs.length) return fieldsProblem(errs);
+  // API #95 (NRC-14): a text post goes out as content_type text, and only a text post does.
+  if ((c.post_format === 'text') !== (b.content_type === 'text')) {
+    return problem(409, 'PUBLICATION_NOT_ALLOWED', "The content type does not fit the version's post format: a text post goes out as content_type text, and only a text post does.", false,
+      { reason: 'CONTENT_TYPE_MISMATCH', content_type: b.content_type, post_format: c.post_format });
+  }
   const refused = approvalRefusal(req, c.id, b.approval_id ?? '');
   if (refused) return refused;
   const approval = reviewDecisions(req, c).find((d) => d.approval.approval_id === b.approval_id)!.approval;
@@ -2481,7 +2493,7 @@ function syncReviewQueue(req: MockRequest) {
     queue.unshift({
       approval_id: `${QUEUED_PREFIX}${crypto.randomUUID().slice(0, 8)}`, creative_id: c.id, creative_version: c.version,
       study_title: study?.study_title ?? c.study_id, caption: c.caption ?? '', prompt: c.current_prompt,
-      channel_label: `${c.channel === 'instagram' ? 'Instagram' : 'Facebook'} · Feed image`,
+      channel_label: `${c.channel === 'instagram' ? 'Instagram' : 'Facebook'} · ${c.post_format === 'text' ? 'Text post' : 'Feed image'}`,
       submitted_by: c.created_by, submitted_at: new Date().toISOString(), due_at: null, state: 'PENDING',
       validation: { outcome: 'PASS', is_current: true, run_id: briefRun, open_findings: 0 },
       decided_by: null, decided_at: null, reason: null,
@@ -2508,7 +2520,7 @@ function queueDecision(req: MockRequest, c: MockCreative, approval: ApprovalRead
     entry = {
       approval_id: approval.approval_id, creative_id: c.id, creative_version: approval.creative_version,
       study_title: study?.study_title ?? c.study_id, caption: c.caption ?? '', prompt: c.current_prompt,
-      channel_label: `${c.channel === 'instagram' ? 'Instagram' : 'Facebook'} · Feed image`,
+      channel_label: `${c.channel === 'instagram' ? 'Instagram' : 'Facebook'} · ${c.post_format === 'text' ? 'Text post' : 'Feed image'}`,
       submitted_by: c.created_by, submitted_at: c.updated_at, due_at: null, state: 'PENDING',
       validation: { outcome: 'PASS', is_current: true, run_id: readyForReview(req, c) ?? '', open_findings: 0 },
       decided_by: null, decided_at: null, reason: null,

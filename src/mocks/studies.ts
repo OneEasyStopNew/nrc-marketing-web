@@ -4,6 +4,7 @@ import type { MockStudy } from './types';
 import type { StudySearchQuery } from '@/api/studies';
 import { json, problem, type MetaRequest } from './metaAccounts';
 import { listQueryProblem, searchList, within } from './listSearch';
+import { formatImage } from './postFormats';
 
 /**
  * Fake studies (API main, app/services/studies.py): every member of the tenant may read them.
@@ -121,8 +122,7 @@ export const STUDY_ROUTES: Record<string, (req: MetaRequest) => Response | Promi
       // Only the languages the contract knows: the simulation's proposed ones stay on /context.
       languages: req.data.LANGUAGES.filter((l): l is Schemas['Language'] => CONTRACT_LANGUAGES.includes(l as Schemas['Language'])),
       post_formats: req.data.POST_FORMATS.map((f) => ({
-        ...f, link_fields: f.link_fields ?? [], refused_fields: f.refused_fields ?? [],
-        mime_type: f.mime_type ?? (f.channel === 'instagram' ? 'image/jpeg' : 'image/png'),
+        ...f, link_fields: f.link_fields ?? [], refused_fields: f.refused_fields ?? [], ...formatImage(f),
       })),
       call_to_actions: ['learn_more', 'sign_up', 'apply_now', 'contact_us'],
       text_limits: TEXT_LIMITS,
