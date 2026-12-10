@@ -115,6 +115,10 @@ export interface MockJob {
   asset: MockAsset;
   /** Epoch ms a stop was asked for (POST /jobs/{id}/cancel); the job then never finishes its picture. */
   cancel_requested_ms?: number;
+  /** NRC-10: a video job (absent: an image job). */
+  kind?: 'video_generation';
+  /** The clip's options of a video job. */
+  video?: { duration_seconds: number; aspect_ratio: string; audio: boolean };
 }
 
 /** What data.ts must export. Later tickets add their collections here. */

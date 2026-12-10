@@ -5,7 +5,8 @@ import { useSession } from '@/auth/AuthProvider';
 import { useAsset, useDraftExport, type Asset } from '@/api/assets';
 import { creativesApi, currentValidation, latestValidation, type Creative, type GenerationEligibility, type ValidationKind, type ValidationRunSummary } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
-import { cancelProblem, isJobDone, isJobStoppable, isJobUnsettled, isUuid, jobKeys, jobsApi, newJobKey, type ImageChoice, type Job } from '@/api/jobs';
+import { cancelProblem, isJobDone, isJobStoppable, isJobUnsettled, isUuid, isVideoChoice, isVideoJob, jobKeys, jobsApi, newJobKey, type ImageChoice, type Job, type VideoChoice } from '@/api/jobs';
+import { videoRequestProblemOf, type VideoRequestProblem } from '@/api/videoModels';
 import { requestProblemOf, type RequestProblem } from '@/api/generationModels';
 import { isInProgress } from '@/api/validations';
 import { useToast } from '@/components/ui/Toast';
@@ -163,10 +164,12 @@ export interface Generation {
   /** A read of the job is in flight. */
   checking: boolean;
   starting: boolean;
-  /** Starts a job; choice is the model and image text (NRC-21), left out when not chosen. */
-  start: (choice?: ImageChoice) => Promise<void>;
+  /** Starts a job; choice is the model and image text (NRC-21), left out when not chosen, or a video clip (NRC-10). */
+  start: (choice?: ImageChoice | VideoChoice) => Promise<void>;
   /** Why the last start was refused, tied to the field it is about (422 GENERATION_REQUEST_INVALID). */
   requestProblem: RequestProblem | null;
+  /** Why the last video start was refused, tied to the input it is about (NRC-10). */
+  videoProblem: VideoRequestProblem | null;
   clearRequestProblem: () => void;
   /** Asks the backend to stop the running job (NRC-21). Only offered while `canStop`. */
   stop: () => Promise<void>;
@@ -198,6 +201,7 @@ export function useGeneration(creative: Creative | undefined): Generation {
   const [ref, setRef] = useState<JobRef | null>(() => (storeKey ? readJob(storeKey) : null));
   const [starting, setStarting] = useState(false);
   const [requestProblem, setRequestProblem] = useState<RequestProblem | null>(null);
+  const [videoProblem, setVideoProblem] = useState<VideoRequestProblem | null>(null);
   const [stopping, setStopping] = useState(false);
   /** Same key while the same request is retried; a new one for a new generation. */
   const pending = useRef<PendingCommand | null>(null);
@@ -229,8 +233,10 @@ export function useGeneration(creative: Creative | undefined): Generation {
   const pollingStopped = forCurrent && jobPollingExpired(job, jobQ.dataUpdatedAt);
 
   const pkg = useDraftExport(creative && !creative.asset_id ? creative.id : undefined, creative?.version);
+  // A video job's clip is not the post's image (posts are image formats until the API says how a
+  // video joins a post), so only an image job's result becomes the version's image.
   const assetId = creative?.asset_id
-    ?? (forCurrent && job.state === 'SUCCEEDED' ? job.result_asset_id : null)
+    ?? (forCurrent && job.state === 'SUCCEEDED' && !isVideoJob(job) ? job.result_asset_id : null)
     ?? pkg.data?.image.asset_id
     ?? null;
   const asset = useAsset(assetId);
@@ -248,21 +254,26 @@ export function useGeneration(creative: Creative | undefined): Generation {
    * Generate resends the same key, so the backend answers with the job it may
    * already have made instead of starting (and charging for) a second one.
    */
-  const start = async (choice?: ImageChoice) => {
+  const start = async (choice?: ImageChoice | VideoChoice) => {
     if (!creative || inFlight.current || active || unsettled) return;
     setRequestProblem(null);
+    setVideoProblem(null);
     inFlight.current = true;
     const ctrl = new AbortController();
     request.current = ctrl;
     // A different model is a different request, so it gets its own key (the words are part of the version).
-    const command = commandFor(pending.current, `${creative.id}:${creative.version}:${choice?.model ?? ''}`, newJobKey);
+    // A video's length, shape and sound are part of its request too.
+    const video = isVideoChoice(choice) ? `:video:${choice.duration_seconds}:${choice.aspect_ratio}:${choice.audio ? 'sound' : 'silent'}` : '';
+    const command = commandFor(pending.current, `${creative.id}:${creative.version}:${choice?.model ?? ''}${video}`, newJobKey);
     pending.current = command;
     setStarting(true);
     try {
-      const accepted = await jobsApi.startImage(creative.id, creative.version, command.key, ctrl.signal, choice);
+      const accepted = isVideoChoice(choice)
+        ? await jobsApi.startVideo(creative.id, creative.version, command.key, choice, ctrl.signal)
+        : await jobsApi.startImage(creative.id, creative.version, command.key, ctrl.signal, choice);
       if (ctrl.signal.aborted) return;
       pending.current = null;
-      const next: JobRef = { job_id: accepted.job_id, version: creative.version, ...(choice?.model ? { model: choice.model, text: !!creative.image_text?.trim() } : {}) };
+      const next: JobRef = { job_id: accepted.job_id, version: creative.version, ...(choice?.model && !isVideoChoice(choice) ? { model: choice.model, text: !!creative.image_text?.trim() } : {}) };
       try {
         sessionStorage.setItem(storeKey, JSON.stringify(next));
       } catch {
@@ -272,7 +283,9 @@ export function useGeneration(creative: Creative | undefined): Generation {
     } catch (e: unknown) {
       if (ctrl.signal.aborted) return; // The user left; nothing to show.
       // A refused model, image text or brief length is shown next to its field, not as a toast.
-      const field = requestProblemOf(e);
+      const videoField = isVideoChoice(choice) ? videoRequestProblemOf(e) : null;
+      if (videoField) { pending.current = null; setVideoProblem(videoField); return; }
+      const field = isVideoChoice(choice) ? null : requestProblemOf(e);
       if (field) { pending.current = null; setRequestProblem(field); return; }
       const p = isApiError(e) ? startProblem(e) : UNEXPECTED_PROBLEM;
       pending.current = commandAfterProblem(command, p);
@@ -316,7 +329,8 @@ export function useGeneration(creative: Creative | undefined): Generation {
     starting,
     start,
     requestProblem,
-    clearRequestProblem: () => setRequestProblem(null),
+    videoProblem,
+    clearRequestProblem: () => { setRequestProblem(null); setVideoProblem(null); },
     stop,
     stopping,
     canStop,

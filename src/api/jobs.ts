@@ -76,7 +76,13 @@ export const isUuid = (s: string): boolean => UUID.test(s);
 // know must not fail the whole job.
 const JobId = z.string().refine(isUuid, { message: 'Expected a UUID' });
 const State = S.ExecutionState.catch('UNKNOWN');
-const JobReadChecked = S.JobRead.extend({ job_id: JobId, kind: z.string(), state: State, stage: z.string().nullable() });
+// The clip's options (Firoz's API PR #108, not merged): null on image jobs, absent on today's API.
+const JobReadChecked = S.JobRead.extend({
+  job_id: JobId, kind: z.string(), state: State, stage: z.string().nullable(),
+  duration_seconds: z.number().int().nullable().optional(),
+  audio: z.boolean().nullable().optional(),
+  aspect_ratio: z.string().nullable().optional(),
+});
 const JobAcceptedChecked = S.JobAccepted.extend({ job_id: JobId, state: State });
 
 /**
@@ -86,6 +92,24 @@ const JobAcceptedChecked = S.JobAccepted.extend({ job_id: JobId, state: State })
 export interface ImageChoice {
   model?: string;
 }
+
+/**
+ * A video clip (NRC-10, Firoz's API PR #108, not merged): length and shape are required, model
+ * and sound are optional (omitted means the list's default model, without sound).
+ */
+export interface VideoChoice {
+  model?: string;
+  duration_seconds: number;
+  aspect_ratio: string;
+  audio?: boolean;
+}
+
+/** True for a video request: it carries a length. */
+export const isVideoChoice = (c: ImageChoice | VideoChoice | undefined): c is VideoChoice =>
+  !!c && 'duration_seconds' in c;
+
+/** The job made a video (NRC-10); every other kind is read as an image job. */
+export const isVideoJob = (job: Pick<Job, 'kind'> | undefined): boolean => job?.kind === 'video_generation';
 
 export const jobsApi = {
   /**
@@ -101,6 +125,24 @@ export const jobsApi = {
         body: {
           creative_id: creativeId, creative_version: creativeVersion, kind: 'image_generation',
           ...(choice?.model ? { model: choice.model } : {}),
+        },
+      })
+    ).data,
+
+  /**
+   * Only from an explicit "Generate video" action, for a version whose brief passed (NRC-10).
+   * Sound is sent only when asked for: omitted means a silent clip.
+   */
+  startVideo: async (creativeId: string, creativeVersion: number, idempotencyKey: string, choice: VideoChoice, signal?: AbortSignal): Promise<JobAccepted> =>
+    (
+      await requestWithMeta('POST', '/creative-jobs', JobAcceptedChecked, {
+        idempotencyKey,
+        signal: withTimeout(JOB_START_TIMEOUT_MS, signal),
+        body: {
+          creative_id: creativeId, creative_version: creativeVersion, kind: 'video_generation',
+          duration_seconds: choice.duration_seconds, aspect_ratio: choice.aspect_ratio,
+          ...(choice.model ? { model: choice.model } : {}),
+          ...(choice.audio ? { audio: true } : {}),
         },
       })
     ).data,

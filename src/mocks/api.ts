@@ -27,6 +27,7 @@ import type { ApprovalManifestRead, ApprovalRead, ChannelAccountRead } from '@/a
 import type { PublicationRead } from '@/api/publications';
 import { zonedToUtc } from './publishing';
 import nrc9 from '@/api/__fixtures__/validations.nrc9.json';
+import nrc10VideoModels from '@/api/__fixtures__/videoModels.nrc10.json';
 import { formatImage } from './postFormats';
 
 /**
@@ -505,6 +506,12 @@ const ROUTES: Record<string, Handler> = {
     return denied ?? json(200, { items: req.data.GENERATION_MODELS ?? [] });
   },
 
+  /** NRC-10 (Firoz's API PR #108, not merged): the PR's own sample list, synthetic but for the model names and prices. */
+  'GET /video-models': (req) => {
+    const denied = needCap(req, 'creative:read');
+    return denied ?? json(200, nrc10VideoModels.video_models.body);
+  },
+
   'GET /creatives/:id/generation-eligibility': (req) => {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
@@ -532,6 +539,7 @@ const ROUTES: Record<string, Handler> = {
     if (c.post_format === 'text') return problem(409, 'GENERATION_NOT_ELIGIBLE', 'A text post has no image to generate.', false, { reason: 'FORMAT_NOT_ALLOWED' });
     const e = eligibilityOf(req, c, body.creative_version);
     if (!e.eligible) return problem(409, 'GENERATION_NOT_ELIGIBLE', e.message, false, { reason: e.reason });
+    if (body.kind === 'video_generation') return startVideoJob(req, c, key, payload);
     // API main: only `model` is taken (extra fields such as image_text are refused). The model must
     // be enabled; a text-in-image model needs the version's saved words; the brief (plus those
     // words, for that model) must fit the model's limit.
@@ -572,9 +580,9 @@ const ROUTES: Record<string, Handler> = {
     const job = mockServer.jobs().get(req.params.id);
     if (job?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'This job does not exist or is not available to you.');
     const read = readJob(job);
-    // The finished picture becomes the draft's image.
+    // The finished picture becomes the draft's image. A video does not: posts are image formats until the API says how a clip joins one.
     const c = store(req).get(job.creative_id);
-    if (read.state === 'SUCCEEDED' && c && c.asset_id !== job.asset.asset_id && c.version === job.creative_version) {
+    if (read.state === 'SUCCEEDED' && job.kind !== 'video_generation' && c && c.asset_id !== job.asset.asset_id && c.version === job.creative_version) {
       c.asset_id = job.asset.asset_id;
       mockServer.saveCreatives();
     }
@@ -649,7 +657,7 @@ const ROUTES: Record<string, Handler> = {
     const finished = [
       // As the API: the version the image was made for, which stays the same after later edits.
       ...req.data.ASSETS.filter((a) => a.tenant_id === req.tenantId).map((a) => ({ a, version: madeForVersion(creatives, a.asset_id) })),
-      ...[...mockServer.jobs().values()].filter((j) => j.tenant_id === req.tenantId && jobMadeImage(j)).map((j) => ({ a: j.asset, version: j.creative_version })),
+      ...[...mockServer.jobs().values()].filter((j) => j.tenant_id === req.tenantId && j.kind !== 'video_generation' && jobMadeImage(j)).map((j) => ({ a: j.asset, version: j.creative_version })),
     ];
     const generated = finished.flatMap(({ a, version }) => {
       const c = creatives.find((x) => x.id === a.creative_id);
@@ -1828,7 +1836,7 @@ const isAdmin = (req: MockRequest): boolean => !!req.tenantId && (req.user.grant
 /** A library file of this tenant and who added it: a generated image or a finished upload. */
 function libraryFile(req: MockRequest, assetId: string): { asset_id: string; created_by: string } | null {
   const creatives = [...store(req).values()].filter((c) => c.tenant_id === req.tenantId);
-  const made = [...req.data.ASSETS.filter((a) => a.tenant_id === req.tenantId), ...[...mockServer.jobs().values()].filter((j) => j.tenant_id === req.tenantId && jobMadeImage(j)).map((j) => j.asset)]
+  const made = [...req.data.ASSETS.filter((a) => a.tenant_id === req.tenantId), ...[...mockServer.jobs().values()].filter((j) => j.tenant_id === req.tenantId && j.kind !== 'video_generation' && jobMadeImage(j)).map((j) => j.asset)]
     .find((a) => a.asset_id === assetId);
   const maker = made && creatives.find((c) => c.id === made.creative_id);
   if (made && maker) return { asset_id: assetId, created_by: maker.created_by };
@@ -2513,9 +2521,65 @@ const JOB_DONE_MS = 3200;
 const JOB_CANCEL_MS = 1200;
 
 /** The job ran to the end without being stopped, so its placeholder picture exists. */
+/**
+ * POST /creative-jobs for a video (NRC-10), checked in the order of PR #108's check_options:
+ * length and shape are required, then the model's lengths, sound and shapes, then the per-clip
+ * cost cap. It ends with the sample video of the local dummy data.
+ */
+function startVideoJob(req: MockRequest, c: { id: string; tenant_id: string; version: number }, key: string, payload: string): Response {
+  const b = req.body as { model?: string; duration_seconds?: number | null; aspect_ratio?: string | null; audio?: boolean | null };
+  const list = nrc10VideoModels.video_models.body;
+  const invalid = (message: string, details: Record<string, unknown>) => problem(422, 'GENERATION_REQUEST_INVALID', message, false, details);
+  const model = b.model ? list.items.find((m) => m.model === b.model) : list.items.find((m) => m.is_default);
+  if (!model) return invalid('This model is not enabled.', { reason: 'MODEL_NOT_ENABLED' });
+  if (b.duration_seconds == null) return invalid('A video needs duration_seconds.', { reason: 'VIDEO_OPTION_MISSING', field: 'duration_seconds' });
+  if (b.aspect_ratio == null) return invalid('A video needs aspect_ratio.', { reason: 'VIDEO_OPTION_MISSING', field: 'aspect_ratio' });
+  const s = model.duration.allowed_seconds;
+  const lengthOk = model.duration.is_fixed_list ? s.includes(b.duration_seconds) : b.duration_seconds >= (s[0] ?? 0) && b.duration_seconds <= (s[s.length - 1] ?? 0);
+  if (!lengthOk) return invalid('This model does not make clips of that length.', { reason: 'DURATION_NOT_ALLOWED', allowed_seconds: s });
+  const audio = !!b.audio;
+  if (audio && model.audio === 'none') return invalid('This model cannot add sound.', { reason: 'AUDIO_NOT_SUPPORTED' });
+  if (!model.aspect_ratios.includes(b.aspect_ratio)) return invalid('This model does not offer that aspect ratio.', { reason: 'ASPECT_RATIO_NOT_SUPPORTED', aspect_ratios: model.aspect_ratios });
+  const perSecond = Number(audio ? model.usd_per_second_with_audio : model.usd_per_second);
+  if (perSecond * b.duration_seconds > Number(list.max_cost_usd_per_clip)) {
+    return invalid('This clip would cost more than the per-clip limit.', { reason: 'COST_ABOVE_LIMIT', max_seconds: audio ? model.max_seconds_under_cap_with_audio : model.max_seconds_under_cap });
+  }
+  const id = crypto.randomUUID();
+  const suffix = id.slice(0, 8);
+  const [w, h] = b.aspect_ratio === '16:9' ? [1280, 720] : b.aspect_ratio === '1:1' ? [720, 720] : [720, 1280];
+  const assetId = `sim-video-${suffix}`;
+  // The clip plays back as the local sample video, when the dummy data has one.
+  const sample = Object.values(sampleFiles)[0];
+  if (sample) simFiles.set(assetId, sample);
+  const job: MockJob = {
+    job_id: id, tenant_id: c.tenant_id, creative_id: c.id, creative_version: c.version, started_ms: Date.now(),
+    kind: 'video_generation', video: { duration_seconds: b.duration_seconds, aspect_ratio: b.aspect_ratio, audio },
+    asset: {
+      tenant_id: c.tenant_id, asset_id: assetId, creative_id: c.id, origin: 'generated', mime_type: 'video/mp4',
+      width_px: w, height_px: h, size_bytes: 1_934_305, checksum_sha256: suffix.padEnd(64, '0'), provider: 'simulation', model: model.model,
+      created_at: new Date(Date.now() + JOB_DONE_MS).toISOString(),
+    },
+  };
+  mockServer.jobs().set(id, job);
+  mockServer.saveJobs();
+  mockServer.idempotency.set(`${req.tenantId}:job:${key}`, { payload, id });
+  return json(202, { job_id: id, state: 'QUEUED' });
+}
+
 const jobMadeImage = (j: MockJob): boolean => j.cancel_requested_ms === undefined && Date.now() - j.started_ms >= JOB_DONE_MS;
 
+/** The clip's options on a job read (PR #108): null on image jobs. */
+const clipOf = (j: MockJob) => ({
+  duration_seconds: j.video?.duration_seconds ?? null, audio: j.video ? j.video.audio : null, aspect_ratio: j.video?.aspect_ratio ?? null,
+});
+// The generated JobKind lists image_generation only until PR #108 merges; the web reads kind as text.
+const kindOf = (j: MockJob) => (j.kind ?? 'image_generation') as Schemas['JobRead']['kind'];
+
 function readJob(j: MockJob): Schemas['JobRead'] {
+  return { ...readJobBase(j), kind: kindOf(j), ...clipOf(j) };
+}
+
+function readJobBase(j: MockJob): Schemas['JobRead'] {
   const t = Date.now() - j.started_ms;
   if (j.cancel_requested_ms !== undefined) {
     const confirmed = Date.now() - j.cancel_requested_ms >= JOB_CANCEL_MS;

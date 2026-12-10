@@ -33,6 +33,8 @@ import { useDraftEditor } from './useDraftEditor';
 import { FindingsToFix, VersionHistory } from './revisions';
 import { applyAll, applyFix, FIELD_NAME, rangesIn, useTextFindings, type Flag, type FixField } from './flagged';
 import { ImageTextQuestion } from './ImageTextQuestion';
+import { MediaQuestion, type PostMedia } from './MediaQuestion';
+import { VideoGenerationStep } from './VideoGeneration';
 import { TextFlags } from './TextFlags';
 import { GenerationStep } from './Generation';
 import { modelsFor, useGenerationModels } from './ModelChoice';
@@ -169,6 +171,16 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   // One "Validate version" for the brief, caption and image (NRC-7 one click) while it is in development.
   const oneClickInDev = useInDevelopment('oneClickValidation');
   const videoChecks = !useInDevelopment('videoValidation');
+  // Image or Video (step 3, NRC-10). A video job of this version brings the page back on Video.
+  const videoOn = !useInDevelopment('videoGeneration');
+  const [media, setMedia] = useState<PostMedia>('image');
+  const videoJob = gen.job?.kind === 'video_generation';
+  const [seenVideoJob, setSeenVideoJob] = useState(false);
+  if (videoJob !== seenVideoJob) {
+    setSeenVideoJob(videoJob);
+    if (videoJob) setMedia('video');
+  }
+  const isVideo = videoOn && media === 'video';
   const checksStart = useStartChecks();
   const lastSet = creative ? lastCheckSet(context.tenant.tenant_id, creative.id) : null;
   // The reviewer queue (simulation only until the backend lists drafts ready for review): asked
@@ -187,7 +199,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   const wordModels = useGenerationModels(wordsOn);
   const canHaveWords = !wordModels.data || modelsFor(true, wordModels.data).length > 0;
   const [wantsWords, setWantsWords] = useState(() => !!initial?.creative.image_text);
-  const withWords = wordsOn && (wantsWords || ed.text.imageText.trim() !== '');
+  const withWords = wordsOn && !isVideo && (wantsWords || ed.text.imageText.trim() !== '');
   const imageTextRef = useRef<HTMLTextAreaElement>(null);
   /** What keeps the words from being validated: too long, or "With words" with none written. */
   const wordsProblem = !withWords ? undefined
@@ -398,7 +410,15 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               onChange={(e) => ed.setField('prompt', e.target.value)} />
             <TextFlags target={promptRef} text={ed.text.prompt} ranges={flagRanges('prompt')} {...fixProps('prompt')} />
           </div>
-          {wordsOn && !textPost && (
+          {videoOn && !textPost && (
+            <MediaQuestion value={media} disabled={disabled || gen.active || gen.starting}
+              onChange={(m) => {
+                setMedia(m);
+                // A video has no words on it: Video clears them, as No text does (earlier versions keep theirs).
+                if (m === 'video') { setWantsWords(false); if (ed.text.imageText) ed.setField('imageText', ''); }
+              }} />
+          )}
+          {wordsOn && !textPost && !isVideo && (
             <ImageTextQuestion limit={limits.imageText} withWords={withWords} canHaveWords={canHaveWords} disabled={disabled}
               onChoose={(w) => {
                 setWantsWords(w);
@@ -424,11 +444,19 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
 
       {/* A text post (API #95, NRC-14) has no image: no image step, no generation, no upload. */}
       {!textPost && (
-      <Step n={4} icon="img" title="Image"
-        aside={imageStepAside}>
-        {creative
+      <Step n={4} icon={isVideo ? 'video' : 'img'} title={isVideo ? 'Video' : 'Image'}
+        aside={isVideo ? undefined : imageStepAside}>
+        {creative && isVideo
+          ? <VideoGenerationStep creative={creative} editing={editing} canGenerate={can('generation:run') && !disabled}
+              eligibility={eligibility} job={videoJob ? gen.job : undefined} active={gen.active} unsettled={gen.unsettled}
+              starting={gen.starting} onGenerate={(choice) => void gen.start(choice)}
+              problem={gen.videoProblem} onChoiceChange={gen.clearRequestProblem}
+              canStop={gen.canStop} stopping={gen.stopping} onStop={gen.stop} />
+          : isVideo
+            ? <Text type="body" color="secondary">The video is generated from the brief after the draft is created and the brief passes validation.</Text>
+          : creative
           ? <GenerationStep creative={creative} editing={editing} canGenerate={can('generation:run') && !disabled}
-              eligibility={eligibility} job={gen.job} active={gen.active} unsettled={gen.unsettled}
+              eligibility={eligibility} job={videoJob ? undefined : gen.job} active={gen.active} unsettled={gen.unsettled}
               pollingStopped={gen.pollingStopped} checking={gen.checking} onCheckAgain={gen.checkAgain}
               starting={gen.starting} onGenerate={(choice) => { setGenerateClicked(true); setReveal(false); void gen.start(choice); }} image={asset.data}
               requestProblem={gen.requestProblem} onChoiceChange={gen.clearRequestProblem}
@@ -439,7 +467,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
                 ? () => void checksStart.start(creative, gen.assetId, 'image') : undefined}
               validatingImage={checksStart.starting} />
           : <Text type="body" color="secondary">{t('The image is generated from the brief after the draft is created and the brief passes validation.')}</Text>}
-        {creative && ed.base && canUseUpload(creative) && can('creative:write') && !disabled && (
+        {creative && !isVideo && ed.base && canUseUpload(creative) && can('creative:write') && !disabled && (
           <UseUploadedImage creative={creative} etag={ed.base.etag} onAttached={ed.adopt}
             disabled={ed.state.kind !== 'saved' || gen.active || gen.starting} />
         )}
@@ -505,7 +533,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
             </HStack>
             {saveAlerts}
             <PostPreview tenantName={context.tenant.name} caption={ed.text.caption} format={format}
-              generating={gen.active || gen.starting} progress={gen.job ? jobProgress(gen.job) : undefined} reveal={reveal}
+              // A video job is not the post's image: the image preview does not play the generating effect for it.
+              generating={(gen.active || gen.starting) && !isVideo && !videoJob} progress={gen.job && !videoJob ? jobProgress(gen.job) : undefined} reveal={reveal}
               image={gen.assetId ? { assetId: gen.assetId, alt: imageAltForBrief(creative.current_prompt) } : undefined} />
             <Button variant="secondary" block {...finalPreviewProps}>Open final preview</Button>
           </VStack>
