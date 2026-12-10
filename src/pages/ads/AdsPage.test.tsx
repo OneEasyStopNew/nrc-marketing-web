@@ -10,6 +10,7 @@ import { configureHttp } from '@/api/http';
 import fx from '@/api/__fixtures__/metaAdAccounts.nrc51.json';
 import runs from '@/api/__fixtures__/adRuns.nrc52.json';
 import spend from '@/api/__fixtures__/adSpend.nrc54.json';
+import recruitment from '@/api/__fixtures__/adSpend.nrc54-recruitment.json';
 import AdsPage from './AdsPage';
 
 /**
@@ -39,6 +40,12 @@ vi.mock('@/auth/AuthProvider', () => ({
   useAuth: () => ({ can: (c: string) => caps.has(c), mode: 'cognito' }),
 }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast }) }));
+// The optional IRB number waits for API #90 in real builds (config/inDevelopment.ts); the other flags stay real.
+const flags = vi.hoisted(() => ({ optionalIrbInDev: true }));
+vi.mock('@/pages/shared/ui', async (orig) => {
+  const real = await orig<typeof import('@/pages/shared/ui')>();
+  return { ...real, useInDevelopment: (f: Parameters<typeof real.useInDevelopment>[0]) => (f === 'optionalIrb' ? flags.optionalIrbInDev : real.useInDevelopment(f)) };
+});
 vi.mock('@/lib/metaReturn', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/metaReturn')>()), goToMeta: (a: string): void => { goToMeta(a); } }));
 
 // jsdom has no modal dialog; Astryx opens its Modal with showModal.
@@ -60,6 +67,7 @@ const sent: { method: string; path: string; body: unknown; key: string | null }[
 let account: { status: number; body: unknown } = { status: 404, body: fx.ad_account_none.body };
 let controls: Body = { ads_mode: 'live', stopped: false, reason: null, changed_by: null, changed_at: null, pause_results: [] };
 beforeEach(() => {
+  flags.optionalIrbInDev = true;
   caps = new Set(['publication:manage', 'membership:manage', 'approval:decide']);
   seen.length = 0; sent.length = 0;
   account = { status: 404, body: fx.ad_account_none.body };
@@ -139,6 +147,70 @@ describe('Ads page in a real build', () => {
     const settings = screen.getByLabelText('Study ad settings');
     expect(await within(settings).findByDisplayValue('IRB-2026-0417')).toBeTruthy();
     expect(within(settings).getByDisplayValue('1500.00')).toBeTruthy();
+  });
+
+  it('says enrolled people come once recruitment is live: NOT_REPORTED from NRC-54, and nothing from an older API', async () => {
+    account = { status: 200, body: fx.ad_account_bound_test_only.body };
+    show();
+    const totals = await screen.findByLabelText('Totals');
+    expect(within(totals).getByText('Enrolled')).toBeTruthy();
+    expect(within(totals).getByText('Shown once recruitment is live')).toBeTruthy();
+    cleanup();
+    server.use(mock.get(`${BASE}/social-sets/:id/ad-spend`, () => HttpResponse.json(recruitment.ad_spend_summary_stale_after_a_failed_sync.body)));
+    show();
+    expect(within(await screen.findByLabelText('Totals')).getByText('Shown once recruitment is live')).toBeTruthy();
+    expect(screen.getByText('$212.35')).toBeTruthy();
+  });
+
+  it('with API #90, saves the cap with an empty IRB number, sent as null (NRC-65)', async () => {
+    flags.optionalIrbInDev = false;
+    account = { status: 200, body: fx.ad_account_bound_test_only.body };
+    server.use(mock.put(`${BASE}/studies/:id/ad-settings`, async ({ request }) => {
+      sent.push({ method: 'PUT', path: new URL(request.url).pathname, body: await request.json(), key: null });
+      return HttpResponse.json({ ...runs.study_ad_settings.body, irb_number: null, version: 3 });
+    }));
+    show();
+    const settings = screen.getByLabelText('Study ad settings');
+    expect(within(settings).getByText(/The IRB number is optional/)).toBeTruthy();
+    const irb = await within(settings).findByDisplayValue('IRB-2026-0417');
+    fireEvent.change(irb, { target: { value: '' } });
+    fireEvent.click(within(settings).getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(sent.find((s) => s.method === 'PUT')?.body).toMatchObject({ irb_number: null, monthly_spend_cap: 150000 }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('Study ad settings saved', 'done', expect.any(String)));
+  });
+
+  // Vishnu's review of web PR #27: until API #90 ships, a real build never sends a blank IRB number.
+  it('before API #90, keeps the IRB number required and never sends it blank', async () => {
+    account = { status: 200, body: fx.ad_account_bound_test_only.body };
+    show();
+    const settings = screen.getByLabelText('Study ad settings');
+    expect(within(settings).queryByText(/The IRB number is optional/)).toBeNull();
+    const irb = await within(settings).findByDisplayValue('IRB-2026-0417');
+    expect(within(settings).queryByLabelText(/IRB number \(optional\)/)).toBeNull();
+    fireEvent.change(irb, { target: { value: '' } });
+    fireEvent.change(within(settings).getByDisplayValue('1500.00'), { target: { value: '1600.00' } });
+    const saveButton = within(settings).getByRole('button', { name: 'Save settings' });
+    expect(saveButton.hasAttribute('disabled') || saveButton.getAttribute('aria-disabled') === 'true').toBe(true);
+    fireEvent.click(saveButton);
+    expect(sent.find((s) => s.method === 'PUT')).toBeUndefined();
+  });
+
+  // If the flag is turned off against an API before #90: its refusal shows, and nothing says saved.
+  it('an API before #90 refusing a cap without an IRB number shows the refusal and no saved message', async () => {
+    flags.optionalIrbInDev = false;
+    account = { status: 200, body: fx.ad_account_bound_test_only.body };
+    server.use(mock.put(`${BASE}/studies/:id/ad-settings`, async ({ request }) => {
+      sent.push({ method: 'PUT', path: new URL(request.url).pathname, body: await request.json(), key: null });
+      // The API's ErrorBody shape; the words are an example, not the old API's exact text.
+      return HttpResponse.json({ code: 'VALIDATION_ERROR', message: 'irb_number: Input should be a valid string.', request_id: 'req-test-irb', details: null, retryable: false }, { status: 422 });
+    }));
+    show();
+    const settings = screen.getByLabelText('Study ad settings');
+    fireEvent.change(await within(settings).findByDisplayValue('IRB-2026-0417'), { target: { value: '' } });
+    fireEvent.click(within(settings).getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(sent.find((s) => s.method === 'PUT')?.body).toMatchObject({ irb_number: null }));
+    await waitFor(() => expect(within(settings).getByRole('alert')).toBeTruthy());
+    expect(toast).not.toHaveBeenCalledWith('Study ad settings saved', expect.anything(), expect.anything());
   });
 
   it('Connect starts the ads login with the set page as return path and sends the browser to Meta', async () => {

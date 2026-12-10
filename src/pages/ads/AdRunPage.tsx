@@ -6,7 +6,8 @@ import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
-import { adRunsApi, type AdControls, type AdRun, type AdRunEvent } from '@/api/adRuns';
+import { adRunsApi, type AdControls, type AdRun, type AdRunEvent, type AdRunResults } from '@/api/adRuns';
+import { isApiError } from '@/api/errors';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Form';
@@ -14,11 +15,12 @@ import { PageHeader } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { PageNotice } from '@/components/ui/PageNotice';
 import { useToast } from '@/components/ui/Toast';
+import { safeExternalHref } from '@/lib/safeUrl';
 import { fmtDateTime } from '@/lib/utils';
-import { QueryState } from '@/pages/shared/ui';
-import { actorWord, budgetWords, fmtCents, runActions, toCents, unknownNotice, type RunAction } from './adRunRules';
+import { QueryState, useInDevelopment } from '@/pages/shared/ui';
+import { actorWord, budgetWords, clickRate, enrolledWords, fmtCents, fmtDecimal, runActions, syncedDays, toCents, unknownNotice, type RunAction } from './adRunRules';
 import { ADS_PATH, AdProblem, RunStateBadge } from './parts';
-import { useAdControls, useAdRun, useAdRunEvents, useAdsMutation } from './useAdRuns';
+import { useAdControls, useAdRun, useAdRunEvents, useAdRunResults, useAdsMutation } from './useAdRuns';
 
 /**
  * One ad run (NRC-52): what it is, where it stands on Meta, and the actions the signed-in person may
@@ -78,6 +80,8 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
   const primary: Exclude<RunAction, 'requestBudget'> | undefined = (['activate', 'resume', 'retry', 'reconcile', 'approveBudget'] as const).find((a) => allowed[a]);
   const secondary = (['pause', 'rejectBudget'] as const).filter((a) => allowed[a]);
   const p = r.pending_budget;
+  // NRC-63 (API PR #86): hidden in real builds until Vishnu's link checks pass on the matched build.
+  const linkAndResults = !useInDevelopment('applyLink');
 
   return (
     <VStack gap={6}>
@@ -130,6 +134,8 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
             <MetadataListItem label="Audience">{r.audience.site_label}, {r.audience.radius_miles} mi · ages {r.audience.age_min}–{r.audience.age_max}{r.audience.age_max === 65 ? '+' : ''}</MetadataListItem>
             <MetadataListItem label="Budget">{budgetWords(r.budget_type, r.budget_amount, r.currency)}</MetadataListItem>
             <MetadataListItem label="Dates">{fmtDateTime(r.start_at)} to {fmtDateTime(r.end_at)}</MetadataListItem>
+            {linkAndResults && <MetadataListItem label="Sends people to"><ApplyLink url={r.apply_url} /></MetadataListItem>}
+            {linkAndResults && r.campaign_code && <MetadataListItem label="Campaign code">{r.campaign_code}</MetadataListItem>}
             <MetadataListItem label="Created">{fmtDateTime(r.created_at)} by {r.created_by}</MetadataListItem>
             {r.activated_at && <MetadataListItem label="Activated">{fmtDateTime(r.activated_at)} by {r.activated_by ?? 'System'}</MetadataListItem>}
             {r.paused_at && <MetadataListItem label="Paused">{fmtDateTime(r.paused_at)} by {actorWord(r.paused_by)}</MetadataListItem>}
@@ -140,9 +146,54 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
         </CardBody>
       </Card>
 
+      {linkAndResults && <Results runId={r.ad_run_id} />}
       <History runId={r.ad_run_id} currency={r.currency} />
       {budgetOpen && <BudgetDialog run={r} onClose={() => setBudgetOpen(false)} />}
     </VStack>
+  );
+}
+
+/** The apply page the ad links to (NRC-63), or what the ad does without one. */
+function ApplyLink({ url }: { url: string | null }): ReactElement {
+  const href = url ? safeExternalHref(url) : null;
+  if (!url) return <>No link: the ad promotes the post for engagement</>;
+  return href ? <Link href={href} target="_blank" rel="noopener noreferrer">{url}</Link> : <>{url}</>;
+}
+
+/**
+ * What the ad brought in (NRC-63, API PR #86), from Meta's figures as last synced (about every hour).
+ * Leads come from NRC's apply form by campaign code; until it passes the code through they are not
+ * known here. An API before #86 answers 404, so the card says the results are not available yet.
+ */
+function Results({ runId }: { runId: string }): ReactElement {
+  const results = useAdRunResults(runId);
+  const missing = results.isError && isApiError(results.error) && results.error.status === 404;
+  return (
+    <Card aria-label="Results">
+      <CardHead title="Results" icon="chart" />
+      <CardBody>
+        {missing
+          ? <Text type="body" color="secondary">Results are not available here yet.</Text>
+          : <QueryState query={results} what="the results">{(x) => <ResultFigures r={x} />}</QueryState>}
+      </CardBody>
+    </Card>
+  );
+}
+
+function ResultFigures({ r }: { r: AdRunResults }): ReactElement {
+  if (r.days_synced === 0) {
+    return <Text type="body" color="secondary">No figures yet. Meta's numbers are read about every hour once the ad runs.</Text>;
+  }
+  return (
+    <MetadataList aria-label="Ad results">
+      <MetadataListItem label="Spend">{fmtDecimal(r.spend, r.currency)}</MetadataListItem>
+      <MetadataListItem label="Impressions"><Text type="body" hasTabularNumbers>{r.impressions.toLocaleString('en-US')}</Text></MetadataListItem>
+      <MetadataListItem label="Clicks"><Text type="body" hasTabularNumbers>{r.clicks.toLocaleString('en-US')} · {clickRate(r.clicks, r.impressions)} of impressions</Text></MetadataListItem>
+      <MetadataListItem label="Leads">{r.leads != null ? r.leads.toLocaleString('en-US') : "Not known yet: NRC's apply form reports them by campaign code"}</MetadataListItem>
+      <MetadataListItem label="Enrolled">{enrolledWords(r.recruitment)}</MetadataListItem>
+      <MetadataListItem label="Days counted">{r.days_synced}{syncedDays(r.first_day, r.last_day) ? ` · ${syncedDays(r.first_day, r.last_day)}` : ''}</MetadataListItem>
+      <MetadataListItem label="Last updated">{r.last_synced_at ? fmtDateTime(r.last_synced_at) : 'Not synced yet'}</MetadataListItem>
+    </MetadataList>
   );
 }
 

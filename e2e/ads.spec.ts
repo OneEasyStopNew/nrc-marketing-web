@@ -200,6 +200,74 @@ test('an unconfirmed pause says the ad may still spend, and Pause again settles 
   await expect(page.getByText('Pause requested', { exact: true })).toHaveCount(0);
 });
 
+test('the ad account card warns about Meta payments and links to Meta billing (API PR 84)', async ({ page }, testInfo) => {
+  await signInAt(page, '/marketing/ads/sets/sim-set-us?simtools=1', 'admin');
+  const card = page.getByLabel('Ad account', { exact: true });
+  await card.getByRole('button', { name: 'Connect ad account' }).click();
+  await signInAgain(page, 'admin');
+  const dialog = page.getByRole('dialog', { name: 'Choose the ad account' });
+  await dialog.getByRole('button', { name: 'Connect this ad account' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await card.getByRole('button', { name: 'Make Meta report a failed payment' }).click();
+  await expect(card.getByText('Meta could not take the payment', { exact: true })).toBeVisible();
+  const billing = card.getByRole('link', { name: 'Open Meta billing' });
+  await expect(billing).toHaveAttribute('href', /^https:\/\/business\.facebook\.com\/billing_hub\//);
+  await expect(billing).toHaveAttribute('target', '_blank');
+  await settle(page);
+  await shoot(page, '6-ad-account-payment-failed');
+
+  await card.getByRole('button', { name: 'Make the spending limit nearly reached' }).click();
+  await expect(card.getByText('Close to the account spending limit', { exact: true })).toBeVisible();
+  await expect(card.getByText(/85% of the limit set in Meta is spent\. \$15\.00 left\./)).toBeVisible();
+  await settle(page);
+  await shoot(page, '7-ad-account-near-limit');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const audit = await auditLayout(page, testInfo, `ad-account-payment-${width}`);
+    expect(audit.issues, `layout at ${width}`).toEqual([]);
+  }
+
+  await card.getByRole('button', { name: 'Payments fine' }).click();
+  await expect(card.getByText('Close to the account spending limit', { exact: true })).toHaveCount(0);
+});
+
+test('an apply page on the study turns its ads into link ads with a campaign code and results (API PR #86)', async ({ page }) => {
+  // NRC-63: Vishnu's three checks in simulation: a rejected host, a link ad, and an ad without a link.
+  await signInAt(page, '/marketing/ads', 'admin');
+  const settings = page.getByLabel('Study ad settings');
+  const apply = settings.getByRole('textbox', { name: /Apply page/ });
+  await apply.fill('https://not-allowed.example.com/study');
+  await settings.getByRole('button', { name: 'Save settings' }).click();
+  await expect(settings.getByText('This apply link is not on an allowed site')).toBeVisible();
+  await apply.fill('https://apply.example.org/studies/sim-study-a');
+  await settings.getByRole('button', { name: 'Save settings' }).click();
+  await expect(seen(page, 'Study ad settings saved').first()).toBeVisible();
+
+  await visit(page, '/marketing/ads/new');
+  await page.getByRole('row').filter({ hasText: 'Can run as an ad' }).first().getByRole('button', { name: 'Choose' }).click();
+  await page.getByRole('textbox', { name: /Study site/ }).fill('sim-doral');
+  await page.getByRole('textbox', { name: /Budget a day/ }).fill('25');
+  await page.getByRole('button', { name: 'Create paused ad' }).click();
+  await expect(page).toHaveURL(/\/marketing\/ads\/runs\/sim-adrun-/);
+  const details = page.getByLabel('Ad run details');
+  await expect(details.getByRole('link', { name: 'https://apply.example.org/studies/sim-study-a' })).toBeVisible();
+  await expect(details.getByText(/^nrc-/)).toBeVisible();
+  await expect(page.getByLabel('Results').getByText(/No figures yet/)).toBeVisible();
+
+  // An ad from before the apply page has no link; once it runs, its figures show.
+  await visit(page, '/marketing/ads/runs/sim-adrun-0008');
+  await expect(page.getByLabel('Ad run details').getByText('No link: the ad promotes the post for engagement')).toBeVisible();
+  await page.getByRole('button', { name: 'Activate' }).click();
+  await expect(seen(page, 'Running').first()).toBeVisible();
+  const figures = page.getByLabel('Ad results');
+  await expect(figures.getByText('$10.35')).toBeVisible();
+  await expect(figures.getByText(/31 · 1\.4% of impressions/)).toBeVisible();
+  await expect(figures.getByText(/Not known yet/)).toBeVisible();
+  await settle(page);
+  await shoot(page, '6-ad-results');
+});
+
 // Vishnu's review of web PR #26, on Dinesh's API PR #96: Meta refused the stop for good after an
 // activation it never confirmed (activated_at null). The ad may still spend, so Pause stays; the
 // operator action says to pause it in Meta Ads Manager first, then Pause again settles it.

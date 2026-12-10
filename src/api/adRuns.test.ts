@@ -169,6 +169,15 @@ describe('studyAdSettingsApi', () => {
     expect(calls.map((c) => [c.method, c.headers['If-Match']])).toEqual([['PUT', undefined], ['PUT', '"2"']]);
     expect(calls[0].body).toEqual(body);
   });
+
+  it('reads and writes a study with no IRB number (NRC-65, IRB optional)', async () => {
+    reply(200, { ...runs.study_ad_settings.body, irb_number: null });
+    const s = await studyAdSettingsApi.get(STUDY);
+    expect(s.irb_number).toBeNull();
+    reply(200, { ...runs.study_ad_settings.body, irb_number: null });
+    await studyAdSettingsApi.put(STUDY, { irb_number: null, monthly_spend_cap: 150000, currency: 'USD' }, 2);
+    expect(calls.at(-1)?.body).toEqual({ irb_number: null, monthly_spend_cap: 150000, currency: 'USD' });
+  });
 });
 
 describe('adSpendApi', () => {

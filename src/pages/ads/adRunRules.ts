@@ -1,7 +1,8 @@
-import type { AdControls, AdRun } from '@/api/adRuns';
+import type { AdControls, AdRun, Recruitment } from '@/api/adRuns';
 import { isApiError } from '@/api/errors';
 import type { Capability } from '@/api/session';
 import type { BadgeVariant } from '@/components/ui/Badge';
+import { billingLink } from './adAccountRules';
 
 /**
  * Words and checks for running a post as a Meta ad (NRC-55 on the backend's NRC-52 and NRC-54).
@@ -198,8 +199,13 @@ const TITLE: Record<string, string> = {
   AD_RUN_EXISTS: 'This post already runs as an ad',
   AD_INPUT_INVALID: 'Check the audience, budget and dates',
   META_REFUSED: 'Meta refused the change',
+  AD_ACCOUNT_NOT_READY: 'The ad account cannot run ads now',
   NOT_IMPLEMENTED: 'Ads are switched off here',
   PRECONDITION_REQUIRED: 'Reload the ad and try again',
+  // NRC-63 (API PR #86): the apply link of a study or a post.
+  APPLY_LINK_NOT_ALLOWED: 'This apply link is not on an allowed site',
+  APPLY_LINK_NEEDS_IMAGE_POST: 'A post with its own link must be text or one image to run as a link ad',
+  MEDIA_STORAGE_UNAVAILABLE: 'The post image could not be read for Meta',
 };
 
 interface CapDetails { month?: string; cap?: number; committed?: number; requested?: number; currency?: string }
@@ -211,7 +217,7 @@ const STOP_OPEN: Record<string, string> = {
 };
 
 /** A refused ad command: a title, the server's own words (with the figures of a cap refusal) and the reference. */
-export function adRunProblem(e: unknown): { title: string; text: string; reference?: string } {
+export function adRunProblem(e: unknown): { title: string; text: string; reference?: string; billing?: string } {
   if (!isApiError(e)) return { title: 'The change was not made', text: 'Try again in a moment.' };
   let text = e.message;
   if (e.code === 'SPEND_CAP_EXCEEDED') {
@@ -225,5 +231,31 @@ export function adRunProblem(e: unknown): { title: string; text: string; referen
     const stop = typeof code === 'string' ? STOP_OPEN[code] : undefined;
     if (stop) return { title: stop, text: `${text} Nothing was activated.`, reference: e.requestId };
   }
-  return { title: TITLE[e.code] ?? (e.status === 501 ? TITLE.NOT_IMPLEMENTED : 'The change was not made'), text, reference: e.requestId };
+  // AD_ACCOUNT_NOT_READY (PR 84) carries billing_url when the fix is a payment in Meta.
+  const billing = e.code === 'AD_ACCOUNT_NOT_READY' ? billingLink((e.details as { billing_url?: unknown } | undefined)?.billing_url) : null;
+  return {
+    title: TITLE[e.code] ?? (e.status === 501 ? TITLE.NOT_IMPLEMENTED : 'The change was not made'), text, reference: e.requestId,
+    ...(billing ? { billing } : {}),
+  };
+}
+
+/* ---------- Results (NRC-63, API PR #86) ---------- */
+
+/** Clicks per impression as a percent with one decimal ("1.4%"), or a dash before any impression. */
+export const clickRate = (clicks: number, impressions: number): string =>
+  impressions > 0 ? `${(Math.round((clicks / impressions) * 1000) / 10).toFixed(1)}%` : '–';
+
+/**
+ * Enrolled people (NRC-54): the count once NRC's figures are reported; until recruitment is live the
+ * API answers NOT_REPORTED (Dinesh, 10 Dec), and an older API sends nothing. An empty count is never 0.
+ */
+export function enrolledWords(r: Recruitment): string {
+  return r?.status === 'REPORTED' && r.enrolled != null ? r.enrolled.toLocaleString('en-US') : 'Shown once recruitment is live';
+}
+
+/** "10 Dec to 11 Dec" for the synced days, or one day when they are the same. */
+export function syncedDays(first: string | null, last: string | null): string | null {
+  if (!first || !last) return null;
+  const day = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
+  return first === last ? day(first) : `${day(first)} to ${day(last)}`;
 }
