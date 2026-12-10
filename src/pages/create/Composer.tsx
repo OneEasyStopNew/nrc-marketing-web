@@ -472,7 +472,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
           <UseUploadedImage creative={creative} etag={ed.base.etag} onAttached={ed.adopt}
             disabled={ed.state.kind !== 'saved' || gen.active || gen.starting} />
         )}
-        {creative && videoChecks && can('validation:run') && !disabled && (
+        {/* Only in the video step, never under the image (Praneeth, 10 Dec 2026). */}
+        {creative && isVideo && videoChecks && can('validation:run') && !disabled && (
           <CheckVideo creative={creative} disabled={ed.state.kind !== 'saved'} />
         )}
       </Step>

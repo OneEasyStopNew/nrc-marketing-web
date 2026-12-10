@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import { VStack } from '@astryxdesign/core/Layout';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { useSession } from '@/auth/AuthProvider';
 import { useT } from '@/context/LanguageContext';
@@ -26,10 +26,13 @@ export function CheckVideo({ creative, disabled }: { creative: Creative; disable
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="ghost" size="sm" icon="video" disabled={disabled} data-tour="check-video"
-        tip="Check a video uploaded for this study: speech, on-screen text and scenes, with the time of each finding" onClick={() => setOpen(true)}>
-        Check a video
-      </Button>
+      {/* In a row, so the button (and its hover) keeps its own width instead of the step's full width. */}
+      <HStack>
+        <Button variant="ghost" size="sm" icon="video" disabled={disabled} data-tour="check-video"
+          tip="Check an uploaded video of this study" onClick={() => setOpen(true)}>
+          Check a video
+        </Button>
+      </HStack>
       {open && <Picker creative={creative} onClose={() => setOpen(false)} />}
     </>
   );
