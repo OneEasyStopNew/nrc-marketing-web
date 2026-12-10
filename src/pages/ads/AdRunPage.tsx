@@ -11,8 +11,9 @@ import { isApiError } from '@/api/errors';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Form';
-import { Alert, PageHeader } from '@/components/ui/Misc';
+import { PageHeader } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
+import { PageNotice } from '@/components/ui/PageNotice';
 import { useToast } from '@/components/ui/Toast';
 import { useT } from '@/context/LanguageContext';
 import { safeExternalHref } from '@/lib/safeUrl';
@@ -87,34 +88,36 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
   return (
     <VStack gap={6}>
       {!!error && <AdProblem error={error} />}
+      {/* Where the run stands, as toasts at the bottom-right (PageNotice; in the page on a phone). PageNotice
+          does not translate its words, so they go through t() here. */}
       {r.state === 'FAILED' && (
-        <Alert tone="blocked" title="Meta refused a step">
-          {`${r.state_message ?? r.state_code ?? ''} ${t('Retry continues from that step; what Meta already made is kept.')}`}
-        </Alert>
+        <PageNotice id="ad-run-state" tone="blocked" title={t('Meta refused a step')}>
+          {`${r.state_message ?? r.state_code ?? ''} ${t('Retry continues from that step; what Meta already made is kept.')}`.trim()}
+        </PageNotice>
       )}
       {r.state === 'UNKNOWN' && (
-        <Alert tone="waiting" title={t(unknownWords(r.state_code).title)}>
+        <PageNotice id="ad-run-state" tone="waiting" title={t(unknownWords(r.state_code).title)}>
           {/* For an unconfirmed pause the API's state_message explains the retry; for the others it is Meta's answer. */}
           {`${t(unknownWords(r.state_code).text)}${r.state_message && r.state_code !== 'PAUSE_UNCONFIRMED' ? ' ' + t("Meta's last answer: {message}.", { message: r.state_message }) : ''}`}
-        </Alert>
+        </PageNotice>
       )}
       {r.state === 'PAUSED' && !r.activated_at && !allowed.activate && (
-        <Alert tone="waiting" title="Waiting for a second person">
+        <PageNotice id="ad-run-second-person" tone="waiting" title={t('Waiting for a second person')}>
           {r.created_by === me.user_id
-            ? 'You created this ad, so someone else with approval rights activates it. Nothing spends until then.'
-            : 'A person with approval rights, other than who created it, activates it. Nothing spends until then.'}
-        </Alert>
+            ? t('You created this ad, so someone else with approval rights activates it. Nothing spends until then.')
+            : t('A person with approval rights, other than who created it, activates it. Nothing spends until then.')}
+        </PageNotice>
       )}
-      {/* An unconfirmed pause has its own words above, which already say the page updates by itself. */}
+      {/* An unconfirmed pause has its own words, which already say the page updates by itself. */}
       {r.pending_operation && r.state_code !== 'PAUSE_UNCONFIRMED' && (
-        <Alert tone="waiting" title="A change is being sent to Meta">
-          This page checks again by itself. Until Meta settles it, only Pause is offered.
-        </Alert>
+        <PageNotice id="ad-run-in-flight" tone="waiting" title={t('A change is being sent to Meta')}>
+          {t('This page checks again by itself. Until Meta settles it, only Pause is offered.')}
+        </PageNotice>
       )}
       {p && (
-        <Alert tone="waiting" title={t('Budget change to {budget} waiting for approval', { budget: budgetWords(r.budget_type, p.budget_amount, r.currency, t) })}>
+        <PageNotice id="ad-run-budget" tone="waiting" title={t('Budget change to {budget} waiting for approval', { budget: budgetWords(r.budget_type, p.budget_amount, r.currency, t) })}>
           {t('Asked by {name} on {date}. Someone other than who asked approves it; until then the budget stays {budget}.', { name: p.requested_by, date: fmtDateTime(p.requested_at), budget: budgetWords(r.budget_type, r.budget_amount, r.currency, t) })}
-        </Alert>
+        </PageNotice>
       )}
       {(primary || secondary.length > 0 || allowed.requestBudget) && (
         <HStack gap={2} wrap="wrap" data-tour="ads-run-actions">
