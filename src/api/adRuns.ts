@@ -15,8 +15,14 @@ import * as S from './schemas.gen';
  * spend reports (ad-spend, ad-campaigns, ads) send decimal strings in major units ("212.35").
  */
 
-export type AdRun = S.AdRunRead;
-export type AdRunPage = S.AdRunPage;
+/**
+ * Dinesh's API PR #96 adds may_be_spending (the ad may still deliver) and operator_action (a person
+ * has to act, e.g. PAUSE_IN_ADS_MANAGER). An API before #96 sends neither, so both are read as optional.
+ */
+export const AdRunIn = S.AdRunRead.extend({ may_be_spending: z.boolean().optional(), operator_action: S.AdOperatorAction.nullable().optional() });
+export const AdRunPageIn = S.AdRunPage.extend({ items: z.array(AdRunIn) });
+export type AdRun = z.infer<typeof AdRunIn>;
+export type AdRunPage = z.infer<typeof AdRunPageIn>;
 export type AdRunState = S.AdRunState;
 export type AdRunCreate = S.AdRunCreate;
 export type AdRunEvent = S.AdRunEventList['items'][number];
@@ -91,16 +97,16 @@ export interface SpendWindow { from: string; to: string }
 export interface SpendPageQuery extends SpendWindow { cursor?: string; limit?: number }
 
 const versioned = (fn: string) => async (id: string, version: number): Promise<AdRun> =>
-  http.post(run(id, fn), S.AdRunRead, undefined, { etag: ifMatch(version) });
+  http.post(run(id, fn), AdRunIn, undefined, { etag: ifMatch(version) });
 
 export const adRunsApi = {
   /** 201 PAUSED, or FAILED / UNKNOWN when a Meta step went wrong (not an error). */
   create: (body: AdRunCreate, idempotencyKey: string): Promise<AdRun> =>
-    http.post('/ad-runs', S.AdRunRead, body, { idempotencyKey }),
+    http.post('/ad-runs', AdRunIn, body, { idempotencyKey }),
   /** Newest first, keyset paged. Reading never calls Meta. */
   list: (q: AdRunQuery = {}, signal?: AbortSignal): Promise<AdRunPage> =>
-    http.get('/ad-runs', S.AdRunPage, { query: { state: q.state, study_id: q.studyId, before: q.before, limit: q.limit }, signal }),
-  get: async (id: string, signal?: AbortSignal): Promise<AdRun> => http.get(run(id), S.AdRunRead, { signal }),
+    http.get('/ad-runs', AdRunPageIn, { query: { state: q.state, study_id: q.studyId, before: q.before, limit: q.limit }, signal }),
+  get: async (id: string, signal?: AbortSignal): Promise<AdRun> => http.get(run(id), AdRunIn, { signal }),
   /** Who did what and when; a null actor is the system (auto-pause). */
   events: async (id: string, signal?: AbortSignal): Promise<S.AdRunEventList> => http.get(run(id, 'events'), S.AdRunEventList, { signal }),
   /** NRC-63 (PR #86): spend, impressions and clicks of the run's ad. 404 on an API before #86. */
@@ -118,11 +124,11 @@ export const adRunsApi = {
   rejectBudget: versioned('budget-change/reject'),
   /** The new budget in cents; same budget type as the run. Waits for a second person. */
   requestBudget: async (id: string, version: number, budgetAmount: number): Promise<AdRun> =>
-    http.post(run(id, 'budget-change'), S.AdRunRead, { budget_amount: budgetAmount }, { etag: ifMatch(version) }),
+    http.post(run(id, 'budget-change'), AdRunIn, { budget_amount: budgetAmount }, { etag: ifMatch(version) }),
   /** No If-Match: stopping spend never waits for a reload. */
-  pause: async (id: string): Promise<AdRun> => http.post(run(id, 'pause'), S.AdRunRead),
+  pause: async (id: string): Promise<AdRun> => http.post(run(id, 'pause'), AdRunIn),
   /** UNKNOWN only: asks Meta, never sends again. */
-  reconcile: async (id: string): Promise<AdRun> => http.post(run(id, 'reconcile'), S.AdRunRead),
+  reconcile: async (id: string): Promise<AdRun> => http.post(run(id, 'reconcile'), AdRunIn),
 };
 
 export const adControlsApi = {
