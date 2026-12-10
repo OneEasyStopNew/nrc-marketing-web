@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { ApiError } from './errors';
 import { http, requestWithMeta } from './http';
 import * as S from './schemas.gen';
@@ -9,10 +10,19 @@ import * as S from './schemas.gen';
  * schemas. Cancel, reschedule and retry send If-Match with the version the person saw.
  */
 
-export type PublicationRead = S.PublicationRead;
-export type PublicationSummary = S.PublicationSummary;
+/*
+ * batch_id (NRC-68, API PR #93) names the batch a publication was made in. Today's API does not send
+ * it yet, so a missing batch_id reads as null: made on its own.
+ */
+const batchId = { batch_id: z.string().nullable().default(null) };
+export const PublicationSummarySchema = S.PublicationSummary.extend(batchId);
+export const PublicationReadSchema = S.PublicationRead.extend(batchId);
+const PageSchema = S.PublicationPage.extend({ items: z.array(PublicationSummarySchema) });
+
+export type PublicationRead = z.infer<typeof PublicationReadSchema>;
+export type PublicationSummary = z.infer<typeof PublicationSummarySchema>;
 export type PublicationAttemptRead = S.PublicationAttemptRead;
-export type PublicationPage = S.PublicationPage;
+export type PublicationPage = z.infer<typeof PageSchema>;
 export type PublicationCreate = S.PublicationCreate;
 export type PublicationReschedule = S.PublicationReschedule;
 export type PublicationReconcile = S.PublicationReconcile;
@@ -43,31 +53,31 @@ export interface PublicationQuery {
 export const publicationsApi = {
   /** Records the publication and its first attempt (202). The same key replays the one already made. */
   create: async (body: PublicationCreate, idempotencyKey: string): Promise<PublicationRead> =>
-    (await requestWithMeta('POST', '/publications', S.PublicationRead, { body, idempotencyKey })).data,
+    (await requestWithMeta('POST', '/publications', PublicationReadSchema, { body, idempotencyKey })).data,
 
   /** Newest first, keyset paged: pass `next_before` as `before`. */
   list: (q: PublicationQuery = {}, signal?: AbortSignal): Promise<PublicationPage> =>
-    http.get('/publications', S.PublicationPage, {
+    http.get('/publications', PageSchema, {
       query: { state: q.state, creative_id: q.creativeId, channel_account_id: q.channelAccountId, before: q.before, limit: q.limit ?? 50 }, signal,
     }),
 
-  get: async (publicationId: string, signal?: AbortSignal): Promise<PublicationRead> => http.get(path(publicationId), S.PublicationRead, { signal }),
+  get: async (publicationId: string, signal?: AbortSignal): Promise<PublicationRead> => http.get(path(publicationId), PublicationReadSchema, { signal }),
 
   /** QUEUED or SCHEDULED publications only. */
   reschedule: async (publicationId: string, version: number, body: PublicationReschedule, idempotencyKey: string): Promise<PublicationRead> =>
-    (await requestWithMeta('POST', path(publicationId, 'reschedule'), S.PublicationRead, { body, etag: ifMatch(version), idempotencyKey })).data,
+    (await requestWithMeta('POST', path(publicationId, 'reschedule'), PublicationReadSchema, { body, etag: ifMatch(version), idempotencyKey })).data,
 
   /** Not once the post may be live (SUBMITTING, PROCESSING, UNKNOWN, PUBLISHED). */
   cancel: async (publicationId: string, version: number, idempotencyKey: string): Promise<PublicationRead> =>
-    (await requestWithMeta('POST', path(publicationId, 'cancel'), S.PublicationRead, { etag: ifMatch(version), idempotencyKey })).data,
+    (await requestWithMeta('POST', path(publicationId, 'cancel'), PublicationReadSchema, { etag: ifMatch(version), idempotencyKey })).data,
 
   /** Runs the approval guard and the publish gate again (202). Not for UNKNOWN: reconcile it. */
   retry: async (publicationId: string, version: number, idempotencyKey: string): Promise<PublicationRead> =>
-    (await requestWithMeta('POST', path(publicationId, 'retry'), S.PublicationRead, { etag: ifMatch(version), idempotencyKey })).data,
+    (await requestWithMeta('POST', path(publicationId, 'retry'), PublicationReadSchema, { etag: ifMatch(version), idempotencyKey })).data,
 
   /** For UNKNOWN: look the Meta ids up again, or record what a person found on the Page (202). */
   reconcile: async (publicationId: string, body: PublicationReconcile, idempotencyKey: string): Promise<PublicationRead> =>
-    (await requestWithMeta('POST', path(publicationId, 'reconcile'), S.PublicationRead, { body, idempotencyKey })).data,
+    (await requestWithMeta('POST', path(publicationId, 'reconcile'), PublicationReadSchema, { body, idempotencyKey })).data,
 
   controls: (signal?: AbortSignal): Promise<PublishingControlsRead> => http.get('/publishing-controls', S.PublishingControlsRead, { signal }),
 

@@ -17,20 +17,46 @@ import * as S from './schemas.gen';
  * is on every environment. The same goes for "Post for ad" and IRB (Dinesh's PR 81): a missing
  * answer reads as not for ad, with no IRB details.
  */
+/*
+ * One approval for several accounts (NRC-68, Dinesh's API PR #93, not merged): a manifest for two or
+ * more accounts is approval-manifest-v2, listing them in placement.channel_accounts, and two new
+ * blockers name the account they are about. A single-account manifest stays v1 exactly as before.
+ * The generated schemas read both. #93 always sends channel_account_ids on a decision; today's API
+ * does not, so it is optional here and coveredAccounts falls back to the manifest.
+ */
 const ManifestSchema = S.ApprovalManifestRead.extend({ gap_acknowledgements_required: z.array(S.RequiredGapAcknowledgement).default([]) });
 const ApprovalSchema = S.ApprovalRead.extend({
   gap_acknowledgements: z.array(S.GapAcknowledgement).default([]),
   post_for_ad: z.boolean().default(false),
   irb: S.IrbApproval.nullable().default(null),
+  channel_account_ids: z.array(z.string()).optional(),
 });
 const HistorySchema = S.ApprovalHistory.extend({ items: z.array(ApprovalSchema) });
 
-export type ApprovalManifestRead = S.ApprovalManifestRead;
-export type ApprovalRead = S.ApprovalRead;
-export type ApprovalHistory = S.ApprovalHistory;
+export type ApprovalManifestRead = z.infer<typeof ManifestSchema>;
+export type ApprovalRead = z.infer<typeof ApprovalSchema>;
+export type ApprovalHistory = z.infer<typeof HistorySchema>;
+export type ApprovalBlocker = S.ApprovalBlocker;
+export type EffectiveApproval = S.EffectiveApproval;
 export type RequiredGapAcknowledgement = S.RequiredGapAcknowledgement;
 export type GapAcknowledgementCreate = S.GapAcknowledgementCreate;
+/** channel_account_ids instead of channel_account_id for two or more accounts (#93); never both. */
 export type ApprovalCreate = S.ApprovalCreate;
+
+/** ACCOUNT_FORMAT_NOT_SUPPORTED: the draft's format can't go to that account; CHANNEL_RULES_NOT_CHECKED: a rule for its network was not checked. Both name the account. */
+export const ACCOUNT_BLOCKERS: readonly S.BlockerCode[] = ['ACCOUNT_FORMAT_NOT_SUPPORTED', 'CHANNEL_RULES_NOT_CHECKED'];
+/** The most accounts one approval covers (#93). */
+export const MAX_APPROVAL_ACCOUNTS = 10;
+
+/** The accounts a manifest or decision covers, in order: the decision's list, else v2's list, else v1's one account. */
+export function coveredAccounts(
+  m: { placement: { channel_account_id: string | null; channel_accounts?: { channel_account_id: string }[] | null } },
+  ids?: string[] | null,
+): string[] {
+  if (ids?.length) return ids;
+  if (m.placement.channel_accounts?.length) return m.placement.channel_accounts.map((a) => a.channel_account_id);
+  return m.placement.channel_account_id ? [m.placement.channel_account_id] : [];
+}
 export type ChannelAccountRead = S.ChannelAccountRead;
 
 const isSafeId = (id: string): boolean => id.trim() !== '' && !id.includes('/') && !id.includes('\\') && !id.includes('..');
@@ -44,9 +70,13 @@ export const newApprovalKey = (): string => `approval_${crypto.randomUUID().repl
 
 export const approvalsApi = {
   /** The manifest of one version. Without an account it is shown with a PLACEMENT_MISSING blocker. */
-  manifest: async (creativeId: string, opts: { version?: number; channelAccountId?: string } = {}, signal?: AbortSignal): Promise<ApprovalManifestRead> =>
+  manifest: async (creativeId: string, opts: { version?: number; channelAccountId?: string; channelAccountIds?: string[] } = {}, signal?: AbortSignal): Promise<ApprovalManifestRead> =>
     http.get(`/creatives/${idOf(creativeId)}/approval-manifest`, ManifestSchema, {
-      query: { version: opts.version, channel_account_id: opts.channelAccountId }, signal,
+      // One account keeps the v1 parameter, so today's API answers as before; two or more use #93's list.
+      query: (opts.channelAccountIds?.length ?? 0) > 1
+        ? { version: opts.version, channel_account_ids: opts.channelAccountIds }
+        : { version: opts.version, channel_account_id: opts.channelAccountIds?.[0] ?? opts.channelAccountId },
+      signal,
     }),
 
   /** Records one decision (201). The same key replays the decision already recorded. */

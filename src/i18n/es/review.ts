@@ -143,4 +143,11 @@ export const ES_REVIEW: Readonly<Record<string, string>> = {
   'IRB approval date': 'Fecha de aprobación del IRB',
   'Can\'t be after today (UTC).': 'No puede ser posterior a hoy (UTC).',
   'IRB note': 'Nota del IRB',
+
+  // Several accounts in one approval (API #93, NRC-68).
+  'Channel accounts': 'Cuentas del canal',
+  'Choose the accounts this post goes to': 'Elige las cuentas a las que va esta publicación',
+  'Drop {name}': 'Quitar {name}',
+  'An approval covers the accounts you choose here, up to {n}, and no others.': 'Una aprobación cubre las cuentas que eliges aquí, hasta {n}, y ninguna otra.',
+  'This account': 'Esta cuenta',
 };

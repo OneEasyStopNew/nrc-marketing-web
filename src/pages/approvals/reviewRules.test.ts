@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/errors';
 import * as S from '@/api/schemas.gen';
 import samples from '@/api/__fixtures__/approvals.nrc12.json';
+import batches from '@/api/__fixtures__/publication_batches.nrc68.json';
 import { adBody, adNotSaved, adjudicationBody, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, NO_AD, staleWord, todayUtc, type AdAnswer, type Answers } from './reviewRules';
 
 const ready = S.ApprovalManifestRead.parse(samples.manifest_ready.body);
@@ -300,5 +301,15 @@ describe('Post for ad and IRB (API #81)', () => {
   it('explains an IRB date the API found in the future', () => {
     const e = new ApiError(422, { code: 'VALIDATION_FAILED', message: 'Some fields need a fix.', request_id: 'req-3', details: { fields: [{ loc: ['body', 'irb', 'approval_date'], msg: 'must be on or before the review date', type: 'irb_date_in_future' }] } });
     expect(decisionProblem(e)).toEqual({ message: "The IRB approval date can't be after today (UTC). Change the date first. Reference req-3.", reload: false });
+  });
+});
+
+describe('buildDecision for several accounts (NRC-68, API #93)', () => {
+  it('sends the manifest\'s accounts in its order, and never channel_account_id with them', () => {
+    const two = batches.manifest_two_accounts.body as unknown as Parameters<typeof buildDecision>[0];
+    const b = buildDecision({ ...two, gap_acknowledgements_required: [] }, 'APPROVE', '', {});
+    expect(b.channel_account_ids).toEqual(two.manifest.placement.channel_accounts!.map((a) => a.channel_account_id));
+    expect(b).not.toHaveProperty('channel_account_id');
+    expect(S.ApprovalCreate.safeParse(b).success).toBe(true);
   });
 });

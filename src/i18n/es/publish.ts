@@ -373,4 +373,26 @@ export const ES_PUBLISH: Readonly<Record<string, string>> = {
   Sat: 'sáb',
   // Facebook text posts (API #95, NRC-14).
   'Blocked: the kind of post did not fit the draft (a text post goes out as text, and only a text post does). Nothing was sent to Meta. Reload the page, then try again.': 'Bloqueada: el tipo de publicación no coincidía con el borrador (una publicación de texto sale como texto, y solo ella). No se envió nada a Meta. Vuelve a cargar la página y luego inténtalo de nuevo.',
+
+  // One publish to several accounts (API #93, NRC-68).
+  'Left out': 'Excluidas',
+  'The approval covers these accounts and this exact version. It cannot be sent anywhere else.': 'La aprobación cubre estas cuentas y esta versión exacta. No se puede enviar a ningún otro lugar.',
+  'Not available in this build': 'No disponible en esta versión',
+  'This approval covers several accounts. Publishing to several accounts at once is not switched on here yet, so nothing can be sent from this page.': 'Esta aprobación cubre varias cuentas. Publicar en varias cuentas a la vez aún no está activado aquí, así que no se puede enviar nada desde esta página.',
+  'Accounts that cannot take this post': 'Cuentas que no pueden recibir esta publicación',
+  'Nothing was published': 'No se publicó nada',
+  'Send without these accounts': 'Enviar sin estas cuentas',
+  'No account is left to send to. Get an approval that covers the accounts you need.': 'No queda ninguna cuenta a la que enviar. Consigue una aprobación que cubra las cuentas que necesitas.',
+  'Sent again': 'Enviada de nuevo',
+  'Only this account was retried.': 'Solo se reintentó esta cuenta.',
+  'Not retried': 'No se reintentó',
+  'Sent to each account': 'Enviada a cada cuenta',
+  'Each account is sent on its own. Retrying one never posts again to an account that already has it.': 'Cada cuenta se envía por separado. Reintentar una nunca vuelve a publicar en una cuenta que ya la tiene.',
+  'Queued for {n} accounts': 'En cola para {n} cuentas',
+  'Scheduled for {n} accounts': 'Programada para {n} cuentas',
+  'Each account has its own status below. Approval is checked again before anything is sent.': 'Cada cuenta tiene su propio estado abajo. La aprobación se comprueba de nuevo antes de enviar nada.',
+  'This account is not connected, or you cannot publish to it.': 'Esta cuenta no está conectada o no puedes publicar en ella.',
+  'The approval does not cover this account.': 'La aprobación no cubre esta cuenta.',
+  'This version already has a publication on this account.': 'Esta versión ya tiene una publicación en esta cuenta.',
+  'This account cannot take the post.': 'Esta cuenta no puede recibir la publicación.',
 };

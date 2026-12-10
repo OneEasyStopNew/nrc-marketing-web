@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { stagingLabel } from '@/lib/utils';
 import { http, requestWithMeta } from './http';
 import * as S from './schemas.gen';
+import { PublicationReadSchema } from './publications';
 
 /**
  * Media, rules, approvals, publications, social accounts and team members.
@@ -427,7 +428,7 @@ export const workspaceApi: WorkspaceApi = {
   // The contract's PublicationReschedule: wall time with seconds, no offset; the answer is a PublicationRead.
   reschedule: async (publicationId, publishAt, timezone) => {
     const local = publishAt.length === 16 ? `${publishAt}:00` : publishAt;
-    const p = await http.post(`/publications/${id(publicationId)}/reschedule`, S.PublicationRead, { publish_now: false, scheduled_local_time: local, timezone });
+    const p = await http.post(`/publications/${id(publicationId)}/reschedule`, PublicationReadSchema, { publish_now: false, scheduled_local_time: local, timezone });
     return { publish_at: p.scheduled_local_time, timezone: p.timezone ?? timezone };
   },
 
