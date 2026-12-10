@@ -131,8 +131,8 @@ export function VideoGenerationStep({ creative, editing, canGenerate, eligibilit
         <Text type="supporting" color="secondary">
           Estimated cost about <Text type="code" color="primary">{usd(cost)}</Text> · limit {usd(Number(list.max_cost_usd_per_clip))} a clip
         </Text>
-        {/* Secondary: the draft card's "Validate version" is the page's one primary action (CLAUDE.md). */}
-        <Button variant="secondary" icon="video" loading={starting} disabled={!eligible || locked || !request}
+        {/* Blue until a video is made, as "Generate image" is (Praneeth, 10 Dec 2026). */}
+        <Button variant={eligible && job?.state !== 'SUCCEEDED' ? 'primary' : 'secondary'} icon="video" loading={starting} disabled={!eligible || locked || !request}
           onClick={() => request && onGenerate(request)}>
           Generate video
         </Button>

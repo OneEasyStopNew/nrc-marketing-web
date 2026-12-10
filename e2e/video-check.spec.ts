@@ -17,6 +17,10 @@ test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 
 test('a creator checks a study video from Create post and sees each finding at its time, with a player that fits', async ({ page }) => {
   await signInAt(page, '/marketing/create/sim-cr-0001', 'creator');
+  // Not under the image: only once the post is a video (Praneeth, 10 Dec 2026).
+  await expect(page.getByRole('radiogroup', { name: 'Media' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check a video' })).toHaveCount(0);
+  await page.getByRole('radio', { name: 'Video', exact: true }).check();
   await page.getByRole('button', { name: 'Check a video' }).click();
   const picker = page.getByRole('dialog', { name: 'Check a video' });
   await picker.getByRole('radio', { name: /Sample study video \(simulation\)\.mp4/ }).check();
