@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { stagingLabel } from '@/lib/utils';
+import { ApiError, isApiError } from './errors';
 import { http, requestWithMeta } from './http';
 import * as S from './schemas.gen';
 import { PublicationReadSchema } from './publications';
@@ -395,7 +396,7 @@ export interface WorkspaceApi {
   publications(signal?: AbortSignal): Promise<Publication[]>;
   searchPublications(query: PublicationQuery, signal?: AbortSignal): Promise<PublicationPage>;
   schedule(body: PublicationRequest): Promise<Publication>;
-  cancelPublication(id: string): Promise<Publication>;
+  cancelPublication(id: string): Promise<void>;
   /** Moves a scheduled post; answers the new wall time. */
   reschedule(id: string, publishAt: string, timezone: string): Promise<Pick<Publication, 'publish_at' | 'timezone'>>;
   members(signal?: AbortSignal): Promise<Member[]>;
@@ -404,6 +405,25 @@ export interface WorkspaceApi {
 }
 
 const id = encodeURIComponent;
+
+/**
+ * Moving or cancelling a publication names the version it changes (If-Match: 428 without it, 412
+ * when it moved on) and carries an Idempotency-Key, as POST /publications/{id}/reschedule and
+ * /cancel require. The search rows (PublicationListItem) have no version, so it is read fresh
+ * from GET /publications/{id} right before the change.
+ */
+async function changePublication<T extends z.ZodType>(publicationId: string, command: 'reschedule' | 'cancel', schema: T, body?: unknown): Promise<z.output<T>> {
+  const { version } = await http.get(`/publications/${id(publicationId)}`, S.PublicationRead);
+  try {
+    return (await requestWithMeta('POST', `/publications/${id(publicationId)}/${command}`, schema, { body, etag: `"${version}"`, idempotencyKey: newKey(command) })).data;
+  } catch (e) {
+    // Someone changed it between the read and the change: say so plainly, not the header's name.
+    if (isApiError(e) && (e.status === 412 || e.status === 428)) {
+      throw new ApiError(e.status, { code: e.code, message: 'This post changed since you opened it. Reload the page and try again.' }, { cause: e });
+    }
+    throw e;
+  }
+}
 
 export const workspaceApi: WorkspaceApi = {
   drafts: (signal) => http.get('/creatives', z.array(DraftSummarySchema), { signal }),
@@ -424,11 +444,12 @@ export const workspaceApi: WorkspaceApi = {
   publications: (signal) => http.get('/publications', z.array(PublicationSchema), { signal }),
   searchPublications: (query, signal) => http.post('/publications/search', PublicationPageSchema, query, { signal }),
   schedule: async (body) => (await requestWithMeta('POST', '/publications', PublicationSchema, { body, idempotencyKey: newKey('publish') })).data,
-  cancelPublication: (publicationId) => http.post(`/publications/${id(publicationId)}/cancel`, PublicationSchema),
+  // The answer is a PublicationRead, not a planner row; the planner reloads its list after.
+  cancelPublication: async (publicationId) => { await changePublication(publicationId, 'cancel', S.PublicationRead); },
   // The contract's PublicationReschedule: wall time with seconds, no offset; the answer is a PublicationRead.
   reschedule: async (publicationId, publishAt, timezone) => {
     const local = publishAt.length === 16 ? `${publishAt}:00` : publishAt;
-    const p = await http.post(`/publications/${id(publicationId)}/reschedule`, PublicationReadSchema, { publish_now: false, scheduled_local_time: local, timezone });
+    const p = await changePublication(publicationId, 'reschedule', PublicationReadSchema, { publish_now: false, scheduled_local_time: local, timezone });
     return { publish_at: p.scheduled_local_time, timezone: p.timezone ?? timezone };
   },
 

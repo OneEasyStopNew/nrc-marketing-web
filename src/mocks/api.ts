@@ -1242,7 +1242,10 @@ const ROUTES: Record<string, Handler> = {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
     const rec = publicationRecord(req, req.params.id);
-    return rec ? json(200, settlePublication(req, rec)) : problem(404, 'NOT_FOUND', 'Publication not found or not visible to you.');
+    if (rec) return json(200, settlePublication(req, rec));
+    // The planner's sample posts answer as a PublicationRead too, so a move or cancel can read the version first.
+    const sample = ws(req).publications.find((p) => p.publication_id === req.params.id);
+    return sample ? json(200, sampleAsRead(sample)) : problem(404, 'NOT_FOUND', 'Publication not found or not visible to you.');
   },
 
   'POST /publications/:id/retry': (req) => {
@@ -1422,12 +1425,15 @@ const ROUTES: Record<string, Handler> = {
     if (denied) return denied;
     const pub = ws(req).publications.find((p) => p.publication_id === req.params.id);
     if (!pub) return problem(404, 'NOT_FOUND', 'This publication does not exist.');
+    // As the API: the version seen (If-Match) and an Idempotency-Key, answered as a PublicationRead.
+    const stale = versionProblem(req, sampleAsRead(pub));
+    if (stale) return stale;
     if (pub.state !== 'SCHEDULED' && pub.state !== 'QUEUED') return problem(409, 'NOT_CANCELLABLE', 'Only a post that has not been sent can be cancelled.');
     pub.state = 'CANCELLED';
     pub.state_reason = 'Cancelled before sending.';
     pub.channels.forEach((c) => { c.state = 'CANCELLED'; });
     logActivity(req, 'cancelled', pub.publication_id, '/marketing/publications/planner');
-    return json(200, pub);
+    return json(200, { ...sampleAsRead(pub), state: 'CANCELLED', cancelled_at: new Date().toISOString() });
   },
 
   'POST /publications/:id/reschedule': (req) => {
@@ -1437,6 +1443,8 @@ const ROUTES: Record<string, Handler> = {
     if (denied) return denied;
     const pub = ws(req).publications.find((p) => p.publication_id === req.params.id);
     if (!pub) return problem(404, 'NOT_FOUND', 'This publication does not exist.');
+    const stale = versionProblem(req, sampleAsRead(pub));
+    if (stale) return stale;
     if (pub.state !== 'SCHEDULED') return problem(409, 'NOT_RESCHEDULABLE', 'Only a scheduled post that has not been sent can be moved.');
     // The contract's PublicationReschedule (extra fields refused), answered as a PublicationRead.
     const b = (req.body ?? {}) as Partial<Schemas['PublicationReschedule']> & Record<string, unknown>;
