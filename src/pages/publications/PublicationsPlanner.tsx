@@ -44,7 +44,8 @@ type View = (typeof VIEWS)[number];
 const TIMEZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'Asia/Kolkata', 'UTC'];
 
 /** "2026-11-12T09:00" (wall time in the post's zone) shown as written, with its zone. */
-const wallTime = (p: Pick<Publication, 'publish_at' | 'timezone'>) => (p.publish_at ? `${p.publish_at.replace('T', ' ')} (${p.timezone})` : 'As soon as possible');
+/** "2027-01-20 10:00 (America/Chicago)": the wall time to the minute, as the other screens show it (the API may send seconds). */
+const wallTime = (p: Pick<Publication, 'publish_at' | 'timezone'>) => (p.publish_at ? `${p.publish_at.replace('T', ' ').slice(0, 16)} (${p.timezone})` : 'As soon as possible');
 
 /**
  * The publishing planner (NRC-24, eight networks NRC-39), the next release: what is scheduled, a
