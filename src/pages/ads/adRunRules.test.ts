@@ -155,6 +155,15 @@ describe('runActions', () => {
     expect(runActions({ ...ran, state_code: 'PAUSE_UNCONFIRMED' }, live, who('x', [])).pause).toBe(false);
   });
 
+  // Vishnu's review of web PR #26: activation unconfirmed, then the pause unconfirmed too. The API
+  // records PAUSE_UNCONFIRMED with activated_at still null; the ad may deliver and Pause is accepted.
+  it('keeps Pause again after an unconfirmed activation followed by an unconfirmed pause', () => {
+    const lost = { ...unknown, state_code: 'PAUSE_UNCONFIRMED', activated_at: null, pending_operation: null };
+    expect(runActions(lost, live, reviewer).pause).toBe(true);
+    expect(runActions(lost, live, publisher)).toMatchObject({ pause: true, reconcile: true });
+    expect(runActions(lost, live, who('x', [])).pause).toBe(false);
+  });
+
   it('a change still in flight keeps only Pause', () => {
     const busy = { ...active, pending_budget: null, pending_operation: 'BUDGET' as const };
     expect(runActions(busy, live, reviewer)).toMatchObject({ pause: true, approveBudget: false, resume: false });
