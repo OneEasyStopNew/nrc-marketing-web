@@ -33,7 +33,13 @@ describe('older versions of a post on API PR #82', () => {
     expect(sent[0]).toBe(`https://api.test/v1/marketing/creatives/${id}?creative_version=1`);
     expect(v.version).toBe(1);
     expect(v.current_version).toBe(2);
-    expect(v.validation_runs?.length).toBe(samples.creative_detail_checked.body.validation_runs.length);
+    // Version 1's own checks, by id: a reply carrying the current version's checks could have the same count.
+    const runs = samples.creative_detail_checked.body.validation_runs;
+    expect(v.validation_runs?.map((r) => r.validation_run_id)).toEqual(runs.map((r) => r.validation_run_id));
+    expect(v.validation_runs?.every((r) => r.creative_version === 1)).toBe(true);
+    // The image check points at version 1's image.
+    expect(v.asset_id).toBe(samples.creative_detail_checked.body.asset_id);
+    expect(v.validation_runs?.filter((r) => r.asset_id != null).map((r) => r.asset_id)).toEqual([samples.creative_detail_checked.body.asset_id]);
   });
 
   it('refuses a version the post never had (404)', async () => {
