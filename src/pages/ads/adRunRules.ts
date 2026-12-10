@@ -76,10 +76,11 @@ const PAUSE_WORD: Record<NonNullable<AdRun['pause_reason']>, string> = {
  * while creating. A code not listed here keeps the general words.
  */
 const UNCONFIRMED: Record<string, { label: string; title: string; text: string }> = {
+  // Dinesh's fix/NRC-52-unconfirmed-compensating-pause (docs/ads.md): the API's worker retries the pause.
   PAUSE_UNCONFIRMED: {
-    label: 'Pause not confirmed',
-    title: 'Meta did not confirm the pause',
-    text: 'The ad may still be running and spending. Pause again to send the pause once more, or Check with Meta to look it up.',
+    label: 'Pause requested',
+    title: 'Pause requested, may still be spending until Meta confirms',
+    text: 'NRC keeps sending the pause until Meta confirms it, and this page updates by itself. Pause again sends it once more now.',
   },
   ACTIVATION_UNCONFIRMED: {
     label: 'Activation not confirmed',
@@ -98,6 +99,13 @@ export function unknownWords(code: string | null): { title: string; text: string
   const known = code ? UNCONFIRMED[code] : undefined;
   return known ? { title: known.title, text: known.text } : { title: "Meta's answer was lost", text: 'Check with Meta looks the ad up again and never sends it twice.' };
 }
+
+/**
+ * Meta has not settled a change yet, so the run is read again until it has: while creating, while a
+ * change is in flight, and while a pause is unconfirmed (refreshed until PAUSED, docs/ads.md).
+ */
+export const stillSettling = (r: Pick<AdRun, 'state' | 'state_code' | 'pending_operation'>): boolean =>
+  r.state === 'CREATING' || !!r.pending_operation || (r.state === 'UNKNOWN' && r.state_code === 'PAUSE_UNCONFIRMED');
 
 /**
  * Something on Meta may be delivering: the API always accepts Pause then. A lost pause after a lost

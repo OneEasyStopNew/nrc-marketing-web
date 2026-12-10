@@ -6,6 +6,7 @@ import {
   type AdRunResults, type SpendPageQuery, type SpendWindow, type StudyAdSettings,
 } from '@/api/adRuns';
 import type { AdRunEventList } from '@/api/schemas.gen';
+import { stillSettling } from './adRunRules';
 
 /** Every key starts with the tenant id, so another organisation's ads are never shown. */
 const useTenant = (): string => useSession().context.tenant.tenant_id;
@@ -22,14 +23,14 @@ export function useAdRuns(q: AdRunQuery): UseQueryResult<AdRunPage> {
 }
 
 /**
- * One run. While Meta has not settled a change (CREATING, or a pending operation) it is read again
- * every 10 seconds, so the page shows the outcome without a reload.
+ * One run. While Meta has not settled a change (stillSettling: CREATING, a pending operation, or an
+ * unconfirmed pause) it is read again every 10 seconds, so the page shows the outcome without a reload.
  */
 export function useAdRun(id: string): UseQueryResult<AdRun> {
   const t = useTenant();
   return useQuery({
     queryKey: ['ads', t, 'run', id], queryFn: ({ signal }) => adRunsApi.get(id, signal),
-    refetchInterval: (q) => (q.state.data && (q.state.data.state === 'CREATING' || q.state.data.pending_operation) ? 10_000 : false),
+    refetchInterval: (q) => (q.state.data && stillSettling(q.state.data) ? 10_000 : false),
   });
 }
 

@@ -178,19 +178,21 @@ test('a linked post that may not run as an ad says so and offers the list', asyn
   await expect(seen(page, '1. Choose the post')).toBeVisible();
 });
 
-// NRC-55: Meta did not confirm a pause. The run says so in words, warns it may still spend, and
-// offers Pause again; pausing settles it.
+// NRC-55: Meta did not confirm a pause (Dinesh's fix/NRC-52-unconfirmed-compensating-pause). The run
+// says the pause is requested and may still spend, and offers Pause again; pausing settles it.
 test('an unconfirmed pause says the ad may still spend, and Pause again settles it', async ({ page }) => {
   await signInAt(page, '/marketing/ads/runs/sim-adrun-0007', 'admin');
-  await expect(page.getByText('Pause not confirmed').first()).toBeVisible();
-  await expect(page.getByText('Meta did not confirm the pause')).toBeVisible();
-  await expect(page.getByText(/The ad may still be running and spending\./)).toBeVisible();
+  await expect(page.getByText('Pause requested', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Pause requested, may still be spending until Meta confirms')).toBeVisible();
+  await expect(page.getByText(/NRC keeps sending the pause until Meta confirms it/)).toBeVisible();
+  // One box, not two: the unconfirmed pause already says the page updates by itself.
+  await expect(page.getByText('A change is being sent to Meta')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Check with Meta' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(seen(page, 'Ad paused')).toBeVisible();
-  await expect(page.getByText('Meta did not confirm the pause')).toHaveCount(0);
-  await expect(page.getByText('Pause not confirmed')).toHaveCount(0);
+  await expect(page.getByText('Pause requested, may still be spending until Meta confirms')).toHaveCount(0);
+  await expect(page.getByText('Pause requested', { exact: true })).toHaveCount(0);
 });
 
 test('the ad account card warns about Meta payments and links to Meta billing (API PR 84)', async ({ page }, testInfo) => {

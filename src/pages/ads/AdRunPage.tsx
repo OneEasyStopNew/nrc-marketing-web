@@ -94,7 +94,8 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
       )}
       {r.state === 'UNKNOWN' && (
         <Alert tone="waiting" title={t(unknownWords(r.state_code).title)}>
-          {`${t(unknownWords(r.state_code).text)}${r.state_message ? ' ' + t("Meta's last answer: {message}.", { message: r.state_message }) : ''}`}
+          {/* For an unconfirmed pause the API's state_message explains the retry; for the others it is Meta's answer. */}
+          {`${t(unknownWords(r.state_code).text)}${r.state_message && r.state_code !== 'PAUSE_UNCONFIRMED' ? ' ' + t("Meta's last answer: {message}.", { message: r.state_message }) : ''}`}
         </Alert>
       )}
       {r.state === 'PAUSED' && !r.activated_at && !allowed.activate && (
@@ -104,7 +105,8 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
             : 'A person with approval rights, other than who created it, activates it. Nothing spends until then.'}
         </Alert>
       )}
-      {r.pending_operation && (
+      {/* An unconfirmed pause has its own words above, which already say the page updates by itself. */}
+      {r.pending_operation && r.state_code !== 'PAUSE_UNCONFIRMED' && (
         <Alert tone="waiting" title="A change is being sent to Meta">
           This page checks again by itself. Until Meta settles it, only Pause is offered.
         </Alert>
