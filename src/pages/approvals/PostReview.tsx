@@ -260,8 +260,13 @@ function Review(): ReactElement {
           {accounts.isSuccess && accounts.data.items.length === 0 && <NoAccounts admin={can('membership:manage')} />}
           {accountBlockers.map((b) => (
             <HStack key={`${b.code}:${b.channel_account_id}`} gap={3} vAlign="center" wrap="wrap">
-              <Icon name="alert-circle" size={16} color="warning" />
-              <StackItem size="fill"><Text type="body">{`${nameOf(b.channel_account_id!)}: ${b.message}`}</Text></StackItem>
+              {/* Icon and message stay together; on a narrow screen only the Drop button moves down. */}
+              <StackItem size="fill">
+                <HStack gap={3} vAlign="center">
+                  <Icon name="alert-circle" size={16} color="warning" />
+                  <StackItem size="fill"><Text type="body">{`${nameOf(b.channel_account_id!)}: ${b.message}`}</Text></StackItem>
+                </HStack>
+              </StackItem>
               <Button variant="secondary" size="sm" onClick={() => pick(accountIds.filter((id) => id !== b.channel_account_id))}>{t('Drop {name}', { name: nameOf(b.channel_account_id!) })}</Button>
             </HStack>
           ))}
