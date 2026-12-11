@@ -335,7 +335,7 @@ export interface MockMetaConnection {
   /** 'ads' for an ads login (NRC-51): it binds an ad account, never a Page, and the other way round. */
   purpose?: 'ads';
   /** The network of a Threads, TikTok, LinkedIn or YouTube login (NRC-34 to NRC-37); none = Meta. */
-  network?: 'threads' | 'tiktok' | 'linkedin' | 'youtube';
+  network?: 'threads' | 'tiktok' | 'linkedin' | 'youtube' | 'x';
 }
 
 /** Fixed values for the simulated Threads, TikTok, LinkedIn and YouTube logins (NRC-34 to NRC-37). Every value is visibly fake. */
@@ -348,7 +348,13 @@ export interface MockNetworkSim {
   linkedin: Schemas['LinkedInCandidate'][];
   /** The channels a simulated Google login offers. */
   youtube: Schemas['YouTubeChannelCandidate'][];
-  /** A login that already failed (login_cancelled), so the failed outcome can be opened by address for any of the four. */
+  /**
+   * The account a simulated X login returns (NRC-71, API PR #97), and the API's X_ACCESS_MODE:
+   * 'waiting' connects it as PENDING_APP_REVIEW (no platform access), 'test_only' as TEST_ONLY.
+   * Missing = X connect answers 501, like an API where X is not set up.
+   */
+  x?: { profile: Schemas['XProfileCandidate']; access_mode: 'waiting' | 'test_only' };
+  /** A login that already failed (login_cancelled), so the failed outcome can be opened by address for any of them. */
   failed_connection_id: string;
   /** What the capabilities view shows, per network. */
   capability_records: Record<'threads' | 'tiktok' | 'linkedin' | 'youtube', Schemas['CapabilityRecord']>;
