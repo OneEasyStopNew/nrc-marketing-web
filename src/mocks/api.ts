@@ -23,6 +23,7 @@ import { STUDY_ROUTES, studyWire } from './studies';
 import { STUDY_ADMIN_ROUTES } from './studyAdmin';
 import { POLICY_BUNDLE_RULE_ROUTES, SIM_POLICY_BUNDLE_ID } from './policyBundleRules';
 import { ANALYTICS_ROUTES } from './analytics';
+import { ANALYTICS_EXPORT_ROUTES } from './analyticsExports';
 import { fitForInstagram } from './instagramCopy';
 import { coveredAccounts, MAX_APPROVAL_ACCOUNTS, type ApprovalManifestRead, type ApprovalRead, type ChannelAccountRead, type EffectiveApproval } from '@/api/approvals';
 import type { PublicationRead } from '@/api/publications';
@@ -75,6 +76,8 @@ const ROUTES: Record<string, Handler> = {
   ...STUDY_ADMIN_ROUTES,
   ...POLICY_BUNDLE_RULE_ROUTES,
   ...ANALYTICS_ROUTES,
+  /* Dashboards export (API PR #114, NRC-45): see mocks/analyticsExports.ts. */
+  ...ANALYTICS_EXPORT_ROUTES,
   /* The ads login and the ad account of a social set (NRC-51, API PR #55): see mocks/metaAdAccounts.ts. */
   ...META_ADS_ROUTES,
   'GET /me': ({ data, user }) => {

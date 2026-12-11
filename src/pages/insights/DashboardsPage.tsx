@@ -28,6 +28,7 @@ import { QueryState, StatCard, useInDevelopment } from '@/pages/shared/ui';
 import { csvCell } from '@/pages/usage/parts';
 import { fmtUsd } from '@/api/usage';
 import { defaultWindow, durationText, postFigure, rateText, sourceText, spendParts, totalText, viewerTimeZone } from './analyticsRules';
+import { AnalyticsExport } from './AnalyticsExport';
 
 const VIEWS = ['generation', 'validation', 'social'] as const;
 type View = (typeof VIEWS)[number];
@@ -80,11 +81,17 @@ export default function DashboardsPage(): ReactElement {
   });
   const shown = q.data;
   const engagementHidden = useInDevelopment('engagement');
+  const exportHidden = useInDevelopment('analyticsExport');
 
   return (
     <VStack gap={8}>
       <PageHeader title="Dashboards" description={t('Image generation, validation and social posts, for the dates you choose. Days are in your time zone ({timeZone}).', { timeZone })}
-        actions={shown ? <Button variant="secondary" icon="dl" data-tour="download-csv" tip="Save the figures on this tab, for the dates and study you chose, as a CSV file." onClick={() => exportCsv(view, shown, query, engagementHidden)}>Download CSV</Button> : undefined} />
+        actions={(shown || !exportHidden) ? (
+          <HStack gap={2} wrap="wrap">
+            {shown && <Button variant="secondary" icon="dl" data-tour="download-csv" tip="Save the figures on this tab, for the dates and study you chose, as a CSV file." onClick={() => exportCsv(view, shown, query, engagementHidden)}>Download CSV</Button>}
+            {!exportHidden && <AnalyticsExport query={query} />}
+          </HStack>
+        ) : undefined} />
 
       <Grid columns={{ minWidth: 180 }} gap={3} data-tour="dashboard-filters">
         <DateInput label={t('From')} value={query.from_date as ISODate} max={query.to_date as ISODate} onChange={(v) => set({ from: v })} width="100%" />

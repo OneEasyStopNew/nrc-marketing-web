@@ -59,6 +59,12 @@ export const IN_DEVELOPMENT = {
    */
   engagement: true,
   /**
+   * Export on Dashboards (NRC-46): one file of all three reports, built in the background, on
+   * Dinesh's API PR #114 (NRC-45, not merged): POST /analytics/exports, GET /{id}, GET /{id}/download
+   * (api/analyticsExports.ts). Set to false when #114 is in API main.
+   */
+  analyticsExport: true,
+  /**
    * Choosing the image model and "Text in image" (NRC-21): GET /generation-models
    * (Firoz, NRC-10 #24) and image_text on the creative (Dinesh, NRC-2 #32/#35) are in API main.
    */

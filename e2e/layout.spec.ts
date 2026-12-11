@@ -353,6 +353,19 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await page.getByRole('tab', { name: 'Social posts' }).click();
     await page.getByText('What each network will report').waitFor();
   } },
+  { name: 'dashboards-export-choose', open: async (page) => {
+    await signInAt(page, '/marketing/insights', 'admin');
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Export dashboards' }).waitFor();
+    await page.waitForTimeout(400); // let the dialog finish fading in before checking contrast
+  } },
+  { name: 'dashboards-export-ready', open: async (page) => {
+    await signInAt(page, '/marketing/insights', 'admin');
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await page.getByRole('button', { name: 'Start export' }).click();
+    await page.getByRole('dialog', { name: 'Export dashboards' }).getByText('Ready', { exact: true }).waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(400);
+  } },
   { name: 'usage-snapshot', open: async (page) => {
     await signInAt(page, '/marketing/usage', 'reviewer');
     await page.locator('li button', { hasText: 'Partner company (simulation)' }).click();
