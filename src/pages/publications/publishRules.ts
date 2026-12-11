@@ -166,6 +166,8 @@ function postOf(a: ApprovalRead, w: When): Omit<PublicationCreate, 'channel_acco
   const asset = type === 'image' ? a.manifest.asset?.asset_id : undefined;
   return {
     ...buildReschedule(w),
+    // Only a checked client post names its kind (API #99): an API before #99 refuses fields it does not know.
+    ...(a.creative_kind === 'client_creative' ? { creative_kind: 'client_creative' as const } : {}),
     creative_id: a.creative_id,
     creative_version: a.creative_version,
     approval_id: a.approval_id,

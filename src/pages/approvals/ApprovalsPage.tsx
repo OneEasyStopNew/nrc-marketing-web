@@ -33,6 +33,7 @@ export default function ApprovalsPage(): ReactElement {
   return (
     <Routes>
       <Route path="post/:creativeId" element={<PostReview />} />
+      <Route path="client-post/:creativeId" element={<PostReview kind="client_creative" />} />
       <Route path="*" element={<ApprovalsQueue />} />
     </Routes>
   );

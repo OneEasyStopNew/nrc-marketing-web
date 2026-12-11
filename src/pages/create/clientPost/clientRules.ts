@@ -20,8 +20,8 @@ export const COMPONENT_WORD: Record<ComponentKind, string> = {
 
 const inProgress = (s: S.ExecutionState): boolean => s === 'QUEUED' || s === 'RUNNING' || s === 'WAITING_PROVIDER' || s === 'CANCEL_REQUESTED';
 
-/** One report part as a word and a colour. */
-export function componentLook(c: ReportComponent, t: Tx = plainTx): { label: string; variant: BadgeVariant } {
+/** One report part, or one image's own check inside it (media_checks, API #99), as a word and a colour. */
+export function componentLook(c: Pick<ReportComponent, 'status' | 'outcome'> & { coverage_gaps?: readonly unknown[] }, t: Tx = plainTx): { label: string; variant: BadgeVariant } {
   switch (c.status) {
     case 'PENDING': return { label: t('Waiting'), variant: 'waiting' };
     case 'EXTRACTION_FAILED': return { label: t('Could not be read'), variant: 'blocked' };
@@ -31,7 +31,7 @@ export function componentLook(c: ReportComponent, t: Tx = plainTx): { label: str
     case 'COMPLETED':
       if (c.outcome === 'FAIL') return { label: t('Failed'), variant: 'blocked' };
       if (c.outcome === 'NEEDS_REVIEW') return { label: t('Needs review'), variant: 'waiting' };
-      if (c.outcome === 'PASS') return c.coverage_gaps.length ? { label: t('Partly assessed'), variant: 'waiting' } : { label: t('Passed'), variant: 'done' };
+      if (c.outcome === 'PASS') return c.coverage_gaps?.length ? { label: t('Partly assessed'), variant: 'waiting' } : { label: t('Passed'), variant: 'done' };
       return { label: t('No result'), variant: 'neutral' };
   }
 }

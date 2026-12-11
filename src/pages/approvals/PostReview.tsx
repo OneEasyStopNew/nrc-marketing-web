@@ -17,7 +17,7 @@ import { useAuth, useSession } from '@/auth/AuthProvider';
 import { useT } from '@/context/LanguageContext';
 import type { Vars } from '@/i18n/translate';
 import { http } from '@/api/http';
-import { approvalsApi, coveredAccounts, MAX_APPROVAL_ACCOUNTS, newApprovalKey, type ApprovalCreate, type ApprovalManifestRead, type ApprovalRead, type ChannelAccountRead } from '@/api/approvals';
+import { approvalsApi, coveredAccounts, MAX_APPROVAL_ACCOUNTS, newApprovalKey, type ApprovalCreate, type ApprovalManifestRead, type ApprovalRead, type ChannelAccountRead, type CreativeKind } from '@/api/approvals';
 import { isApiError } from '@/api/errors';
 import type * as S from '@/api/schemas.gen';
 import { Badge } from '@/components/ui/Badge';
@@ -33,10 +33,11 @@ import { listHref } from '@/lib/urlState';
 import { fmtDateTime } from '@/lib/utils';
 import { PostPreview } from '@/pages/create/parts';
 import NoPermission from '@/pages/NoPermission';
-import { QueryState, ValidationBadge, accountWord, useInDevelopment, useSimTools } from '@/pages/shared/ui';
+import { InDevelopment, QueryState, ValidationBadge, accountWord, useInDevelopment, useSimTools } from '@/pages/shared/ui';
 import { IrbBadge, IrbNotice } from '@/pages/shared/IrbNotice';
 import { needsIrb, reviewIrbLines } from '@/pages/shared/irb';
 import { DecisionBar } from './DecisionBar';
+import { publishHref } from './queueList';
 import { adNotSaved, answerKey, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, IRB_LIMITS, MIN_GAP_NOTE_CHARS, NO_AD, staleWord, todayUtc, type AdAnswer, type Answers, type GapNotes } from './reviewRules';
 
 /**
@@ -46,11 +47,17 @@ import { adNotSaved, answerKey, approveGate, buildDecision, decisionProblem, eff
  * published (the approval manifest), answers what needs a person, and records one decision bound
  * to that manifest. The account is kept in the address (?account=) so the link can be shared.
  * With NRC-68 (API #93) one approval covers up to 10 accounts, each kept as its own ?account=.
+ * A checked client post ("Check an existing post", NRC-40 on API #99) is reviewed the same way at
+ * /marketing/approvals/client-post/:creativeId: its checks are one validation report, and it has no brief.
  */
-export default function PostReview(): ReactElement {
+export default function PostReview({ kind = 'creative' }: { kind?: CreativeKind }): ReactElement {
   const { can } = useAuth();
+  const clientHidden = useInDevelopment('clientApproval');
   if (!can('approval:decide')) return <NoPermission section="Approvals" />;
-  return <Review />;
+  if (kind === 'client_creative' && clientHidden) {
+    return <InDevelopment feature="Approving a checked post" description="Approving and publishing a post you checked with Check an existing post is being built and will be available soon." />;
+  }
+  return <Review kind={kind} />;
 }
 
 const DECISION_WORD: Record<S.ApprovalDecision, [string, 'done' | 'blocked']> = {
@@ -104,8 +111,9 @@ function AccountsSimTools({ queryKey }: { queryKey: unknown[] }): ReactElement |
   );
 }
 
-function Review(): ReactElement {
+function Review({ kind }: { kind: CreativeKind }): ReactElement {
   const { creativeId = '' } = useParams();
+  const isClient = kind === 'client_creative';
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
   // Several accounts wait for API #93 in real builds (config/inDevelopment.ts): one account then.
@@ -134,17 +142,17 @@ function Review(): ReactElement {
     queryKey: ['review', tenant, 'accounts'],
     queryFn: ({ signal }) => approvalsApi.channelAccounts({ limit: 100 }, signal),
   });
-  const manifestKey = ['review', tenant, 'manifest', creativeId, ...accountIds];
+  const manifestKey = ['review', tenant, 'manifest', kind, creativeId, ...accountIds];
   const manifest = useQuery({
     queryKey: manifestKey,
-    queryFn: ({ signal }) => approvalsApi.manifest(creativeId, { channelAccountIds: accountIds }, signal),
+    queryFn: ({ signal }) => approvalsApi.manifest(creativeId, { channelAccountIds: accountIds, kind }, signal),
     // Choosing another account keeps the page (and the open account list) while the new manifest loads.
     placeholderData: keepPreviousData,
   });
-  const historyKey = ['review', tenant, 'history', creativeId];
+  const historyKey = ['review', tenant, 'history', kind, creativeId];
   const history = useInfiniteQuery({
     queryKey: historyKey,
-    queryFn: ({ pageParam, signal }) => approvalsApi.history(creativeId, { cursor: pageParam, limit: 20 }, signal),
+    queryFn: ({ pageParam, signal }) => approvalsApi.history(creativeId, { cursor: pageParam, limit: 20, kind }, signal),
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
@@ -235,7 +243,7 @@ function Review(): ReactElement {
               {status.reasons.filter((r) => r !== status.word).map((r) => <Text key={r} type="body">{t(r)}</Text>)}
               <Text type="supporting" color="secondary">{t(status.next)}</Text>
               {effective?.state === 'APPROVED' && effective.fresh && can('publication:manage') && (
-                <div><Button variant="secondary" size="sm" icon="send" href={`/marketing/publications/publish/${encodeURIComponent(creativeId)}`}>Publish this post</Button></div>
+                <div><Button variant="secondary" size="sm" icon="send" href={publishHref(creativeId, kind)}>Publish this post</Button></div>
               )}
               {effective?.blockers.map((b, i) => <Text key={i} type="supporting" color="secondary">{b.message}</Text>)}
             </VStack>
@@ -289,28 +297,32 @@ function Review(): ReactElement {
       <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={6}>
         <section aria-label={t('Post preview')}>
           <PostPreview tenantName={context.tenant.name} caption={m.manifest.content.caption ?? ''} format={format} full
-            image={assetId ? { assetId, alt: imageAltForBrief(m.manifest.content.prompt) } : undefined} />
+            image={assetId ? { assetId, alt: isClient ? t('Image uploaded for the checked post') : imageAltForBrief(m.manifest.content.prompt) } : undefined} />
         </section>
         <VStack gap={6}>
           <Card aria-label={t('What you are approving')}>
             <Heading level={3}>{t('What you are approving')}</Heading>
             <MetadataList>
               <MetadataListItem label={t('Post')}>{t('Version {n}', { n: m.creative_version })}</MetadataListItem>
+              {isClient && <MetadataListItem label={t('Kind of post')}>{t('Checked client post')}</MetadataListItem>}
               <MetadataListItem label={t('Placement')}>{`${placement.channel === 'facebook' ? 'Facebook' : placement.channel} · ${placement.post_format === 'text' ? t('Text post') : placement.post_format.replace('_', ' ')}`}</MetadataListItem>
               {covered.length > 1 && <MetadataListItem label={t('Accounts')}>{covered.map(nameOf).join(', ')}</MetadataListItem>}
-              <MetadataListItem label={t('Study')}>{t('Study snapshot version {n}', { n: m.manifest.study.snapshot_version })}</MetadataListItem>
+              <MetadataListItem label={t('Study')}>{m.manifest.study.snapshot_version == null ? t('No approved study snapshot') : t('Study snapshot version {n}', { n: m.manifest.study.snapshot_version })}</MetadataListItem>
               <MetadataListItem label={t('Rules')}>{m.manifest.policy ? t('Policy version {n}', { n: m.manifest.policy.version }) : t('No policy recorded')}</MetadataListItem>
               <MetadataListItem label={t('Written by')}>{m.manifest.creative.authors.join(', ') || '—'}</MetadataListItem>
             </MetadataList>
-            <VStack gap={1}>
-              <Text type="supporting" color="secondary">{t('Brief')}</Text>
-              <Text type="body" wordBreak="break-word">{m.manifest.content.prompt}</Text>
-            </VStack>
+            {/* A checked client post has no brief: nothing was generated (prompt is null, API #99). */}
+            {m.manifest.content.prompt && (
+              <VStack gap={1}>
+                <Text type="supporting" color="secondary">{t('Brief')}</Text>
+                <Text type="body" wordBreak="break-word">{m.manifest.content.prompt}</Text>
+              </VStack>
+            )}
           </Card>
           <section aria-label={t('Checks')}>
             <Card>
               <Heading level={3}>{t('Checks')}</Heading>
-              {m.manifest.validation_runs.length === 0 && <Text type="body" color="secondary">{t('No checks have been run on this version.')}</Text>}
+              {isClient ? <ClientChecks manifest={m} creativeId={creativeId} /> : m.manifest.validation_runs.length === 0 && <Text type="body" color="secondary">{t('No checks have been run on this version.')}</Text>}
               <VStack gap={3}>
                 {m.manifest.validation_runs.map((r) => (
                   <HStack key={r.validation_run_id} gap={3} vAlign="center" wrap="wrap">
@@ -355,6 +367,20 @@ function Review(): ReactElement {
         </Card>
       </section>
     </VStack>
+  );
+}
+
+/** A checked client post's checks: the one validation report of the version (API #99), and where to read it. */
+function ClientChecks({ manifest: m, creativeId }: { manifest: ApprovalManifestRead; creativeId: string }): ReactElement {
+  const t = useT();
+  const r = m.manifest.validation_report;
+  if (!r) return <Text type="body" color="secondary">{t('This version has no validation report yet. The creator checks the post first.')}</Text>;
+  return (
+    <HStack gap={3} vAlign="center" wrap="wrap">
+      <StackItem size="fill"><Text type="body">{t('Validation report')}</Text></StackItem>
+      <ValidationBadge value={r.outcome ?? 'RUNNING'} />
+      <Link href={`/marketing/create/check/${encodeURIComponent(creativeId)}`}>{t('Evidence')}</Link>
+    </HStack>
   );
 }
 

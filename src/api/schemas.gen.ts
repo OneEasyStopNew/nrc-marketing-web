@@ -675,6 +675,10 @@ export const IrbApprovalCreate = z.object({
 });
 export type IrbApprovalCreate = z.infer<typeof IrbApprovalCreate>;
 
+/** Which creative an approval or publication is for, and so which table creative_id names. */
+export const CreativeKind = z.enum(["creative", "client_creative"]);
+export type CreativeKind = z.infer<typeof CreativeKind>;
+
 export const ApprovalCreate = z.object({
   creative_id: z.string(),
   creative_version: z.number().int().min(1),
@@ -688,6 +692,7 @@ export const ApprovalCreate = z.object({
   post_for_ad: z.boolean().optional(),
   irb: IrbApprovalCreate.nullable().optional(),
   channel_account_ids: z.array(z.string()).nullable().optional(),
+  creative_kind: CreativeKind.optional(),
 });
 export type ApprovalCreate = z.infer<typeof ApprovalCreate>;
 
@@ -702,7 +707,7 @@ export const Language = z.enum(["en"]);
 export type Language = z.infer<typeof Language>;
 
 export const ManifestContent = z.object({
-  prompt: z.string(),
+  prompt: z.string().nullable(),
   caption: z.string().nullable(),
   language: Language,
   script: z.string().nullable(),
@@ -747,8 +752,8 @@ export type ManifestAsset = z.infer<typeof ManifestAsset>;
 
 export const ManifestStudy = z.object({
   study_id: z.string(),
-  snapshot_id: z.string(),
-  snapshot_version: z.number().int(),
+  snapshot_id: z.string().nullable(),
+  snapshot_version: z.number().int().nullable(),
 });
 export type ManifestStudy = z.infer<typeof ManifestStudy>;
 
@@ -783,9 +788,27 @@ export const ManifestMediaAuthorization = z.object({
 });
 export type ManifestMediaAuthorization = z.infer<typeof ManifestMediaAuthorization>;
 
+/** Execution state of a job. It says nothing about whether content passed validation. */
+export const ExecutionState = z.enum(["QUEUED", "RUNNING", "WAITING_PROVIDER", "NEEDS_REVIEW", "SUCCEEDED", "FAILED", "CANCEL_REQUESTED", "CANCELLED", "UNKNOWN"]);
+export type ExecutionState = z.infer<typeof ExecutionState>;
+
+/** The validation report a validation-only version is approved on (NRC-40): the newest valid report of the version that checked exactly what the version holds (content hash and pins). */
+export const ManifestValidationReport = z.object({
+  report_id: z.string(),
+  content_sha256: z.string(),
+  state: ExecutionState,
+  outcome: Outcome.nullable(),
+  ready_for_approval: z.boolean(),
+  policy_bundle_id: z.string().nullable(),
+  policy_bundle_version: z.number().int().nullable(),
+  study_snapshot_version: z.number().int().nullable(),
+  validation_run_ids: z.array(z.string()),
+});
+export type ManifestValidationReport = z.infer<typeof ManifestValidationReport>;
+
 /** What a reviewer approves. Its SHA-256 over canonical JSON is the approval's binding. */
 export const ApprovalManifest = z.object({
-  manifest_schema: z.enum(["approval-manifest-v1", "approval-manifest-v2"]).optional(),
+  manifest_schema: z.enum(["approval-manifest-v1", "approval-manifest-v2", "approval-manifest-client-v1"]).optional(),
   creative: ManifestCreative,
   content: ManifestContent,
   placement: ManifestPlacement,
@@ -794,6 +817,7 @@ export const ApprovalManifest = z.object({
   policy: ManifestPolicy.nullable(),
   validation_runs: z.array(ManifestValidationRun),
   media_authorizations: z.array(ManifestMediaAuthorization),
+  validation_report: ManifestValidationReport.nullable().optional(),
 });
 export type ApprovalManifest = z.infer<typeof ApprovalManifest>;
 
@@ -873,6 +897,7 @@ export const ApprovalRead = z.object({
   post_for_ad: z.boolean(),
   irb: IrbApproval.nullable(),
   channel_account_ids: z.array(z.string()),
+  creative_kind: CreativeKind.optional(),
 });
 export type ApprovalRead = z.infer<typeof ApprovalRead>;
 
@@ -971,6 +996,7 @@ export const ApprovalManifestRead = z.object({
   latest_sequence: z.number().int(),
   irb_needed: z.boolean().nullable().optional(),
   irb_flags: z.array(ReviewIrbFlag).optional(),
+  creative_kind: CreativeKind.optional(),
 });
 export type ApprovalManifestRead = z.infer<typeof ApprovalManifestRead>;
 
@@ -1392,10 +1418,6 @@ export type ClientCreativeVersionRead = z.infer<typeof ClientCreativeVersionRead
 export const ContentStatus = z.enum(["NOT_VALIDATED", "CHECKING", "BLOCKED", "READY_FOR_APPROVAL"]);
 export type ContentStatus = z.infer<typeof ContentStatus>;
 
-/** Execution state of a job. It says nothing about whether content passed validation. */
-export const ExecutionState = z.enum(["QUEUED", "RUNNING", "WAITING_PROVIDER", "NEEDS_REVIEW", "SUCCEEDED", "FAILED", "CANCEL_REQUESTED", "CANCELLED", "UNKNOWN"]);
-export type ExecutionState = z.infer<typeof ExecutionState>;
-
 export const ValidationReportSummary = z.object({
   report_id: z.string(),
   creative_version: z.number().int(),
@@ -1485,6 +1507,35 @@ export const CoverageGap = z.object({
 });
 export type CoverageGap = z.infer<typeof CoverageGap>;
 
+/** A component's own rule result that a recorded product decision overrode, kept as evidence. The rule's entry in rule_results holds the result after the override; this holds what the component itself reported, with its findings, and the decision that allowed the override. */
+export const RuleOverride = z.object({
+  rule_id: z.string(),
+  original_result: RuleResultValue,
+  original_reason: z.string().nullable().optional(),
+  findings: z.array(Finding).optional(),
+  decision: z.string(),
+});
+export type RuleOverride = z.infer<typeof RuleOverride>;
+
+/** One media item's own check inside a component: each image of the content, by position. */
+export const MediaCheck = z.object({
+  position: z.number().int(),
+  asset_id: z.string(),
+  storage_version_id: z.string().nullable(),
+  checksum_sha256: z.string(),
+  status: ComponentStatus,
+  outcome: Outcome.nullable(),
+  detail: z.string().nullable().optional(),
+  job_id: z.string().nullable().optional(),
+  validation_run_id: z.string().nullable().optional(),
+  ocr_engine_version: z.string().nullable().optional(),
+  rule_results: z.array(RuleResult).optional(),
+  findings: z.array(Finding).optional(),
+  coverage_gaps: z.array(CoverageGap).optional(),
+  overrides: z.array(RuleOverride).optional(),
+});
+export type MediaCheck = z.infer<typeof MediaCheck>;
+
 export const ComponentReport = z.object({
   component: ComponentKind,
   mandatory: z.boolean(),
@@ -1495,6 +1546,10 @@ export const ComponentReport = z.object({
   rule_results: z.array(RuleResult),
   findings: z.array(Finding),
   coverage_gaps: z.array(CoverageGap),
+  media_checks: z.array(MediaCheck).optional(),
+  job_id: z.string().nullable().optional(),
+  validation_run_id: z.string().nullable().optional(),
+  overrides: z.array(RuleOverride).optional(),
 });
 export type ComponentReport = z.infer<typeof ComponentReport>;
 
@@ -2877,6 +2932,7 @@ export const PublicationSummary = z.object({
   created_at: z.iso.datetime({ offset: true }),
   updated_at: z.iso.datetime({ offset: true }),
   cancelled_at: z.iso.datetime({ offset: true }).nullable(),
+  creative_kind: CreativeKind.optional(),
 });
 export type PublicationSummary = z.infer<typeof PublicationSummary>;
 
@@ -2900,10 +2956,11 @@ export const PublicationCreate = z.object({
   creative_version: z.number().int().min(1),
   approval_id: z.string(),
   approval_manifest_hash: z.string(),
+  channel_account_id: z.string(),
   content_type: PublicationContentType,
   asset_id: z.string().nullable().optional(),
   asset_ids: z.array(z.string()).nullable().optional(),
-  channel_account_id: z.string(),
+  creative_kind: CreativeKind.optional(),
 });
 export type PublicationCreate = z.infer<typeof PublicationCreate>;
 
@@ -2936,6 +2993,7 @@ export const PublicationListItem = z.object({
   created_by: z.string(),
   created_at: z.iso.datetime({ offset: true }),
   channels: z.array(PublicationTargetRead),
+  creative_kind: CreativeKind.optional(),
 });
 export type PublicationListItem = z.infer<typeof PublicationListItem>;
 
@@ -2976,6 +3034,7 @@ export const PublicationRead = z.object({
   cancelled_at: z.iso.datetime({ offset: true }).nullable(),
   residual_risk: z.string().nullable(),
   attempts: z.array(PublicationAttemptRead),
+  creative_kind: CreativeKind.optional(),
 });
 export type PublicationRead = z.infer<typeof PublicationRead>;
 
@@ -3758,6 +3817,7 @@ export interface Schemas {
   ApprovalDecision: ApprovalDecision;
   GapAcknowledgementCreate: GapAcknowledgementCreate;
   IrbApprovalCreate: IrbApprovalCreate;
+  CreativeKind: CreativeKind;
   ApprovalCreate: ApprovalCreate;
   ManifestCreative: ManifestCreative;
   Language: Language;
@@ -3773,6 +3833,8 @@ export interface Schemas {
   ManifestValidationRun: ManifestValidationRun;
   IdentifiablePerson: IdentifiablePerson;
   ManifestMediaAuthorization: ManifestMediaAuthorization;
+  ExecutionState: ExecutionState;
+  ManifestValidationReport: ManifestValidationReport;
   ApprovalManifest: ApprovalManifest;
   CoverageGapCode: CoverageGapCode;
   GapAcknowledgement: GapAcknowledgement;
@@ -3847,7 +3909,6 @@ export interface Schemas {
   ClientMediaRead: ClientMediaRead;
   ClientCreativeVersionRead: ClientCreativeVersionRead;
   ContentStatus: ContentStatus;
-  ExecutionState: ExecutionState;
   ValidationReportSummary: ValidationReportSummary;
   ClientCreativeRead: ClientCreativeRead;
   Command: Command;
@@ -3859,6 +3920,8 @@ export interface Schemas {
   RegionSource: RegionSource;
   Finding: Finding;
   CoverageGap: CoverageGap;
+  RuleOverride: RuleOverride;
+  MediaCheck: MediaCheck;
   ComponentReport: ComponentReport;
   ConnectCandidate: ConnectCandidate;
   ConnectStatus: ConnectStatus;

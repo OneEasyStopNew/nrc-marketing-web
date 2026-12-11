@@ -21,6 +21,8 @@ import { Alert, EmptyState, PageHeader, SkeletonRows, TwoColumn } from '@/compon
 import { useToast } from '@/components/ui/Toast';
 import { saveFile } from '@/lib/download';
 import { charCount, fmtDateTime } from '@/lib/utils';
+import { reviewHref } from '@/pages/approvals/queueList';
+import { useInDevelopment } from '@/pages/shared/ui';
 import { EvidenceText, FindingsList, findingKey } from '@/pages/validation/parts';
 import { useT } from '@/context/LanguageContext';
 import { formatLabel, languageLabel } from '../parts';
@@ -88,6 +90,9 @@ function Loaded({ versioned }: { versioned: VersionedCreative }) {
   const current = !!report && report.is_current && report.creative_version === creative.version;
   const settled = current && report.state !== 'RUNNING' && report.state !== 'QUEUED';
   const canWrite = can('creative:write');
+  // Approve and publish a checked post (API #99): once the current version's report is ready for a reviewer.
+  const approvalOn = !useInDevelopment('clientApproval');
+  const reviewable = approvalOn && settled && creative.content_status === 'READY_FOR_APPROVAL';
 
   /** A manual change: saved as the next version and checked at once by the backend. */
   const saveVersion = async (body: S.ManualReplacement): Promise<VersionedCreative | null> => {
@@ -126,6 +131,9 @@ function Loaded({ versioned }: { versioned: VersionedCreative }) {
     <Page actions={(
       <>
         {settled && <Button variant="secondary" icon="dl" onClick={download}>Download post and report</Button>}
+        {reviewable && can('approval:decide') && (
+          <Button variant="secondary" icon="check" href={reviewHref(creative.id, 'client_creative')}>{t('Open the review page')}</Button>
+        )}
         {needsCheck && can('validation:run') && (
           <Button variant="primary" icon="shield" loading={starting} disabled={saving || reportQ.isFetching} onClick={() => void start(creative.version)}>
             {t('Check version {n}', { n: creative.version })}
@@ -148,7 +156,7 @@ function Loaded({ versioned }: { versioned: VersionedCreative }) {
         </VStack>
 
         <VStack gap={4}>
-          <Summary creative={creative} report={current ? report : null} studyTitle={study?.study_title} />
+          <Summary creative={creative} report={current ? report : null} studyTitle={study?.study_title} reviewable={reviewable} />
           <ClientVersions creative={creative} canEdit={canWrite} saving={saving} onSave={saveVersion} />
         </VStack>
       </TwoColumn>
@@ -206,6 +214,9 @@ function PartRow({ c }: { c: ReportComponent }) {
           {c.waits_on && <Wrap secondary>{t('Waits for {what}.', { what: c.waits_on })}</Wrap>}
           {c.findings.length > 0 && c.component !== 'caption' && <Wrap secondary>{t(c.findings.length === 1 ? '{n} finding: {ids}.' : '{n} findings: {ids}.', { n: c.findings.length, ids: c.findings.map((f) => f.rule_id).join(', ') })}</Wrap>}
           {gaps.length > 0 && <Wrap secondary>{t('Not assessed: {reasons}', { reasons: gaps.join(' ') })}</Wrap>}
+          {/* Each image's own check (API #99), by its place in the post. */}
+          {(c.media_checks ?? []).map((m) => <Wrap key={m.position} secondary>{t('Image {n}: {result}.', { n: m.position + 1, result: componentLook(m, t).label.toLowerCase() })}</Wrap>)}
+          {(c.overrides ?? []).length > 0 && <Wrap secondary>{t('Allowed by a recorded product decision: {ids}.', { ids: (c.overrides ?? []).map((o) => o.rule_id).join(', ') })}</Wrap>}
         </VStack>
       )}
       endContent={<Badge variant={look.variant}>{look.label}</Badge>} />
@@ -277,7 +288,7 @@ const CONTENT_WORD: Record<ClientCreative['content_status'], { label: string; va
   READY_FOR_APPROVAL: { label: 'Ready for a reviewer', variant: 'done' },
 };
 
-function Summary({ creative, report, studyTitle }: { creative: ClientCreative; report: ClientReport | null; studyTitle?: string }) {
+function Summary({ creative, report, studyTitle, reviewable = false }: { creative: ClientCreative; report: ClientReport | null; studyTitle?: string; reviewable?: boolean }) {
   const t = useT();
   const status = CONTENT_WORD[creative.content_status];
   return (
@@ -295,10 +306,11 @@ function Summary({ creative, report, studyTitle }: { creative: ClientCreative; r
           <MetadataListItem label={t('AI generation')}>{t('None')}<Text type="body" color="secondary"> · {t('checking never generates')}</Text></MetadataListItem>
         </MetadataList>
         <List hasDividers density="compact" aria-label={t('Next steps')}>
-          <ListItem label={t('Human approval')} endContent={<Badge>Separate step</Badge>} />
+          <ListItem label={t('Human approval')} endContent={reviewable ? <Badge variant="waiting">{t('Waiting for a reviewer')}</Badge> : <Badge>Separate step</Badge>} />
           <ListItem label={t('Ready to publish')} endContent={<Badge>Not decided here</Badge>} />
         </List>
         <Text type="supporting" color="secondary">{t('A check is automated, not an approval. Download is offered once the current version has been checked.')}</Text>
+        {reviewable && <Text type="supporting" color="secondary">{t('A reviewer approves it from this page.')}</Text>}
       </CardBody>
     </Card>
   );

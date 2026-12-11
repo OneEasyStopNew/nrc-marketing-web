@@ -160,4 +160,12 @@ export const ES_REVIEW: Readonly<Record<string, string>> = {
   'The regulatory team sends this post to the IRB. It does not block approval.': 'El equipo regulatorio envía esta publicación al IRB. No bloquea la aprobación.',
   'A check for listed phrases raises the "Needs IRB" notice. It never passes, fails or blocks a post.': 'Una revisión de frases de la lista muestra el aviso "Requiere IRB". Nunca aprueba, rechaza ni bloquea una publicación.',
   'Raises the Needs IRB notice': 'Muestra el aviso Requiere IRB',
+  // Approving a checked client post (NRC-40, API #99).
+  'Checked client post': 'Publicación del cliente revisada',
+  'No approved study snapshot': 'No hay una versión aprobada del estudio',
+  'Image uploaded for the checked post': 'Imagen subida para la publicación revisada',
+  'Validation report': 'Informe de validación',
+  'This version has no validation report yet. The creator checks the post first.': 'Esta versión aún no tiene informe de validación. Primero el creador revisa la publicación.',
+  'Waiting for a reviewer': 'Esperando a un revisor',
+  'A reviewer approves it from this page.': 'Un revisor la aprueba desde esta página.',
 };

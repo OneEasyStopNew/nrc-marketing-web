@@ -161,6 +161,8 @@ export function buildDecision(m: ApprovalManifestRead, decision: S.ApprovalDecis
     expected_sequence: m.latest_sequence,
     ...(gaps.length ? { gap_acknowledgements: gaps } : {}),
     ...(decision === 'APPROVE' ? adBody(ad) : {}),
+    // Only a checked client post names its kind (API #99): an API before #99 refuses fields it does not know.
+    ...(m.creative_kind === 'client_creative' ? { creative_kind: 'client_creative' as const } : {}),
   };
 }
 

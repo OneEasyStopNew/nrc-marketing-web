@@ -1,5 +1,6 @@
 import type { Capability } from '@/api/session';
 import type { Schemas } from '@/api/schemas.gen';
+import type { ApprovalRead } from '@/api/approvals';
 import type { DummyUser, MockData } from './types';
 import { workspaceFor } from './server';
 import { evaluate } from './validator';
@@ -8,9 +9,11 @@ import { evaluate } from './validator';
  * Fake "Check an existing post" for simulation mode, following the backend's NRC-40 contract
  * (API main, 7 Dec 2026; contracts/examples/nrc40.json). A post is the client's caption plus READY
  * uploads of the same study; every version is kept; a report combines the caption, image, video,
- * disclosure and cross-media checks. As on API main today, only the caption and the disclosures are
- * really checked here (with the placeholder rules): images, video and cross-media answer "not
- * available yet" and block readiness. Correction proposals and paid regeneration are not available.
+ * disclosure and cross-media checks. The caption and the disclosures are checked with the placeholder
+ * rules; each image is "checked" as API #99 does with NRC-8 (one media check per image, no words
+ * read, so it passes); video answers "not available yet" and blocks readiness. Correction proposals
+ * and paid regeneration are not available. A ready post can be approved and published (API #99): the
+ * review itself is faked in mocks/api.ts, which reads the post through clientForReview below.
  * Nothing here proves anything about compliance.
  */
 
@@ -38,7 +41,12 @@ interface Stored {
   updated_at: string;
   versions: Version[];
   reports: Report[];
+  /** Review decisions of this post (API #99), oldest first, with the key and body each was sent with. */
+  decisions?: ClientDecision[];
 }
+
+/** One recorded decision on a checked client post. */
+export interface ClientDecision { key: string; payload: string; approval: ApprovalRead }
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -65,7 +73,6 @@ function save(): void {
   try { sessionStorage.setItem(STORE_KEY, JSON.stringify([...creatives().values()])); } catch { /* storage blocked */ }
 }
 
-const IMAGE_WAITS_ON = 'NRC-8 image validation, PR #36 (Firoz)';
 const VIDEO_WAITS_ON = 'NRC-9 video validation (Firoz)';
 const CROSS_MEDIA_WAITS_ON = 'NRC-8 OCR text (PR #36) and NRC-9 transcripts (Firoz)';
 const CORRECTIONS_OFF = 'Correction proposals (NRC-11) are not available yet.';
@@ -161,7 +168,15 @@ function reportOf(req: ClientRequest, c: Stored, v: Version): Report {
   } else comps.push(component('caption', 'NOT_APPLICABLE', 'No caption.'));
   const images = v.media.some((m) => m.kind === 'image');
   const video = v.media.some((m) => m.kind === 'video');
-  comps.push(images ? component('image', 'NOT_AVAILABLE', 'Image OCR and visual checks are not wired to validation-only content yet.', IMAGE_WAITS_ON) : component('image', 'NOT_APPLICABLE', 'No images.'));
+  // As API #99: each image is checked by its own NRC-8 job. Simulation reads no words, so each passes.
+  const pictures = v.media.filter((m) => m.kind === 'image');
+  comps.push(images ? {
+    ...component('image', 'COMPLETED', 'Simulation: each image went through the image check; no words were read.'), outcome: 'PASS',
+    media_checks: pictures.map((m) => ({
+      position: m.position, asset_id: m.asset_id, storage_version_id: m.storage_version_id, checksum_sha256: m.checksum_sha256,
+      status: 'COMPLETED' as const, outcome: 'PASS' as const, detail: 'Simulation: no words were read on this image.', validation_run_id: `sim-run-img-${m.position}`,
+    })),
+  } : component('image', 'NOT_APPLICABLE', 'No images.'));
   comps.push(video ? component('video', 'NOT_AVAILABLE', 'Video audio and scene checks do not exist yet.', VIDEO_WAITS_ON) : component('video', 'NOT_APPLICABLE', 'No video.'));
   const found = !!v.caption && DISCLOSURE.test(v.caption);
   comps.push({
@@ -169,8 +184,11 @@ function reportOf(req: ClientRequest, c: Stored, v: Version): Report {
     outcome: found ? 'PASS' : 'FAIL',
     rule_results: [{ rule_id: 'SIM-DISC-1', rule_version: 1, mandatory: true, result: found ? 'PASS' : 'FAIL', reason: null }],
   });
-  comps.push(v.media.length && v.caption
+  // As API #99: the caption is read with each image's text; with a video it waits for NRC-9.
+  comps.push(v.media.length && v.caption && video
     ? component('cross_media', 'NOT_AVAILABLE', 'Contradiction checks between caption and media need the media text.', CROSS_MEDIA_WAITS_ON)
+    : v.media.length && v.caption
+    ? { ...component('cross_media', 'COMPLETED', 'Simulation: the caption was read with the text of each image; nothing split across them.'), outcome: 'PASS' as const }
     : component('cross_media', 'NOT_APPLICABLE', 'Nothing to compare.'));
 
   const blockers: Report['blockers'] = [];
@@ -189,6 +207,25 @@ function reportOf(req: ClientRequest, c: Stored, v: Version): Report {
     policy_bundle_version: req.data.POLICY_BUNDLE_VERSION, study_snapshot_version: study?.version ?? null, components: comps, blockers,
     approval_status: 'NOT_REQUESTED', corrections_available: false, created_by: req.user.user_id, completed_at: now, invalidated_at: null, invalidation_reason: null,
   };
+}
+
+/** What the review of a checked post needs (API #99): the post, its current version and that version's current report. */
+export interface ClientForReview { id: string; tenant_id: string; study_id: string; created_by: string; version: Version; report: Report | null; decisions: ClientDecision[] }
+
+/** The post as the review reads it, or undefined when it is not in this organisation. */
+export function clientForReview(req: Pick<ClientRequest, 'tenantId'>, id: string): ClientForReview | undefined {
+  const c = creatives().get(id);
+  if (c?.tenant_id !== req.tenantId) return undefined;
+  const v = current(c);
+  const report = [...c.reports].reverse().find((r) => r.creative_version === v.version && r.is_current) ?? null;
+  c.decisions ??= [];
+  return { id: c.id, tenant_id: c.tenant_id, study_id: c.study_id, created_by: c.created_by, version: v, report, decisions: c.decisions };
+}
+
+/** Keeps a decision with its post, so it survives a reload of the tab. */
+export function recordClientDecision(post: ClientForReview, d: ClientDecision): void {
+  post.decisions.push(d);
+  save();
 }
 
 /** A new version makes every earlier report out of date. */

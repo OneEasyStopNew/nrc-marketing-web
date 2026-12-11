@@ -58,6 +58,8 @@ export function coveredAccounts(
   return m.placement.channel_account_id ? [m.placement.channel_account_id] : [];
 }
 export type ChannelAccountRead = S.ChannelAccountRead;
+/** A generated post (creative) or a checked client post (client_creative, NRC-40 on API #99). */
+export type CreativeKind = S.CreativeKind;
 
 const isSafeId = (id: string): boolean => id.trim() !== '' && !id.includes('/') && !id.includes('\\') && !id.includes('..');
 const idOf = (id: string): string => {
@@ -68,10 +70,13 @@ const idOf = (id: string): string => {
 /** A new key per decision the reviewer makes; the same key when retrying the same decision. */
 export const newApprovalKey = (): string => `approval_${crypto.randomUUID().replace(/-/g, '')}`;
 
+/** Where a post's review lives: /creatives/{id} or, for a checked client post, /client-creatives/{id}. */
+const base = (kind: CreativeKind): string => (kind === 'client_creative' ? '/client-creatives' : '/creatives');
+
 export const approvalsApi = {
   /** The manifest of one version. Without an account it is shown with a PLACEMENT_MISSING blocker. */
-  manifest: async (creativeId: string, opts: { version?: number; channelAccountId?: string; channelAccountIds?: string[] } = {}, signal?: AbortSignal): Promise<ApprovalManifestRead> =>
-    http.get(`/creatives/${idOf(creativeId)}/approval-manifest`, ManifestSchema, {
+  manifest: async (creativeId: string, opts: { version?: number; channelAccountId?: string; channelAccountIds?: string[]; kind?: CreativeKind } = {}, signal?: AbortSignal): Promise<ApprovalManifestRead> =>
+    http.get(`${base(opts.kind ?? 'creative')}/${idOf(creativeId)}/approval-manifest`, ManifestSchema, {
       // One account keeps the v1 parameter, so today's API answers as before; two or more use #93's list.
       query: (opts.channelAccountIds?.length ?? 0) > 1
         ? { version: opts.version, channel_account_ids: opts.channelAccountIds }
@@ -84,8 +89,8 @@ export const approvalsApi = {
     (await requestWithMeta('POST', '/approvals', ApprovalSchema, { body, idempotencyKey })).data,
 
   /** Decisions of one post, newest first, with the effective state (fresh or not, and why). */
-  history: async (creativeId: string, opts: { cursor?: number; limit?: number } = {}, signal?: AbortSignal): Promise<ApprovalHistory> =>
-    http.get(`/creatives/${idOf(creativeId)}/approvals`, HistorySchema, { query: { cursor: opts.cursor, limit: opts.limit }, signal }),
+  history: async (creativeId: string, opts: { cursor?: number; limit?: number; kind?: CreativeKind } = {}, signal?: AbortSignal): Promise<ApprovalHistory> =>
+    http.get(`${base(opts.kind ?? 'creative')}/${idOf(creativeId)}/approvals`, HistorySchema, { query: { cursor: opts.cursor, limit: opts.limit }, signal }),
 
   /** The Facebook Pages and Instagram accounts of the organisation (one source: channelAccounts.ts). */
   channelAccounts: channelAccountsApi.list,

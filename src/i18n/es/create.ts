@@ -744,4 +744,7 @@ export const ES_CREATE: Readonly<Record<string, string>> = {
   'The whole post: a text post has no image.': 'Toda la publicación: una publicación de texto no tiene imagen.',
   'No image': 'Sin imagen',
   'A text post is its caption only.': 'Una publicación de texto es solo su texto.',
+  // Each image's own check on a checked client post (NRC-40, API #99).
+  'Image {n}: {result}.': 'Imagen {n}: {result}.',
+  'Allowed by a recorded product decision: {ids}.': 'Permitido por una decisión de producto registrada: {ids}.',
 };
