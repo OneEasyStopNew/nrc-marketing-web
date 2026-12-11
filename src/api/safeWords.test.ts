@@ -10,6 +10,7 @@ import textSets from './__fixtures__/textSets.nrc7.json';
 import video from './__fixtures__/videoFormat.pr110.json';
 import batches from './__fixtures__/publicationBatches.pr93.json';
 import metaFormats from './__fixtures__/metaFormats.pr117.json';
+import channelAccounts from './__fixtures__/channelAccounts.nrc13.json';
 
 /**
  * Words the API adds as it grows (new roles, permissions, channels, post formats and reasons) must
@@ -99,5 +100,17 @@ describe('words the API adds', () => {
     const answer = metaFormats.error_story_of_a_feed_approval;
     const e = new ApiError(answer.status, answer.body);
     expect(publishProblem(e).message).toMatch(/^Blocked: the approval is for another post format \(feed or Story\)\. Nothing was sent to Meta\./);
+  });
+
+  it('lists an X account (API main, NRC-31) and one on a channel it does not know, instead of failing the list', () => {
+    const [sample] = channelAccounts.channel_accounts.body.items;
+    const page = S.ChannelAccountPage.safeParse({
+      items: [sample, { ...sample, id: 'x-1', channel: 'x' }, { ...sample, id: 'new-1', channel: 'bluesky' }],
+      next_cursor: null,
+    });
+    expect(page.success).toBe(true);
+    // Each channel is kept as its text, so the screen can name X and show an unknown one as it is.
+    expect(page.data?.items.map((a) => a.channel)).toEqual([sample.channel, 'x', 'bluesky']);
+    expect(S.AccountChannel.safeParse('x').success).toBe(true);
   });
 });
