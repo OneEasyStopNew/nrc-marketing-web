@@ -44,6 +44,12 @@ describe('failedMessage', () => {
     expect(failedMessage(null, undefined, 'linkedin')).toMatch(/^The LinkedIn login did not finish/);
     expect(failedMessage(null, 'invalid_state', 'tiktok')).toMatch(/^The TikTok login link/);
   });
+  it('explains the X login failures of API PR #97', () => {
+    expect(failedMessage('account_mismatch', undefined, 'x')).toMatch(/another X account/);
+    expect(failedMessage('no_refresh_token', undefined, 'x')).toMatch(/^X did not give lasting access/);
+    expect(failedMessage('x_error', undefined, 'x')).toMatch(/^X did not complete the login/);
+    expect(failedMessage('state_expired', undefined, 'x')).toMatch(/^The X login took too long/);
+  });
   it('explains a TikTok login made as another creator', () => {
     expect(failedMessage('account_mismatch', undefined, 'tiktok')).toMatch(/another TikTok account.*Nothing was reconnected/);
   });
@@ -76,6 +82,10 @@ describe('accountProblem', () => {
   it('says Meta is not set up for a 501', () => {
     const e = new ApiError(501, { code: 'NOT_IMPLEMENTED', message: 'Connecting Meta accounts is not configured here yet.', request_id: 'req-3' });
     expect(accountProblem(e).message).toMatch(/not configured here yet\. Nothing was changed/);
+  });
+  it('names the network that is not set up: X waits for platform access (NRC-71)', () => {
+    const e = new ApiError(501, { code: 'NOT_IMPLEMENTED', message: 'Connecting X accounts is not configured here yet (waiting for platform access).', request_id: 'req-5' });
+    expect(accountProblem(e, 'x').message).toBe('Connecting X accounts is not configured here yet (waiting for platform access). Nothing was changed. Ask the team to finish setting up the X app.');
   });
   it('says Meta did not answer for a 503', () => {
     const e = new ApiError(503, { code: 'META_UNAVAILABLE', message: 'Meta did not answer.', request_id: 'req-4' });

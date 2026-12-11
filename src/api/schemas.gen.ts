@@ -172,7 +172,7 @@ export const AccountCapabilityRead = z.object({
 });
 export type AccountCapabilityRead = z.infer<typeof AccountCapabilityRead>;
 
-export const AccountChannel = z.enum(["facebook", "instagram", "threads", "tiktok", "linkedin", "youtube"]);
+export const AccountChannel = z.enum(["facebook", "instagram", "threads", "tiktok", "linkedin", "youtube", "x"]);
 export type AccountChannel = z.infer<typeof AccountChannel>;
 
 export const AccountSelection = z.object({
@@ -3487,6 +3487,45 @@ export const WordingCreate = z.object({
 });
 export type WordingCreate = z.infer<typeof WordingCreate>;
 
+export const XConfirmRequest = z.object({
+  x_user_id: z.string(),
+});
+export type XConfirmRequest = z.infer<typeof XConfirmRequest>;
+
+export const XConnectStart = z.object({
+  return_path: z.string().max(200).optional(),
+});
+export type XConnectStart = z.infer<typeof XConnectStart>;
+
+export const XConnectStarted = z.object({
+  connection_id: z.string(),
+  authorization_url: z.string(),
+  expires_at: z.iso.datetime({ offset: true }),
+});
+export type XConnectStarted = z.infer<typeof XConnectStarted>;
+
+export const XConnectStatus = z.enum(["WAITING_FOR_X", "AWAITING_SELECTION", "COMPLETED", "FAILED"]);
+export type XConnectStatus = z.infer<typeof XConnectStatus>;
+
+export const XProfileCandidate = z.object({
+  x_user_id: z.string(),
+  username: z.string(),
+  name: z.string().nullable(),
+  can_publish: z.boolean(),
+  missing_permissions: z.array(z.string()),
+  already_connected: z.boolean(),
+});
+export type XProfileCandidate = z.infer<typeof XProfileCandidate>;
+
+export const XConnectionRead = z.object({
+  connection_id: z.string(),
+  status: XConnectStatus,
+  error_code: z.string().nullable(),
+  expires_at: z.iso.datetime({ offset: true }),
+  profile: XProfileCandidate.nullable(),
+});
+export type XConnectionRead = z.infer<typeof XConnectionRead>;
+
 export const YouTubeBindRequest = z.object({
   channel_id: z.string(),
 });
@@ -3931,6 +3970,12 @@ export interface Schemas {
   ValidationContextRead: ValidationContextRead;
   ValidationCreate: ValidationCreate;
   WordingCreate: WordingCreate;
+  XConfirmRequest: XConfirmRequest;
+  XConnectStart: XConnectStart;
+  XConnectStarted: XConnectStarted;
+  XConnectStatus: XConnectStatus;
+  XProfileCandidate: XProfileCandidate;
+  XConnectionRead: XConnectionRead;
   YouTubeBindRequest: YouTubeBindRequest;
   YouTubeChannelCandidate: YouTubeChannelCandidate;
   YouTubeConnectStart: YouTubeConnectStart;

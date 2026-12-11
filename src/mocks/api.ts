@@ -1235,7 +1235,8 @@ const ROUTES: Record<string, Handler> = {
 
   'GET /accounts': (req) => {
     const denied = needCap(req, 'creative:read');
-    return denied ?? json(200, ws(req).accounts);
+    // X accounts (NRC-71) are only in /channel-accounts: this older proposed list has no X.
+    return denied ?? json(200, ws(req).accounts.filter((a) => (a.channel as string) !== 'x'));
   },
 
   'GET /publications': (req) => {

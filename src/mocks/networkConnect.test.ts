@@ -39,7 +39,7 @@ withData('fake GET /channel-accounts, every network', () => {
   it('lists the six networks the API connects, Meta first, and never Pinterest or Snapchat', async () => {
     const channels = (await listAll()).map((a) => a.channel);
     for (const c of ['threads', 'tiktok', 'linkedin', 'youtube']) expect(channels).toContain(c);
-    const order = ['facebook', 'instagram', 'threads', 'tiktok', 'linkedin', 'youtube'];
+    const order = ['facebook', 'instagram', 'threads', 'tiktok', 'linkedin', 'youtube', 'x'];
     expect(channels).toEqual([...channels].sort((a, b) => order.indexOf(a) - order.indexOf(b)));
   });
 });
@@ -105,6 +105,22 @@ withData('fake connect, each network', () => {
     expect(detail.author_urn).toBe(read.candidates[0].provider_account_id);
     const offered = await call('admin', 'POST', `/integrations/linkedin/connections/${s.connection_id}/accounts`, { accounts: [{ provider_account_id: 'urn:li:organization:1' }] });
     expect(offered.status).toBe(409);
+  });
+
+  it.skipIf(!data?.NETWORK_SIM?.x)('X: shows the account, refuses another, binds it waiting for platform access, and keeps it off the older list', async () => {
+    const s = await start('x');
+    expect(new URL(s.authorization_url).searchParams.get('x_connect')).toBe('confirm_account');
+    const read = S.XConnectionRead.parse((await call('admin', 'GET', `/integrations/x/connections/${s.connection_id}`)).body);
+    expect(read.status).toBe('AWAITING_SELECTION');
+    expect(read.profile?.username).toBe('sim_x_a');
+    const wrong = await call('admin', 'POST', `/integrations/x/connections/${s.connection_id}/confirm`, { x_user_id: '1' });
+    expect(fail(wrong).code).toBe('ACCOUNT_NOT_OFFERED');
+    const ok = await call('admin', 'POST', `/integrations/x/connections/${s.connection_id}/confirm`, { x_user_id: read.profile!.x_user_id });
+    const bound = S.ChannelAccountRead.parse(ok.body);
+    expect([bound.channel, bound.state, bound.can_publish]).toEqual(['x', 'PENDING_APP_REVIEW', false]);
+    expect((await call('admin', 'POST', `/integrations/x/accounts/${bound.id}/check`)).status).toBe(200);
+    const older = (await call('admin', 'GET', '/accounts')).body as { channel: string }[];
+    expect(older.some((a) => a.channel === 'x')).toBe(false);
   });
 
   it('YouTube: connects the one channel picked', async () => {
