@@ -175,12 +175,15 @@ export const IMPORT_RESULT: Record<StudyImportRow['result'], { word: string; var
 };
 
 /** A file refused before any row was checked: which columns, in plain words. */
-export function fileRejectedLines(d: StudyFileRejected): string[] {
+type Translate = (text: string, vars?: Record<string, string | number>) => string;
+const english: Translate = (text, vars) => (vars ? text.replace(/\{(\w+)\}/g, (all, k: string) => (k in vars ? String(vars[k]) : all)) : text);
+
+export function fileRejectedLines(d: StudyFileRejected, t: Translate = english): string[] {
   const out: string[] = [];
-  if (d.patient_data_columns.length) out.push(`Looks like patient data, remove: ${d.patient_data_columns.join(', ')}.`);
-  if (d.missing_columns.length) out.push(`Missing: ${d.missing_columns.join(', ')}.`);
-  if (d.unknown_columns.length) out.push(`Not a study column, remove: ${d.unknown_columns.join(', ')}.`);
-  if (d.duplicate_columns.length) out.push(`Given twice: ${d.duplicate_columns.join(', ')}.`);
+  if (d.patient_data_columns.length) out.push(t('Looks like patient data, remove: {columns}.', { columns: d.patient_data_columns.join(', ') }));
+  if (d.missing_columns.length) out.push(t('Missing: {columns}.', { columns: d.missing_columns.join(', ') }));
+  if (d.unknown_columns.length) out.push(t('Not a study column, remove: {columns}.', { columns: d.unknown_columns.join(', ') }));
+  if (d.duplicate_columns.length) out.push(t('Given twice: {columns}.', { columns: d.duplicate_columns.join(', ') }));
   return out;
 }
 

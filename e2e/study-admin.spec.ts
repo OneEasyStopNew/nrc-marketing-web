@@ -78,6 +78,14 @@ test('editing saves version 2, says drafts keep their version, and an unchanged 
   await box(page, 'Approved by').fill('approver@example.test');
   await form(page).getByRole('button', { name: 'Save as version 3' }).click();
   await expect(seen(page, 'Nothing changed: these are the facts of version 2, so no new version was saved.')).toBeVisible();
+
+  // The list says who last changed each study: the viewer's own save reads "You"; a study nobody
+  // changed in the app reads "Imported".
+  await page.getByRole('region', { name: 'Notifications' }).getByRole('button', { name: 'Close' }).click();
+  await drawer.getByRole('button', { name: 'Close' }).last().click();
+  const list = page.locator('[data-tour="studies-list"]');
+  await expect(list.locator('tbody tr', { hasText: 'Study C (simulation)' })).toContainText('You');
+  await expect(list.locator('tbody tr', { hasText: 'Study A (simulation)' })).toContainText('Imported');
 });
 
 const HEADER = 'external_ref,title,recruitment_status,condition,eligibility_summary,sites,approved_claims';

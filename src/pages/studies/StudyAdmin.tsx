@@ -19,9 +19,10 @@ import { Alert, ListPager } from '@/components/ui/Misc';
 import { Drawer } from '@/components/ui/Overlay';
 import { Selector } from '@/components/ui/Selector';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { QueryState } from '@/pages/shared/ui';
 import {
-  IMPORT_COLUMNS, IMPORT_RESULT, LIMITS, emptyForm, fileRejectedLines, formFrom, nextKey, savedText, toWrite,
+  IMPORT_COLUMNS, IMPORT_RESULT, LIMITS, emptyForm, fileRejectedLines, formFrom, nextKey, toWrite,
   type FormErrors, type StudyForm, type WordingRow,
 } from './studyAdminRules';
 
@@ -66,7 +67,8 @@ export function StudyFormDrawer({ studyId, onClose, onSaved }: {
     queryFn: ({ signal }) => studiesApi.getFull(studyId ?? '', signal),
     enabled: !!studyId,
   });
-  const title = studyId ? `Edit ${study.data?.title ?? 'study'}` : 'Add study';
+  const t = useT();
+  const title = studyId ? t('Edit {title}', { title: study.data?.title ?? t('study') }) : t('Add study');
   if (!studyId) return <FormBody title={title} studyId={null} start={emptyForm(todayOf())} version={0} onClose={onClose} onSaved={onSaved} />;
   return (
     <QueryState query={study} what="this study">
@@ -81,6 +83,8 @@ function FormBody({ title, studyId, start, version, onClose, onSaved }: {
   title: string; studyId: string | null; start: StudyForm; version: number; onClose: () => void; onSaved?: (saved: StudySaved) => void;
 }): ReactElement {
   const { toast, apiError } = useToast();
+  const t = useT();
+  const tx = (v: string | undefined) => (v ? t(v) : undefined);
   const afterSave = useAfterSave();
   const [form, setForm] = useState<StudyForm>(start);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -99,7 +103,10 @@ function FormBody({ title, studyId, start, version, onClose, onSaved }: {
     onSuccess: async (saved) => {
       if (!saved) return;
       await afterSave();
-      toast(savedText(saved, form.title.trim()), saved.result === 'unchanged' ? 'info' : 'done');
+      const name = form.title.trim();
+      toast(saved.result === 'created' ? t('{title} added as version 1. Creators can pick it on Create post.', { title: name })
+        : saved.result === 'new_version' ? t('{title} saved as version {n}. Drafts already made keep the version they were made with.', { title: name, n: saved.version })
+          : t('Nothing changed: these are the facts of version {n}, so no new version was saved.', { n: saved.version }), saved.result === 'unchanged' ? 'info' : 'done');
       onSaved?.(saved);
       onClose();
     },
@@ -121,66 +128,66 @@ function FormBody({ title, studyId, start, version, onClose, onSaved }: {
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
-            {studyId ? `Save as version ${version + 1}` : 'Add study'}
+            {studyId ? t('Save as version {n}', { n: version + 1 }) : t('Add study')}
           </Button>
         </>
       )}>
       <VStack gap={6}>
         {studyId
-          ? <Alert tone="info" title={`Saving makes version ${version + 1}`}>Drafts already made keep the version they were made with. If nothing changed, no version is saved.</Alert>
-          : <Text type="body" color="secondary">The study is saved as version 1 of its approved facts. Creators can pick it on Create post as soon as it is saved.</Text>}
-        {count > 0 && <Alert tone="blocked" title={count === 1 ? 'Fix 1 field' : `Fix ${count} fields`}>Nothing was saved. Each field to fix is marked below.</Alert>}
+          ? <Alert tone="info" title={t('Saving makes version {n}', { n: version + 1 })}>Drafts already made keep the version they were made with. If nothing changed, no version is saved.</Alert>
+          : <Text type="body" color="secondary">{t('The study is saved as version 1 of its approved facts. Creators can pick it on Create post as soon as it is saved.')}</Text>}
+        {count > 0 && <Alert tone="blocked" title={count === 1 ? t('Fix 1 field') : t('Fix {n} fields', { n: count })}>Nothing was saved. Each field to fix is marked below.</Alert>}
 
         <Section title="Study">
           {!studyId && (
-            <Input label="Protocol number in eClinPro" value={form.externalRef} error={errors.externalRef}
-              help="The key an import matches on. Leave empty and one is given." onChange={(e) => set('externalRef', e.target.value)} />
+            <Input label={t('Protocol number in eClinPro')} value={form.externalRef} error={tx(errors.externalRef)}
+              help={t('The key an import matches on. Leave empty and one is given.')} onChange={(e) => set('externalRef', e.target.value)} />
           )}
-          <Input label="Title" required value={form.title} error={errors.title} onChange={(e) => set('title', e.target.value)} />
+          <Input label={t('Title')} required value={form.title} error={tx(errors.title)} onChange={(e) => set('title', e.target.value)} />
           <Grid columns={{ minWidth: 220, repeat: 'fill' }} gap={4}>
-            <Input label="Protocol number" value={form.protocolNumber} error={errors.protocolNumber} onChange={(e) => set('protocolNumber', e.target.value)} />
-            <Input label="Sponsor" value={form.sponsor} error={errors.sponsor} onChange={(e) => set('sponsor', e.target.value)} />
+            <Input label={t('Protocol number')} value={form.protocolNumber} error={tx(errors.protocolNumber)} onChange={(e) => set('protocolNumber', e.target.value)} />
+            <Input label={t('Sponsor')} value={form.sponsor} error={tx(errors.sponsor)} onChange={(e) => set('sponsor', e.target.value)} />
           </Grid>
-          <Input label="Condition" required value={form.condition} error={errors.condition} onChange={(e) => set('condition', e.target.value)} />
+          <Input label={t('Condition')} required value={form.condition} error={tx(errors.condition)} onChange={(e) => set('condition', e.target.value)} />
         </Section>
 
         <Section title="Who can join">
-          <Textarea label="Eligibility summary" required rows={4} limit={LIMITS.eligibility} value={form.eligibility} error={errors.eligibility}
+          <Textarea label={t('Eligibility summary')} required rows={4} limit={LIMITS.eligibility} value={form.eligibility} error={tx(errors.eligibility)}
             onChange={(e) => set('eligibility', e.target.value)} />
           <Grid columns={{ minWidth: 160, repeat: 'fill' }} gap={4}>
-            <Input label="Minimum age" value={form.minAge} error={errors.minAge} onChange={(e) => set('minAge', e.target.value)} />
-            <Input label="Maximum age" value={form.maxAge} error={errors.maxAge} onChange={(e) => set('maxAge', e.target.value)} />
+            <Input label={t('Minimum age')} value={form.minAge} error={tx(errors.minAge)} onChange={(e) => set('minAge', e.target.value)} />
+            <Input label={t('Maximum age')} value={form.maxAge} error={tx(errors.maxAge)} onChange={(e) => set('maxAge', e.target.value)} />
           </Grid>
-          <Textarea label="Sites" required rows={3} help={`One site per line, up to ${LIMITS.sites}.`} value={form.sites} error={errors.sites}
+          <Textarea label={t('Sites')} required rows={3} help={t('One site per line, up to {n}.', { n: LIMITS.sites })} value={form.sites} error={tx(errors.sites)}
             onChange={(e) => set('sites', e.target.value)} />
         </Section>
 
         <Section title="Recruitment">
-          <Selector label="Recruitment status" width="100%" value={form.recruitmentStatus}
-            options={[{ value: 'recruiting', label: 'Recruiting' }, { value: 'closed', label: 'Closed' }]}
+          <Selector label={t('Recruitment status')} width="100%" value={form.recruitmentStatus}
+            options={[{ value: 'recruiting', label: t('Recruiting') }, { value: 'closed', label: t('Closed') }]}
             onChange={(v) => set('recruitmentStatus', v === 'closed' ? 'closed' : 'recruiting')} />
           <Grid columns={{ minWidth: 200, repeat: 'fill' }} gap={4}>
-            <DateInput label="Recruitment starts" width="100%" hasClear value={asDay(form.startsOn)} onChange={(v) => set('startsOn', v ?? '')} />
-            <DateInput label="Recruitment ends" width="100%" hasClear value={asDay(form.endsOn)} min={asDay(form.startsOn)} onChange={(v) => set('endsOn', v ?? '')}
-              status={errors.endsOn ? { type: 'error', message: errors.endsOn } : undefined} />
+            <DateInput label={t('Recruitment starts')} width="100%" hasClear value={asDay(form.startsOn)} onChange={(v) => set('startsOn', v ?? '')} />
+            <DateInput label={t('Recruitment ends')} width="100%" hasClear value={asDay(form.endsOn)} min={asDay(form.startsOn)} onChange={(v) => set('endsOn', v ?? '')}
+              status={errors.endsOn ? { type: 'error', message: t(errors.endsOn) } : undefined} />
           </Grid>
-          <Input label="Compensation statement" value={form.compensation} error={errors.compensation} onChange={(e) => set('compensation', e.target.value)} />
-          <Input label="Contact page" type="url" placeholder="https://" value={form.contactUrl} error={errors.contactUrl} onChange={(e) => set('contactUrl', e.target.value)} />
+          <Input label={t('Compensation statement')} value={form.compensation} error={tx(errors.compensation)} onChange={(e) => set('compensation', e.target.value)} />
+          <Input label={t('Contact page')} type="url" placeholder="https://" value={form.contactUrl} error={tx(errors.contactUrl)} onChange={(e) => set('contactUrl', e.target.value)} />
         </Section>
 
         <WordingRows title="Approved claims" what="claim" rows={form.claims} errors={errors} max={LIMITS.claims}
-          description="Posts may say only these claims. At least one."
+          description={t('Posts may say only these claims. At least one.')}
           onChange={(rows) => { setForm((f) => ({ ...f, claims: rows })); setErrors((e) => withoutRows(e, 'claims')); }} />
         <WordingRows title="Required disclosures" what="disclosure" rows={form.disclosures} errors={errors} max={LIMITS.disclosures}
-          description="Text every post must carry. None is allowed."
+          description={t('Text every post must carry. None is allowed.')}
           onChange={(rows) => { setForm((f) => ({ ...f, disclosures: rows })); setErrors((e) => withoutRows(e, 'disclosures')); }} />
 
         <Section title="Approval">
           <Grid columns={{ minWidth: 220, repeat: 'fill' }} gap={4}>
-            <Input label="Approved by" required type="email" help="E-mail address or record id" value={form.approvedBy} error={errors.approvedBy}
+            <Input label={t('Approved by')} required type="email" help={t('E-mail address or record id')} value={form.approvedBy} error={tx(errors.approvedBy)}
               onChange={(e) => set('approvedBy', e.target.value)} />
-            <DateInput label="Approved on" isRequired width="100%" value={asDay(form.approvedOn)} max={todayOf()} onChange={(v) => set('approvedOn', v ?? '')}
-              status={errors.approvedOn ? { type: 'error', message: errors.approvedOn } : undefined} />
+            <DateInput label={t('Approved on')} isRequired width="100%" value={asDay(form.approvedOn)} max={todayOf()} onChange={(v) => set('approvedOn', v ?? '')}
+              status={errors.approvedOn ? { type: 'error', message: t(errors.approvedOn) } : undefined} />
           </Grid>
         </Section>
       </VStack>
@@ -206,9 +213,10 @@ function withoutRows(e: FormErrors, prefix: 'claims' | 'disclosures'): FormError
 }
 
 function Section({ title, children }: { title: string; children: ReactElement | (ReactElement | false)[] }): ReactElement {
+  const t = useT();
   return (
     <VStack gap={4}>
-      <Heading level={3}>{title}</Heading>
+      <Heading level={3}>{t(title)}</Heading>
       {children}
     </VStack>
   );
@@ -217,29 +225,31 @@ function Section({ title, children }: { title: string; children: ReactElement | 
 function WordingRows({ title, what, description, rows, errors, max, onChange }: {
   title: string; what: 'claim' | 'disclosure'; description: string; rows: WordingRow[]; errors: FormErrors; max: number; onChange: (rows: WordingRow[]) => void;
 }): ReactElement {
+  const t = useT();
+  const tx = (v: string | undefined) => (v ? t(v) : undefined);
   const field = what === 'claim' ? 'claims' : 'disclosures';
   const word = what === 'claim' ? 'Claim' : 'Disclosure';
   return (
     <VStack gap={4}>
       <VStack gap={1}>
-        <Heading level={3}>{title}</Heading>
+        <Heading level={3}>{t(title)}</Heading>
         <Text type="supporting" color="secondary">{description}</Text>
       </VStack>
       {errors[field] && <Alert tone="blocked">{errors[field]}</Alert>}
       {rows.map((r, i) => (
         <HStack key={r.key} gap={2} vAlign="end">
           <StackItem size="fill">
-            <Textarea label={`${word} ${i + 1}`} rows={2} value={r.text} error={errors[`${field}.${i}`]}
+            <Textarea label={t(`${word} {n}`, { n: i + 1 })} rows={2} value={r.text} error={tx(errors[`${field}.${i}`])}
               onChange={(e) => onChange(rows.map((x) => (x.key === r.key ? { ...x, text: e.target.value } : x)))} />
           </StackItem>
-          <Button variant="ghost" icon="trash" iconOnly aria-label={`Remove ${word.toLowerCase()} ${i + 1}`}
+          <Button variant="ghost" icon="trash" iconOnly aria-label={t(`Remove ${word.toLowerCase()} {n}`, { n: i + 1 })}
             onClick={() => onChange(rows.filter((x) => x.key !== r.key))} />
         </HStack>
       ))}
       <HStack>
         <Button variant="secondary" icon="plus" disabled={rows.length >= max}
           onClick={() => onChange([...rows, { key: nextKey(rows, what), text: '' }])}>
-          {`Add ${what}`}
+          {t(`Add ${what}`)}
         </Button>
       </HStack>
     </VStack>
@@ -250,6 +260,8 @@ function WordingRows({ title, what, description, rows, errors, max, onChange }: 
 
 export function ImportDrawer({ onClose }: { onClose: () => void }): ReactElement {
   const { apiError } = useToast();
+  const t = useT();
+  const tx = (v: string | undefined) => (v ? t(v) : undefined);
   const afterSave = useAfterSave();
   const [file, setFile] = useState<File | null>(null);
   const [csv, setCsv] = useState<string | null>(null);
@@ -290,7 +302,7 @@ export function ImportDrawer({ onClose }: { onClose: () => void }): ReactElement
     onError: (e) => {
       if (isApiError(e) && e.code === 'STUDY_FILE_REJECTED') {
         setReport(null);
-        setRejected({ message: e.message, lines: fileRejectedLines(StudyFileRejected.parse(e.details ?? {})) });
+        setRejected({ message: e.message, lines: fileRejectedLines(StudyFileRejected.parse(e.details ?? {}), t) });
         return;
       }
       apiError(e);
@@ -301,7 +313,7 @@ export function ImportDrawer({ onClose }: { onClose: () => void }): ReactElement
   const canConfirm = checked && report.refused === 0 && report.created + report.new_version > 0;
 
   return (
-    <Drawer open onClose={onClose} title="Import studies from CSV" width={720}
+    <Drawer open onClose={onClose} title={t('Import studies from CSV')} width={720}
       footer={report?.committed
         ? <Button variant="primary" onClick={onClose}>Done</Button>
         : (
@@ -314,18 +326,18 @@ export function ImportDrawer({ onClose }: { onClose: () => void }): ReactElement
         )}>
       <VStack gap={6}>
         <Text type="body" color="secondary">
-          Checking the file saves nothing. It shows what would happen to each row. Saving is all or nothing: if any row is refused, no row is saved.
+          {t('Checking the file saves nothing. It shows what would happen to each row. Saving is all or nothing: if any row is refused, no row is saved.')}
         </Text>
-        <FileInput label="CSV file" mode="dropzone" accept=".csv,text/csv" isRequired isDisabled={run.isPending}
+        <FileInput label={t('CSV file')} mode="dropzone" accept=".csv,text/csv" isRequired isDisabled={run.isPending}
           value={file} onChange={(f) => choose(Array.isArray(f) ? f[0] ?? null : f)}
-          description={`Study facts only, no patient data. Needs ${IMPORT_COLUMNS.required.join(', ')}.`}
-          status={errors.file ? { type: 'error', message: errors.file } : undefined} statusVariant="detached" />
+          description={t('Study facts only, no patient data. Needs {columns}.', { columns: IMPORT_COLUMNS.required.join(', ') })}
+          status={errors.file ? { type: 'error', message: t(errors.file) } : undefined} statusVariant="detached" />
         <Grid columns={{ minWidth: 220, repeat: 'fill' }} gap={4}>
-          <Input label="Approved by" required type="email" help="E-mail address or record id" value={approvedBy} error={errors.approvedBy}
+          <Input label={t('Approved by')} required type="email" help={t('E-mail address or record id')} value={approvedBy} error={tx(errors.approvedBy)}
             onChange={(e) => { setApprovedBy(e.target.value); setErrors((x) => ({ ...x, approvedBy: undefined })); setReport(null); }} />
-          <DateInput label="Approved on" isRequired width="100%" value={asDay(approvedOn)} max={todayOf()}
+          <DateInput label={t('Approved on')} isRequired width="100%" value={asDay(approvedOn)} max={todayOf()}
             onChange={(v) => { setApprovedOn(v ?? ''); setErrors((x) => ({ ...x, approvedOn: undefined })); setReport(null); }}
-            status={errors.approvedOn ? { type: 'error', message: errors.approvedOn } : undefined} />
+            status={errors.approvedOn ? { type: 'error', message: t(errors.approvedOn) } : undefined} />
         </Grid>
         {rejected && (
           <Alert tone="blocked" title="The file was not read">
@@ -344,6 +356,7 @@ export function ImportDrawer({ onClose }: { onClose: () => void }): ReactElement
 const ROW_SIZES = [25, 50, 100] as const;
 
 function ImportReport({ report }: { report: StudyImportReport }): ReactElement {
+  const t = useT();
   // A file can have thousands of rows: a result filter (refused first when any) and numbered pages.
   const [only, setOnly] = useState<StudyImportRow['result'] | null>(report.refused > 0 && !report.committed ? 'refused' : null);
   const [page, setPage] = useState(1);
@@ -351,23 +364,23 @@ function ImportReport({ report }: { report: StudyImportReport }): ReactElement {
   const shown = only ? report.rows.filter((r) => r.result === only) : report.rows;
   const rows = shown.slice((page - 1) * size, page * size);
   const columns: TableColumn<StudyImportRow>[] = [
-    { key: 'row', header: 'Row', width: pixel(64), renderCell: (r) => <Text type="body">{r.row}</Text> },
+    { key: 'row', header: t('Row'), width: pixel(64), renderCell: (r) => <Text type="body">{r.row}</Text> },
     {
-      key: 'title', header: 'Study', width: proportional(2, { minWidth: 110 }),
+      key: 'title', header: t('Study'), width: proportional(2, { minWidth: 110 }),
       renderCell: (r) => (
         <VStack gap={0.5}>
-          <Text type="body">{r.title ?? 'No title'}</Text>
+          <Text type="body">{r.title ?? t('No title')}</Text>
           {r.external_ref && <Text type="supporting" color="secondary">{r.external_ref}</Text>}
         </VStack>
       ),
     },
     {
-      key: 'result', header: 'Result', width: proportional(2, { minWidth: 120 }),
+      key: 'result', header: t('Result'), width: proportional(2, { minWidth: 120 }),
       renderCell: (r) => (
         <VStack gap={1}>
           <HStack gap={2} vAlign="center" wrap="wrap">
             <Badge variant={IMPORT_RESULT[r.result].variant}>{IMPORT_RESULT[r.result].word}</Badge>
-            {r.version != null && r.result !== 'refused' && <Text type="supporting" color="secondary">{`Version ${r.version}`}</Text>}
+            {r.version != null && r.result !== 'refused' && <Text type="supporting" color="secondary">{t('Version {n}', { n: r.version })}</Text>}
           </HStack>
           {r.reasons.map((x) => <Text key={x} type="supporting" color="secondary">{x}</Text>)}
         </VStack>
@@ -378,22 +391,22 @@ function ImportReport({ report }: { report: StudyImportReport }): ReactElement {
   return (
     <VStack gap={4}>
       {report.committed
-        ? <Alert tone="done" title="Saved">{`${report.created} new studies and ${report.new_version} new versions were saved. ${report.unchanged} rows were unchanged. Creators can pick the new studies on Create post.`}</Alert>
+        ? <Alert tone="done" title="Saved">{t('{created} new studies and {versions} new versions were saved. {unchanged} rows were unchanged. Creators can pick the new studies on Create post.', { created: report.created, versions: report.new_version, unchanged: report.unchanged })}</Alert>
         : report.refused > 0
-          ? <Alert tone="blocked" title={report.refused === 1 ? '1 row is refused' : `${report.refused} rows are refused`}>Nothing will be saved. Fix the refused rows in eClinPro, export again and check the new file.</Alert>
+          ? <Alert tone="blocked" title={report.refused === 1 ? t('1 row is refused') : t('{n} rows are refused', { n: report.refused })}>Nothing will be saved. Fix the refused rows in eClinPro, export again and check the new file.</Alert>
           : nothing
             ? <Alert tone="info" title="Nothing to save">Every row matches the latest version of its study.</Alert>
             : <Alert tone="info" title="Ready to save">Nothing is saved until you confirm.</Alert>}
-      <Heading level={3}>{report.committed ? 'What was saved' : 'What the file would do'}</Heading>
+      <Heading level={3}>{report.committed ? t('What was saved') : t('What the file would do')}</Heading>
       <Text type="supporting" color="secondary">
-        {`${report.created} new, ${report.new_version} new versions, ${report.unchanged} unchanged, ${report.refused} refused.`}
+        {t('{created} new, {versions} new versions, {unchanged} unchanged, {refused} refused.', { created: report.created, versions: report.new_version, unchanged: report.unchanged, refused: report.refused })}
       </Text>
-      <Selector label="Show" width="100%" hasClear placeholder="All rows" value={only}
-        options={(Object.keys(IMPORT_RESULT) as StudyImportRow['result'][]).map((k) => ({ value: k, label: IMPORT_RESULT[k].word }))}
+      <Selector label={t('Show')} width="100%" hasClear placeholder={t('All rows')} value={only}
+        options={(Object.keys(IMPORT_RESULT) as StudyImportRow['result'][]).map((k) => ({ value: k, label: t(IMPORT_RESULT[k].word) }))}
         onChange={(v) => { setOnly((Object.keys(IMPORT_RESULT) as StudyImportRow['result'][]).find((k) => k === v) ?? null); setPage(1); }} />
       {rows.length
         ? <Table<StudyImportRow> data={rows} columns={columns} idKey="row" density="compact" dividers="rows" />
-        : <Text type="body" color="secondary">No rows with this result.</Text>}
+        : <Text type="body" color="secondary">{t('No rows with this result.')}</Text>}
       {shown.length > ROW_SIZES[0] && (
         <ListPager page={page} pageSize={size} total={shown.length} sizes={ROW_SIZES} what="rows"
           onPage={setPage} onPageSize={(n) => { setSize(n); setPage(1); }} />

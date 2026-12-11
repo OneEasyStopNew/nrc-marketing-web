@@ -18,3 +18,25 @@ export function recruitmentWindow(startsAt: string | null, endsAt: string | null
   if (startsAt) return t('From {start}, no end date given', { start: format(startsAt) });
   return t('No dates given');
 }
+
+type Translate = (text: string, vars?: Record<string, string | number>) => string;
+const english: Translate = (text, vars) => (vars ? text.replace(/\{(\w+)\}/g, (all, k: string) => (k in vars ? String(vars[k]) : all)) : text);
+
+/** The sites as a short line: the first two, then how many more. */
+export function sitesText(sites: readonly string[], t: Translate = english): string {
+  if (!sites.length) return t('None given');
+  const shown = sites.slice(0, 2).join(', ');
+  return sites.length > 2 ? t('{sites} and {n} more', { sites: shown, n: sites.length - 2 }) : shown;
+}
+
+/**
+ * Who last changed the facts (API #94's recorded_by, a user id). Empty means a script import or a
+ * version saved before the API kept it (Dinesh, 11 Dec): "Imported". A known id shows its name;
+ * the viewer's own id shows "You"; an id with no name (the members list is admins-only and not on
+ * every API) shows the id as it is, never a guessed name.
+ */
+export function changedBy(recordedBy: string | null | undefined, names: ReadonlyMap<string, string>, me: string): string {
+  if (!recordedBy) return 'Imported';
+  if (recordedBy === me) return 'You';
+  return names.get(recordedBy) ?? recordedBy;
+}

@@ -63,14 +63,20 @@ function refused(w: StudySnapshotWrite): string[] {
   return out;
 }
 
-function snapshotOf(w: StudySnapshotWrite, studyId: string, externalRef: string, version: number, previous?: MockStudy): MockStudy {
+/** Who saved a version and how, as #94 records it after Dinesh's 11 Dec change. */
+interface Recorded { by: string; via: 'api' | 'import' }
+const recordedOf = (r: Recorded) => ({ recorded_by: r.by, recorded_at: new Date().toISOString(), recorded_via: r.via });
+
+function snapshotOf(w: StudySnapshotWrite, studyId: string, externalRef: string, version: number, recorded: Recorded, previous?: MockStudy): MockStudy {
   const wording = (rows: Wording[], earlier: { key: string; text: string; version: number }[] | undefined) => rows.map((r) => {
     const before = earlier?.find((x) => x.key === r.key);
     const same = before?.text === r.text;
     return { key: r.key, text: r.text, language: 'en' as const, version: same && before ? before.version : (before?.version ?? 0) + 1, text_sha256: fake64(r.text), approved_by: w.approved_by, approved_at: w.approved_at };
   });
   const f = w.facts;
+  const who = recordedOf(recorded);
   return {
+    ...who,
     study_id: studyId, study_title: w.title, study_title_source: 'source', study_external_ref: externalRef,
     snapshot_id: crypto.randomUUID(), version, recruitment_status: w.recruitment_status,
     recruitment_starts_at: w.recruitment_starts_at ?? null, recruitment_ends_at: w.recruitment_ends_at ?? null, language: 'en',
@@ -87,9 +93,9 @@ function snapshotOf(w: StudySnapshotWrite, studyId: string, externalRef: string,
 }
 
 /** Saves a new version of `s` unless its facts are unchanged; the earlier one is kept. */
-function saveNext(req: MetaRequest, s: MockStudy, w: StudySnapshotWrite, commit: boolean): { result: 'new_version' | 'unchanged'; version: number; snap: MockStudy } {
+function saveNext(req: MetaRequest, s: MockStudy, w: StudySnapshotWrite, commit: boolean, via: Recorded['via']): { result: 'new_version' | 'unchanged'; version: number; snap: MockStudy } {
   if (keyOf(s) === factsKey(w)) return { result: 'unchanged', version: s.version, snap: s };
-  const next = snapshotOf(w, s.study_id, s.study_external_ref ?? '', s.version + 1, s);
+  const next = snapshotOf(w, s.study_id, s.study_external_ref ?? '', s.version + 1, { by: req.user.user_id, via }, s);
   if (commit) {
     const list = studiesOf(req);
     list[list.indexOf(s)] = next;
@@ -178,13 +184,13 @@ function importCsv(req: MetaRequest): Response {
     if (reasons.length) { rows.push({ ...base, result: 'refused', version: null, study_id: null, reasons }); return; }
     const existing = studiesOf(req).find((s) => s.study_external_ref === external);
     if (existing) {
-      const r2 = saveNext(req, existing, w, false);
+      const r2 = saveNext(req, existing, w, false, 'import');
       rows.push({ ...base, result: r2.result, version: r2.version, study_id: existing.study_id, reasons: [] });
-      if (r2.result === 'new_version') plans.push(() => { saveNext(req, existing, w, true); });
+      if (r2.result === 'new_version') plans.push(() => { saveNext(req, existing, w, true, 'import'); });
     } else {
       const studyId = crypto.randomUUID();
       rows.push({ ...base, result: 'created', version: 1, study_id: commit ? studyId : null, reasons: [] });
-      plans.push(() => { studiesOf(req).push(snapshotOf(w, studyId, external, 1)); });
+      plans.push(() => { studiesOf(req).push(snapshotOf(w, studyId, external, 1, { by: req.user.user_id, via: 'import' })); });
     }
   });
   const count = (k: StudyImportRow['result']): number => rows.filter((r) => r.result === k).length;
@@ -213,7 +219,7 @@ export const STUDY_ADMIN_ROUTES: Record<string, (req: MetaRequest) => Response |
     if (studiesOf(req).some((s) => s.study_external_ref === external)) {
       return problem(409, 'STUDY_SNAPSHOT_REFUSED', `a study with the source id '${external}' already exists; save a new snapshot of it instead`, { reason: 'STUDY_EXISTS', external_ref: external });
     }
-    const snap = snapshotOf(body, crypto.randomUUID(), external, 1);
+    const snap = snapshotOf(body, crypto.randomUUID(), external, 1, { by: req.user.user_id, via: 'api' });
     studiesOf(req).push(snap);
     return json(201, { result: 'created', study_id: snap.study_id, study_snapshot_id: snap.snapshot_id, version: 1, external_ref: external });
   },
@@ -226,7 +232,7 @@ export const STUDY_ADMIN_ROUTES: Record<string, (req: MetaRequest) => Response |
     const body = (req.body ?? {}) as StudySnapshotWrite;
     const reasons = refused(body);
     if (reasons.length) return problem(422, 'VALIDATION_FAILED', 'Some fields need a fix.', { fields: reasons.map((msg) => ({ loc: ['body'], msg, type: 'value_error' })) });
-    const r = saveNext(req, s, body, true);
+    const r = saveNext(req, s, body, true, 'api');
     return json(r.result === 'unchanged' ? 200 : 201, { result: r.result, study_id: s.study_id, study_snapshot_id: r.snap.snapshot_id, version: r.version, external_ref: s.study_external_ref ?? '' });
   },
 
