@@ -390,9 +390,16 @@ export interface WorkspaceApi {
   publications(signal?: AbortSignal): Promise<Publication[]>;
   searchPublications(query: PublicationQuery, signal?: AbortSignal): Promise<PublicationPage>;
   schedule(body: PublicationRequest): Promise<Publication>;
-  cancelPublication(id: string): Promise<void>;
-  /** Moves a scheduled post; answers the new wall time. */
-  reschedule(id: string, publishAt: string, timezone: string): Promise<Pick<Publication, 'publish_at' | 'timezone'>>;
+  /**
+   * The version of a post and the time it holds, read once when a person opens it to move or
+   * cancel it (GET /publications/{id}). The planner rows have no version, so this is the state
+   * the person acts on; the change sends this version, never a newer one.
+   */
+  pinPublication(id: string, signal?: AbortSignal): Promise<PinnedPublication>;
+  /** Cancels the version the person saw (If-Match); 412 when it moved on. */
+  cancelPublication(id: string, version: number): Promise<void>;
+  /** Moves the version the person saw (If-Match); answers the new wall time and the new version. */
+  reschedule(id: string, version: number, publishAt: string, timezone: string): Promise<Pick<Publication, 'publish_at' | 'timezone'> & { version: number }>;
   members(signal?: AbortSignal): Promise<Member[]>;
   invite(body: { name: string; email: string; roles: Member['roles'] }): Promise<Member>;
   updateRoles(id: string, roles: Member['roles']): Promise<Member>;
@@ -400,20 +407,32 @@ export interface WorkspaceApi {
 
 const id = encodeURIComponent;
 
+/** A post's version and its time, as GET /publications/{id} answered when the person opened it. */
+export interface PinnedPublication { version: number; publish_at: string | null; timezone: string | null }
+
+/** True while the pinned read still holds the time the person saw in the row (to the minute, in the same zone). */
+export const pinMatchesRow = (row: Pick<Publication, 'publish_at' | 'timezone'>, pin: PinnedPublication): boolean =>
+  (row.publish_at ?? '').slice(0, 16) === (pin.publish_at ?? '').slice(0, 16) && (!pin.timezone || pin.timezone === row.timezone);
+
+/** What the planner says when the post moved on since the person opened it. */
+export const POST_CHANGED = 'This post changed since you opened it. Reload the page and try again.';
+
+/** True when a move or cancel was refused because the version the person saw is no longer current. */
+export const isStaleChange = (e: unknown): boolean => isApiError(e) && (e.status === 412 || e.status === 428);
+
 /**
  * Moving or cancelling a publication names the version it changes (If-Match: 428 without it, 412
  * when it moved on) and carries an Idempotency-Key, as POST /publications/{id}/reschedule and
- * /cancel require. The search rows (PublicationListItem) have no version, so it is read fresh
- * from GET /publications/{id} right before the change.
+ * /cancel require. The version is the one pinned when the person opened the post (pinPublication),
+ * so a change someone else made in between is refused, never silently overwritten.
  */
-async function changePublication<T extends z.ZodType>(publicationId: string, command: 'reschedule' | 'cancel', schema: T, body?: unknown): Promise<z.output<T>> {
-  const { version } = await http.get(`/publications/${id(publicationId)}`, S.PublicationRead);
+async function changePublication<T extends z.ZodType>(publicationId: string, version: number, command: 'reschedule' | 'cancel', schema: T, body?: unknown): Promise<z.output<T>> {
   try {
     return (await requestWithMeta('POST', `/publications/${id(publicationId)}/${command}`, schema, { body, etag: `"${version}"`, idempotencyKey: newKey(command) })).data;
   } catch (e) {
-    // Someone changed it between the read and the change: say so plainly, not the header's name.
-    if (isApiError(e) && (e.status === 412 || e.status === 428)) {
-      throw new ApiError(e.status, { code: e.code, message: 'This post changed since you opened it. Reload the page and try again.' }, { cause: e });
+    // Someone changed it after the person opened it: say so plainly, not the header's name.
+    if (isStaleChange(e) && isApiError(e)) {
+      throw new ApiError(e.status, { code: e.code, message: POST_CHANGED }, { cause: e });
     }
     throw e;
   }
@@ -438,13 +457,17 @@ export const workspaceApi: WorkspaceApi = {
   publications: (signal) => http.get('/publications', z.array(PublicationSchema), { signal }),
   searchPublications: (query, signal) => http.post('/publications/search', PublicationPageSchema, query, { signal }),
   schedule: async (body) => (await requestWithMeta('POST', '/publications', PublicationSchema, { body, idempotencyKey: newKey('publish') })).data,
+  pinPublication: async (publicationId, signal) => {
+    const p = await http.get(`/publications/${id(publicationId)}`, S.PublicationRead, { signal });
+    return { version: p.version, publish_at: p.scheduled_local_time, timezone: p.timezone };
+  },
   // The answer is a PublicationRead, not a planner row; the planner reloads its list after.
-  cancelPublication: async (publicationId) => { await changePublication(publicationId, 'cancel', S.PublicationRead); },
+  cancelPublication: async (publicationId, version) => { await changePublication(publicationId, version, 'cancel', S.PublicationRead); },
   // The contract's PublicationReschedule: wall time with seconds, no offset; the answer is a PublicationRead.
-  reschedule: async (publicationId, publishAt, timezone) => {
+  reschedule: async (publicationId, version, publishAt, timezone) => {
     const local = publishAt.length === 16 ? `${publishAt}:00` : publishAt;
-    const p = await changePublication(publicationId, 'reschedule', S.PublicationRead, { publish_now: false, scheduled_local_time: local, timezone });
-    return { publish_at: p.scheduled_local_time, timezone: p.timezone ?? timezone };
+    const p = await changePublication(publicationId, version, 'reschedule', S.PublicationRead, { publish_now: false, scheduled_local_time: local, timezone });
+    return { publish_at: p.scheduled_local_time, timezone: p.timezone ?? timezone, version: p.version };
   },
 
   members: (signal) => http.get('/members', z.array(MemberSchema), { signal }),

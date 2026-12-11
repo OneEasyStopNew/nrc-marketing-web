@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query';
+import { useCallback } from 'react';
 import { useSession } from '@/auth/AuthProvider';
-import { workspaceApi, type ActivityItem, type ActivityPage, type ActivityQuery, type ApprovalPage, type ApprovalQuery, type Publication, type PublicationPage, type PublicationQuery, type DraftPage, type DraftQuery, type Member, type SocialAccount, type SocialSet } from '@/api/workspace';
+import { workspaceApi, type ActivityItem, type ActivityPage, type ActivityQuery, type ApprovalPage, type ApprovalQuery, type PinnedPublication, type Publication, type PublicationPage, type PublicationQuery, type DraftPage, type DraftQuery, type Member, type SocialAccount, type SocialSet } from '@/api/workspace';
 
 /**
  * Data for the workspace sections and dashboards. Every key starts with the
@@ -87,6 +88,27 @@ export const useMembers = (enabled = true): UseQueryResult<Member[]> => {
   const t = useTenant();
   return useQuery({ queryKey: ['ws', t, 'members'], queryFn: ({ signal }) => workspaceApi.members(signal), enabled });
 };
+
+/**
+ * The version a person acts on in a move or cancel dialog: read once when the dialog opens and
+ * then held. It is kept outside the publications key, so a list refresh never swaps it for a newer
+ * version while the dialog is open, and it is dropped when the dialog closes.
+ */
+export const usePinnedPublication = (publicationId: string): UseQueryResult<PinnedPublication> => {
+  const t = useTenant();
+  return useQuery({
+    queryKey: ['ws', t, 'pinned-publication', publicationId],
+    queryFn: ({ signal }) => workspaceApi.pinPublication(publicationId, signal),
+    staleTime: Infinity, gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
+  });
+};
+
+/** Reloads the publication lists and calendar, as after a change the API refused because the post moved on. */
+export function useRefreshPublications(): () => void {
+  const t = useTenant();
+  const qc = useQueryClient();
+  return useCallback(() => { void qc.invalidateQueries({ queryKey: ['ws', t, 'publications'] }); }, [qc, t]);
+}
 
 /** A write that refreshes the listed collections (and the activity feed) when it succeeds. */
 export function useWorkspaceMutation<A extends unknown[], R>(fn: (...args: A) => Promise<R>, refresh: string[]): UseMutationResult<R, Error, A> {

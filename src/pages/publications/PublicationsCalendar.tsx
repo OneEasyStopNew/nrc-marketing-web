@@ -7,7 +7,7 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { isApiError } from '@/api/errors';
-import { SocialChannel, workspaceApi, type Publication } from '@/api/workspace';
+import { isStaleChange, pinMatchesRow, POST_CHANGED, SocialChannel, workspaceApi, type PinnedPublication, type Publication } from '@/api/workspace';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -15,7 +15,7 @@ import { ListPager } from '@/components/ui/Misc';
 import { PLATFORM_NAME, PlatformLogo } from '@/components/ui/PlatformLogo';
 import { useToast } from '@/components/ui/Toast';
 import { useNow } from '@/lib/useNow';
-import { useCalendarPublications, usePublicationSearch, useWorkspaceMutation } from '@/pages/shared/queries';
+import { useCalendarPublications, usePublicationSearch, useRefreshPublications, useWorkspaceMutation } from '@/pages/shared/queries';
 import { PublicationBadge, QueryState, publicationWord } from '@/pages/shared/ui';
 import {
   dayChips, FIRST_HOUR, fmtTime, HOUR_PX, LAST_HOUR, longDay, minutesOf, monthCells, movedAt, periodTitle, sameMonth, shortTime,
@@ -68,6 +68,9 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
   // Read by the drop handlers, which can run before React shows the drag start.
   const dragging = useRef<string | null>(null);
   const setDragId = (id: string | null) => { dragging.current = id; setDragIdState(id); };
+  // The version of the dragged post, read when the drag starts: the drop moves that version, never a newer one.
+  const pinned = useRef<{ id: string; read: Promise<PinnedPublication> } | null>(null);
+  const refresh = useRefreshPublications();
   const [dropDay, setDropDay] = useState<string | null>(null);
 
   const days = mode === 'month' ? monthCells(cursor) : weekDays(cursor);
@@ -76,7 +79,7 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
   const common = { ...(q ? { q } : {}), ...(off.length ? { channel: on } : {}), state: VISIBLE_STATES, sort: 'publish_at' as const, direction: 'asc' as const };
   const range = useCalendarPublications({ ...common, publish_from: days[0], publish_to: days[days.length - 1] });
   const dayQuery = usePublicationSearch({ ...common, publish_from: selected, publish_to: selected, page: dayPage, page_size: DAY_PAGE }, on.length > 0);
-  const move = useWorkspaceMutation((id: string, at: string, tz: string) => workspaceApi.reschedule(id, at, tz), ['publications']);
+  const move = useWorkspaceMutation((id: string, version: number, at: string, tz: string) => workspaceApi.reschedule(id, version, at, tz), ['publications']);
 
   const none = on.length === 0;
   const counts = none ? {} : range.data?.by_day ?? {};
@@ -114,14 +117,20 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
     const at = movedAt(pub.publish_at, day, min);
     if (at === from) return;
     if (day === today && minutesOf(at) <= nowMin) { toast('Choose a time in the future', 'waiting'); return; }
+    // Someone moved it after this person saw it here: say so and reload, and send nothing.
+    const stale = () => { refresh(); toast(POST_CHANGED, 'blocked'); };
     try {
-      await move.mutateAsync([pub.publication_id, at, pub.timezone]);
+      const pin = pinned.current?.id === pub.publication_id ? await pinned.current.read : await workspaceApi.pinPublication(pub.publication_id);
+      if (!pinMatchesRow(pub, pin)) { stale(); return; }
+      const moved = await move.mutateAsync([pub.publication_id, pin.version, at, pub.timezone]);
       select(day);
+      // Undo moves the version this move made, so a change by someone else since is refused too.
       toast(`Moved to ${longDay(day)}, ${fmtTime(minutesOf(at))}`, 'done', (
-        <Button size="sm" variant="ghost" onClick={() => void move.mutateAsync([pub.publication_id, from, pub.timezone])
-          .then(() => toast('Move undone', 'done'), (e) => toast(isApiError(e) ? e.message : 'The move could not be undone', 'blocked'))}>Undo</Button>
+        <Button size="sm" variant="ghost" onClick={() => void move.mutateAsync([pub.publication_id, moved.version, from, pub.timezone])
+          .then(() => toast('Move undone', 'done'), (e) => { if (isStaleChange(e)) refresh(); toast(isApiError(e) ? e.message : 'The move could not be undone', 'blocked'); })}>Undo</Button>
       ));
     } catch (e) {
+      if (isStaleChange(e)) { stale(); return; }
       toast(isApiError(e) ? e.message : 'The post could not be moved', 'blocked');
     }
   };
@@ -133,7 +142,15 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
   const dragSource = (p: Publication) => (canManage && p.state === 'SCHEDULED'
     ? {
         draggable: true,
-        onDragStart: (e: DragEvent<HTMLElement>) => { setDetail(null); setDragId(p.publication_id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.publication_id); },
+        onDragStart: (e: DragEvent<HTMLElement>) => {
+          setDetail(null);
+          setDragId(p.publication_id);
+          const read = workspaceApi.pinPublication(p.publication_id);
+          void read.catch(() => undefined); // a failed read is reported at the drop
+          pinned.current = { id: p.publication_id, read };
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', p.publication_id);
+        },
         onDragEnd: () => { setDragId(null); setDropDay(null); },
       }
     : {});
