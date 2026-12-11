@@ -293,6 +293,8 @@ export const ES_PUBLISH: Readonly<Record<string, string>> = {
   'Choose a date and time.': 'Elige una fecha y una hora.',
   'Post rescheduled': 'Publicación reprogramada',
   'The post could not be moved.': 'No se pudo mover la publicación.',
+  'This post changed since you opened it. Reload the page and try again.': 'Esta publicación cambió desde que la abriste. Recarga la página e inténtalo de nuevo.',
+  'The post could not be loaded. Close this and try again.': 'No se pudo cargar la publicación. Cierra esto e inténtalo de nuevo.',
   'In the time zone you choose. Daylight-saving changes are handled by the time zone.': 'En la zona horaria que elijas. La zona horaria se encarga de los cambios de horario de verano.',
   'The same approved version is sent to the same accounts. Nothing is sent twice.': 'La misma versión aprobada se envía a las mismas cuentas. Nada se envía dos veces.',
   'Approved post': 'Publicación aprobada',

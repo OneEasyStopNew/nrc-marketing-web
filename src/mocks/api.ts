@@ -1245,7 +1245,7 @@ const ROUTES: Record<string, Handler> = {
     if (rec) return json(200, settlePublication(req, rec));
     // The planner's sample posts answer as a PublicationRead too, so a move or cancel can read the version first.
     const sample = ws(req).publications.find((p) => p.publication_id === req.params.id);
-    return sample ? json(200, sampleAsRead(sample)) : problem(404, 'NOT_FOUND', 'Publication not found or not visible to you.');
+    return sample ? json(200, sampleAsRead(sample, sampleVersion(req, sample))) : problem(404, 'NOT_FOUND', 'Publication not found or not visible to you.');
   },
 
   'POST /publications/:id/retry': (req) => {
@@ -1426,14 +1426,16 @@ const ROUTES: Record<string, Handler> = {
     const pub = ws(req).publications.find((p) => p.publication_id === req.params.id);
     if (!pub) return problem(404, 'NOT_FOUND', 'This publication does not exist.');
     // As the API: the version seen (If-Match) and an Idempotency-Key, answered as a PublicationRead.
-    const stale = versionProblem(req, sampleAsRead(pub));
+    const stale = versionProblem(req, sampleAsRead(pub, sampleVersion(req, pub)));
     if (stale) return stale;
     if (pub.state !== 'SCHEDULED' && pub.state !== 'QUEUED') return problem(409, 'NOT_CANCELLABLE', 'Only a post that has not been sent can be cancelled.');
     pub.state = 'CANCELLED';
     pub.state_reason = 'Cancelled before sending.';
     pub.channels.forEach((c) => { c.state = 'CANCELLED'; });
+    const version = raiseSampleVersion(req, pub);
     logActivity(req, 'cancelled', pub.publication_id, '/marketing/publications/planner');
-    return json(200, { ...sampleAsRead(pub), state: 'CANCELLED', cancelled_at: new Date().toISOString() });
+    saveWorkspaces();
+    return json(200, { ...sampleAsRead(pub, version), state: 'CANCELLED', cancelled_at: new Date().toISOString() });
   },
 
   'POST /publications/:id/reschedule': (req) => {
@@ -1443,7 +1445,7 @@ const ROUTES: Record<string, Handler> = {
     if (denied) return denied;
     const pub = ws(req).publications.find((p) => p.publication_id === req.params.id);
     if (!pub) return problem(404, 'NOT_FOUND', 'This publication does not exist.');
-    const stale = versionProblem(req, sampleAsRead(pub));
+    const stale = versionProblem(req, sampleAsRead(pub, sampleVersion(req, pub)));
     if (stale) return stale;
     if (pub.state !== 'SCHEDULED') return problem(409, 'NOT_RESCHEDULABLE', 'Only a scheduled post that has not been sent can be moved.');
     // The contract's PublicationReschedule (extra fields refused), answered as a PublicationRead.
@@ -1455,9 +1457,10 @@ const ROUTES: Record<string, Handler> = {
     if (Date.parse(local) < Date.now() - 60_000) return fieldsProblem([{ loc: ['body', 'scheduled_local_time'], msg: 'Choose a time in the future.', type: 'value_error' }]);
     pub.publish_at = local.slice(0, 16);
     pub.timezone = b.timezone ?? pub.timezone;
+    const version = raiseSampleVersion(req, pub);
     logActivity(req, 'rescheduled', pub.publication_id, '/marketing/publications/planner');
     saveWorkspaces();
-    return json(200, sampleAsRead(pub));
+    return json(200, sampleAsRead(pub, version));
   },
 
   'GET /members': (req) => {
@@ -2341,14 +2344,23 @@ function publicationOf(
   };
 }
 
+/** A sample post's version: 2 until it is first moved or cancelled, then one more each time. */
+const sampleVersion = (req: MockRequest, p: MockWorkspace['publications'][number]): number => ws(req).publication_versions?.[p.publication_id] ?? 2;
+const raiseSampleVersion = (req: MockRequest, p: MockWorkspace['publications'][number]): number => {
+  const w = ws(req);
+  const next = sampleVersion(req, p) + 1;
+  w.publication_versions = { ...w.publication_versions, [p.publication_id]: next };
+  return next;
+};
+
 /** A sample-data publication answered in the contract's PublicationRead shape (reschedule's answer). */
-function sampleAsRead(p: MockWorkspace['publications'][number]): PublicationRead {
+function sampleAsRead(p: MockWorkspace['publications'][number], version: number): PublicationRead {
   const local = p.publish_at ? (p.publish_at.length === 16 ? `${p.publish_at}:00` : p.publish_at) : null;
   const first = p.channels[0];
   return {
     publication_id: p.publication_id, batch_id: null, creative_id: p.creative_id, creative_version: p.creative_version, approval_id: `sim-approval-${p.publication_id}`, approval_manifest_hash: '0'.repeat(64),
     channel_account_id: first?.account_id ?? '', channel: first?.channel === 'instagram' ? 'instagram' : 'facebook', content_type: 'text', asset_id: null, asset_ids: [],
-    state: 'SCHEDULED', state_code: null, state_message: null, version: 2, publish_now: false, scheduled_local_time: local, timezone: p.timezone,
+    state: 'SCHEDULED', state_code: null, state_message: null, version, publish_now: false, scheduled_local_time: local, timezone: p.timezone,
     dispatch_at: local ? new Date(local).toISOString() : p.created_at, provider_post_id: null, permalink_url: null, simulated: true, published_at: null, unknown_since: null,
     created_by: p.created_by, created_at: p.created_at, updated_at: new Date().toISOString(), cancelled_at: null, residual_risk: null, attempts: [],
   };

@@ -1,5 +1,5 @@
 import { useUrlChoice } from '@/lib/urlState';
-import { useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useNow } from '@/lib/useNow';
 import { PLATFORM_NAME, PlatformLogo } from '@/components/ui/PlatformLogo';
@@ -16,7 +16,7 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { useAuth } from '@/auth/AuthProvider';
 import { fieldMessagesOf, isApiError } from '@/api/errors';
-import { PUBLICATION_SORTS, SocialChannel, workspaceApi, type ApprovalRequest, type Publication, type PublicationSort, type PublicationView } from '@/api/workspace';
+import { isStaleChange, pinMatchesRow, POST_CHANGED, PUBLICATION_SORTS, SocialChannel, workspaceApi, type ApprovalRequest, type Publication, type PublicationSort, type PublicationView } from '@/api/workspace';
 import { DEFAULT_PAGE_SIZE, useUrlList, type SortEntry } from '@/lib/listState';
 import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
 import { Icon } from '@/components/ui/Icon';
@@ -32,7 +32,7 @@ import { InfoTip } from '@/components/ui/InfoTip';
 import { TERMS } from '@/config/help';
 import { saveFile } from '@/lib/download';
 import { fmtDateTime } from '@/lib/utils';
-import { usePublicationSearch, useWorkspaceMutation } from '@/pages/shared/queries';
+import { usePinnedPublication, usePublicationSearch, useRefreshPublications, useWorkspaceMutation } from '@/pages/shared/queries';
 import { InDevelopment, PublicationBadge, QueryState, publicationWord, useInDevelopment } from '@/pages/shared/ui';
 import { PublicationsCalendar } from './PublicationsCalendar';
 import { ChosenPost } from './ChosenPost';
@@ -280,22 +280,39 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
   );
 }
 
+/**
+ * The version a dialog acts on (Vishnu, PR #34): read once when it opens and held. When that read
+ * no longer shows the time of the row the person clicked, someone moved the post in between: the
+ * dialog says so and the list reloads, and nothing is sent.
+ */
+function usePinnedVersion(pub: Publication): { version: number | undefined; loading: boolean; failed: boolean; changed: boolean } {
+  const pin = usePinnedPublication(pub.publication_id);
+  const refresh = useRefreshPublications();
+  const changed = !!pin.data && !pinMatchesRow(pub, pin.data);
+  useEffect(() => { if (changed) refresh(); }, [changed, refresh]);
+  return { version: changed ? undefined : pin.data?.version, loading: pin.isPending, failed: pin.isError, changed };
+}
+
 /** "Cancel this post?", from the post's panel and from the calendar's pop-up. */
 function CancelPostDialog({ pub, onClose }: { pub: Publication; onClose: () => void }) {
   const { toast } = useToast();
   const t = useT();
-  const cancel = useWorkspaceMutation((id: string) => workspaceApi.cancelPublication(id), ['publications']);
+  const refresh = useRefreshPublications();
+  const pin = usePinnedVersion(pub);
+  const cancel = useWorkspaceMutation((version: number) => workspaceApi.cancelPublication(pub.publication_id, version), ['publications']);
   return (
     <AlertDialog isOpen onOpenChange={(o) => { if (!o) onClose(); }} title={t('Cancel this post?')}
-      description={t('It has not been sent yet. Cancelling stops it; you can schedule the approved version again later.')}
-      actionLabel={t('Cancel post')} cancelLabel={t('Keep it scheduled')} isActionLoading={cancel.isPending}
+      description={pin.changed ? t(POST_CHANGED) : pin.failed ? t('The post could not be loaded. Close this and try again.') : t('It has not been sent yet. Cancelling stops it; you can schedule the approved version again later.')}
+      actionLabel={t('Cancel post')} cancelLabel={t('Keep it scheduled')} isActionLoading={cancel.isPending || pin.loading}
       onAction={async () => {
+        if (pin.version === undefined) { onClose(); if (pin.changed) toast(t(POST_CHANGED), 'blocked'); return; }
         try {
-          await cancel.mutateAsync([pub.publication_id]);
+          await cancel.mutateAsync([pin.version]);
           onClose();
           toast(t('Post cancelled'), 'done', t('Nothing was sent. The post stays approved.'));
         } catch (e) {
           onClose();
+          if (isStaleChange(e)) { refresh(); toast(t(POST_CHANGED), 'blocked'); return; }
           toast(isApiError(e) ? e.message : t('The post could not be cancelled'), 'blocked');
         }
       }} />
@@ -309,15 +326,22 @@ function RescheduleDialog({ pub, onClose }: { pub: Publication; onClose: () => v
   const [publishAt, setPublishAt] = useState<ISODateTimeString | undefined>(pub.publish_at as ISODateTimeString | undefined);
   const [timezone, setTimezone] = useState(pub.timezone);
   const [error, setError] = useState('');
-  const move = useWorkspaceMutation((at: string, tz: string) => workspaceApi.reschedule(pub.publication_id, at, tz), ['publications']);
+  const [refused, setRefused] = useState(false);
+  const refresh = useRefreshPublications();
+  const pin = usePinnedVersion(pub);
+  const stale = pin.changed || refused;
+  const move = useWorkspaceMutation((version: number, at: string, tz: string) => workspaceApi.reschedule(pub.publication_id, version, at, tz), ['publications']);
 
   const submit = async () => {
+    if (pin.version === undefined || refused) return;
     if (!publishAt) { setError(t('Choose a date and time.')); return; }
     try {
-      const p = await move.mutateAsync([publishAt, timezone]);
+      const p = await move.mutateAsync([pin.version, publishAt, timezone]);
       toast(t('Post rescheduled'), 'done', wallTime(p, t));
       onClose();
     } catch (e) {
+      // Someone moved it after this dialog opened: say so, reload the list, and send nothing more.
+      if (isStaleChange(e)) { setRefused(true); refresh(); return; }
       setError((fieldMessagesOf(e).scheduled_local_time ?? fieldMessagesOf(e).publish_at) ?? (isApiError(e) ? e.message : t('The post could not be moved.')));
     }
   };
@@ -327,10 +351,12 @@ function RescheduleDialog({ pub, onClose }: { pub: Publication; onClose: () => v
       footer={(
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" loading={move.isPending} onClick={() => void submit()}>Move the post</Button>
+          <Button variant="primary" loading={move.isPending || pin.loading} disabled={stale || pin.failed} onClick={() => void submit()}>Move the post</Button>
         </>
       )}>
       <VStack gap={4}>
+        {stale && <Alert tone="blocked" title={POST_CHANGED} />}
+        {pin.failed && <Alert tone="blocked" title="The post could not be loaded. Close this and try again." />}
         <DateTimeInput label={t('New date and time')} isRequired value={publishAt}
           min={new Date(now + 5 * 60_000).toISOString().slice(0, 16) as ISODateTimeString}
           status={error ? { type: 'error', message: error } : undefined}
