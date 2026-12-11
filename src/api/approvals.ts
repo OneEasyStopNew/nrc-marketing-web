@@ -16,9 +16,9 @@ import * as S from './schemas.gen';
  * without them until that deploy: a missing list reads as no gaps. Remove the defaults once PR 70
  * is on every environment.
  */
-const ManifestSchema = S.ApprovalManifestRead.extend({ gap_acknowledgements_required: z.array(S.RequiredGapAcknowledgement).default([]) });
-const ApprovalSchema = S.ApprovalRead.extend({ gap_acknowledgements: z.array(S.GapAcknowledgement).default([]) });
-const HistorySchema = S.ApprovalHistory.extend({ items: z.array(ApprovalSchema) });
+export const ManifestSchema = S.ApprovalManifestRead.extend({ gap_acknowledgements_required: z.array(S.RequiredGapAcknowledgement).default([]) });
+export const ApprovalSchema = S.ApprovalRead.extend({ gap_acknowledgements: z.array(S.GapAcknowledgement).default([]) });
+export const HistorySchema = S.ApprovalHistory.extend({ items: z.array(ApprovalSchema) });
 
 export type ApprovalManifestRead = S.ApprovalManifestRead;
 export type ApprovalRead = S.ApprovalRead;

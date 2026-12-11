@@ -872,6 +872,43 @@ export const RequiredGapAcknowledgement = z.object({
 });
 export type RequiredGapAcknowledgement = z.infer<typeof RequiredGapAcknowledgement>;
 
+export const IrbReason = z.enum(["TERM_FOUND", "STUDY_SETTING"]);
+export type IrbReason = z.infer<typeof IrbReason>;
+
+/** Zero-based Unicode code-point offsets into the validated text; end is exclusive. */
+export const TextSpan = z.object({
+  start: z.number().int().min(0),
+  end: z.number().int().min(0),
+});
+export type TextSpan = z.infer<typeof TextSpan>;
+
+export const IrbTermSource = z.enum(["BUNDLE_RULE", "STUDY_SPONSOR", "STUDY_TERM"]);
+export type IrbTermSource = z.infer<typeof IrbTermSource>;
+
+export const IrbTerm = z.object({
+  text: z.string(),
+  span: TextSpan,
+  source: IrbTermSource,
+  rule_id: z.string().nullable().optional(),
+  rule_version: z.number().int().nullable().optional(),
+});
+export type IrbTerm = z.infer<typeof IrbTerm>;
+
+/** "Needs IRB": a notice beside the outcome. It never changes the outcome or blocks. */
+export const IrbFlag = z.object({
+  needed: z.boolean(),
+  reasons: z.array(IrbReason),
+  terms: z.array(IrbTerm),
+});
+export type IrbFlag = z.infer<typeof IrbFlag>;
+
+export const ReviewIrbFlag = z.object({
+  input_kind: ValidationInputKind,
+  validation_run_id: z.string(),
+  irb_flag: IrbFlag.nullable(),
+});
+export type ReviewIrbFlag = z.infer<typeof ReviewIrbFlag>;
+
 export const ApprovalManifestRead = z.object({
   creative_id: z.string(),
   creative_version: z.number().int(),
@@ -882,6 +919,8 @@ export const ApprovalManifestRead = z.object({
   adjudications_required: z.array(RequiredAdjudication),
   gap_acknowledgements_required: z.array(RequiredGapAcknowledgement),
   latest_sequence: z.number().int(),
+  irb_needed: z.boolean().nullable().optional(),
+  irb_flags: z.array(ReviewIrbFlag).optional(),
 });
 export type ApprovalManifestRead = z.infer<typeof ApprovalManifestRead>;
 
@@ -1091,7 +1130,7 @@ export const Severity = z.enum(["critical", "major", "minor"]);
 export type Severity = z.infer<typeof Severity>;
 
 /** What makes the final decision for a rule: code alone, or the model after a phrase check. */
-export const CheckType = z.enum(["deterministic", "semantic", "manual_attestation"]);
+export const CheckType = z.enum(["deterministic", "semantic", "manual_attestation", "irb_flag"]);
 export type CheckType = z.infer<typeof CheckType>;
 
 /** When a rule or exception applies. An empty list means no restriction on that dimension. The values are the policy's own tags, so they may name channels or languages the API doesn't offer yet; that's why they are strings, not the API's enums. */
@@ -1360,13 +1399,6 @@ export const SourceReference = z.object({
 });
 export type SourceReference = z.infer<typeof SourceReference>;
 
-/** Zero-based Unicode code-point offsets into the validated text; end is exclusive. */
-export const TextSpan = z.object({
-  start: z.number().int().min(0),
-  end: z.number().int().min(0),
-});
-export type TextSpan = z.infer<typeof TextSpan>;
-
 /** Fractions (0..1) of the stored image's original width and height, top-left origin. */
 export const ImageRegion = z.object({
   x: z.number().min(0).max(1),
@@ -1484,6 +1516,9 @@ export const StudyFacts = z.object({
   required_disclosure_records: z.array(ApprovedWording),
   compensation_statement: z.string().nullable().optional(),
   contact_url: z.string().nullable().optional(),
+  sponsor: z.string().max(200).nullable().optional(),
+  irb_terms: z.array(z.string().max(200)).optional(),
+  irb_review_every_post: z.boolean().optional(),
 });
 export type StudyFacts = z.infer<typeof StudyFacts>;
 
@@ -3209,6 +3244,7 @@ export const ValidationRunRead = z.object({
   rule_results: z.array(RuleResult),
   findings: z.array(Finding),
   coverage_gaps: z.array(CoverageGap),
+  irb_flag: IrbFlag.nullable().optional(),
 });
 export type ValidationRunRead = z.infer<typeof ValidationRunRead>;
 
@@ -3243,6 +3279,7 @@ export const TextSetRead = z.object({
   fields: z.array(ValidationRunRead),
   not_provided: z.array(ValidationInputKind),
   suggestions: TextSuggestions,
+  irb_needed: z.boolean().nullable().optional(),
 });
 export type TextSetRead = z.infer<typeof TextSetRead>;
 
@@ -3639,6 +3676,12 @@ export interface Schemas {
   ApprovalHistory: ApprovalHistory;
   RequiredAdjudication: RequiredAdjudication;
   RequiredGapAcknowledgement: RequiredGapAcknowledgement;
+  IrbReason: IrbReason;
+  TextSpan: TextSpan;
+  IrbTermSource: IrbTermSource;
+  IrbTerm: IrbTerm;
+  IrbFlag: IrbFlag;
+  ReviewIrbFlag: ReviewIrbFlag;
   ApprovalManifestRead: ApprovalManifestRead;
   ReviewStatus: ReviewStatus;
   CheckOutcome: CheckOutcome;
@@ -3700,7 +3743,6 @@ export interface Schemas {
   ComponentStatus: ComponentStatus;
   RuleResult: RuleResult;
   SourceReference: SourceReference;
-  TextSpan: TextSpan;
   ImageRegion: ImageRegion;
   RegionSource: RegionSource;
   Finding: Finding;

@@ -26,7 +26,9 @@ import { listHref } from '@/lib/urlState';
 import { fmtDateTime } from '@/lib/utils';
 import { PostPreview } from '@/pages/create/parts';
 import NoPermission from '@/pages/NoPermission';
-import { QueryState, ValidationBadge, accountWord } from '@/pages/shared/ui';
+import { QueryState, ValidationBadge, accountWord, useInDevelopment } from '@/pages/shared/ui';
+import { IrbBadge, IrbNotice } from '@/pages/shared/IrbNotice';
+import { needsIrb, reviewIrbLines } from '@/pages/shared/irb';
 import { DecisionBar } from './DecisionBar';
 import { answerKey, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, MIN_GAP_NOTE_CHARS, staleWord, type Answers, type GapNotes } from './reviewRules';
 
@@ -63,6 +65,8 @@ function Review(): ReactElement {
   const [notes, setNotes] = useState<GapNotes>({});
   const [problem, setProblem] = useState<string | null>(null);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
+  // "Needs IRB" (NRC-66, API #121): a notice beside the checks; it never blocks or changes the gate.
+  const irbOn = !useInDevelopment('needsIrb');
 
   const accounts = useQuery({
     queryKey: ['review', tenant, 'accounts'],
@@ -104,6 +108,8 @@ function Review(): ReactElement {
   const placement = m.manifest.placement;
   const format = context.post_formats.find((f) => f.post_format === placement.post_format) ?? context.post_formats[0];
   const assetId = m.manifest.asset?.asset_id;
+  const irbLines = irbOn ? reviewIrbLines(m.irb_needed, m.irb_flags) : null;
+  const irbRuns = new Set(irbOn ? (m.irb_flags ?? []).filter((f) => needsIrb(f.irb_flag)).map((f) => f.validation_run_id) : []);
 
   const pick = (id: string | null) => {
     setProblem(null);
@@ -177,6 +183,8 @@ function Review(): ReactElement {
         </PageNotice>
       )}
 
+      {irbLines && <IrbNotice lines={irbLines} />}
+
       <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={6}>
         <section aria-label="Post preview">
           <PostPreview tenantName={context.tenant.name} caption={m.manifest.content.caption ?? ''} format={format} full
@@ -205,6 +213,7 @@ function Review(): ReactElement {
                 {m.manifest.validation_runs.map((r) => (
                   <HStack key={r.validation_run_id} gap={3} vAlign="center" wrap="wrap">
                     <StackItem size="fill"><Text type="body">{KIND_WORD[r.input_kind]}</Text></StackItem>
+                    {irbRuns.has(r.validation_run_id) && <IrbBadge />}
                     <ValidationBadge value={r.outcome ?? 'RUNNING'} />
                     <Link href={`/marketing/validation/${encodeURIComponent(m.creative_id)}/${encodeURIComponent(r.validation_run_id)}`}>Evidence</Link>
                   </HStack>
