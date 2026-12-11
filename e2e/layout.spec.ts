@@ -351,7 +351,7 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   { name: 'dashboards-social', open: async (page) => {
     await signInAt(page, '/marketing/insights', 'admin');
     await page.getByRole('tab', { name: 'Social posts' }).click();
-    await page.getByText('What each network will report').waitFor();
+    await page.getByRole('heading', { name: 'What each network reports' }).waitFor();
   } },
   { name: 'dashboards-export-choose', open: async (page) => {
     await signInAt(page, '/marketing/insights', 'admin');
