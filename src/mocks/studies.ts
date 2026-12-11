@@ -4,6 +4,7 @@ import type { MockStudy } from './types';
 import type { StudySearchQuery } from '@/api/studies';
 import { json, problem, type MetaRequest } from './metaAccounts';
 import { listQueryProblem, searchList, within } from './listSearch';
+import { earlierVersions } from './studyAdmin';
 
 /**
  * Fake studies (API main, app/services/studies.py): every member of the tenant may read them.
@@ -138,7 +139,10 @@ export const STUDY_ROUTES: Record<string, (req: MetaRequest) => Response | Promi
     const limit = limitOf(req, 20, 50);
     if (limit instanceof Response) return limit;
     const before = req.query.get('cursor');
-    const rows = history(s).filter((x) => before === null || x.version < Number(before));
+    // A study changed in the simulation keeps its real earlier versions (mocks/studyAdmin.ts).
+    const kept = earlierVersions(req.tenantId ?? '', s.study_id);
+    const all = kept ? [s, ...kept.map(studyWire)] : history(s);
+    const rows = all.filter((x) => before === null || x.version < Number(before));
     const items = rows.slice(0, limit);
     return json(200, { items, next_cursor: rows.length > limit ? items[items.length - 1].version : null });
   },

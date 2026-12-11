@@ -195,15 +195,42 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await page.waitForTimeout(400);
   } },
   { name: 'studies', open: async (page) => {
-    await signInAt(page, '/marketing/studies', 'creator');
+    await signInAt(page, '/marketing/studies', 'admin');
     await page.getByRole('button', { name: 'Open Study A (simulation)' }).waitFor();
     await page.waitForTimeout(400);
   } },
   { name: 'study-detail', open: async (page) => {
-    await signInAt(page, '/marketing/studies', 'creator');
+    await signInAt(page, '/marketing/studies', 'admin');
     await page.getByRole('button', { name: 'Open Study A (simulation)' }).click();
     await page.getByRole('heading', { name: 'Versions of the facts' }).waitFor();
     await page.locator('[data-tour="study-snapshots"] tbody tr').first().waitFor();
+    await page.waitForTimeout(400);
+  } },
+  { name: 'study-add', open: async (page) => {
+    await signInAt(page, '/marketing/studies', 'admin');
+    await page.getByRole('button', { name: 'Add study' }).click();
+    await page.getByRole('dialog', { name: 'Add study' }).getByRole('button', { name: 'Add study' }).click();
+    await page.getByText(/^Fix \d+ fields$/).waitFor();
+    await page.waitForTimeout(400);
+  } },
+  { name: 'study-edit', open: async (page) => {
+    await signInAt(page, '/marketing/studies', 'admin');
+    await page.getByRole('button', { name: 'Open Study A (simulation)' }).click();
+    await page.getByRole('dialog', { name: 'Study A (simulation)' }).getByRole('button', { name: 'Edit' }).click();
+    await page.getByText(/^Saving makes version/).waitFor();
+    await page.waitForTimeout(400);
+  } },
+  { name: 'study-import-check', open: async (page) => {
+    await signInAt(page, '/marketing/studies', 'admin');
+    await page.getByRole('button', { name: 'Import CSV' }).click();
+    const d = page.getByRole('dialog', { name: 'Import studies from CSV' });
+    const csv = ['external_ref,title,recruitment_status,condition,eligibility_summary,sites,approved_claims',
+      'sim-imp-1,Study Imp One (simulation),recruiting,Placeholder condition,Placeholder eligibility,sim-site-1,claim-1: Placeholder claim',
+      'sim-imp-2,Study Imp Two (simulation),recruiting,Placeholder condition,Placeholder eligibility,sim-site-2,'].join('\n');
+    await d.locator('input[type=file]').setInputFiles({ name: 'sim-studies.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    await d.getByRole('textbox', { name: /^Approved by/ }).fill('approver@example.test');
+    await d.getByRole('button', { name: 'Check file' }).click();
+    await d.getByText('1 row is refused').waitFor();
     await page.waitForTimeout(400);
   } },
   { name: 'uploaded-image-picker', open: async (page) => {

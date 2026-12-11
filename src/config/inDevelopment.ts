@@ -83,6 +83,15 @@ export const IN_DEVELOPMENT = {
    * simulation runs the filters. Set to false when the endpoint is live.
    */
   studySearch: true,
+  /**
+   * Adding, editing and importing studies (NRC-73) on Dinesh's API PR #94 (NRC-72, not merged):
+   * POST /studies, /studies/{id}/snapshots, /studies/import and GET /studies/imports, admins only
+   * (membership:manage). With it live the Studies page is the admins' page, as NRC-73 says ("a
+   * creator or reviewer login does not see the Studies page"); everyone still picks studies on
+   * Create post. While true, real builds keep today's read-only Studies page for every member.
+   * Set to false when #94 is in API main and on staging.
+   */
+  studyAdmin: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;
