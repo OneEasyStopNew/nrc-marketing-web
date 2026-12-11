@@ -26,7 +26,16 @@ describe('menuItems', () => {
   it('still shows only what the person may open', () => {
     const creator = (c: Capability) => c === 'creative:read' || c === 'creative:write';
     expect(names(menuItems(creator, false))).toEqual(['Create post', 'Validation', 'Media', 'Studies', 'Rules']);
-    expect(names(menuItems(creator, true))).toEqual(['Create post', 'Validation', 'Media', 'Studies', 'Rules', 'Usage and balance']);
+    // The simulation has the studyAdmin feature live, so Studies is for admins only there (NRC-73).
+    expect(names(menuItems(creator, true))).toEqual(['Create post', 'Validation', 'Media', 'Rules', 'Usage and balance']);
+  });
+
+  it('keeps Studies for every reader until studyAdmin is live, then for admins only (NRC-73)', () => {
+    const studies = NAV.find((i) => i.name === 'Studies');
+    const creator = (c: Capability) => c === 'creative:read';
+    expect(studies && mayOpen(studies, creator, false)).toBe(true);
+    expect(studies && mayOpen(studies, creator, true)).toBe(false);
+    expect(studies && mayOpen(studies, (c) => c === 'membership:manage', true)).toBe(true);
   });
 
   it('shows Dashboards only with analytics:read, as API main grants it', () => {

@@ -20,6 +20,7 @@ import { META_ADS_ROUTES } from './metaAdAccounts';
 import { NETWORK_ROUTES } from './networkAccounts';
 import { SOCIAL_ACCESS_ROUTES } from './socialAccess';
 import { STUDY_ROUTES, studyWire } from './studies';
+import { STUDY_ADMIN_ROUTES } from './studyAdmin';
 import { POLICY_BUNDLE_RULE_ROUTES, SIM_POLICY_BUNDLE_ID } from './policyBundleRules';
 import { ANALYTICS_ROUTES } from './analytics';
 import { fitForInstagram } from './instagramCopy';
@@ -70,6 +71,8 @@ const ROUTES: Record<string, Handler> = {
   ...SOCIAL_ACCESS_ROUTES,
   /* Studies, their snapshot history and the draft limits (API main): see mocks/studies.ts. */
   ...STUDY_ROUTES,
+  /* Adding, editing and importing studies (API #94, NRC-72): see mocks/studyAdmin.ts. */
+  ...STUDY_ADMIN_ROUTES,
   ...POLICY_BUNDLE_RULE_ROUTES,
   ...ANALYTICS_ROUTES,
   /* The ads login and the ad account of a social set (NRC-51, API PR #55): see mocks/metaAdAccounts.ts. */

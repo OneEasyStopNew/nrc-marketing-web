@@ -1,4 +1,4 @@
-import { useCallback, type ReactElement } from 'react';
+import { useCallback, useState, type ReactElement } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
@@ -9,7 +9,7 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
-import { useSession } from '@/auth/AuthProvider';
+import { useAuth, useSession } from '@/auth/AuthProvider';
 import { StudyAvailability } from '@/api/schemas.gen';
 import { studiesApi, type StudyRead, type StudySearchQuery, type StudySnapshotRead } from '@/api/studies';
 import { Badge } from '@/components/ui/Badge';
@@ -27,6 +27,7 @@ import { QueryState, useInDevelopment } from '@/pages/shared/ui';
 import { useT } from '@/context/LanguageContext';
 import { STUDY_ORDERS, studiesQuery, type StudyOrder } from './studyList';
 import { AVAILABILITY, recruitmentWindow } from './studyRules';
+import { ImportDrawer, StudyFormDrawer } from './StudyAdmin';
 
 /**
  * Studies (API main): the studies posts are written for, whether each takes new drafts, and the
@@ -50,13 +51,28 @@ export default function StudiesPage(): ReactElement {
   const [params, setParams] = useSearchParams();
   const openId = params.get('study');
   const open = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set('study', id); else n.delete('study'); return n; });
+  // Adding, editing and importing (NRC-73): admins only, behind the studyAdmin flag.
+  const { can } = useAuth();
+  const admin = !useInDevelopment('studyAdmin') && can('membership:manage');
+  const [editing, setEditing] = useState<{ studyId: string | null } | null>(null);
+  const [importing, setImporting] = useState(false);
 
   return (
     <VStack gap={6}>
       <PageHeader title="Studies"
-        description="The studies posts are written for, and their approved facts. The facts come from the study team's approved version and cannot be changed here." />
+        description={admin
+          ? 'The studies posts are written for, and their approved facts. Each save is a new version; drafts keep the version they were made with.'
+          : "The studies posts are written for, and their approved facts. The facts come from the study team's approved version and cannot be changed here."}
+        actions={admin ? (
+          <>
+            <Button variant="secondary" icon="up" onClick={() => setImporting(true)}>Import CSV</Button>
+            <Button variant="primary" icon="plus" onClick={() => setEditing({ studyId: null })}>Add study</Button>
+          </>
+        ) : undefined} />
       {searchInDev ? <PlainStudies open={open} /> : <SearchedStudies open={open} />}
-      {openId && <StudyDrawer studyId={openId} onClose={() => open(null)} />}
+      {openId && !editing && <StudyDrawer studyId={openId} onClose={() => open(null)} onEdit={admin ? () => setEditing({ studyId: openId }) : undefined} />}
+      {editing && <StudyFormDrawer studyId={editing.studyId} onClose={() => setEditing(null)} onSaved={(s) => open(s.study_id)} />}
+      {importing && <ImportDrawer onClose={() => setImporting(false)} />}
     </VStack>
   );
 }
@@ -165,7 +181,7 @@ function SearchedStudies({ open }: { open: (id: string) => void }): ReactElement
   );
 }
 
-function StudyDrawer({ studyId, onClose }: { studyId: string; onClose: () => void }): ReactElement {
+function StudyDrawer({ studyId, onClose, onEdit }: { studyId: string; onClose: () => void; onEdit?: () => void }): ReactElement {
   const { context } = useSession();
   const t = useT();
   const tenant = context.tenant.tenant_id;
@@ -175,7 +191,12 @@ function StudyDrawer({ studyId, onClose }: { studyId: string; onClose: () => voi
   return (
     <Drawer open onClose={onClose} title={title} width={640}
       badge={a ? <Badge variant={a.variant}>{a.word}</Badge> : undefined}
-      footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+      footer={(
+        <>
+          {onEdit && <Button variant="ghost" icon="edit" onClick={onEdit}>Edit</Button>}
+          <Button variant="secondary" onClick={onClose}>Close</Button>
+        </>
+      )}>
       <QueryState query={study} what="this study">
         {(s) => (
           <VStack gap={6}>

@@ -20,6 +20,8 @@ export interface NavItem {
    * development (config/inDevelopment.ts). Its address still opens the in-development screen.
    */
   inDevelopment?: InDevelopmentFeature;
+  /** Once this feature is live, the section is for admins only (membership:manage) instead of `capability`. */
+  adminOnlyWith?: InDevelopmentFeature;
 }
 
 /**
@@ -30,7 +32,7 @@ export const NAV: NavItem[] = [
   { name: 'Create post', href: '/marketing/create', icon: 'edit', capability: 'creative:write', hint: 'Write a brief, check it and generate the image' },
   { name: 'Validation', href: '/marketing/validation', icon: 'shield', capability: 'creative:read', hint: 'Rule findings and the evidence behind them', regulatory: true },
   { name: 'Media', href: '/marketing/media', icon: 'img', capability: 'creative:read', hint: 'Images and files you may use' },
-  { name: 'Studies', href: '/marketing/studies', icon: 'study', capability: 'creative:read', hint: 'The studies posts are written for, and their approved facts' },
+  { name: 'Studies', href: '/marketing/studies', icon: 'study', capability: 'creative:read', adminOnlyWith: 'studyAdmin', hint: 'The studies posts are written for, and their approved facts' },
   { name: 'Rules', href: '/marketing/rules', icon: 'doc', capability: 'creative:read', hint: 'The active policy rules every post is checked against' },
   { name: 'Approvals', href: '/marketing/approvals', icon: 'check', capability: 'approval:decide', hint: 'Posts waiting for a reviewer decision' },
   { name: 'Publications', href: '/marketing/publications', icon: 'send', capability: 'publication:manage', hint: 'What was scheduled or published, and where' },
@@ -48,12 +50,14 @@ export const NAV: NavItem[] = [
  * authorization; every route checks the capability too.
  */
 /** May this person open the section? Used by the menu and by the route guard (App.tsx). */
-export function mayOpen(item: NavItem, can: (c: Capability) => boolean): boolean {
+export function mayOpen(item: NavItem, can: (c: Capability) => boolean, simulation = false): boolean {
+  // Once its admin-only feature is live, the section is for admins only (Studies, NRC-73).
+  if (item.adminOnlyWith && !inDevelopmentNow(item.adminOnlyWith, simulation)) return can('membership:manage');
   return typeof item.capability === 'string' ? can(item.capability) : item.capability.some(can);
 }
 
 export function menuItems(can: (c: Capability) => boolean, simulation: boolean): NavItem[] {
-  return NAV.filter((i) => mayOpen(i, can) && !(i.inDevelopment && inDevelopmentNow(i.inDevelopment, simulation)));
+  return NAV.filter((i) => mayOpen(i, can, simulation) && !(i.inDevelopment && inDevelopmentNow(i.inDevelopment, simulation)));
 }
 
 export const HOME_ITEM = { name: 'Home', href: '/marketing', icon: 'home' as IconName };
