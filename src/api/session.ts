@@ -87,8 +87,8 @@ export interface MarketingContext {
 const ONE_PERSON = { one_person_mode: z.boolean().default(false), acts_alone: z.boolean().default(false) };
 
 /** ContextRead, with the proposed languages and channels allowed (see Language). */
-const ContextWireSchema = S.ContextRead.extend({ languages: z.array(LanguageOption), post_formats: z.array(PostFormatChoice), ...ONE_PERSON });
-const MeWireSchema = S.MeRead.extend({ memberships: z.array(S.TenantMembershipRead.extend(ONE_PERSON)) });
+export const ContextWireSchema = S.ContextRead.extend({ languages: z.array(LanguageOption), post_formats: z.array(PostFormatChoice), ...ONE_PERSON });
+export const MeWireSchema = S.MeRead.extend({ memberships: z.array(S.TenantMembershipRead.extend(ONE_PERSON)) });
 export type MeWire = z.infer<typeof MeWireSchema>;
 export type ContextWire = z.infer<typeof ContextWireSchema>;
 

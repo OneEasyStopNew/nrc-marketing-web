@@ -7,6 +7,7 @@ import type { ValidationInputKind, ValidationRun } from '@/api/validations';
 import { Icon, type IconColor, type IconName } from '@/components/ui/Icon';
 import { KIND_THE } from './parts';
 import { useT } from '@/context/LanguageContext';
+import { IrbBadge } from '@/pages/shared/IrbNotice';
 import { verdictSummary, type VerdictSummary } from './resultWords';
 
 /**
@@ -23,7 +24,8 @@ const TONE_ICON: Record<VerdictSummary['tone'], [IconName, IconColor]> = {
 
 /* ---------- The result, in one line under the page title ---------- */
 
-export function VerdictLine({ run, stale }: { run: ValidationRun; stale: boolean }): ReactElement {
+/** `irb`: show the "Needs IRB" badge. The page decides, from the needsIrb flag and the run. */
+export function VerdictLine({ run, stale, irb = false }: { run: ValidationRun; stale: boolean; irb?: boolean }): ReactElement {
   const t = useT();
   const verdict = verdictSummary(run, stale, t);
   if (!verdict) {
@@ -35,6 +37,7 @@ export function VerdictLine({ run, stale }: { run: ValidationRun; stale: boolean
       <Icon name={icon} size={20} color={color} />
       <Text type="body" weight="semibold" color="primary">{verdict.title}</Text>
       <Text type="body" color="secondary">· {verdict.note}</Text>
+      {irb && <IrbBadge />}
     </HStack>
   );
 }

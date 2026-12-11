@@ -150,4 +150,14 @@ export const ES_REVIEW: Readonly<Record<string, string>> = {
   'Drop {name}': 'Quitar {name}',
   'An approval covers the accounts you choose here, up to {n}, and no others.': 'Una aprobación cubre las cuentas que eliges aquí, hasta {n}, y ninguna otra.',
   'This account': 'Esta cuenta',
+  // "Needs IRB" (NRC-66, API #121): the notice on a check result and on the review page.
+  'Needs IRB': 'Requiere IRB',
+  'Found {words}.': 'Se encontró {words}.',
+  'a rule': 'una regla',
+  'study sponsor': 'patrocinador del estudio',
+  "study's product or lab": 'producto o laboratorio del estudio',
+  'This study asks for IRB review of every post.': 'Este estudio pide la revisión del IRB para cada publicación.',
+  'The regulatory team sends this post to the IRB. It does not block approval.': 'El equipo regulatorio envía esta publicación al IRB. No bloquea la aprobación.',
+  'A check for listed phrases raises the "Needs IRB" notice. It never passes, fails or blocks a post.': 'Una revisión de frases de la lista muestra el aviso "Requiere IRB". Nunca aprueba, rechaza ni bloquea una publicación.',
+  'Raises the Needs IRB notice': 'Muestra el aviso Requiere IRB',
 };

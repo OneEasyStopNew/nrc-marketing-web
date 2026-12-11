@@ -6,6 +6,7 @@ export const CHECK_TYPE_WORD: Record<S.CheckType, string> = {
   deterministic: 'A fixed check decides (exact words, numbers or fields).',
   semantic: 'The model decides, after a check for listed phrases.',
   manual_attestation: 'A person confirms it; the app records who and when.',
+  irb_flag: 'A check for listed phrases raises the "Needs IRB" notice. It never passes, fails or blocks a post.',
 };
 
 const LIST_LIMITS: [keyof S.RuleApplicabilityRead, string][] = [

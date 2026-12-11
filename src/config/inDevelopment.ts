@@ -144,6 +144,13 @@ export const IN_DEVELOPMENT = {
    * Set to false when #94 is in API main and on staging.
    */
   studyAdmin: true,
+  /**
+   * The "Needs IRB" notice (NRC-66) on a check result and on the approval review page. Reads
+   * irb_flag on a validation run and irb_needed / irb_flags on the approval manifest, from
+   * Firoz's API #121 (NRC-67, open). Every field is optional, so today's API still loads.
+   * Set to false when #121 is merged and deployed.
+   */
+  needsIrb: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;
