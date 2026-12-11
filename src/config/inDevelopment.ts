@@ -32,8 +32,14 @@ export const IN_DEVELOPMENT = {
    * /restore are in API main (Firoz's NRC-3, #48), so the Remove dialog in MediaPage.tsx runs.
    */
   mediaRemove: false,
-  /** Video in the media library (NRC-18): upload, the Videos filter and the player (GET /assets/upload-limits video_types, VideoInfo). */
-  mediaVideo: false,
+  /**
+   * Video in the media library (NRC-18): upload, the Videos filter and the player (GET /assets/upload-limits
+   * video_types, VideoInfo). Hidden in real builds until the media worker that processes video is on
+   * (NRC-69, Prabhu; API #118, not merged): before that an accepted MP4 would stay processing forever
+   * (Vishnu's review of web PR #28). Set to false once NRC-69 is live on staging and, there, a real MP4
+   * reaches READY and a bad video is rejected. The simulation shows it already.
+   */
+  mediaVideo: true,
   /**
    * The list of drafts: POST /creatives/search (API #62, body DraftQuery; there
    * is no GET /creatives, which answers 405). Used by "Your drafts" on Create
