@@ -3,7 +3,7 @@ import type { CreativeVersion } from '@/api/creatives';
 import type { Schemas } from '@/api/schemas.gen';
 import type { ValidationRun } from '@/api/validations';
 import type { Creative } from '@/api/creatives';
-import type { Attempt, Balance, PriceList } from '@/api/usage';
+import type { Attempt, Balance, BillingAlert, PriceList } from '@/api/usage';
 import type { GenerationModel } from '@/api/generationModels';
 import type { ActivityItem, ApprovalRequest, MediaAsset, Member, Publication, SocialAccount, SocialChannel, SocialSet } from '@/api/workspace';
 
@@ -243,6 +243,10 @@ export interface MockAds {
 export interface MockUsage {
   balance: Balance;
   attempts: OmitKnown<Attempt, never>[];
+  /** Billing alerts (API #122). Left out: the open ones are worked out from the balance. */
+  alerts?: BillingAlert[];
+  /** Who set the monthly allocation, and when (API #122). */
+  allocation_set?: { by: string; at: string };
 }
 
 /**
