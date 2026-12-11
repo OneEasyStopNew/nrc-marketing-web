@@ -13,8 +13,8 @@ import * as S from './schemas.gen';
 
 export type ChannelAccountRead = S.ChannelAccountRead;
 /**
- * NRC-31 (Dinesh's API branch, not merged yet): every account also says its connection state and
- * whether it can publish now. Optional until that ships: an API before it reads as null.
+ * NRC-31 (API PR #87, in API main 4d1d0c9): every account also says its connection state and
+ * whether it can publish now. Read as optional so a server before that deploy reads as null.
  */
 export const ConnectionState = z.enum(['ready', 'connected', 'test_only', 'waiting_for_platform_approval', 'scope_missing', 'expired', 'revoked', 'disconnected']);
 export type ConnectionState = z.infer<typeof ConnectionState>;

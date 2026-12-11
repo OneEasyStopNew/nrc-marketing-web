@@ -10,7 +10,7 @@ import * as S from './schemas.gen';
  */
 
 /**
- * NRC-31 (Dinesh's API branch feature/NRC-31-channel-states, not merged yet): each channel also says
+ * NRC-31 (API PR #87, in API main 4d1d0c9): each channel also says
  * whether publishing works (ready, waiting for the platform's approval, or not built) and why, and X
  * joins the list. Read leniently: the network is any name (a new one such as "x" must not break the
  * page), and an API before NRC-31 reads as "not reported" (null).

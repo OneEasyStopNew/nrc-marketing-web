@@ -1,5 +1,5 @@
 {
-  "_note": "Copied from Dinesh's API branch feature/NRC-31-channel-states (commit a07415c), contracts/examples. Synthetic ids.",
+  "_note": "Copied from API PR #87 (NRC-31, commit a07415c, merged in API main 4d1d0c9; these samples are unchanged on main), contracts/examples. Synthetic ids.",
   "registry": {
     "items": [
       {

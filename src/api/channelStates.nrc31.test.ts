@@ -4,7 +4,7 @@ import { channelCapabilitiesApi } from './channelCapabilities';
 import { configureHttp } from './http';
 import samples from './__fixtures__/channelStates.nrc31.json';
 
-/** Connected accounts against Dinesh's API branch feature/NRC-31-channel-states: its own samples, unchanged. */
+/** Connected accounts against API PR #87 (NRC-31, in API main 4d1d0c9): its own samples, unchanged. */
 const answer = (body: unknown) => configureHttp({
   fetch: vi.fn(() => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }))),
   tokens: null, tenantId: null, baseUrl: 'https://api.test/v1/marketing',
