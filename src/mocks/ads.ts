@@ -53,6 +53,38 @@ const problem = (status: number, code: string, message: string, details: unknown
   json(status, { code, message, request_id: `sim-${crypto.randomUUID().slice(0, 8)}`, retryable, details });
 const invalid = (field: string, message: string, extra: object = {}): Response => problem(422, 'AD_INPUT_INVALID', message, { field, ...extra });
 
+/** Meta's top age: it means "65 and over", so an ad never sends it (API PR #109, NRC-53). */
+const META_MIN_AGE = 18;
+const META_MAX_AGE = 65;
+const AGE_MESSAGES: Record<string, (e: Record<string, number | null>) => string> = {
+  AGE_RANGE: (e) => `The age range must be within ${e.meta_min} to ${e.meta_max} (65 means 65 and over).`,
+  STUDY_AGE_RANGE_MISSING: () => 'The study has no approved age range, so no age can be targeted.',
+  AGE_RANGE_EMPTY: (e) => `The study's age range has no age that ads may target (${e.meta_min} to ${e.meta_max}).`,
+  AGE_OUTSIDE_STUDY: (e) => `The ages must be within the study's range: ${e.allowed_min} to ${e.allowed_max}. An ad cannot send ${e.meta_max}, which Meta reads as ${e.meta_max} and over.`,
+};
+const ageRefusal = (rule: string, evidence: Record<string, number | null>): Response =>
+  problem(409, 'AD_NOT_ALLOWED', AGE_MESSAGES[rule](evidence), { reason: 'AUDIENCE_NOT_ALLOWED', rule, evidence });
+
+/** The study-range age check of API PR #109, in its order; null when the ages are allowed. */
+function audienceAges(au: { age_min: number; age_max: number }, facts: { min_age?: number | null; max_age?: number | null } | undefined): Response | null {
+  const meta = { meta_min: META_MIN_AGE, meta_max: META_MAX_AGE };
+  if (!(META_MIN_AGE <= au.age_min && au.age_min <= au.age_max && au.age_max <= META_MAX_AGE)) {
+    return ageRefusal('AGE_RANGE', { age_min: au.age_min, age_max: au.age_max, ...meta });
+  }
+  const studyMin = facts?.min_age ?? null;
+  const studyMax = facts?.max_age ?? null;
+  if (studyMin == null || studyMax == null) {
+    return ageRefusal('STUDY_AGE_RANGE_MISSING', { age_min: au.age_min, age_max: au.age_max, study_min_age: studyMin, study_max_age: studyMax, ...meta });
+  }
+  const evidence = {
+    age_min: au.age_min, age_max: au.age_max, study_min_age: studyMin, study_max_age: studyMax,
+    allowed_min: Math.max(studyMin, META_MIN_AGE), allowed_max: Math.min(studyMax, META_MAX_AGE - 1), ...meta,
+  };
+  if (evidence.allowed_min > evidence.allowed_max) return ageRefusal('AGE_RANGE_EMPTY', evidence);
+  if (au.age_min < evidence.allowed_min || au.age_max > evidence.allowed_max) return ageRefusal('AGE_OUTSIDE_STUDY', evidence);
+  return null;
+}
+
 interface TenantAds { seed: MockAds; controls: Controls; runs: Run[]; events: Map<string, Schemas['AdRunEventRead'][]>; keys: Map<string, { payload: string; id: string }>; settings: Settings[]; syncedAt: Map<string, string> }
 const state = new Map<string, TenantAds>();
 
@@ -214,9 +246,10 @@ export const ADS_ROUTES: Record<string, (req: AdsRequest) => Response> = {
     const site = au ? a.seed.site_presets[au.site_key] : undefined;
     if (!au || !site) return problem(409, 'AD_NOT_ALLOWED', `There is no study site "${au?.site_key ?? ''}" here. Ask an administrator for the site's key.`, { reason: 'AUDIENCE_NOT_ALLOWED' });
     if (au.radius_miles < 1 || au.radius_miles > 50) return invalid('audience.radius_miles', 'The radius is 1 to 50 miles.');
-    if (au.age_min < 18 || au.age_max > 65 || au.age_min > au.age_max) return invalid('audience.age_min', 'Ages are 18 to 65, the youngest not above the oldest.');
     const creative = mockServer.creatives(req.data.CREATIVES).get(pub.creative_id);
     const studyId = creative?.study_id ?? '';
+    const ages = audienceAges(au, (req.data.STUDIES[req.tenantId ?? ''] ?? []).find((s) => s.study_id === studyId)?.facts);
+    if (ages) return ages;
     const settings = a.settings.find((s) => s.study_id === studyId);
     if (!settings) return problem(409, 'AD_NOT_ALLOWED', 'This study has no monthly ad spend cap yet. An administrator sets it on the Ads page.', { reason: 'SPEND_CAP_MISSING' });
     const amount = Number(b.budget_amount);

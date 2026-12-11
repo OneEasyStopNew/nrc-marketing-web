@@ -33,6 +33,19 @@ const dayOf = (d: Date): ISODateString =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` as ISODateString;
 const SITE_KEY = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const whole = (v: string, min: number, max: number): number | null => (/^\d{1,3}$/.test(v.trim()) && +v >= min && +v <= max ? +v : null);
+/** Meta reads its top age, 65, as "65 and over", so an ad never sends it (API PR #109, NRC-53). */
+const OLDEST = 64;
+
+/** The ages the study allows, when the API refused the ad for ages outside the study's range (API PR #109). */
+function studyAges(e: unknown): { min: number; max: number } | null {
+  if (!isApiError(e) || e.code !== 'AD_NOT_ALLOWED') return null;
+  const d = e.details as { rule?: string; evidence?: { allowed_min?: unknown; allowed_max?: unknown } } | undefined;
+  const min = d?.evidence?.allowed_min;
+  const max = d?.evidence?.allowed_max;
+  return d?.rule === 'AGE_OUTSIDE_STUDY' && Number.isInteger(min) && Number.isInteger(max) && (min as number) <= (max as number)
+    ? { min: min as number, max: max as number }
+    : null;
+}
 
 /**
  * Only a post published on a Facebook Page can run as an ad. With live ads it must really be on
@@ -157,7 +170,7 @@ function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled
   const [site, setSite] = useState('');
   const [radius, setRadius] = useState('15');
   const [ageMin, setAgeMin] = useState('18');
-  const [ageMax, setAgeMax] = useState('65');
+  const [ageMax, setAgeMax] = useState(String(OLDEST));
   const [budgetType, setBudgetType] = useState<'DAILY' | 'LIFETIME'>('DAILY');
   const [amount, setAmount] = useState('');
   const [start, setStart] = useState<ISODateString | undefined>(() => dayOf(new Date()));
@@ -170,8 +183,10 @@ function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled
 
   const cents = toCents(amount);
   const r = whole(radius, 1, 50);
-  const lo = whole(ageMin, 18, 65);
-  const hi = whole(ageMax, 18, 65);
+  const lo = whole(ageMin, 18, OLDEST);
+  const hi = whole(ageMax, 18, OLDEST);
+  const allowed = studyAges(error);
+  const fillAllowed = () => { if (allowed) { changed(setAgeMin)(String(allowed.min)); setAgeMax(String(allowed.max)); } };
   const window = start && end ? runWindow(start, end, new Date(), t) : t('Choose the start and end dates.');
   const field = isApiError(error) && error.code === 'AD_INPUT_INVALID' ? (error.details as { field?: string } | undefined)?.field : undefined;
   const fieldError = (name: string) => (field && field.endsWith(name) && isApiError(error) ? error.message : undefined);
@@ -221,9 +236,10 @@ function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled
               <Input label={t('Radius (miles)')} required value={radius} onChange={(e) => changed(setRadius)(e.target.value)}
                 error={fieldError('radius_miles') ?? (r == null ? t('Enter 1 to 50.') : undefined)} />
               <Input label={t('Youngest age')} required value={ageMin} onChange={(e) => changed(setAgeMin)(e.target.value)}
-                error={fieldError('age_min') ?? (lo == null ? t('Enter 18 to 65.') : undefined)} />
-              <Input label={t('Oldest age')} required value={ageMax} onChange={(e) => changed(setAgeMax)(e.target.value)} help={t('65 means 65 and over.')}
-                error={fieldError('age_max') ?? (hi == null ? t('Enter 18 to 65.') : lo != null && hi < lo ? t('Not below the youngest age.') : undefined)} />
+                error={fieldError('age_min') ?? (lo == null ? t('Enter 18 to 64.') : undefined)} />
+              <Input label={t('Oldest age')} required value={ageMax} onChange={(e) => changed(setAgeMax)(e.target.value)}
+                help={t('Up to 64. Meta reads 65 as 65 and over, so an ad never sends it.')}
+                error={fieldError('age_max') ?? (hi == null ? t('Enter 18 to 64.') : lo != null && hi < lo ? t('Not below the youngest age.') : undefined)} />
             </Grid>
             <Grid columns={{ minWidth: 200 }} gap={4}>
               <VStack gap={1}>
@@ -239,7 +255,10 @@ function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled
             </Grid>
             {typeof window === 'string' && start && end && <Text type="supporting" color="secondary">{window}</Text>}
             {body && <Text type="supporting" color="secondary">{t('{budget}, from {start} to {end}.', { budget: budgetWords(budgetType, body.budget_amount, 'USD', t), start: fmtDateTime(body.start_at), end: fmtDateTime(body.end_at) })}</Text>}
-            {!!error && !field && <AdProblem error={error} />}
+            {!!error && !field && (
+              <AdProblem error={error}
+                action={allowed && <Button size="sm" variant="secondary" onClick={fillAllowed}>{t('Use ages {min} to {max}', { min: allowed.min, max: allowed.max })}</Button>} />
+            )}
             {existing && <Link href={runHref(existing)}>{t('Open the ad this post already runs as')}</Link>}
           </VStack>
         </CardBody>
