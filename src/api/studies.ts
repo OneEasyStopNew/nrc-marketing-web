@@ -9,7 +9,20 @@ import * as S from './schemas.gen';
  * newest first and paged with the last version number. Neither list has a search, filter or total.
  */
 
-export type StudyRead = S.StudyRead;
+/**
+ * Who saved a version and how (API #94 after Dinesh's 11 Dec change): recorded_by is the user id
+ * from the token, empty for a script import and for anything saved before the change;
+ * recorded_at is when it was saved. All three are optional so an API without them still reads.
+ */
+export const RecordedFields = {
+  recorded_by: z.string().nullable().optional(),
+  recorded_at: z.string().nullable().optional(),
+  recorded_via: z.enum(['script', 'api', 'import']).nullable().optional(),
+};
+const StudySnapshotListed = S.StudySnapshotRead.extend(RecordedFields);
+const StudyListed = S.StudyRead.extend({ latest_snapshot: StudySnapshotListed.nullable() });
+export type StudyRead = z.infer<typeof StudyListed>;
+const StudyListPage = z.object({ items: z.array(StudyListed), next_cursor: z.string().nullable() });
 export type StudyAvailability = S.StudyAvailability;
 export type StudySnapshotRead = S.StudySnapshotRead;
 
@@ -35,7 +48,7 @@ export interface StudySearchQuery {
   page_size: (typeof PAGE_SIZES)[number];
 }
 export const StudySearchPage = z.object({
-  items: z.array(S.StudyRead), total: z.number().int().nonnegative(), page: z.number().int().positive(), page_size: z.number().int().positive(),
+  items: z.array(StudyListed), total: z.number().int().nonnegative(), page: z.number().int().positive(), page_size: z.number().int().positive(),
 });
 export type StudySearchPage = z.infer<typeof StudySearchPage>;
 
@@ -154,8 +167,8 @@ export type StudySnapshotFull = z.infer<typeof StudySnapshotFull>;
 const StudyReadFull = S.StudyRead.extend({ latest_snapshot: StudySnapshotFull.nullable() });
 
 export const studiesApi = {
-  list: async (q: { cursor?: string; limit?: number } = {}, signal?: AbortSignal): Promise<S.StudyPage> =>
-    http.get('/studies', S.StudyPage, { query: { cursor: q.cursor, limit: q.limit }, signal }),
+  list: async (q: { cursor?: string; limit?: number } = {}, signal?: AbortSignal): Promise<z.infer<typeof StudyListPage>> =>
+    http.get('/studies', StudyListPage, { query: { cursor: q.cursor, limit: q.limit }, signal }),
   search: async (query: StudySearchQuery, signal?: AbortSignal): Promise<StudySearchPage> =>
     http.post('/studies/search', StudySearchPage, query, { signal }),
   get: async (studyId: string, signal?: AbortSignal): Promise<S.StudyRead> =>
