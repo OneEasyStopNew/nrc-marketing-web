@@ -115,9 +115,11 @@ withData('fake approval manifest', () => {
     expect(manifestOf(r).adjudications_required.map((a) => a.rule_id)).toEqual(['SIM-IMG-9']);
   });
 
-  it('refuses a person without the approval capability', async () => {
+  // As the API (CreativeReader, API main and #100): anyone who can read the draft reads the manifest;
+  // only approval:decide may record a decision.
+  it('lets a person who can read the draft read it', async () => {
     const r = await call('creator', 'GET', `/creatives/${CREATIVE}/approval-manifest`);
-    expect(r.status).toBe(403);
+    expect(r.status).toBe(200);
   });
 });
 

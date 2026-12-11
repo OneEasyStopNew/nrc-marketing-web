@@ -42,6 +42,7 @@ import { PostCost } from '@/pages/usage/PostCost';
 import { useDraftChecks, useGeneration } from './useDraftChecks';
 import { useStartValidation } from '@/pages/validation/useValidation';
 import { useStartChecks } from '@/pages/validation/useChecks';
+import { ImagesInPost } from './multiImage/ImagesInPost';
 import { checksPath, lastCheckSet } from '@/pages/validation/knownRuns';
 import { TERMS } from '@/config/help';
 import { workspaceApi, type ApprovalRequest } from '@/api/workspace';
@@ -179,6 +180,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   // The words on the image (the Create post design): saved with each version and checked with the
   // brief and caption. Simulation only until the backend saves and checks them (inDevelopment.ts).
   const wordsOn = !useInDevelopment('imageTextValidation');
+  // Several images in one post (NRC-32, API #100) while it is in development.
+  const multiImageOn = !useInDevelopment('multiImage');
   const wordModels = useGenerationModels(wordsOn);
   const canHaveWords = !wordModels.data || modelsFor(true, wordModels.data).length > 0;
   const [wantsWords, setWantsWords] = useState(() => !!initial?.creative.image_text);
@@ -432,6 +435,15 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
             disabled={ed.state.kind !== 'saved' || gen.active || gen.starting} />
         )}
       </Step>
+
+      {multiImageOn && creative && ed.base && creative.post_format === 'feed_image' && (
+        <Step n={5} icon="img" title="Images in this post">
+          <ImagesInPost creative={creative} etag={ed.base.etag}
+            canEdit={can('creative:write') && !disabled && ed.state.kind === 'saved' && !gen.active && !gen.starting}
+            onCheck={can('validation:run') && !disabled && ed.state.kind === 'saved' ? (id) => void validation.start(creative, 'image', id) : undefined}
+            checking={validation.starting} />
+        </Step>
+      )}
 
       {!disabled && (
         <CardFoot>

@@ -10,6 +10,8 @@ import { configureHttp } from '@/api/http';
 import samples from '@/api/__fixtures__/approvals.nrc12.json';
 import accounts from '@/api/__fixtures__/channelAccounts.nrc13.json';
 import batches from '@/api/__fixtures__/publication_batches.nrc68.json';
+import nrc32 from '@/api/__fixtures__/meta_formats.nrc32.json';
+import { blockerText } from '@/pages/create/multiImage/PostImages';
 import PostReview from './PostReview';
 
 /**
@@ -34,6 +36,7 @@ vi.mock('@/pages/shared/ui', async (orig) => ({
 }));
 // The picture is drawn through the assets API; the page's own words are what is tested here.
 vi.mock('@/pages/create/parts', () => ({ PostPreview: ({ caption }: { caption: string }) => <p>{`Preview: ${caption}`}</p> }));
+vi.mock('@/components/media/GeneratedImagePreview', () => ({ GeneratedImagePreview: ({ alt }: { alt: string }) => <p>{`Picture: ${alt}`}</p> }));
 
 const server = setupServer();
 beforeAll(() => { server.listen({ onUnhandledRequest: 'error' }); configureHttp({ baseUrl: BASE, fetch: (...a) => fetch(...a), tokens: null, tenantId: null }); });
@@ -370,5 +373,34 @@ describe('PostReview for several accounts (NRC-68, Dinesh\'s API PR #93)', () =>
     await screen.findByText(/Preview:/);
     expect(manifestCalls[0]).toBe(`?channel_account_id=${FB}`);
     expect(screen.getByText('An approval covers the account you choose here, and no other.')).toBeTruthy();
+  });
+});
+
+// NRC-32 (API #100), on #100's own sample: three images, the second one not checked yet.
+describe('PostReview with several images', () => {
+  it('shows each image in order with its own result, and names the image a blocker is about', async () => {
+    const body = nrc32.manifest_carousel_image_not_validated.body;
+    manifest = body;
+    show(`?account=${body.manifest.placement.channel_account_id}`);
+    const images = await screen.findByRole('region', { name: 'Images in this post' });
+    expect(within(images).getByRole('heading', { name: 'Images in this post (3)' })).toBeTruthy();
+    expect(within(images).getAllByText('Passed')).toHaveLength(2);
+    expect(within(images).getByText('Not checked')).toBeTruthy();
+    expect(screen.getByText('3 images, in order')).toBeTruthy();
+    // The blocker sits under its image; the page notice (a toast) names it "Image 2: …" (PostImages.blockerText).
+    expect(within(images).getByText(/This image has no stored validation/)).toBeTruthy();
+    expect(blockerText(body.blockers[0])).toMatch(/^Image 2: This image has no stored validation/);
+    const checks = screen.getByRole('region', { name: 'Checks' });
+    expect(within(checks).getByText('Image 1')).toBeTruthy();
+    expect(within(checks).getByText('Image 3')).toBeTruthy();
+    expect(isOff(approve())).toBe(true);
+  });
+
+  it('marks an account that cannot take several images as not available', async () => {
+    const body = nrc32.manifest_carousel_image_not_validated.body;
+    const account = body.manifest.placement.channel_account_id;
+    manifest = { ...body, blockers: [{ code: 'MEDIA_ITEMS_NOT_SUPPORTED', message: 'This account does not take multi-image posts.', input_kind: null, validation_run_id: null, rule_id: null, channel_account_id: account }] };
+    show(`?account=${account}`);
+    expect(await screen.findByText('Not available')).toBeTruthy();
   });
 });

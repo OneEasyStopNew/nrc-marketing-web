@@ -24,12 +24,13 @@ import { useToast } from '@/components/ui/Toast';
 import { imageAltForBrief } from '@/components/media/imageAlt';
 import { fmtDateTime } from '@/lib/utils';
 import { PostPreview } from '@/pages/create/parts';
+import { PostImages } from '@/pages/create/multiImage/PostImages';
 import { staleWord } from '@/pages/approvals/reviewRules';
 import NoPermission from '@/pages/NoPermission';
 import { QueryState, accountWord, useInDevelopment } from '@/pages/shared/ui';
 import { PublicationBadge, ProblemText, PublishingControls } from './publishParts';
 import {
-  BLOCKED_EXPIRED, TIMEZONES, approvedAccounts, buildBatch, buildCreate, defaultZone, publicationBlocked, publishCheckWord, publishProblem, publishableApproval, refusalWord, scheduleProblem,
+  BLOCKED_EXPIRED, TIMEZONES, approvedAccounts, buildBatch, buildCreate, contentTypeOf, defaultZone, kindOfPost, publicationBlocked, publishCheckWord, publishProblem, publishableApproval, refusalWord, scheduleProblem,
   type PublishProblem, type When,
 } from './publishRules';
 
@@ -92,7 +93,7 @@ function Publish(): ReactElement {
   const severalNow = approvalNow?.ok ? approvedAccounts(approvalNow.approval).length > 1 : false;
   const target = approvalNow?.ok && !severalNow ? {
     account_id: approvalNow.approval.manifest.placement.channel_account_id,
-    content_type: approvalNow.approval.manifest.asset ? 'image' as const : 'text' as const,
+    content_type: contentTypeOf(approvalNow.approval.manifest),
     study_id: approvalNow.approval.manifest.study.study_id,
   } : null;
   const check = useQuery({
@@ -190,7 +191,7 @@ function Publish(): ReactElement {
                 <MetadataListItem label="Post">{`Version ${ready.approval.creative_version}`}</MetadataListItem>
                 <MetadataListItem label="Goes to">{several ? sending.map(nameOf).join(', ') : accountName(ready.approval, accounts.data?.items)}</MetadataListItem>
                 {dropped.length > 0 && <MetadataListItem label="Left out">{dropped.map(nameOf).join(', ')}</MetadataListItem>}
-                <MetadataListItem label="Kind of post">{ready.approval.manifest.asset ? 'Image post' : 'Text post'}</MetadataListItem>
+                <MetadataListItem label="Kind of post">{kindOfPost(ready.approval.manifest)}</MetadataListItem>
                 <MetadataListItem label="Approved by">{ready.approval.approver_name ?? ready.approval.approver_sub}</MetadataListItem>
                 <MetadataListItem label="Approved">{fmtDateTime(ready.approval.created_at)}</MetadataListItem>
                 {ready.approval.expires_at && <MetadataListItem label="Approval valid until">{fmtDateTime(ready.approval.expires_at)}</MetadataListItem>}
@@ -199,6 +200,8 @@ function Publish(): ReactElement {
                 {several ? 'The approval covers these accounts and this exact version. It cannot be sent anywhere else.' : 'The approval covers this account and this exact version. It cannot be sent anywhere else.'}
               </Text>
             </Card></section>
+
+            <PostImages manifest={{ manifest: ready.approval.manifest, blockers: [] }} creativeId={creativeId} showChecks={false} />
 
             {refusals && (
               <Refused refusals={refusals} nameOf={nameOf} left={sending.filter((id) => !refusals.some((r) => r.channel_account_id === id))}
