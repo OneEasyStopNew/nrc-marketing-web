@@ -1,10 +1,19 @@
+import { z } from 'zod';
 import { http } from './http';
 import * as S from './schemas.gen';
 import { CAPTION_MAX, IMAGE_TEXT_MAX, PROMPT_MAX } from './creatives';
 
+/**
+ * has_image comes with API #95 (NRC-14 text posts). An API before it does not send it: read it from
+ * the post format, as /context does, so the answer never fails on it.
+ */
+const FormatOption = S.PostFormatOption.extend({ has_image: z.boolean().optional() })
+  .transform((f) => ({ ...f, has_image: f.has_image ?? f.post_format !== 'text' }));
+const CapabilitiesSchema = S.PlatformCapabilities.extend({ post_formats: z.array(FormatOption) });
+
 /** Languages, post formats and text limits for drafts (GET /capabilities). */
 export const capabilitiesApi = {
-  get: async (signal?: AbortSignal): Promise<S.PlatformCapabilities> => http.get('/capabilities', S.PlatformCapabilities, { signal }),
+  get: async (signal?: AbortSignal): Promise<S.PlatformCapabilities> => http.get('/capabilities', CapabilitiesSchema, { signal }),
 };
 
 /** The limits the Create post fields count against, in characters (Unicode code points). */

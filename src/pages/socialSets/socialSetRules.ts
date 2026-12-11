@@ -80,6 +80,7 @@ export function eventText(e: AccessEventRead, names: EventNames, t: Tx = plainTx
     case 'ACCOUNT_RECONNECTED': return t('{account} reconnected', { account: Account });
     case 'ACCOUNT_STATE_CHANGED': return d.state ? t('{account} changed state to {state}', { account: Account, state: text(d.state) }) : t('{account} changed state', { account: Account });
     case 'ACCOUNT_DISCONNECTED': return t('{account} disconnected', { account: Account });
+    case 'ACCOUNT_DATA_DELETED': return t("{account}: its data was deleted at the network's request", { account: Account });
     case 'AD_ACCOUNT_BOUND': return t('Ad account linked to {set}', { set });
     case 'AD_ACCOUNT_UNBOUND': return t('Ad account unlinked from {set}', { set });
     case 'AD_ACCOUNT_STATE_CHANGED': return t('Ad account of {set} changed state', { set });
@@ -87,6 +88,8 @@ export function eventText(e: AccessEventRead, names: EventNames, t: Tx = plainTx
     case 'AD_PACING_CLEARED': return t('Ad spend alert cleared on {set}', { set });
     case 'DISPATCH_ALLOWED': return t('Publishing to {account} allowed', { account });
     case 'DISPATCH_BLOCKED': return d.reason ? t('Publishing to {account} refused ({reason})', { account, reason: text(d.reason) }) : t('Publishing to {account} refused', { account });
+    // An entry the API added after this web was built: its own word, in plain case.
+    default: { const w = String(e.action).replace(/_/g, ' ').toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1); }
   }
 }
 

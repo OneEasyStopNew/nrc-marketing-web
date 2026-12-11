@@ -27,7 +27,12 @@ export type TextKind = z.infer<typeof TextKind>;
 
 const SuggestionScope = z.enum(['WHOLE_FIELD', 'FLAGGED_PART']);
 const SuggestionState = z.enum(['NOT_NEEDED', 'READY', 'UNAVAILABLE']);
-const SuggestionFailure = z.enum(['MODEL_OFF', 'INVALID_ANSWER', 'MODEL_UNAVAILABLE', 'MODEL_REJECTED', 'DEADLINE_PASSED']);
+/**
+ * Why no suggestion came. The API adds reasons (VALIDATION_COST_LIMIT and VALIDATION_DAILY_BUDGET_REACHED
+ * in API #115), so one this web does not know is kept as its text instead of failing the text set.
+ */
+const SuggestionFailure = z.enum(['MODEL_OFF', 'INVALID_ANSWER', 'MODEL_UNAVAILABLE', 'MODEL_REJECTED', 'DEADLINE_PASSED', 'VALIDATION_COST_LIMIT', 'VALIDATION_DAILY_BUDGET_REACHED'])
+  .or(z.string()) as unknown as z.ZodType<'MODEL_OFF' | 'INVALID_ANSWER' | 'MODEL_UNAVAILABLE' | 'MODEL_REJECTED' | 'DEADLINE_PASSED' | 'VALIDATION_COST_LIMIT' | 'VALIDATION_DAILY_BUDGET_REACHED'>;
 
 const TextSuggestionItem = z.object({
   input_kind: InputKind,

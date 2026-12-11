@@ -44,7 +44,8 @@ const DraftSummarySchema = z.object({
   created_by: z.string(),
   validation: DraftValidation,
   review: ReviewState,
-  has_image: z.boolean(),
+  // Sent from API #95 (NRC-14 text posts) on; an API before it leaves it out.
+  has_image: z.boolean().optional(),
 });
 export type DraftSummary = Row<typeof DraftSummarySchema>;
 

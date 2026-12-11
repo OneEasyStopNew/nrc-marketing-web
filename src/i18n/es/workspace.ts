@@ -516,6 +516,7 @@ export const ES_WORKSPACE: Readonly<Record<string, string>> = {
   '{account} changed state to {state}': '{account} cambió de estado a {state}',
   '{account} changed state': '{account} cambió de estado',
   '{account} disconnected': '{account} desconectada',
+  "{account}: its data was deleted at the network's request": '{account}: sus datos se borraron a petición de la red',
   'Ad account linked to {set}': 'Cuenta publicitaria vinculada a {set}',
   'Ad account unlinked from {set}': 'Cuenta publicitaria desvinculada de {set}',
   'Ad account of {set} changed state': 'La cuenta publicitaria de {set} cambió de estado',

@@ -47,7 +47,8 @@ export type StudySnapshot = S.StudySnapshotRead;
  * adds them.
  */
 export const LanguageOption = z.union([S.Language, z.literal('es')]);
-export const ChannelOption = z.union([S.Channel, z.literal('instagram')]);
+/** A channel the API names. One this web does not know yet (a new network) is kept as its text, never a failed read. */
+export const ChannelOption = S.Channel.or(z.string()) as unknown as z.ZodType<S.Channel, S.Channel>;
 export type Language = z.infer<typeof LanguageOption>;
 export type Channel = z.infer<typeof ChannelOption>;
 export type PostFormatKind = S.PostFormat;
@@ -58,6 +59,17 @@ export type PostFormatKind = S.PostFormat;
 const PostFormatChoice = S.PostFormatOption.extend({ channel: ChannelOption, has_image: z.boolean().optional() })
   .transform((f) => ({ ...f, has_image: f.has_image ?? f.post_format !== 'text' }));
 export type PostFormat = z.infer<typeof PostFormatChoice>;
+
+/** The post formats Create post can make today. A video Reel (short_video, API #110) is not offered until it is built. */
+const COMPOSABLE_FORMATS: readonly string[] = ['feed_image', 'story_image', 'text'];
+/**
+ * The formats /context offers, keeping only the ones Create post can make on a channel this web
+ * knows. A new format or channel in the list is left out, so it never fails the whole context.
+ */
+const PostFormatChoices = z.array(z.unknown()).transform((items) => items.flatMap((item) => {
+  const f = PostFormatChoice.safeParse(item);
+  return f.success && COMPOSABLE_FORMATS.includes(f.data.post_format) && S.Channel.safeParse(f.data.channel).success ? [f.data] : [];
+}));
 
 export interface MarketingContext {
   tenant: TenantMembership;
@@ -87,7 +99,7 @@ export interface MarketingContext {
 const ONE_PERSON = { one_person_mode: z.boolean().default(false), acts_alone: z.boolean().default(false) };
 
 /** ContextRead, with the proposed languages and channels allowed (see Language). */
-export const ContextWireSchema = S.ContextRead.extend({ languages: z.array(LanguageOption), post_formats: z.array(PostFormatChoice), ...ONE_PERSON });
+export const ContextWireSchema = S.ContextRead.extend({ languages: z.array(LanguageOption), post_formats: PostFormatChoices, ...ONE_PERSON });
 export const MeWireSchema = S.MeRead.extend({ memberships: z.array(S.TenantMembershipRead.extend(ONE_PERSON)) });
 export type MeWire = z.infer<typeof MeWireSchema>;
 export type ContextWire = z.infer<typeof ContextWireSchema>;

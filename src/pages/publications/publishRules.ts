@@ -224,6 +224,10 @@ export function publishProblem(e: unknown): PublishProblem {
   if (e.code === 'PUBLICATION_NOT_ALLOWED' && d.reason === 'CONTENT_TYPE_MISMATCH') {
     return { ...base, reload: true, message: 'Blocked: the kind of post did not fit the draft (a text post goes out as text, and only a text post does). Nothing was sent to Meta. Reload the page, then try again.' };
   }
+  if (e.code === 'PUBLICATION_NOT_ALLOWED' && d.reason === 'CONTENT_TYPE_NOT_APPROVED') {
+    // API #117: a feed approval sent as a Story, or the other way round.
+    return { ...base, message: 'Blocked: the approval is for another post format (feed or Story). Nothing was sent to Meta. Publish it as the approved format, or get an approval for this one.' };
+  }
   switch (e.code) {
     case 'VERSION_CONFLICT':
       return { ...base, reload: true, message: 'Someone changed this publication first, so nothing was done. It has been loaded again: check it, then decide if it still needs you.' };

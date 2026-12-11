@@ -47,6 +47,7 @@ export const ES: Readonly<Record<string, string>> = {
   'Policy approver': 'Aprobador de políticas',
   Publisher: 'Publicador',
   Administrator: 'Administrador',
+  Operator: 'Operador',
   'No role': 'Sin rol',
 
   // Side menu

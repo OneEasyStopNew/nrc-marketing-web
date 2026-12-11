@@ -375,6 +375,9 @@ export const ES_PUBLISH: Readonly<Record<string, string>> = {
   Sat: 'sáb',
   // Facebook text posts (API #95, NRC-14).
   'Blocked: the kind of post did not fit the draft (a text post goes out as text, and only a text post does). Nothing was sent to Meta. Reload the page, then try again.': 'Bloqueada: el tipo de publicación no coincidía con el borrador (una publicación de texto sale como texto, y solo ella). No se envió nada a Meta. Vuelve a cargar la página y luego inténtalo de nuevo.',
+  // A feed approval sent as a Story, or the other way round (API #117).
+  'Blocked: the approval is for another post format (feed or Story). Nothing was sent to Meta. Publish it as the approved format, or get an approval for this one.':
+    'Bloqueada: la aprobación es para otro formato de publicación (feed o historia). No se envió nada a Meta. Publícala en el formato aprobado o consigue una aprobación para este.',
 
   // One publish to several accounts (API #93, NRC-68).
   'Left out': 'Excluidas',
