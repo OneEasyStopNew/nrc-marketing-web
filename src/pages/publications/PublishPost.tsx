@@ -11,7 +11,7 @@ import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
-import { approvalsApi, type ApprovalRead, type ChannelAccountRead } from '@/api/approvals';
+import { approvalsApi, type ApprovalRead, type ChannelAccountRead, type CreativeKind } from '@/api/approvals';
 import { channelCapabilitiesApi } from '@/api/channelCapabilities';
 import { isApiError } from '@/api/errors';
 import { newPublicationKey, publicationsApi, type PublicationCreate } from '@/api/publications';
@@ -25,7 +25,7 @@ import { fmtDateTime } from '@/lib/utils';
 import { PostPreview } from '@/pages/create/parts';
 import { staleWord } from '@/pages/approvals/reviewRules';
 import NoPermission from '@/pages/NoPermission';
-import { QueryState, accountWord } from '@/pages/shared/ui';
+import { InDevelopment, QueryState, accountWord, useInDevelopment } from '@/pages/shared/ui';
 import { PublicationBadge, ProblemText, PublishingControls } from './publishParts';
 import {
   BLOCKED_EXPIRED, TIMEZONES, buildCreate, defaultZone, publishCheckWord, publishProblem, publishableApproval, scheduleProblem, type PublishProblem, type When,
@@ -36,16 +36,22 @@ import {
  * because the backend has no list of approved posts. The form loads the post's effective
  * approval and sends it with the request: the approval covers one channel account and one exact
  * version, so that is what goes out. The post is sent now or at a wall-clock time in a time zone.
+ * A checked client post (NRC-40 on API #99) is published the same way at publish/client/:creativeId.
  */
-export default function PublishPost(): ReactElement {
+export default function PublishPost({ kind = 'creative' }: { kind?: CreativeKind }): ReactElement {
   const { can } = useAuth();
+  const clientHidden = useInDevelopment('clientApproval');
   if (!can('publication:manage')) return <NoPermission section="Publications" />;
-  return <Publish />;
+  if (kind === 'client_creative' && clientHidden) {
+    return <InDevelopment feature="Publishing a checked post" description="Approving and publishing a post you checked with Check an existing post is being built and will be available soon." />;
+  }
+  return <Publish kind={kind} />;
 }
 
 
-function Publish(): ReactElement {
+function Publish({ kind }: { kind: CreativeKind }): ReactElement {
   const { creativeId = '' } = useParams();
+  const review = reviewHref(creativeId, kind);
   const { can } = useAuth();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
@@ -59,8 +65,8 @@ function Publish(): ReactElement {
   const attempt = useRef<{ payload: string; key: string } | null>(null);
 
   const history = useQuery({
-    queryKey: ['publish', tenant, 'history', creativeId],
-    queryFn: ({ signal }) => approvalsApi.history(creativeId, { limit: 20 }, signal),
+    queryKey: ['publish', tenant, 'history', kind, creativeId],
+    queryFn: ({ signal }) => approvalsApi.history(creativeId, { limit: 20, kind }, signal),
   });
   const accounts = useQuery({
     queryKey: ['publish', tenant, 'accounts'],
@@ -125,7 +131,7 @@ function Publish(): ReactElement {
 
       <PublishingControls />
 
-      {!ready.ok && <NotReady ready={ready} creativeId={creativeId} canReview={can('approval:decide')} />}
+      {!ready.ok && <NotReady ready={ready} review={review} canReview={can('approval:decide')} />}
 
       {ready.ok && (
         <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={6}>
@@ -164,7 +170,7 @@ function Publish(): ReactElement {
                 </Grid>
               )}
               {checkWord && <Alert tone="blocked" title="Blocked">{checkWord}</Alert>}
-              {problem && <PublishFailed problem={problem} creativeId={creativeId} />}
+              {problem && <PublishFailed problem={problem} review={review} />}
               <div>
                 <Button variant="primary" icon="send" loading={create.isPending} disabled={!!checkWord} onClick={() => void submit(ready.approval)}>
                   {when === 'now' ? 'Publish now' : 'Schedule post'}
@@ -188,8 +194,8 @@ const accountName = (a: ApprovalRead, list?: { id: string; name: string; channel
 };
 
 /** Why this post cannot be published now, and the way back: its review page. */
-function NotReady({ ready, creativeId, canReview }: { ready: Exclude<ReturnType<typeof publishableApproval>, { ok: true }>; creativeId: string; canReview: boolean }): ReactElement {
-  const back = canReview ? <Button size="sm" variant="secondary" href={reviewHref(creativeId)}>Open the review page</Button> : undefined;
+function NotReady({ ready, review, canReview }: { ready: Exclude<ReturnType<typeof publishableApproval>, { ok: true }>; review: string; canReview: boolean }): ReactElement {
+  const back = canReview ? <Button size="sm" variant="secondary" href={review}>Open the review page</Button> : undefined;
   if (ready.reason === 'EXPIRED') {
     return <Alert tone="blocked" title="Blocked" action={back}>{BLOCKED_EXPIRED}</Alert>;
   }
@@ -208,11 +214,11 @@ function NotReady({ ready, creativeId, canReview }: { ready: Exclude<ReturnType<
 }
 
 /** A refused request, in words, with the way forward and the reference to quote. */
-function PublishFailed({ problem, creativeId }: { problem: PublishProblem; creativeId: string }): ReactElement {
+function PublishFailed({ problem, review }: { problem: PublishProblem; review: string }): ReactElement {
   const { can } = useAuth();
   return (
     <Alert tone="blocked" title={problem.expired || problem.message.startsWith('Blocked:') ? 'Blocked' : 'The post was not published'}
-      action={problem.expired && can('approval:decide') ? <Button size="sm" variant="secondary" href={reviewHref(creativeId)}>Open the review page</Button> : undefined}>
+      action={problem.expired && can('approval:decide') ? <Button size="sm" variant="secondary" href={review}>Open the review page</Button> : undefined}>
       <ProblemText message={problem.message} reference={problem.reference} />
       {problem.existing && <Link href={`/marketing/publications/item/${encodeURIComponent(problem.existing)}`}>Open that publication</Link>}
     </Alert>

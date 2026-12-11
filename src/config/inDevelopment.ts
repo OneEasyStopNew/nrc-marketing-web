@@ -83,6 +83,13 @@ export const IN_DEVELOPMENT = {
    * simulation runs the filters. Set to false when the endpoint is live.
    */
   studySearch: true,
+  /**
+   * Approve and publish a checked client post (NRC-40 "Check an existing post", Dinesh's API #99,
+   * open): GET /client-creatives/{id}/approval-manifest and /approvals, and creative_kind
+   * client_creative on POST /approvals and POST /publications. Today's API has neither path and
+   * refuses creative_kind (422). Set to false in the deploy that ships API #99.
+   */
+  clientApproval: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;
