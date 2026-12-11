@@ -4,8 +4,9 @@ import type * as S from '@/api/schemas.gen';
 import type { PublicationRead } from '@/api/publications';
 import approvals from '@/api/__fixtures__/approvals.nrc12.json';
 import samples from '@/api/__fixtures__/publications.nrc49.json';
+import nrc32 from '@/api/__fixtures__/meta_formats.nrc32.json';
 import {
-  BLOCKED_EXPIRED, actionsFor, approvedAccounts, buildBatch, buildCreate, refusalWord, buildReschedule, publicationBlocked, publicationName, publicationStatus, publishCheckWord, publishProblem, publishableApproval, reconcileProblem, scheduleProblem,
+  BLOCKED_EXPIRED, actionsFor, approvedAccounts, buildBatch, buildCreate, contentTypeOf, kindOfPost, refusalWord, buildReschedule, publicationBlocked, publicationName, publicationStatus, publishCheckWord, publishProblem, publishableApproval, reconcileProblem, scheduleProblem,
 } from './publishRules';
 
 const history = (over: Partial<S.ApprovalHistory['effective']> = {}): S.ApprovalHistory => {
@@ -108,6 +109,8 @@ describe('publishableApproval', () => {
   });
 });
 
+const carousel = nrc32.manifest_carousel_image_not_validated.body as unknown as { manifest: S.ApprovalManifest };
+
 describe('buildCreate and buildReschedule', () => {
   const ok = publishableApproval(history());
   if (!ok.ok) throw new Error('fixture');
@@ -126,6 +129,28 @@ describe('buildCreate and buildReschedule', () => {
   it('a later post sends the wall-clock time and the zone, with seconds and no offset', () => {
     const b = buildCreate(a, { when: 'later', localTime: '2026-12-10T09:30', timezone: 'America/New_York' });
     expect(b).toMatchObject({ publish_now: false, scheduled_local_time: '2026-12-10T09:30:00', timezone: 'America/New_York' });
+  });
+
+  // NRC-32 (API #100): the approved images go out in their order, and only them.
+  it('a manifest with several images is sent as multi_image with those images in order', () => {
+    const assets = carousel.manifest.assets ?? [];
+    const b = buildCreate({ ...a, manifest: { ...a.manifest, assets } }, { when: 'now' });
+    expect(b.content_type).toBe('multi_image');
+    expect(b.asset_ids).toEqual(assets.map((x) => x.asset_id));
+    expect(b.asset_id).toBeUndefined();
+    expect(kindOfPost({ ...a, manifest: { ...a.manifest, assets } })).toBe('3 images');
+    expect(contentTypeOf(a)).toBe('image');
+  });
+
+  it('a multi-image publish to several accounts sends the same images to each', () => {
+    const assets = carousel.manifest.assets ?? [];
+    const b = buildBatch({ ...a, channel_account_ids: ['acc-a', 'acc-b'], manifest: { ...a.manifest, assets } }, { when: 'now' });
+    expect(b).toMatchObject({ content_type: 'multi_image', asset_ids: assets.map((x) => x.asset_id), channel_account_ids: ['acc-a', 'acc-b'] });
+  });
+
+  it('marks an account that cannot take several images as not available', () => {
+    expect(refusalWord({ reason: 'MEDIA_ITEMS_NOT_SUPPORTED', message: '' })).toMatch(/^Not available/);
+    expect(publishCheckWord({ allowed: false, reason: 'CONTENT_TYPE_NOT_AVAILABLE', details: { content_type: 'multi_image' } } as unknown as S.PublishCheckRead)).toMatch(/^Not available/);
   });
 
   it('a post with no image is a text post with no asset', () => {

@@ -288,6 +288,50 @@ const ROUTES: Record<string, Handler> = {
     return json(201, result, { Location: `${API_PREFIX}/assets/${copy.asset_id}` });
   },
 
+  /** The image list of a version (NRC-32, API PR #100); empty (revision 0) for a single-image post. */
+  'GET /creatives/:id/media-items': (req) => {
+    const denied = needCap(req, 'creative:read');
+    if (denied) return denied;
+    const c = find(req);
+    if (!c) return problem(404, 'NOT_FOUND', 'Creative not found.');
+    const asked = req.query.get('version');
+    const version = asked ? Number(asked) : c.version;
+    if (!Number.isInteger(version) || version < 1 || version > c.version) return problem(404, 'NOT_FOUND', 'Creative version not found.');
+    return json(200, mediaListOf(c, version));
+  },
+
+  /**
+   * Sets the images of the current version, in order (API PR #100, creative_media_items.set_media_items):
+   * 2 to 10 of its own images or, on Facebook, uploads of its study. The same list changes nothing.
+   */
+  'PUT /creatives/:id/media-items': (req) => {
+    const denied = needCreate(req);
+    if (denied) return denied;
+    const c = find(req);
+    if (!c) return problem(404, 'NOT_FOUND', 'Creative not found.');
+    if (!req.ifMatch) return problem(428, 'PRECONDITION_REQUIRED', 'Send the version you edited (If-Match).');
+    if (req.ifMatch !== etagOf(c)) return problem(412, 'VERSION_CONFLICT', 'Someone saved a newer version of this draft.', false, { current_version: c.version });
+    const ids = (req.body as { asset_ids?: unknown } | undefined)?.asset_ids;
+    if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string')) return fieldsProblem([{ loc: ['body', 'asset_ids'], msg: 'Send the images in order.', type: 'missing' }]);
+    if (new Set(ids).size !== ids.length) return fieldsProblem([{ loc: ['body', 'asset_ids'], msg: 'An image is listed twice.', type: 'value_error' }]);
+    if (!['facebook', 'instagram'].includes(c.channel) || c.post_format !== 'feed_image') {
+      return problem(409, 'MEDIA_ITEMS_NOT_SUPPORTED', "These images can't be one post on this version's network.", false, { reason: 'POST_FORMAT', channel: c.channel, post_format: c.post_format });
+    }
+    if (ids.length < 2 || ids.length > 10) {
+      return problem(409, 'MEDIA_ITEMS_NOT_SUPPORTED', "These images can't be one post on this version's network.", false, { reason: 'MEDIA_ITEM_COUNT', count: ids.length, min_items: 2, max_items: 10 });
+    }
+    if (ids.some((id) => archivedAssets.has(`${req.tenantId}:${id}`))) return problem(409, 'ASSET_ARCHIVED', 'An image was removed from the library.');
+    const listable = new Set(mediaLibrary(req).filter((m) => ((m.origin === 'generated' || m.origin === 'converted') && m.creative_id === c.id && m.creative_version === c.version)
+      || (c.channel === 'facebook' && m.origin === 'uploaded' && 'study_id' in m && m.study_id === c.study_id)).map((m) => m.asset_id));
+    const missing = (ids as string[]).filter((id) => !listable.has(id));
+    if (missing.length) return problem(404, 'NOT_FOUND', "An image this version can't list.", false, { asset_ids: missing });
+    const now = mediaListOf(c);
+    if (now.asset_ids.join() === ids.join()) return json(200, now);
+    const next = { creative_id: c.id, creative_version: c.version, revision: now.revision + 1, asset_ids: [...ids as string[]], set_by: req.user.user_id, set_at: new Date().toISOString() };
+    mockServer.mediaItems.set(mediaListKey(c), next);
+    return json(200, next);
+  },
+
   'GET /creatives/:id/versions': (req) => {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
@@ -657,39 +701,8 @@ const ROUTES: Record<string, Handler> = {
   'GET /media': (req) => {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
-    // As the API: the finished generated images of this tenant's drafts, newest
-    // first, a page at a time (cursor = created_at of the last item seen).
-    const creatives = [...store(req).values()].filter((c) => c.tenant_id === req.tenantId);
-    const finished = [
-      // As the API: the version the image was made for, which stays the same after later edits.
-      ...req.data.ASSETS.filter((a) => a.tenant_id === req.tenantId).map((a) => ({ a, version: madeForVersion(creatives, a.asset_id) })),
-      ...[...mockServer.jobs().values()].filter((j) => j.tenant_id === req.tenantId && j.kind !== 'video_generation' && jobMadeImage(j)).map((j) => ({ a: j.asset, version: j.creative_version })),
-    ];
-    const generated = finished.flatMap(({ a, version }) => {
-      const c = creatives.find((x) => x.id === a.creative_id);
-      if (!c || version == null) return [];
-      const { download_url, download_url_expires_at } = assetRead(a);
-      return [{
-        asset_id: a.asset_id, creative_id: a.creative_id, creative_version: version, origin: a.origin, mime_type: a.mime_type, kind: 'image' as const, video: null,
-        width_px: a.width_px, height_px: a.height_px, size_bytes: a.size_bytes, created_at: a.created_at,
-        created_by: c.created_by, created_by_name: displayName(req, c.created_by), download_url, download_url_expires_at,
-      }];
-    });
-    const uploaded = readyUploads(req).map((u) => {
-      const a = uploadAsset(req, u);
-      return {
-        asset_id: a.asset_id, creative_id: null, creative_version: null, origin: a.origin, study_id: a.study_id, name: a.name, authorization: a.authorization,
-        mime_type: a.mime_type, width_px: a.width_px, height_px: a.height_px, size_bytes: a.size_bytes, created_at: a.created_at,
-        // As the API's media inspection reports a video (VideoInfo); the simulation has no real file to read.
-        kind: a.mime_type.startsWith('video/') ? 'video' as const : 'image' as const,
-        video: a.mime_type.startsWith('video/') ? { duration_ms: 24_000, frame_rate: 30, container: 'mp4', video_codec: 'h264', audio_codec: 'aac', has_audio: true, inspector: 'simulation', inspector_version: '1' } : null,
-        created_by: u.created_by, created_by_name: displayName(req, u.created_by),
-        download_url: storedFile(a.asset_id) ?? placeholderImage(a.width_px, a.height_px, u.name, 'Simulation upload'), download_url_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
-      };
-    });
     const kind = req.query.get('kind');
-    const items = [...generated, ...uploaded].filter((m) => !archivedAssets.has(`${req.tenantId}:${m.asset_id}`) && (!kind || m.kind === kind))
-      .sort((x, y) => y.created_at.localeCompare(x.created_at));
+    const items = mediaLibrary(req).filter((m) => !kind || m.kind === kind);
     const cursor = req.query.get('cursor');
     const limit = Math.max(1, Math.min(50, Number(req.query.get('limit') ?? 20)));
     const older = cursor ? items.filter((m) => m.created_at < cursor) : items;
@@ -1114,7 +1127,8 @@ const ROUTES: Record<string, Handler> = {
   /* ---------- Post review (NRC-12): the manifest, the decision and its history, for one post ---------- */
 
   'GET /creatives/:id/approval-manifest': (req) => {
-    const denied = needCap(req, 'approval:decide');
+    // As the API (CreativeReader): anyone who can read the draft reads what a reviewer would approve.
+    const denied = needCap(req, 'creative:read');
     if (denied) return denied;
     const c = find(req);
     if (!c) return problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
@@ -2306,8 +2320,8 @@ function reviewManifest(req: MockRequest, c: MockCreative, accounts: string | re
   const blockers: ReviewManifest['blockers'] = [];
   const adjudications: ReviewManifest['adjudications_required'] = [];
   const gapsRequired: ReviewManifest['gap_acknowledgements_required'] = [];
-  const block = (code: ReviewManifest['blockers'][number]['code'], message: string, kind?: 'brief' | 'text' | 'image', run?: string, account?: string) =>
-    blockers.push({ code, message, input_kind: kind ?? null, validation_run_id: run ?? null, rule_id: null, channel_account_id: account ?? null });
+  const block = (code: ReviewManifest['blockers'][number]['code'], message: string, kind?: 'brief' | 'text' | 'image', run?: string, account?: string, image?: { asset_id: string; position: number }) =>
+    blockers.push({ code, message, input_kind: kind ?? null, validation_run_id: run ?? null, rule_id: null, channel_account_id: account ?? null, ...image });
   if (asked !== undefined && asked !== c.version) block('NOT_CURRENT_VERSION', `Version ${asked} is not the current version. Review version ${c.version}.`);
   const study = (req.data.STUDIES[c.tenant_id] ?? []).find((s) => s.study_id === c.study_id);
   if (study?.recruitment_status !== 'recruiting') block('STUDY_CLOSED', 'The study is closed to recruitment, so this post cannot be approved.');
@@ -2319,25 +2333,38 @@ function reviewManifest(req: MockRequest, c: MockCreative, accounts: string | re
     }
   }
 
-  const asset = c.asset_id ? findAsset(req, c.asset_id) : undefined;
+  // Several images (NRC-32, API #100): the version's list, in order; the first is also `asset`.
+  const list = mediaListOf(c).asset_ids;
+  const several = list.length > 1;
+  const asset = several ? findAsset(req, list[0]) : c.asset_id ? findAsset(req, c.asset_id) : undefined;
   // API #95 (NRC-14): a text post is approved on its brief and caption; the caption is the whole post.
   if (c.post_format === 'text') { if (!c.caption?.trim()) block('CAPTION_MISSING', 'A text post needs a caption: the caption is the whole post.', 'text'); }
   else if (!asset) block('IMAGE_MISSING', 'This post has no image yet.', 'image');
   const word = { brief: 'brief', text: 'caption', image: 'image' } as const;
   const validation_runs: ReviewManifest['manifest']['validation_runs'] = [];
   const irbFlags: NonNullable<ReviewManifest['irb_flags']> = [];
-  for (const kind of ['brief', 'text', 'image'] as const) {
+  // One image run per listed image when there are several; otherwise the one image, as before.
+  const checks: { kind: 'brief' | 'text' | 'image'; image?: { asset_id: string; position: number } }[] = [
+    { kind: 'brief' }, { kind: 'text' },
+    ...(several ? list.map((asset_id, position) => ({ kind: 'image' as const, image: { asset_id, position } })) : [{ kind: 'image' as const }]),
+  ];
+  for (const { kind, image } of checks) {
     if ((kind === 'text' && !c.caption) || (kind === 'image' && !asset)) continue;
-    const mine = runsFor(req, c).find((r) => r.final.input_kind === kind && r.final.creative_version === c.version);
-    if (!mine) { block(kind === 'image' ? 'IMAGE_NOT_VALIDATED' : 'VALIDATION_MISSING', `The ${word[kind]} of this version has no validation yet. Validate the version first.`, kind); continue; }
+    const mine = runsFor(req, c).find((r) => r.final.input_kind === kind && r.final.creative_version === c.version && (!image || r.final.asset_id === image.asset_id));
+    if (!mine) {
+      if (image) block('IMAGE_NOT_VALIDATED', 'This image has no stored validation under the active policy.', kind, undefined, undefined, image);
+      else block(kind === 'image' ? 'IMAGE_NOT_VALIDATED' : 'VALIDATION_MISSING', `The ${word[kind]} of this version has no validation yet. Validate the version first.`, kind);
+      continue;
+    }
     const run = readRun(mine, c);
-    validation_runs.push({ input_kind: kind, validation_run_id: run.validation_run_id, outcome: run.outcome, input_hash: run.input_hash, policy_bundle_version: run.policy_bundle_version ?? req.data.POLICY_BUNDLE_VERSION });
+    // asset_id only on the image runs of a list, so single-image manifests hash as before (#100).
+    validation_runs.push({ input_kind: kind, validation_run_id: run.validation_run_id, outcome: run.outcome, input_hash: run.input_hash, policy_bundle_version: run.policy_bundle_version ?? req.data.POLICY_BUNDLE_VERSION, ...(image ? { asset_id: image.asset_id } : {}) });
     const id = run.validation_run_id;
     irbFlags.push({ input_kind: kind, validation_run_id: id, irb_flag: run.irb_flag ?? null });
     const gaps = reviewableGaps(run);
-    if (run.state !== 'SUCCEEDED' || !run.outcome) block('VALIDATION_INCOMPLETE', `The ${word[kind]} check is still running.`, kind, id);
-    else if (run.outcome === 'FAIL') block('VALIDATION_FAILED', `The ${word[kind]} failed its validation. The creator must fix it and check the new version.`, kind, id);
-    else if (gaps.uncovered > gaps.reviewable.length) block('VALIDATION_INCOMPLETE', `Part of the ${word[kind]} could not be checked, and a person cannot clear it here.`, kind, id);
+    if (run.state !== 'SUCCEEDED' || !run.outcome) block('VALIDATION_INCOMPLETE', `The ${word[kind]} check is still running.`, kind, id, undefined, image);
+    else if (run.outcome === 'FAIL') block('VALIDATION_FAILED', `The ${word[kind]} failed its validation. The creator must fix it and check the new version.`, kind, id, undefined, image);
+    else if (gaps.uncovered > gaps.reviewable.length) block('VALIDATION_INCOMPLETE', `Part of the ${word[kind]} could not be checked, and a person cannot clear it here.`, kind, id, undefined, image);
     else if (run.outcome === 'NEEDS_REVIEW') {
       const open = run.rule_results.filter((r) => r.result === 'NEEDS_REVIEW' && !r.mandatory);
       if (!open.length && !gaps.reviewable.length) block('VALIDATION_UNRESOLVED', `The ${word[kind]} check needs a person to look at it, and no rule can be adjudicated here.`, kind, id);
@@ -2360,6 +2387,8 @@ function reviewManifest(req: MockRequest, c: MockCreative, accounts: string | re
     policy: { policy_bundle_id: SIM_POLICY_BUNDLE_ID, version: req.data.POLICY_BUNDLE_VERSION },
     validation_runs,
     media_authorizations: [],
+    // Left out (not null) for a single-image post, so its hash stays as before (#100).
+    ...(several ? { assets: list.map((id) => findAsset(req, id)).filter((a): a is MockAsset => !!a).map((a) => ({ asset_id: a.asset_id, checksum_sha256: a.checksum_sha256, s3_version_id: null, mime_type: a.mime_type, size_bytes: a.size_bytes, width_px: a.width_px, height_px: a.height_px })) } : {}),
   };
   return {
     creative_id: c.id, creative_version: c.version, manifest, manifest_sha256: fakeHash(sim.hash_prefix, JSON.stringify(manifest)),
@@ -2375,6 +2404,8 @@ function reviewStale(req: MockRequest, c: MockCreative, a: ApprovalRead): Schema
   if (Date.now() > Date.parse(a.expires_at ?? '')) out.push('EXPIRED');
   if (a.sequence < reviewDecisions(req, c).length) out.push('SUPERSEDED');
   if (a.creative_version !== c.version) out.push('CONTENT_CHANGED');
+  // An image added, removed or moved after the approval (#100).
+  else if ((a.manifest.assets ?? []).map((x) => x.asset_id).join() !== (mediaListOf(c).asset_ids.length > 1 ? mediaListOf(c).asset_ids : []).join()) out.push('ASSET_CHANGED');
   else {
     const now = reviewManifest(req, c, coveredAccounts(a.manifest, a.channel_account_ids));
     if (!(now instanceof Response) && now.manifest_sha256 !== a.manifest_sha256) out.push('VALIDATION_CHANGED');
@@ -2579,11 +2610,13 @@ function publicationOf(
   o: { id: string; at: string; publish_now: boolean; local: string | null; timezone: string | null; dispatch_at: string; state: Schemas['PublicationState']; account?: string; batch?: string },
 ): PublicationRead {
   const asset = a.manifest.asset?.asset_id ?? null;
+  const several = (a.manifest.assets ?? []).map((x) => x.asset_id);
   const account = o.account ?? coveredAccounts(a.manifest, a.channel_account_ids)[0] ?? '';
   const channel = reviewAccounts(req).find((x) => x.id === account)?.channel === 'instagram' ? 'instagram' : 'facebook';
   return {
     publication_id: o.id, batch_id: o.batch ?? null, creative_id: a.creative_id, creative_version: a.creative_version, approval_id: a.approval_id, approval_manifest_hash: a.manifest_sha256,
-    channel_account_id: account, channel, content_type: asset ? 'image' : 'text', asset_id: asset, asset_ids: asset ? [asset] : [],
+    channel_account_id: account, channel, content_type: several.length > 1 ? 'multi_image' : asset ? 'image' : 'text', asset_id: asset,
+    asset_ids: several.length > 1 ? several : asset ? [asset] : [],
     state: o.state, state_code: null, state_message: null, version: 1, publish_now: o.publish_now, scheduled_local_time: o.local, timezone: o.timezone,
     dispatch_at: o.dispatch_at, provider_post_id: null, permalink_url: null, simulated: false, published_at: null, unknown_since: null,
     created_by: req.user.user_id, created_at: o.at, updated_at: o.at, cancelled_at: null, residual_risk: null,
@@ -2713,6 +2746,18 @@ function batchRead(req: MockRequest, rec: FakeBatch): Schemas['PublicationBatchR
 }
 
 /** The contract's POST /publication-batches: every account passes or nothing is made (409 PUBLICATION_BATCH_NOT_ALLOWED). */
+/** A missing asset in words: several images need their list (#100), any other image or video its one asset. */
+const mediaFieldError = (kind: string): FieldError => (kind === 'multi_image'
+  ? { loc: ['body', 'asset_ids'], msg: 'A multi-image post needs its images, in order (2 or more).', type: 'missing' }
+  : { loc: ['body', 'asset_id'], msg: 'A post with an image or video needs its asset.', type: 'missing' });
+
+/** The request carries exactly the approved media: the list in its order for several images (#100), else the one image. */
+function sameMedia(b: { content_type?: string; asset_id?: string | null; asset_ids?: string[] | null }, a: ApprovalRead): boolean {
+  const listed = (a.manifest.assets ?? []).map((x) => x.asset_id);
+  if (listed.length > 1) return b.content_type === 'multi_image' && (b.asset_ids ?? []).join() === listed.join();
+  return b.content_type !== 'multi_image' && (b.asset_id ?? null) === (a.manifest.asset?.asset_id ?? null);
+}
+
 function batchCreate(req: MockRequest): Response {
   const denied = needCap(req, 'publication:manage');
   if (denied) return denied;
@@ -2734,7 +2779,7 @@ function batchCreate(req: MockRequest): Response {
   if (!ids.length) errs.push({ loc: ['body', 'channel_account_ids'], msg: 'List should have at least 1 item', type: 'too_short' });
   if (typeof b.publish_now !== 'boolean') errs.push({ loc: ['body', 'publish_now'], msg: 'Say whether to publish now.', type: 'missing' });
   if (!b.content_type) errs.push({ loc: ['body', 'content_type'], msg: 'Say what kind of post it is.', type: 'missing' });
-  else if (b.content_type !== 'text' && !b.asset_id) errs.push({ loc: ['body', 'asset_id'], msg: 'A post with an image or video needs its asset.', type: 'missing' });
+  else if (b.content_type === 'multi_image' ? (b.asset_ids?.length ?? 0) < 2 : b.content_type !== 'text' && !b.asset_id) errs.push(mediaFieldError(b.content_type));
   if (errs.length) return fieldsProblem(errs);
   const badList = accountListProblem('body', ids, null);
   if (badList) return badList;
@@ -2747,7 +2792,7 @@ function batchCreate(req: MockRequest): Response {
   const approval = reviewDecisions(req, c).find((d) => d.approval.approval_id === b.approval_id)?.approval;
   if (approval?.decision !== 'APPROVE') return refuseAll('APPROVAL_NOT_FOUND', 'There is no approval with that id for this post. Get an approval.');
   if (reviewStale(req, c, approval).length) return refuseAll('APPROVAL_NOT_FRESH', 'The approval no longer covers the creative as it is now. Get a new approval.');
-  if (b.approval_manifest_hash !== approval.manifest_sha256 || b.creative_version !== approval.creative_version || (b.asset_id ?? null) !== (approval.manifest.asset?.asset_id ?? null)) {
+  if (b.approval_manifest_hash !== approval.manifest_sha256 || b.creative_version !== approval.creative_version || !sameMedia(b, approval)) {
     return refuseAll('APPROVAL_MISMATCH', 'The request does not match what was approved: the version, manifest or media differ.');
   }
   const covered = coveredAccounts(approval.manifest, approval.channel_account_ids);
@@ -2830,7 +2875,7 @@ function publicationCreate(req: MockRequest): Response {
   const errs: FieldError[] = [];
   if (typeof b.publish_now !== 'boolean') errs.push({ loc: ['body', 'publish_now'], msg: 'Say whether to publish now.', type: 'missing' });
   if (!b.content_type) errs.push({ loc: ['body', 'content_type'], msg: 'Say what kind of post it is.', type: 'missing' });
-  else if (b.content_type !== 'text' && !b.asset_id) errs.push({ loc: ['body', 'asset_id'], msg: 'A post with an image or video needs its asset.', type: 'missing' });
+  else if (b.content_type === 'multi_image' ? (b.asset_ids?.length ?? 0) < 2 : b.content_type !== 'text' && !b.asset_id) errs.push(mediaFieldError(b.content_type));
   if (errs.length) return fieldsProblem(errs);
   // API #95 (NRC-14): a text post goes out as content_type text, and only a text post does.
   const postFormat = post ? post.version.post_format : c!.post_format;
@@ -2845,7 +2890,7 @@ function publicationCreate(req: MockRequest): Response {
     return problem(409, 'PUBLICATION_NOT_ALLOWED', 'The approval covers a different account or destination. Get an approval for this account.', false,
       { reason: 'APPROVAL_PLACEMENT_MISMATCH', approval_id: approval.approval_id, fields: ['channel_account_id'] });
   }
-  if (b.approval_manifest_hash !== approval.manifest_sha256 || b.creative_version !== approval.creative_version || (b.asset_id ?? null) !== (approval.manifest.asset?.asset_id ?? null)) {
+  if (b.approval_manifest_hash !== approval.manifest_sha256 || b.creative_version !== approval.creative_version || !sameMedia(b, approval)) {
     return problem(409, 'PUBLICATION_NOT_ALLOWED', 'The request does not match what was approved: the version, manifest or media differ.', false, { reason: 'APPROVAL_MISMATCH', approval_id: approval.approval_id });
   }
   const when = dispatchOf(b);
@@ -2922,6 +2967,51 @@ function publicationReschedule(req: MockRequest, rec: FakePublication): Response
 const EXPIRED_IMAGE_LINK = 'data:image/png;base64,ZXhwaXJlZA==';
 
 /** Seeded images, the placeholder pictures finished jobs made, and checked uploads. */
+/**
+ * As the API's GET /media: the finished generated images of this tenant's drafts and the READY uploads,
+ * newest first, without removed files. GET /media pages it; PUT media-items checks a list against it.
+ */
+function mediaLibrary(req: MockRequest) {
+  const creatives = [...store(req).values()].filter((c) => c.tenant_id === req.tenantId);
+  const finished = [
+    // As the API: the version the image was made for, which stays the same after later edits.
+    // A later picture can replace a draft's seed image, so the seed still says which version that image was made for.
+    ...req.data.ASSETS.filter((a) => a.tenant_id === req.tenantId).map((a) => ({ a, version: madeForVersion(creatives, a.asset_id) ?? madeForVersion(req.data.CREATIVES, a.asset_id) })),
+    ...[...mockServer.jobs().values()].filter((j) => j.tenant_id === req.tenantId && j.kind !== 'video_generation' && jobMadeImage(j)).map((j) => ({ a: j.asset, version: j.creative_version })),
+  ];
+  const generated = finished.flatMap(({ a, version }) => {
+    const c = creatives.find((x) => x.id === a.creative_id);
+    if (!c || version == null) return [];
+    const { download_url, download_url_expires_at } = assetRead(a);
+    return [{
+      asset_id: a.asset_id, creative_id: a.creative_id, creative_version: version, origin: a.origin, mime_type: a.mime_type, kind: 'image' as const, video: null,
+      width_px: a.width_px, height_px: a.height_px, size_bytes: a.size_bytes, created_at: a.created_at,
+      created_by: c.created_by, created_by_name: displayName(req, c.created_by), download_url, download_url_expires_at,
+    }];
+  });
+  const uploaded = readyUploads(req).map((u) => {
+    const a = uploadAsset(req, u);
+    return {
+      asset_id: a.asset_id, creative_id: null, creative_version: null, origin: a.origin, study_id: a.study_id, name: a.name, authorization: a.authorization,
+      mime_type: a.mime_type, width_px: a.width_px, height_px: a.height_px, size_bytes: a.size_bytes, created_at: a.created_at,
+      // As the API's media inspection reports a video (VideoInfo); the simulation has no real file to read.
+      kind: a.mime_type.startsWith('video/') ? 'video' as const : 'image' as const,
+      video: a.mime_type.startsWith('video/') ? { duration_ms: 24_000, frame_rate: 30, container: 'mp4', video_codec: 'h264', audio_codec: 'aac', has_audio: true, inspector: 'simulation', inspector_version: '1' } : null,
+      created_by: u.created_by, created_by_name: displayName(req, u.created_by),
+      download_url: storedFile(a.asset_id) ?? placeholderImage(a.width_px, a.height_px, u.name, 'Simulation upload'), download_url_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+    };
+  });
+  return [...generated, ...uploaded].filter((m) => !archivedAssets.has(`${req.tenantId}:${m.asset_id}`))
+    .sort((x, y) => y.created_at.localeCompare(x.created_at));
+}
+
+/** The image list of a version (NRC-32, API PR #100), stored by revision like creative_media_items. */
+const mediaListKey = (c: MockCreative, version = c.version): string => `${c.tenant_id}:${c.id}:${version}`;
+function mediaListOf(c: MockCreative, version = c.version): Schemas['MediaItemsRead'] {
+  return mockServer.mediaItems.get(mediaListKey(c, version)) ?? { creative_id: c.id, creative_version: version, revision: 0, asset_ids: [], set_by: null, set_at: null };
+}
+
+
 function findAsset(req: MockRequest, assetId: string): MockAsset | undefined {
   const mine = (a: MockAsset) => a.asset_id === assetId && a.tenant_id === req.tenantId;
   return req.data.ASSETS.find(mine)

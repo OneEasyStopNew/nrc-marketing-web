@@ -168,4 +168,10 @@ export const ES_REVIEW: Readonly<Record<string, string>> = {
   'This version has no validation report yet. The creator checks the post first.': 'Esta versión aún no tiene informe de validación. Primero el creador revisa la publicación.',
   'Waiting for a reviewer': 'Esperando a un revisor',
   'A reviewer approves it from this page.': 'Un revisor la aprueba desde esta página.',
+  // Several images in one post (NRC-32, web PR #47).
+  '{n} images, in order': '{n} imágenes, en orden',
+  'Images in this post ({n})': 'Imágenes de esta publicación ({n})',
+  'Shown in this order.': 'Se muestran en este orden.',
+  '{alt} (image {n})': '{alt} (imagen {n})',
+  'Image {n}: {message}': 'Imagen {n}: {message}',
 };

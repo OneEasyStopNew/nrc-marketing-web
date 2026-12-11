@@ -19634,6 +19634,263 @@
           }
         }
       }
+    },
+    "/v1/marketing/creatives/{creative_id}/media-items": {
+      "put": {
+        "tags": [
+          "creatives"
+        ],
+        "summary": "Set the images of a carousel or multi-photo post, in order",
+        "description": "Requires If-Match: \"<current version>\". NRC-32: a feed_image version on Instagram (carousel) or Facebook (multi-photo post) may list 2 to 10 images in the order they are shown; the list is sent whole every time. Each image must be one of this version's (generated for it, or attached with POST /creatives/{id}/media) or, on Facebook, an uploaded image of the study. Validate every image (POST /validations, input_kind image, one run per asset_id) before asking for the approval manifest: it lists the images in this order and any change of the list (order, an image added or removed) makes an approval stale. Publish with content_type multi_image and exactly these asset_ids in this order. Sending the list it already has changes nothing.",
+        "operationId": "set_media_items",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "creative_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Creative Id"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Quoted version you edited, e.g. \"3\".",
+              "title": "If-Match"
+            },
+            "description": "Quoted version you edited, e.g. \"3\"."
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Tenant to act in. Access is checked against your current membership.",
+              "title": "X-Tenant-Id"
+            },
+            "description": "Tenant to act in. Access is checked against your current membership."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaItemsSet"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaItemsRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the tenant, or role not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid fields; see details.fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Creative not found, or an image this version can't list (details.asset_ids).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "MEDIA_ITEMS_NOT_SUPPORTED (details.reason POST_FORMAT, MEDIA_ITEM_COUNT or MEDIA_TYPE_MISMATCH) or ASSET_ARCHIVED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The version is no longer the current one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match missing or malformed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "creatives"
+        ],
+        "summary": "The images of a carousel or multi-photo post, in order",
+        "description": "Defaults to the current version. Empty (revision 0) for a single-image post.",
+        "operationId": "get_media_items",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "creative_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Creative Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Defaults to the current one.",
+              "title": "Version"
+            },
+            "description": "Defaults to the current one."
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Tenant to act in. Access is checked against your current membership.",
+              "title": "X-Tenant-Id"
+            },
+            "description": "Tenant to act in. Access is checked against your current membership."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaItemsRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the tenant, or role not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid fields; see details.fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -21741,6 +21998,31 @@
             ],
             "title": "Channel Account Id",
             "description": "The account this blocker is about (ACCOUNT_FORMAT_NOT_SUPPORTED, CHANNEL_RULES_NOT_CHECKED); null when it concerns the draft itself."
+          },
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id",
+            "description": "NRC-32: the image of a multi-image manifest this blocker is about (for example IMAGE_NOT_VALIDATED); absent otherwise."
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position",
+            "description": "That image's place in assets, from 0; absent with asset_id."
           }
         },
         "type": "object",
@@ -22028,6 +22310,22 @@
               }
             ],
             "description": "approval-manifest-client-v1 only: the report the version is approved on (null while it has none). Absent from approval-manifest-v1."
+          },
+          "assets": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ManifestAsset"
+                },
+                "type": "array",
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assets",
+            "description": "NRC-32: the images of a carousel or multi-photo post in the order they are shown (PUT /creatives/{id}/media-items). A dispatch must publish exactly these, in this order. Absent (not null) for a single-image post, so its canonical JSON and hash stay as before."
           }
         },
         "type": "object",
@@ -23133,7 +23431,10 @@
           "MEDIA_CHANNEL_NOT_PERMITTED",
           "PLACEMENT_MISSING",
           "ACCOUNT_FORMAT_NOT_SUPPORTED",
-          "CHANNEL_RULES_NOT_CHECKED"
+          "CHANNEL_RULES_NOT_CHECKED",
+          "CAPTION_TOO_LONG",
+          "MEDIA_ITEMS_NOT_SUPPORTED",
+          "ASSET_ARCHIVED"
         ],
         "title": "BlockerCode"
       },
@@ -28759,6 +29060,19 @@
           "policy_bundle_version": {
             "type": "integer",
             "title": "Policy Bundle Version"
+          },
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id",
+            "description": "NRC-32, image runs of a manifest with assets only: the image this run checked. Absent (not null) otherwise, so single-image manifests hash as before."
           }
         },
         "type": "object",
@@ -35421,7 +35735,8 @@
           "STUDY_CLOSED",
           "MEDIA_AUTHORIZATION_EXPIRED",
           "EXPIRED",
-          "SUPERSEDED"
+          "SUPERSEDED",
+          "IMAGE_NOT_VALIDATED"
         ],
         "title": "StaleReason",
         "description": "Why an approval no longer covers what would be published. Once one of these is recorded\nfor an approval, the approval stays stale."
@@ -39530,6 +39845,90 @@
           "already_connected"
         ],
         "title": "XProfileCandidate"
+      },
+      "MediaItemsRead": {
+        "properties": {
+          "creative_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Creative Id"
+          },
+          "creative_version": {
+            "type": "integer",
+            "title": "Creative Version"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision",
+            "description": "How many times the list was set for this version; 0 when it never was (a single-image post, asset_ids empty)."
+          },
+          "asset_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Asset Ids",
+            "description": "In the order they are shown."
+          },
+          "set_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set By",
+            "description": "Who set this list; null when it never was."
+          },
+          "set_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "creative_id",
+          "creative_version",
+          "revision",
+          "asset_ids",
+          "set_by",
+          "set_at"
+        ],
+        "title": "MediaItemsRead",
+        "description": "A version's image list now. Approvals bind it: any change makes them stale."
+      },
+      "MediaItemsSet": {
+        "properties": {
+          "asset_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 2,
+            "title": "Asset Ids",
+            "description": "2 or more images, no repeats; the version's network sets the maximum (Instagram and Facebook 10, GET /channel-accounts/{id}/capabilities: multi_image max_items). Each is an image of this version (generated for it, or an upload's Instagram copy attached to it) or, on Facebook, an uploaded image of the study."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "asset_ids"
+        ],
+        "title": "MediaItemsSet",
+        "description": "The images of a carousel or multi-photo post, in the order they are shown (NRC-32)."
       }
     },
     "securitySchemes": {

@@ -171,6 +171,14 @@ export const IN_DEVELOPMENT = {
    * refuses creative_kind (422). Set to false in the deploy that ships API #99.
    */
   clientApproval: true,
+  /**
+   * Several images in one post (NRC-32 Instagram carousel and Facebook multi-photo, Dinesh's API
+   * PR #100; NRC-34/36 Threads and LinkedIn, #106): the draft lists its images in order
+   * (PUT /creatives/{id}/media-items), the review shows each image with its own check and blockers,
+   * and the post is published as multi_image. Neither PR is merged; until they ship, real builds keep
+   * one image per post. Set to false in the deploy that ships API #100.
+   */
+  multiImage: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;

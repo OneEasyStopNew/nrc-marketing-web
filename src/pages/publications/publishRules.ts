@@ -145,9 +145,19 @@ export function buildReschedule(w: When): PublicationReschedule {
   return w.when === 'now' ? { publish_now: true } : { publish_now: false, scheduled_local_time: wall(w.localTime), timezone: w.timezone };
 }
 
-/** The kind of post an approval goes out as: a text post format (API #95) is text; otherwise an image post when it has one. */
-export function contentTypeOf(a: ApprovalRead): 'image' | 'text' {
-  return a.manifest.placement.post_format === 'text' || !a.manifest.asset ? 'text' : 'image';
+/**
+ * The kind of post an approval goes out as: a text post format (API #95) is text; several images
+ * when its manifest lists them (NRC-32, API #100); otherwise an image post when it has one.
+ */
+export function contentTypeOf(a: ApprovalRead): 'multi_image' | 'image' | 'text' {
+  if (a.manifest.placement.post_format === 'text' || !a.manifest.asset) return 'text';
+  return (a.manifest.assets?.length ?? 0) > 1 ? 'multi_image' : 'image';
+}
+
+/** "Image post", "Text post", or "3 images" for a multi-image post, in the screen's language. */
+export function kindOfPost(a: ApprovalRead, t: (text: string, vars?: Vars) => string = (s, v) => translate('en', s, v)): string {
+  const kind = contentTypeOf(a);
+  return kind === 'multi_image' ? t('{n} images', { n: a.manifest.assets?.length ?? 0 }) : kind === 'image' ? t('Image post') : t('Text post');
 }
 
 /**
@@ -173,7 +183,8 @@ function postOf(a: ApprovalRead, w: When): Omit<PublicationCreate, 'channel_acco
     approval_id: a.approval_id,
     approval_manifest_hash: a.manifest_sha256,
     content_type: type,
-    ...(asset ? { asset_id: asset } : {}),
+    // Several images go out exactly as approved, in that order; anything else is APPROVAL_MISMATCH (#100).
+    ...(type === 'multi_image' ? { asset_ids: a.manifest.assets?.map((x) => x.asset_id) } : asset ? { asset_id: asset } : {}),
   };
 }
 
@@ -197,6 +208,8 @@ export function refusalWord(r: Pick<BatchRefusal, 'reason' | 'message'>): string
     ACCOUNT_NOT_AVAILABLE: 'This account is not connected, or you cannot publish to it.',
     ACCOUNT_NOT_COVERED: 'The approval does not cover this account.',
     PUBLICATION_EXISTS: 'This version already has a publication on this account.',
+    MEDIA_ITEMS_NOT_SUPPORTED: 'Not available: this account does not take several images in one post.',
+    ACCOUNT_FORMAT_NOT_SUPPORTED: 'Not available: this account does not take this kind of post.',
   };
   return r.message.trim() || fallback[r.reason] || 'This account cannot take the post.';
 }
@@ -274,6 +287,8 @@ export function publishCheckWord(r: S.PublishCheckRead): string | null {
       : 'Blocked: none of your access groups may publish to this account\'s social set. Ask an administrator to give one of your groups publish on that set.';
     case 'ACCOUNT_NOT_PUBLISHABLE': return `Blocked: the account cannot publish now${detailText(d.state) ? ` (${detailText(d.state)})` : ''}. An administrator reconnects it on the Connected accounts page.`;
     case 'CAPABILITY_CHANGED': return 'Blocked: what this network allows changed after the post was scheduled. Get it approved and schedule it again.';
-    case 'CONTENT_TYPE_NOT_AVAILABLE': return `Blocked: this network does not take ${detailText(d.content_type) || 'these'} posts from this app yet.`;
+    case 'CONTENT_TYPE_NOT_AVAILABLE': return detailText(d.content_type) === 'multi_image'
+      ? 'Not available: this network does not take several images in one post from this app yet.'
+      : `Blocked: this network does not take ${detailText(d.content_type) || 'these'} posts from this app yet.`;
   }
 }

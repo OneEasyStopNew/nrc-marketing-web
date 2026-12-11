@@ -25,12 +25,13 @@ import { useT } from '@/context/LanguageContext';
 import { imageAltForBrief } from '@/components/media/imageAlt';
 import { fmtDateTime } from '@/lib/utils';
 import { PostPreview } from '@/pages/create/parts';
+import { PostImages } from '@/pages/create/multiImage/PostImages';
 import { staleWord } from '@/pages/approvals/reviewRules';
 import NoPermission from '@/pages/NoPermission';
 import { InDevelopment, QueryState, accountWord, useInDevelopment } from '@/pages/shared/ui';
 import { PublicationBadge, ProblemText, PublishingControls } from './publishParts';
 import {
-  BLOCKED_EXPIRED, TIMEZONES, approvedAccounts, buildBatch, buildCreate, contentTypeOf, defaultZone, publicationBlocked, publishCheckWord, publishProblem, publishableApproval, refusalWord, scheduleProblem,
+  BLOCKED_EXPIRED, TIMEZONES, approvedAccounts, buildBatch, buildCreate, contentTypeOf, defaultZone, kindOfPost, publicationBlocked, publishCheckWord, publishProblem, publishableApproval, refusalWord, scheduleProblem,
   translateMessage, type PublishProblem, type When,
 } from './publishRules';
 
@@ -203,7 +204,7 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
                 <MetadataListItem label={t('Post')}>{t('Version {n}', { n: ready.approval.creative_version })}</MetadataListItem>
                 <MetadataListItem label={t('Goes to')}>{several ? sending.map(nameOf).join(', ') : accountName(ready.approval, t, accounts.data?.items)}</MetadataListItem>
                 {dropped.length > 0 && <MetadataListItem label={t('Left out')}>{dropped.map(nameOf).join(', ')}</MetadataListItem>}
-                <MetadataListItem label={t('Kind of post')}>{ready.approval.manifest.asset ? t('Image post') : t('Text post')}</MetadataListItem>
+                <MetadataListItem label={t('Kind of post')}>{kindOfPost(ready.approval, t)}</MetadataListItem>
                 <MetadataListItem label={t('Approved by')}>{ready.approval.approver_name ?? ready.approval.approver_sub}</MetadataListItem>
                 <MetadataListItem label={t('Approved')}>{fmtDateTime(ready.approval.created_at)}</MetadataListItem>
                 {ready.approval.expires_at && <MetadataListItem label={t('Approval valid until')}>{fmtDateTime(ready.approval.expires_at)}</MetadataListItem>}
@@ -212,6 +213,8 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
                 {several ? t('The approval covers these accounts and this exact version. It cannot be sent anywhere else.') : t('The approval covers this account and this exact version. It cannot be sent anywhere else.')}
               </Text>
             </Card></section>
+
+            <PostImages manifest={{ manifest: ready.approval.manifest, blockers: [] }} creativeId={creativeId} showChecks={false} />
 
             {refusals && (
               <Refused refusals={refusals} nameOf={nameOf} left={sending.filter((id) => !refusals.some((r) => r.channel_account_id === id))}

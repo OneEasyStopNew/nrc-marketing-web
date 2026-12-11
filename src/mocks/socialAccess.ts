@@ -135,7 +135,22 @@ function log(ws: MockWorkspace, req: MetaRequest, action: Schemas['AccessEventAc
 const DEFAULT_LIMITS: Schemas['SocialLimits'] = { max_connected_accounts: 50, max_social_sets: 20, max_accounts_per_set: 25 };
 /** The networks' capability records the simulation carries (META_SIM and NETWORK_SIM). */
 const recordsOf = (req: MetaRequest): Partial<Record<string, Schemas['CapabilityRecord']>> =>
-  ({ ...req.data.META_SIM?.capability_records, ...req.data.NETWORK_SIM?.capability_records });
+  withMultiImage({ ...req.data.META_SIM?.capability_records, ...req.data.NETWORK_SIM?.capability_records });
+
+/** API #100's rule (NRC-32): Instagram carousels and Facebook multi-photo posts take 2 to 10 images. */
+const SIM_MULTI_IMAGE: Schemas['FormatRule'] = {
+  content_type: 'multi_image', support: 'supported', enabled: true, note: 'Simulation: 2 to 10 images, as API #100.', max_items: 10, min_items: 2,
+  mime_types: ['image/jpeg', 'image/png', 'image/svg+xml'], max_bytes: null, min_duration_seconds: null, max_duration_seconds: null, min_aspect_ratio: null, max_aspect_ratio: null,
+};
+/** The Meta records with #100's multi-image rule when the local data has none. */
+function withMultiImage(records: Partial<Record<string, Schemas['CapabilityRecord']>>): Partial<Record<string, Schemas['CapabilityRecord']>> {
+  const out = { ...records };
+  for (const network of ['facebook', 'instagram'] as const) {
+    const r = out[network];
+    if (r && !r.formats.some((f) => f.content_type === 'multi_image')) out[network] = { ...r, formats: [...r.formats, SIM_MULTI_IMAGE] };
+  }
+  return out;
+}
 /** dispatch_gate.MESSAGES. */
 const BLOCK_MESSAGE: Record<Schemas['DispatchBlock'], string> = {
   ACCOUNT_NOT_FOUND: 'The account does not exist in this tenant.',
