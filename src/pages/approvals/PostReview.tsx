@@ -1,4 +1,4 @@
-import { PLATFORM_NAME } from '@/components/ui/PlatformLogo';
+import { platformName } from '@/components/ui/PlatformLogo';
 import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -66,7 +66,7 @@ const DECISION_WORD: Record<S.ApprovalDecision, [string, 'done' | 'blocked']> = 
 const KIND_WORD = { brief: 'Brief', text: 'Caption', image_text: 'Text on the image', image: 'Image' } as const;
 type T = (text: string, vars?: Vars) => string;
 const accountLabel = (a: ChannelAccountRead, t: T): string =>
-  `${PLATFORM_NAME[a.channel]} · ${a.name}${a.state === 'CONNECTED' ? '' : ` · ${t(accountWord(a.state))}`}`;
+  `${platformName(a.channel)} · ${a.name}${a.state === 'CONNECTED' ? '' : ` · ${t(accountWord(a.state))}`}`;
 
 /**
  * Why the account list is empty (NRC-58). An admin sees every account of the organisation, so an

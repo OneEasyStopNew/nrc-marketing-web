@@ -18,7 +18,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Alert, EmptyState, ListPager, PageHeader, Tabs } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
-import { PLATFORM_NAME } from '@/components/ui/PlatformLogo';
+import { platformName } from '@/components/ui/PlatformLogo';
 import { Selector } from '@/components/ui/Selector';
 import { useToast } from '@/components/ui/Toast';
 import { ProblemText } from '@/pages/publications/publishParts';
@@ -313,7 +313,7 @@ function SetAccounts({ set }: { set: SocialSetRead }): ReactElement {
   const add = useMutation({ mutationFn: (accountId: string) => socialSetsApi.addAccount(set.id, accountId) });
   const remove = useMutation({ mutationFn: (accountId: string) => socialSetsApi.removeAccount(set.id, accountId) });
   const here = new Set(inSet.items.map((a) => a.id));
-  const options = (all.data?.items ?? []).filter((a) => !here.has(a.id)).map((a) => ({ value: a.id, label: `${a.name} (${PLATFORM_NAME[a.channel]})` }));
+  const options = (all.data?.items ?? []).filter((a) => !here.has(a.id)).map((a) => ({ value: a.id, label: `${a.name} (${platformName(a.channel)})` }));
   const setName = (id: string | null) => (id ? (allSets.data?.items.find((s) => s.id === id)?.name ?? t('another set')) : null);
 
   const doAdd = async () => {
@@ -355,7 +355,7 @@ function SetAccounts({ set }: { set: SocialSetRead }): ReactElement {
                 <StackItem size="fill">
                   <VStack gap={0.5}>
                     <Text type="body" weight="semibold">{a.name}</Text>
-                    <Text type="supporting" color="secondary">{PLATFORM_NAME[a.channel]}</Text>
+                    <Text type="supporting" color="secondary">{platformName(a.channel)}</Text>
                   </VStack>
                 </StackItem>
                 <Button variant="ghost" size="sm" aria-label={t('Take {name} out of this set', { name: a.name })} onClick={() => setRemoving(a)}>Take out</Button>

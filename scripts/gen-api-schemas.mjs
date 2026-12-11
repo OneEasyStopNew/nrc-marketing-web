@@ -32,7 +32,7 @@ const schemas = doc.components.schemas;
  * EXTRA holds the words open API PRs already add, so the screens can name them before the PRs
  * merge. Drop a word from here once it is in openapi.json.
  */
-const OPEN = new Set(['AccessEventAction', 'BlockerCode', 'Capability', 'Channel', 'PostFormat', 'Role', 'SuggestionFailure', 'ValidationInputKind']);
+const OPEN = new Set(['AccessEventAction', 'AccountChannel', 'BlockerCode', 'Capability', 'Channel', 'PostFormat', 'Role', 'SuggestionFailure', 'ValidationInputKind']);
 const EXTRA = {
   AccessEventAction: ['ACCOUNT_DATA_DELETED'], // API #107
   BlockerCode: [

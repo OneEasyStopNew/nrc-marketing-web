@@ -186,7 +186,7 @@ export const AccountChannel = z.enum(["facebook", "instagram", "threads", "tikto
 export type AccountChannel = z.infer<typeof AccountChannel>;
 
 export const AccountSelection = z.object({
-  channel: AccountChannel,
+  channel: openWord(AccountChannel),
   provider_account_id: z.string(),
 });
 export type AccountSelection = z.infer<typeof AccountSelection>;
@@ -1307,7 +1307,7 @@ export type ChannelCapabilities = z.infer<typeof ChannelCapabilities>;
 
 export const ChannelAccountRead = z.object({
   id: z.string(),
-  channel: AccountChannel,
+  channel: openWord(AccountChannel),
   provider_account_id: z.string(),
   name: z.string(),
   handle: z.string().nullable(),
@@ -1554,7 +1554,7 @@ export const ComponentReport = z.object({
 export type ComponentReport = z.infer<typeof ComponentReport>;
 
 export const ConnectCandidate = z.object({
-  channel: AccountChannel,
+  channel: openWord(AccountChannel),
   provider_account_id: z.string(),
   name: z.string(),
   handle: z.string().nullable(),
@@ -2911,7 +2911,7 @@ export const PublicationSummary = z.object({
   approval_id: z.string(),
   approval_manifest_hash: z.string(),
   channel_account_id: z.string(),
-  channel: AccountChannel,
+  channel: openWord(AccountChannel),
   content_type: ContentType,
   asset_id: z.string().nullable(),
   asset_ids: z.array(z.string()),
@@ -2971,7 +2971,7 @@ export type PublicationDisplayState = z.infer<typeof PublicationDisplayState>;
 /** The one channel account a publication goes to (a backend publication has one target). */
 export const PublicationTargetRead = z.object({
   account_id: z.string(),
-  channel: AccountChannel,
+  channel: openWord(AccountChannel),
   account_name: z.string(),
   format: z.string(),
   state: PublicationDisplayState,
@@ -3011,7 +3011,7 @@ export const PublicationRead = z.object({
   approval_id: z.string(),
   approval_manifest_hash: z.string(),
   channel_account_id: z.string(),
-  channel: AccountChannel,
+  channel: openWord(AccountChannel),
   content_type: ContentType,
   asset_id: z.string().nullable(),
   asset_ids: z.array(z.string()),

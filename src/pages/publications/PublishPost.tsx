@@ -1,4 +1,4 @@
-import { PLATFORM_NAME } from '@/components/ui/PlatformLogo';
+import { platformName } from '@/components/ui/PlatformLogo';
 import { reviewHref } from '@/pages/approvals/queueList';
 import { useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -266,7 +266,7 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
 /** An account as a person reads it: network and name, and its state when it is not connected. */
 const accountLabelOf = (id: string, t: T, list?: { id: string; name: string; channel: ChannelAccountRead['channel']; state: string }[]): string => {
   const found = list?.find((x) => x.id === id);
-  return found ? `${PLATFORM_NAME[found.channel]} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${t(accountWord(found.state as never))}`}` : t('An account you cannot see');
+  return found ? `${platformName(found.channel)} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${t(accountWord(found.state as never))}`}` : t('An account you cannot see');
 };
 
 /** The accounts a batch was refused for (409): nothing was made; send to the rest, or get a new approval. */
@@ -339,7 +339,7 @@ const accountName = (a: ApprovalRead, t: T, list?: { id: string; name: string; c
   const id = a.manifest.placement.channel_account_id;
   const found = list?.find((x) => x.id === id);
   if (!found) return a.manifest.placement.channel === 'facebook' ? t('Facebook Page') : a.manifest.placement.channel;
-  return `${PLATFORM_NAME[found.channel]} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${t(accountWord(found.state as never))}`}`;
+  return `${platformName(found.channel)} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${t(accountWord(found.state as never))}`}`;
 };
 
 /** Why this post cannot be published now, and the way back: its review page. */
