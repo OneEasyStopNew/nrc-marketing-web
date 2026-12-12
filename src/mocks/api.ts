@@ -146,7 +146,15 @@ const ROUTES: Record<string, Handler> = {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
     const c = find(req);
-    return c ? versioned(req, 200, c) : problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
+    if (!c) return problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
+    // An older version with its own text, image and checks (API #82); left out, the current one.
+    const raw = req.query.get('creative_version');
+    if (raw === null) return versioned(req, 200, c);
+    if (!/^[1-9]\d*$/.test(raw)) return fieldsProblem([{ loc: ['query', 'creative_version'], msg: 'Input should be greater than or equal to 1', type: 'greater_than_equal' }]);
+    const n = Number(raw);
+    if (n === c.version) return versioned(req, 200, c);
+    const saved = c.history?.find((v) => v.version === n);
+    return saved ? olderVersion(req, c, saved) : problem(404, 'NOT_FOUND', `This draft has no version ${n}.`);
   },
 
   'POST /creatives': (req) => {
@@ -1044,7 +1052,7 @@ const ROUTES: Record<string, Handler> = {
     syncReviewQueue(req);
     const q = body as ApprovalQuery;
     const checkOf = (a: MockWorkspace['approvals'][number]): ApprovalCheck => (a.validation.is_current ? a.validation.outcome : 'STALE');
-    const rows = ws(req).approvals.map((a) => ({ ...a, is_own: a.submitted_by === req.user.user_id }));
+    const rows = ws(req).approvals.map((a) => ({ ...a, is_own: a.submitted_by === req.user.user_id, post_for_ad: a.post_for_ad ?? false }));
     return json(200, searchList(rows, q, {
       id: (a) => a.approval_id,
       text: (a) => `${a.creative_id} ${a.caption} ${a.study_title} ${a.submitted_by}`,
@@ -1100,11 +1108,28 @@ const ROUTES: Record<string, Handler> = {
         : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This key was used for a different request.');
     }
     if (!['APPROVE', 'REJECT', 'REQUEST_CHANGES'].includes(b.decision ?? '')) return fieldsProblem([{ loc: ['body', 'decision'], msg: 'Choose a decision.', type: 'missing' }]);
+    const olderApi = simApprovalsApi();
+    if (olderApi === 'before-81') {
+      // The real API refuses body fields it does not know (RequestModel, extra="forbid").
+      const extra = (['post_for_ad', 'irb'] as const).filter((k) => k in b);
+      if (extra.length) return fieldsProblem(extra.map((k) => ({ loc: ['body', k], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' })));
+    }
+    const ad = olderApi === 'drops-ad' ? { post_for_ad: false, irb: null } : adDetailsOf(b);
+    if (ad instanceof Response) return ad;
     if (reviewAuthors(c).includes(req.user.user_id)) return problem(403, 'SELF_APPROVAL_NOT_ALLOWED', 'You wrote or generated part of this content, so you cannot approve it.');
     const m = reviewManifest(req, c, b.channel_account_id ?? null);
     if (m instanceof Response) return m;
     if (b.creative_version !== c.version || b.manifest_sha256 !== m.manifest_sha256) {
       return problem(409, 'APPROVAL_MANIFEST_MISMATCH', 'The creative changed since you loaded it. Reload and review it again.', false, { manifest_sha256: m.manifest_sha256, current_version: c.version });
+    }
+    // The same decision on the same manifest again returns the recorded one, unless its ad details differ (API #81).
+    const latest = reviewDecisions(req, c).at(-1)?.approval;
+    if (latest && b.expected_sequence === latest.sequence - 1 && latest.decision === b.decision && latest.manifest_sha256 === b.manifest_sha256) {
+      const recorded = { post_for_ad: latest.post_for_ad, irb: latest.irb };
+      if (JSON.stringify(recorded) !== JSON.stringify(ad)) {
+        return problem(409, 'AD_DETAILS_CONFLICT', 'This decision is already recorded with other post-for-ad or IRB details.', false, { approval_id: latest.approval_id, recorded });
+      }
+      return json(201, reviewRead(req, c, latest), { 'Idempotent-Replayed': 'true' });
     }
     if (b.expected_sequence !== m.latest_sequence) {
       return problem(409, 'DECISION_CONFLICT', 'Someone else decided on this creative first. Reload the history.', false, { current_sequence: m.latest_sequence });
@@ -1135,6 +1160,7 @@ const ROUTES: Record<string, Handler> = {
       decision: b.decision!, manifest_sha256: m.manifest_sha256, manifest: m.manifest,
       approver_sub: req.user.user_id, approver_name: displayName(req, req.user.user_id), approver_roles: req.user.grants[req.tenantId ?? '']?.roles ?? [],
       reason: b.reason?.trim() || null,
+      ...ad,
       adjudications: (b.adjudications ?? []).map((g) => {
         const need = m.adjudications_required.find((a) => a.validation_run_id === g.validation_run_id && a.rule_id === g.rule_id);
         return { validation_run_id: g.validation_run_id, input_kind: need?.input_kind ?? 'brief', rule_id: g.rule_id, rule_version: need?.rule_version ?? 1, result: need?.result ?? 'NEEDS_REVIEW', reason: g.reason, evidence: g.evidence ?? null };
@@ -1151,6 +1177,11 @@ const ROUTES: Record<string, Handler> = {
     list.push({ key, payload: JSON.stringify(b), approval });
     mockServer.decisions.set(`${req.tenantId}:${c.id}`, list);
     queueDecision(req, c, approval);
+    if (olderApi === 'drops-ad') {
+      // An API that takes the approval but answers without the #81 fields at all.
+      const { post_for_ad: _p, irb: _i, ...older } = reviewRead(req, c, approval) as unknown as Record<string, unknown>;
+      return json(201, older);
+    }
     return json(201, reviewRead(req, c, approval));
   },
 
@@ -1502,6 +1533,18 @@ function checkImageText(text: string | null | undefined): FieldError[] {
   return [];
 }
 
+/**
+ * Makes POST /approvals answer like an API without #81 while sessionStorage holds the mode (the
+ * e2e tests set it): 'before-81' refuses the ad fields with 422, as every API before #81 does;
+ * 'drops-ad' records the approval and leaves the ad answer out of the reply. Anything else: #81.
+ */
+export const SIM_APPROVALS_API = 'nrc.sim.approvalsApi';
+function simApprovalsApi(): 'before-81' | 'drops-ad' | null {
+  let mode: string | null = null;
+  try { mode = sessionStorage.getItem(SIM_APPROVALS_API); } catch { /* storage blocked */ }
+  return mode === 'before-81' || mode === 'drops-ad' ? mode : null;
+}
+
 const fieldsProblem = (fields: FieldError[]) => problem(422, 'VALIDATION_FAILED', 'Some fields need a fix.', false, { fields });
 
 /** A material edit: new version. Earlier validation runs stop being current (see readRun). */
@@ -1518,8 +1561,23 @@ function applyEdit(c: MockCreative, prompt: string, caption: string | null, imag
 /** Strips the internal tenant_id and sends the ETag header. */
 function versioned(req: MockRequest, status: number, c: MockCreative, headers: Record<string, string> = {}) {
   const { tenant_id: _tenant, history: _history, ...rest } = c;
-  const creative: Creative = { ...rest, ...briefFieldsOf(c), validation_runs: runsFor(req, c).map((r) => summaryOf(readRun(r, c))) };
+  const creative: Creative = { ...rest, ...briefFieldsOf(c), current_version: c.version, validation_runs: runsFor(req, c).map((r) => summaryOf(readRun(r, c))) };
   return json(status, creative, { ETag: etagOf(c), ...headers });
+}
+
+/**
+ * An older version of a draft, as GET /creatives/{id}?creative_version=N answers (API #82): that
+ * version's text, image and checks, with current_version naming the newest. The ETag stays the
+ * newest version's, so an edit started from an old view still sends the right If-Match.
+ */
+function olderVersion(req: MockRequest, c: MockCreative, v: NonNullable<MockCreative['history']>[number]) {
+  const { tenant_id: _tenant, history: _history, ...rest } = c;
+  const { created_by_name: _name, created_at: savedAt, ...saved } = v;
+  const creative: Creative = {
+    ...rest, ...briefFieldsOf(c), ...saved, current_version: c.version, updated_at: savedAt,
+    validation_runs: runsFor(req, c).filter((r) => r.final.creative_version === v.version).map((r) => summaryOf(readRun(r, c))),
+  };
+  return json(200, creative, { ETag: etagOf(c) });
 }
 
 /* ---------- Validation helpers ---------- */
@@ -1940,7 +1998,7 @@ function seedApproval(req: MockRequest, c: MockCreative): void {
     approval: {
       approval_id: `sim-approval-seed-${c.id.slice(-4)}`, creative_id: c.id, creative_version: c.version, sequence: 1, decision: 'APPROVE',
       manifest_sha256: m.manifest_sha256, manifest: m.manifest,
-      approver_sub: 'sim-reviewer', approver_name: displayName(req, 'sim-reviewer'), approver_roles: ['reviewer'], reason: null, adjudications: [], gap_acknowledgements: [],
+      approver_sub: 'sim-reviewer', approver_name: displayName(req, 'sim-reviewer'), approver_roles: ['reviewer'], reason: null, post_for_ad: false, irb: null, adjudications: [], gap_acknowledgements: [],
       permission_policy: { policy: 'approval-permissions-v1', capability: 'approval:decide', approver_roles: ['reviewer'], separation_required: true, validity_days: sim.validity_hours / 24 },
       expires_at: new Date(at + sim.validity_hours * 3600_000).toISOString(), created_at: new Date(at).toISOString(), fresh: null, stale_reasons: [], invalidations: [],
     },
@@ -1949,6 +2007,44 @@ function seedApproval(req: MockRequest, c: MockCreative): void {
 
 /** As the approval gate's MIN_ADJUDICATION_REASON_CHARS (API main, app/schemas/approvals.py). */
 const MIN_GAP_NOTE_CHARS = 20;
+
+/** IRB detail limits, as IrbApprovalCreate (API #81, app/schemas/approvals.py). */
+const IRB_LIMITS = { reference: 200, board_name: 200, note: 2000 } as const;
+
+/**
+ * The "Post for ad?" answer and IRB details of a decision, checked and trimmed as API #81 does
+ * (blank becomes null; IRB only with post_for_ad true; post_for_ad only with APPROVE; an IRB date
+ * after today's UTC date is 422 irb_date_in_future). irb is null when nothing was filled in.
+ */
+function adDetailsOf(b: Partial<Schemas['ApprovalCreate']>): { post_for_ad: boolean; irb: Schemas['IrbApproval'] | null } | Response {
+  const raw = b as { post_for_ad?: unknown; irb?: unknown };
+  if (raw.post_for_ad !== undefined && typeof raw.post_for_ad !== 'boolean') {
+    return fieldsProblem([{ loc: ['body', 'post_for_ad'], msg: 'Input should be a valid boolean', type: 'bool_type' }]);
+  }
+  const postForAd = raw.post_for_ad === true;
+  const given = (raw.irb ?? null) as Record<string, unknown> | null;
+  if (given !== null && !postForAd) return fieldsProblem([{ loc: ['body'], msg: 'Value error, irb is only allowed with post_for_ad true', type: 'value_error' }]);
+  if (postForAd && b.decision !== 'APPROVE') return fieldsProblem([{ loc: ['body'], msg: 'Value error, post_for_ad is only allowed with APPROVE', type: 'value_error' }]);
+  if (given === null) return { post_for_ad: postForAd, irb: null };
+  const text = (k: keyof typeof IRB_LIMITS): string | null => {
+    const v = typeof given[k] === 'string' ? given[k].trim() : '';
+    return v || null;
+  };
+  for (const k of Object.keys(IRB_LIMITS) as (keyof typeof IRB_LIMITS)[]) {
+    if ((text(k) ?? '').length > IRB_LIMITS[k]) {
+      return fieldsProblem([{ loc: ['body', 'irb', k], msg: `String should have at most ${IRB_LIMITS[k]} characters`, type: 'string_too_long' }]);
+    }
+  }
+  const day = given.approval_date ?? null;
+  if (day !== null && (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day))) {
+    return fieldsProblem([{ loc: ['body', 'irb', 'approval_date'], msg: 'Value error, must be a calendar date as YYYY-MM-DD', type: 'value_error' }]);
+  }
+  if (typeof day === 'string' && day > new Date().toISOString().slice(0, 10)) {
+    return fieldsProblem([{ loc: ['body', 'irb', 'approval_date'], msg: 'must be on or before the review date (the UTC date of the decision)', type: 'irb_date_in_future' }]);
+  }
+  const irb = { reference: text('reference'), board_name: text('board_name'), approval_date: day, note: text('note') };
+  return { post_for_ad: postForAd, irb: Object.values(irb).every((v) => v === null) ? null : irb };
+}
 /** Gap codes a person looking at the image may acknowledge (approval_gate.REVIEWABLE_GAPS). */
 const REVIEWABLE_GAPS: readonly string[] = ['LOW_OCR_CONFIDENCE'];
 
@@ -2521,6 +2617,7 @@ function queueDecision(req: MockRequest, c: MockCreative, approval: ApprovalRead
   entry.decided_by = approval.approver_sub;
   entry.decided_at = approval.created_at;
   entry.reason = approval.reason;
+  entry.post_for_ad = approval.decision === 'APPROVE' && approval.post_for_ad;
   logActivity(req, entry.state === 'APPROVED' ? 'approved' : entry.state === 'REJECTED' ? 'rejected' : 'requested changes on', `${c.id} v${approval.creative_version}`, `/marketing/approvals/post/${encodeURIComponent(c.id)}`);
 }
 
