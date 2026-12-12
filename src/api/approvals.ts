@@ -14,7 +14,8 @@ import * as S from './schemas.gen';
 /*
  * Gap acknowledgements (Dinesh's PR 70) ship with this web build, but the API may still answer
  * without them until that deploy: a missing list reads as no gaps. Remove the defaults once PR 70
- * is on every environment.
+ * is on every environment. The same goes for "Post for ad" and IRB (Dinesh's PR 81): a missing
+ * answer reads as not for ad, with no IRB details.
  */
 /*
  * API #93 names its manifest "approval-manifest-v2" with the same fields as v1, and the generated
@@ -24,7 +25,11 @@ const ManifestSchema = S.ApprovalManifestRead.extend({
   manifest: S.ApprovalManifest.extend({ manifest_schema: z.string().optional() }),
   gap_acknowledgements_required: z.array(S.RequiredGapAcknowledgement).default([]),
 }) as unknown as z.ZodType<S.ApprovalManifestRead>;
-const ApprovalSchema = S.ApprovalRead.extend({ gap_acknowledgements: z.array(S.GapAcknowledgement).default([]) });
+const ApprovalSchema = S.ApprovalRead.extend({
+  gap_acknowledgements: z.array(S.GapAcknowledgement).default([]),
+  post_for_ad: z.boolean().default(false),
+  irb: S.IrbApproval.nullable().default(null),
+});
 const HistorySchema = S.ApprovalHistory.extend({ items: z.array(ApprovalSchema) });
 
 export type ApprovalManifestRead = S.ApprovalManifestRead;

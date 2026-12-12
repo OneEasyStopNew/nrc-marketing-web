@@ -177,6 +177,17 @@ describe('gap acknowledgements', () => {
     reply(200, { ...h, items: h.items.map((i) => without(i, 'gap_acknowledgements')) });
     expect((await approvalsApi.history(CREATIVE)).items.every((i) => i.gap_acknowledgements.length === 0)).toBe(true);
   });
+
+  it('reads an approval from an API without PR 81 as not for ad, with no IRB details', async () => {
+    reply(201, without(without(approvals.approved.body, 'post_for_ad'), 'irb'));
+    expect(await approvalsApi.decide(body(), 'key_12345678')).toMatchObject({ post_for_ad: false, irb: null });
+  });
+
+  it('reads post_for_ad and the IRB details of an approval (PR 81)', async () => {
+    const irb = { reference: 'IRB-0042', board_name: 'Synthetic Review Board', approval_date: '2026-12-01', note: null };
+    reply(201, { ...approvals.approved.body, post_for_ad: true, irb });
+    expect(await approvalsApi.decide(body(), 'key_12345678')).toMatchObject({ post_for_ad: true, irb });
+  });
 });
 
 function body(): S.ApprovalCreate {
