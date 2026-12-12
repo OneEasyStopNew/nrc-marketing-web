@@ -24,7 +24,7 @@ const creative: Creative = {
   headline: null, call_to_action: null, destination_url: null, site: null, audience: null, visual_instructions: null,
   id: 'cccccccc-0000-4000-8000-000000000001',
   study_id: 'ssssssss-0000-4000-8000-000000000001',
-  version: 3,
+  version: 3, current_version: 3,
   original_prompt: 'Synthetic prompt',
   current_prompt: 'Synthetic prompt',
   caption: null,
