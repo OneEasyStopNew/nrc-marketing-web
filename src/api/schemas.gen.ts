@@ -634,7 +634,7 @@ export type AnalyticsWindow = z.infer<typeof AnalyticsWindow>;
 export const Applicability = z.enum(["true", "false", "unresolved"]);
 export type Applicability = z.infer<typeof Applicability>;
 
-export const BlockerCode = z.enum(["NOT_CURRENT_VERSION", "STUDY_CLOSED", "STUDY_CHANGED", "NO_ACTIVE_POLICY", "VALIDATION_MISSING", "VALIDATION_STALE", "VALIDATION_FAILED", "RULE_UNABLE_TO_ASSESS", "VALIDATION_UNRESOLVED", "VALIDATION_INCOMPLETE", "IMAGE_MISSING", "IMAGE_NOT_VALIDATED", "MEDIA_AUTHORIZATION_MISSING", "MEDIA_AUTHORIZATION_EXPIRED", "MEDIA_CHANNEL_NOT_PERMITTED", "PLACEMENT_MISSING", "ACCOUNT_FORMAT_NOT_SUPPORTED", "CHANNEL_RULES_NOT_CHECKED", "ASSET_ARCHIVED", "MEDIA_ITEMS_NOT_SUPPORTED", "CAPTION_TOO_LONG", "VIDEO_MISSING", "VIDEO_NOT_VALIDATED"]);
+export const BlockerCode = z.enum(["NOT_CURRENT_VERSION", "STUDY_CLOSED", "STUDY_CHANGED", "NO_ACTIVE_POLICY", "VALIDATION_MISSING", "VALIDATION_STALE", "VALIDATION_FAILED", "RULE_UNABLE_TO_ASSESS", "VALIDATION_UNRESOLVED", "VALIDATION_INCOMPLETE", "IMAGE_MISSING", "CAPTION_MISSING", "IMAGE_NOT_VALIDATED", "MEDIA_AUTHORIZATION_MISSING", "MEDIA_AUTHORIZATION_EXPIRED", "MEDIA_CHANNEL_NOT_PERMITTED", "PLACEMENT_MISSING", "ACCOUNT_FORMAT_NOT_SUPPORTED", "CHANNEL_RULES_NOT_CHECKED", "ASSET_ARCHIVED", "MEDIA_ITEMS_NOT_SUPPORTED", "CAPTION_TOO_LONG", "VIDEO_MISSING", "VIDEO_NOT_VALIDATED"]);
 export type BlockerCode = z.infer<typeof BlockerCode>;
 
 export const ApprovalBlocker = z.object({
@@ -705,7 +705,7 @@ export type ManifestContent = z.infer<typeof ManifestContent>;
 export const Channel = z.enum(["facebook", "instagram", "linkedin", "threads", "x"]);
 export type Channel = z.infer<typeof Channel>;
 
-export const PostFormat = z.enum(["feed_image", "story_image", "short_video"]);
+export const PostFormat = z.enum(["feed_image", "story_image", "text", "short_video"]);
 export type PostFormat = z.infer<typeof PostFormat>;
 
 /** Where the post appears and who sees it. An approval covers this placement only. */
@@ -1542,12 +1542,13 @@ export type StudySnapshotRead = z.infer<typeof StudySnapshotRead>;
 export const PostFormatOption = z.object({
   channel: openWord(Channel),
   post_format: openWord(PostFormat),
-  aspect_ratio: z.string(),
-  width_px: z.number().int(),
-  height_px: z.number().int(),
+  has_image: z.boolean(),
+  aspect_ratio: z.string().nullable(),
+  width_px: z.number().int().nullable(),
+  height_px: z.number().int().nullable(),
   link_fields: z.array(BriefField),
   refused_fields: z.array(BriefField),
-  mime_type: z.string(),
+  mime_type: z.string().nullable(),
 });
 export type PostFormatOption = z.infer<typeof PostFormatOption>;
 
