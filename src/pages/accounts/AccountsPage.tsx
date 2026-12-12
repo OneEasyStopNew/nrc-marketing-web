@@ -22,7 +22,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Overlay';
 import { Alert, EmptyState, ListPager, PageHeader } from '@/components/ui/Misc';
-import { PLATFORM_NAME, PlatformLogo } from '@/components/ui/PlatformLogo';
+import { PlatformLogo, platformName } from '@/components/ui/PlatformLogo';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
 import { ProblemText } from '@/pages/publications/publishParts';
@@ -276,7 +276,7 @@ function notesOf(handle: string | null, alreadyConnected: boolean, canPublish: b
 function Candidate({ candidate: c, on, onChange }: { candidate: ConnectCandidate; on: boolean; onChange: (on: boolean) => void }): ReactElement {
   const notes = notesOf(c.handle, c.already_connected, c.can_publish, c.missing_permissions, 'Meta');
   return (
-    <CheckboxInput label={`${PLATFORM_NAME[c.channel]}: ${c.name}`} description={notes || undefined} value={on} onChange={onChange}
+    <CheckboxInput label={`${platformName(c.channel)}: ${c.name}`} description={notes || undefined} value={on} onChange={onChange}
       isDisabled={c.already_connected} disabledMessage={c.already_connected ? 'Already connected to Marketing' : undefined} />
   );
 }
@@ -499,7 +499,7 @@ function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccoun
   };
 
   const gone = a.state === 'DISCONNECTED';
-  const platform = PLATFORM_NAME[a.channel];
+  const platform = platformName(a.channel);
   return (
     <Card aria-label={`${a.name}, ${platform}`} data-tour="account-card">
       <HStack gap={3} vAlign="center">
