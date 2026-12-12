@@ -1,0 +1,34 @@
+import type { AnalyticsExportRead } from '@/api/analyticsExports';
+
+/** Why a build failed, in plain words (API #114 failure_code); a code this web does not know is shown as itself. */
+export function failureText(code: string | null): string {
+  switch (code) {
+    case 'STORAGE_UNAVAILABLE': return 'The file could not be saved.';
+    case 'ATTEMPTS_EXHAUSTED': return 'Building the file failed several times.';
+    case null: return 'The file was not built.';
+    default: return `The file was not built (${code}).`;
+  }
+}
+
+/** A file size the way people read it: 48213 bytes is "47 KB". */
+export function sizeText(bytes: number | null): string | null {
+  if (bytes == null) return null;
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1_048_576) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1_048_576).toFixed(1)} MB`;
+}
+
+/** What one export covers, from the filters the API fixed when it was asked for. */
+export function coverText(e: AnalyticsExportRead, studyTitle: (id: string) => string | undefined): string {
+  const f = e.filters;
+  const study = f.study_id ? studyTitle(f.study_id) ?? 'One study' : e.study_count === 1 ? 'All studies (1)' : `All studies (${e.study_count})`;
+  return `${f.from_date} to ${f.to_date} (${f.time_zone}) · ${study} · ${String(e.format).toUpperCase()}`;
+}
+
+/** The word on the Export button while an export is open in the address. */
+export function buttonText(e: AnalyticsExportRead | undefined): string {
+  if (!e) return 'Export';
+  if (e.state === 'queued' || e.state === 'running') return 'Export: preparing';
+  if (e.state === 'ready') return 'Export: ready';
+  return 'Export';
+}
