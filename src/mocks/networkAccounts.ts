@@ -7,7 +7,7 @@ import {
 } from './metaAccounts';
 
 /**
- * Fake Threads, TikTok, LinkedIn and YouTube connect flows (NRC-34 to NRC-37), shaped like the
+ * Fake Threads, TikTok, LinkedIn, YouTube and X connect flows (NRC-34 to NRC-37, NRC-71), shaped like the
  * API's contract examples. The list, capabilities and the shared disconnect are in
  * metaAccounts.ts. Each network checks and reconnects on its own address; TikTok also
  * disconnects on its own. Nothing leaves the app.
@@ -72,6 +72,10 @@ function readConnection(network: Net): Route {
         return json(200, { ...head, status: c.status, candidates: open ? sim.linkedin.map((x) => ({ ...x, already_connected: taken.has(x.provider_account_id) })) : [] });
       case 'youtube':
         return json(200, { ...head, status: c.status, candidates: open ? sim.youtube.map((x) => ({ ...x, already_connected: taken.has(x.channel_id) })) : [] });
+      case 'x': {
+        const p = sim.x?.profile;
+        return json(200, { ...head, status: c.status, profile: open && p ? { ...p, already_connected: taken.has(p.x_user_id) } : null });
+      }
     }
   };
 }
@@ -88,6 +92,29 @@ const confirmThreads: Route = (req) => {
   const id = addAccount(req, {
     channel: 'threads', provider_account_id: p.threads_user_id, name: p.name ?? p.username ?? 'Threads profile', handle: p.username, missing_permissions: p.missing_permissions,
     reason_ok: 'The Threads app is in development mode: only profiles with a role on the app can publish.', reason_missing: `Threads did not grant: ${p.missing_permissions.join(', ')}. Reconnect and allow them.`,
+  });
+  close(req, c, [id]);
+  return json(200, readOf(req, id));
+};
+
+/** X (NRC-71, API PR #97): binds only the account the admin saw; it waits for platform access unless the sim is test_only. */
+const confirmX: Route = (req) => {
+  const c = openConnection(req, 'x');
+  if (c instanceof Response) return c;
+  const sim = req.data.NETWORK_SIM!.x;
+  if (!sim) return problem(501, 'NOT_IMPLEMENTED', 'Connecting X accounts is not configured here yet (waiting for platform access).');
+  const done = replayOrClosed(req, c, (ids) => json(200, readOf(req, ids[0])), 'X');
+  if (done) return done;
+  const want = (req.body as { x_user_id?: unknown } | undefined)?.x_user_id;
+  if (typeof want !== 'string' || !/^[0-9]{1,32}$/.test(want)) return fields({ loc: ['body', 'x_user_id'], msg: 'Send the X user id the login returned.', type: 'string_pattern_mismatch' });
+  const p = sim.profile;
+  if (want !== p.x_user_id) return problem(409, 'ACCOUNT_NOT_OFFERED', 'That X account was not returned by this login.', { channel: 'x', account: want });
+  const test = sim.access_mode === 'test_only';
+  const id = addAccount(req, {
+    channel: 'x', provider_account_id: p.x_user_id, name: p.name ?? p.username, handle: p.username, missing_permissions: p.missing_permissions,
+    state_ok: test ? 'TEST_ONLY' : 'PENDING_APP_REVIEW',
+    reason_ok: test ? 'Test account: staging publishes to listed X test accounts only.' : "Waiting for platform access: NRC's X app has no X API access yet, so nothing is published to this account until it does.",
+    reason_missing: `X did not grant: ${p.missing_permissions.join(', ')}. Reconnect and allow them.`,
   });
   close(req, c, [id]);
   return json(200, readOf(req, id));
@@ -180,7 +207,7 @@ function accountRoutes(network: Net): Record<string, Route> {
   return routes;
 }
 
-const NETS: Net[] = ['threads', 'tiktok', 'linkedin', 'youtube'];
+const NETS: Net[] = ['threads', 'tiktok', 'linkedin', 'youtube', 'x'];
 
 export const NETWORK_ROUTES: Record<string, Route> = {
   ...Object.fromEntries(NETS.flatMap((n) => [
@@ -190,6 +217,7 @@ export const NETWORK_ROUTES: Record<string, Route> = {
   ...Object.assign({}, ...NETS.map(accountRoutes)) as Record<string, Route>,
   'POST /integrations/threads/connections/:id/confirm': confirmThreads,
   'POST /integrations/tiktok/connections/:id/confirm': confirmTikTok,
+  'POST /integrations/x/connections/:id/confirm': confirmX,
   'POST /integrations/linkedin/connections/:id/accounts': bindLinkedIn,
   'POST /integrations/youtube/connections/:id/channel': bindYouTube,
 

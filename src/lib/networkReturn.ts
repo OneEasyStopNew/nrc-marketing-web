@@ -1,18 +1,18 @@
 /**
- * The return address of a Threads, TikTok, LinkedIn or YouTube login (NRC-34 to NRC-37):
+ * The return address of a Threads, TikTok, LinkedIn, YouTube or X login (NRC-34 to NRC-37, NRC-71):
  * `?<network>_connection=<id>&<network>_connect=<outcome>`, and `&reason=` on some failures.
  * Nothing else in the address is read. No part of it is a token. Meta logins: lib/metaReturn.ts.
  */
 
-export type Network = 'threads' | 'tiktok' | 'linkedin' | 'youtube';
-export const NETWORKS: readonly Network[] = ['threads', 'tiktok', 'linkedin', 'youtube'];
+export type Network = 'threads' | 'tiktok' | 'linkedin' | 'youtube' | 'x';
+export const NETWORKS: readonly Network[] = ['threads', 'tiktok', 'linkedin', 'youtube', 'x'];
 
 /** What the person does next: confirm the one account found, pick accounts, or pick a channel. */
 export type NetworkOutcome = 'confirm_account' | 'select_accounts' | 'select_channel' | 'reconnected' | 'failed';
 
 /** The outcome each network sends when the login found something to bind. */
 export const CHOOSE_OUTCOME: Record<Network, NetworkOutcome> = {
-  threads: 'confirm_account', tiktok: 'confirm_account', linkedin: 'select_accounts', youtube: 'select_channel',
+  threads: 'confirm_account', tiktok: 'confirm_account', linkedin: 'select_accounts', youtube: 'select_channel', x: 'confirm_account',
 };
 
 export interface ReturnedFromNetwork {
