@@ -1,4 +1,4 @@
-import { PLATFORM_NAME } from '@/components/ui/PlatformLogo';
+import { platformName } from '@/components/ui/PlatformLogo';
 import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -31,6 +31,8 @@ import { fmtDateTime } from '@/lib/utils';
 import { PostPreview } from '@/pages/create/parts';
 import NoPermission from '@/pages/NoPermission';
 import { QueryState, ValidationBadge, accountWord, useInDevelopment, useSimTools } from '@/pages/shared/ui';
+import { IrbBadge, IrbNotice } from '@/pages/shared/IrbNotice';
+import { needsIrb, reviewIrbLines } from '@/pages/shared/irb';
 import { DecisionBar } from './DecisionBar';
 import { adNotSaved, answerKey, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, IRB_LIMITS, MIN_GAP_NOTE_CHARS, NO_AD, staleWord, todayUtc, type AdAnswer, type Answers, type GapNotes } from './reviewRules';
 
@@ -52,7 +54,7 @@ const DECISION_WORD: Record<S.ApprovalDecision, [string, 'done' | 'blocked']> = 
 };
 const KIND_WORD = { brief: 'Brief', text: 'Caption', image_text: 'Text on the image', image: 'Image' } as const;
 const accountLabel = (a: ChannelAccountRead): string =>
-  `${PLATFORM_NAME[a.channel]} · ${a.name}${a.state === 'CONNECTED' ? '' : ` · ${accountWord(a.state)}`}`;
+  `${platformName(a.channel)} · ${a.name}${a.state === 'CONNECTED' ? '' : ` · ${accountWord(a.state)}`}`;
 
 /**
  * Why the account list is empty (NRC-58). An admin sees every account of the organisation, so an
@@ -114,6 +116,8 @@ function Review(): ReactElement {
   /** Approved, but the reply came back without the ad answer that was sent (an API without #81). */
   const [adLost, setAdLost] = useState(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
+  // "Needs IRB" (NRC-66, API #121): a notice beside the checks; it never blocks or changes the gate.
+  const irbOn = !useInDevelopment('needsIrb');
 
   const accounts = useQuery({
     queryKey: ['review', tenant, 'accounts'],
@@ -155,6 +159,8 @@ function Review(): ReactElement {
   const placement = m.manifest.placement;
   const format = context.post_formats.find((f) => f.post_format === placement.post_format) ?? context.post_formats[0];
   const assetId = m.manifest.asset?.asset_id;
+  const irbLines = irbOn ? reviewIrbLines(m.irb_needed, m.irb_flags) : null;
+  const irbRuns = new Set(irbOn ? (m.irb_flags ?? []).filter((f) => needsIrb(f.irb_flag)).map((f) => f.validation_run_id) : []);
 
   const pick = (id: string | null) => {
     setProblem(null);
@@ -238,6 +244,8 @@ function Review(): ReactElement {
         </PageNotice>
       )}
 
+      {irbLines && <IrbNotice lines={irbLines} />}
+
       <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={6}>
         <section aria-label="Post preview">
           <PostPreview tenantName={context.tenant.name} caption={m.manifest.content.caption ?? ''} format={format} full
@@ -266,6 +274,7 @@ function Review(): ReactElement {
                 {m.manifest.validation_runs.map((r) => (
                   <HStack key={r.validation_run_id} gap={3} vAlign="center" wrap="wrap">
                     <StackItem size="fill"><Text type="body">{KIND_WORD[r.input_kind]}</Text></StackItem>
+                    {irbRuns.has(r.validation_run_id) && <IrbBadge />}
                     <ValidationBadge value={r.outcome ?? 'RUNNING'} />
                     <Link href={`/marketing/validation/${encodeURIComponent(m.creative_id)}/${encodeURIComponent(r.validation_run_id)}`}>Evidence</Link>
                   </HStack>

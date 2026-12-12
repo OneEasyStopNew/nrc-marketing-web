@@ -17,13 +17,20 @@ import * as S from './schemas.gen';
  * is on every environment. The same goes for "Post for ad" and IRB (Dinesh's PR 81): a missing
  * answer reads as not for ad, with no IRB details.
  */
-const ManifestSchema = S.ApprovalManifestRead.extend({ gap_acknowledgements_required: z.array(S.RequiredGapAcknowledgement).default([]) });
-const ApprovalSchema = S.ApprovalRead.extend({
+/*
+ * API #93 names its manifest "approval-manifest-v2" with the same fields as v1, and the generated
+ * schema allows only v1: read any name, so a manifest of a newer kind still opens for review.
+ */
+export const ManifestSchema = S.ApprovalManifestRead.extend({
+  manifest: S.ApprovalManifest.extend({ manifest_schema: z.string().optional() }),
+  gap_acknowledgements_required: z.array(S.RequiredGapAcknowledgement).default([]),
+}) as unknown as z.ZodType<S.ApprovalManifestRead>;
+export const ApprovalSchema = S.ApprovalRead.extend({
   gap_acknowledgements: z.array(S.GapAcknowledgement).default([]),
   post_for_ad: z.boolean().default(false),
   irb: S.IrbApproval.nullable().default(null),
 });
-const HistorySchema = S.ApprovalHistory.extend({ items: z.array(ApprovalSchema) });
+export const HistorySchema = S.ApprovalHistory.extend({ items: z.array(ApprovalSchema) });
 
 export type ApprovalManifestRead = S.ApprovalManifestRead;
 export type ApprovalRead = S.ApprovalRead;
