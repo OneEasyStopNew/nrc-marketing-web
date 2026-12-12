@@ -26,18 +26,19 @@ vi.mock('@/auth/AuthProvider', () => ({
   useAuth: () => ({ can: () => true }),
 }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast }) }));
-// Several accounts wait for API #93 in real builds (config/inDevelopment.ts); these tests run with #93 unless one says otherwise.
-const flags = vi.hoisted(() => ({ multiAccountInDev: false }));
+// Two features wait for their API PRs in real builds (config/inDevelopment.ts): several accounts (#93) and
+// "Post for ad?" (#81). These tests run with both shipped unless one says otherwise.
+const flags = vi.hoisted(() => ({ multiAccountInDev: false, postForAdInDev: false }));
 vi.mock('@/pages/shared/ui', async (orig) => ({
   ...(await orig<typeof import('@/pages/shared/ui')>()),
-  useInDevelopment: (f: string) => (f === 'multiAccount' ? flags.multiAccountInDev : false),
+  useInDevelopment: (f: string) => (f === 'multiAccount' ? flags.multiAccountInDev : f === 'postForAd' ? flags.postForAdInDev : false),
 }));
 // The picture is drawn through the assets API; the page's own words are what is tested here.
 vi.mock('@/pages/create/parts', () => ({ PostPreview: ({ caption }: { caption: string }) => <p>{`Preview: ${caption}`}</p> }));
 
 const server = setupServer();
 beforeAll(() => { server.listen({ onUnhandledRequest: 'error' }); configureHttp({ baseUrl: BASE, fetch: (...a) => fetch(...a), tokens: null, tenantId: null }); });
-afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); flags.multiAccountInDev = false; });
+afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); flags.multiAccountInDev = false; flags.postForAdInDev = false; });
 afterAll(() => server.close());
 
 type Body = Record<string, unknown>;
@@ -120,6 +121,92 @@ describe('PostReview', () => {
     });
     expect(posts[0].key).toMatch(/^approval_/);
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything()));
+  });
+
+  it('asks "Post for ad?" with No by default, and sends nothing for it then', async () => {
+    show();
+    await screen.findByText(/Preview:/);
+    expect(screen.getByRole('radio', { name: 'No' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByRole('textbox', { name: 'IRB reference' })).toBeNull();
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).not.toHaveProperty('post_for_ad');
+    expect(posts[0].body).not.toHaveProperty('irb');
+  });
+
+  it('does not ask "Post for ad?" in a real build before API #81, and sends nothing for it', async () => {
+    flags.postForAdInDev = true;
+    show();
+    await screen.findByText(/Preview:/);
+    expect(screen.queryByRole('region', { name: 'Post for ad' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Yes' })).toBeNull();
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).not.toHaveProperty('post_for_ad');
+    expect(posts[0].body).not.toHaveProperty('irb');
+  });
+
+  it('says the ad choice was not kept when the reply leaves it out, instead of a plain success', async () => {
+    const { post_for_ad: _p, irb: _i, ...older } = samples.approved.body as Record<string, unknown>;
+    decision = { status: 201, body: older };
+    show();
+    await screen.findByText(/Preview:/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'IRB reference' }), { target: { value: 'IRB-0042' } });
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    expect(await screen.findByText('Approved, but the ad choice was not kept')).toBeTruthy();
+    expect(screen.getByText(/Do not run this post as an ad/)).toBeTruthy();
+    expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything());
+  });
+
+  it('says the ad choice was not kept when the reply keeps only some IRB details, instead of a plain success', async () => {
+    // Sent: reference and note. The reply keeps the reference and drops the note.
+    decision = { status: 201, body: { ...samples.approved.body, post_for_ad: true, irb: { reference: 'IRB-0042', board_name: null, approval_date: null, note: null } } };
+    show();
+    await screen.findByText(/Preview:/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'IRB reference' }), { target: { value: 'IRB-0042' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'IRB note' }), { target: { value: 'Approved for Facebook ads.' } });
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    expect(await screen.findByText('Approved, but the ad choice was not kept')).toBeTruthy();
+    expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything());
+  });
+
+  it('shows the plain success when every IRB detail comes back as sent', async () => {
+    decision = { status: 201, body: { ...samples.approved.body, post_for_ad: true, irb: { reference: 'IRB-0042', board_name: null, approval_date: null, note: 'Approved for Facebook ads.' } } };
+    show();
+    await screen.findByText(/Preview:/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'IRB reference' }), { target: { value: ' IRB-0042 ' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'IRB note' }), { target: { value: 'Approved for Facebook ads.' } });
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything()));
+    expect(screen.queryByText('Approved, but the ad choice was not kept')).toBeNull();
+  });
+
+  it('with Yes, sends post_for_ad and the IRB details filled in (API #81)', async () => {
+    show();
+    await screen.findByText(/Preview:/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'IRB reference' }), { target: { value: ' IRB-0042 ' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'IRB note' }), { target: { value: 'Approved for Facebook ads.' } });
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toMatchObject({
+      decision: 'APPROVE', post_for_ad: true, irb: { reference: 'IRB-0042', board_name: null, approval_date: null, note: 'Approved for Facebook ads.' },
+    });
   });
 
   it('asks for a reason for each rule that needs a person, and sends it with the decision', async () => {
