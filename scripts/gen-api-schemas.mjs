@@ -4,6 +4,7 @@
 //
 // Mapping (OpenAPI 3.1 → zod 4):
 //   enum                     → z.enum([...])            closed: an unknown value fails loudly
+//                              …except the OPEN word lists below, which the API grows
 //                              (numbers: z.union of z.literal, since z.enum takes strings only)
 //   anyOf [X, {type: null}]  → X.nullable()
 //   not in `required`        → .optional()
@@ -21,6 +22,33 @@ const OUT = 'src/api/schemas.gen.ts';
 const doc = JSON.parse(readFileSync(SRC, 'utf8'));
 const schemas = doc.components.schemas;
 
+/**
+ * Word lists the API adds to as it grows (a new role, permission, channel, post format or
+ * reason). Read closed, one new word would fail the whole answer, and a person could not even
+ * sign in. So these are read calmly instead:
+ *   in a list of words (capabilities: [...])  → an unknown word is left out
+ *   as a single word (code: "...")            → an unknown word is kept as its text, so a
+ *                                               blocker the web does not know yet still blocks
+ * EXTRA holds the words open API PRs already add, so the screens can name them before the PRs
+ * merge. Drop a word from here once it is in openapi.json.
+ */
+const OPEN = new Set(['AccessEventAction', 'AccountChannel', 'BlockerCode', 'Capability', 'Channel', 'PostFormat', 'Role', 'SuggestionFailure', 'ValidationInputKind']);
+const EXTRA = {
+  AccessEventAction: ['ACCOUNT_DATA_DELETED'], // API #107
+  AccountChannel: ['x'], // API main 13c10f8 (NRC-31): X accounts fit the model; no connector until NRC-71
+  BlockerCode: [
+    'ACCOUNT_FORMAT_NOT_SUPPORTED', 'CHANNEL_RULES_NOT_CHECKED', // API #93
+    'ASSET_ARCHIVED', 'MEDIA_ITEMS_NOT_SUPPORTED', // API #100
+    'CAPTION_TOO_LONG', // API #98
+    'VIDEO_MISSING', 'VIDEO_NOT_VALIDATED', // API #110
+  ],
+  Capability: ['job:operate', 'policy_alert:manage'], // API #124, #126
+  Channel: ['linkedin', 'threads', 'x'], // API #98
+  PostFormat: ['short_video'], // API #110
+  Role: ['operator'], // API #124
+  SuggestionFailure: ['VALIDATION_COST_LIMIT', 'VALIDATION_DAILY_BUDGET_REACHED'], // API #115
+};
+
 const refName = (ref) => ref.replace('#/components/schemas/', '');
 /** A schema name as a TypeScript name: FastAPI splits some into "X-Input" / "X-Output". */
 const ident = (name) => name.replace(/[^A-Za-z0-9_$]/g, '_');
@@ -35,7 +63,7 @@ function deps(s, out = new Set()) {
 }
 
 function zod(s, outerDescription = '') {
-  if (s.$ref) return ident(refName(s.$ref));
+  if (s.$ref) return OPEN.has(refName(s.$ref)) ? `openWord(${ident(refName(s.$ref))})` : ident(refName(s.$ref));
   if (s.anyOf || s.oneOf) {
     const parts = s.anyOf ?? s.oneOf;
     const nonNull = parts.filter((p) => !isNull(p));
@@ -66,7 +94,9 @@ function zod(s, outerDescription = '') {
     }
     case 'boolean': return 'z.boolean()';
     case 'null': return 'z.null()';
-    case 'array': return `z.array(${s.items ? zod(s.items) : 'z.unknown()'})`;
+    case 'array':
+      if (s.items?.$ref && OPEN.has(refName(s.items.$ref))) return `knownWords(${ident(refName(s.items.$ref))})`;
+      return `z.array(${s.items ? zod(s.items) : 'z.unknown()'})`;
     case 'object':
     case undefined: {
       const props = s.properties ?? {};
@@ -104,10 +134,27 @@ const lines = [
   `// (${doc.info.title} ${doc.info.version}). Do not edit by hand: run \`npm run gen:api\`.`,
   "import { z } from 'zod';",
   '',
+  '/**',
+  ' * A word from a list the API grows (scripts/gen-api-schemas.mjs, OPEN). An unknown one is kept as its',
+  ' * text rather than failing the answer; it is typed as the known words, so every label lookup of these',
+  ' * lists falls back to the text itself (see the label maps that read them).',
+  ' */',
+  'const openWord = <T extends z.ZodEnum>(known: T) => known.or(z.string()) as unknown as z.ZodType<z.infer<T>, z.infer<T>>;',
+  '/** A list of such words: the ones this web does not know yet are left out. */',
+  'const knownWords = <T extends z.ZodEnum>(known: T) =>',
+  '  z.array(z.unknown()).transform((words) => words.filter((w): w is z.infer<T> => known.safeParse(w).success));',
+  '',
 ];
 for (const name of order) {
   const s = schemas[name];
   if (s.description) lines.push(`/** ${s.description.replace(/\*\//g, '*\\/').replace(/\s*\n\s*/g, ' ')} */`);
+  if (OPEN.has(name)) {
+    const extra = (EXTRA[name] ?? []).filter((w) => !s.enum.includes(w));
+    lines.push(`export const ${ident(name)} = ${zod({ ...s, enum: [...s.enum, ...extra] })};`);
+    lines.push(`export type ${ident(name)} = z.infer<typeof ${ident(name)}>;`);
+    lines.push('');
+    continue;
+  }
   lines.push(`export const ${ident(name)} = ${zod(s)};`);
   lines.push(`export type ${ident(name)} = z.infer<typeof ${ident(name)}>;`);
   lines.push('');

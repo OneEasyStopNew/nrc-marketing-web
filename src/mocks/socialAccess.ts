@@ -2,6 +2,7 @@ import type { Schemas } from '@/api/schemas.gen';
 import type { MockAccessGroup, MockWorkspace } from './types';
 import { saveWorkspaces } from './server';
 import { fields, isApiChannel, json, metaOf, type MetaRequest, needCap, problem, toRead, wsOf } from './metaAccounts';
+import nrc31 from '@/api/__fixtures__/channelStates.nrc31.json';
 
 /**
  * Fake social sets and access groups (NRC-31, in API main), following app/services/social_sets.py:
@@ -428,7 +429,10 @@ export const SOCIAL_ACCESS_ROUTES: Record<string, (req: MetaRequest) => Response
   'GET /channel-capabilities': (req) => {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
-    return json(200, { items: Object.values(recordsOf(req)).filter((r): r is Schemas['CapabilityRecord'] => !!r) } satisfies Schemas['CapabilityRegistryRead']);
+    // NRC-31 (Dinesh's branch): each channel says whether publishing works, and X is listed waiting for approval.
+    const items = Object.values(recordsOf(req)).filter((r): r is Schemas['CapabilityRecord'] => !!r).map((r) => withChannelStatus(r));
+    const x = nrc31.registry.items.find((i) => i.network === 'x');
+    return json(200, { items: x ? [...items, x] : items });
   },
 
   /** The composer's preflight, in dispatch_gate.evaluate's order. It reads only and records nothing. */
@@ -466,3 +470,15 @@ export const SOCIAL_ACCESS_ROUTES: Record<string, (req: MetaRequest) => Response
     } satisfies Schemas['PublishCheckRead']);
   },
 };
+
+/** NRC-31: only Facebook and Instagram publish today; the other built connectors are not sending posts yet. */
+function withChannelStatus(r: Schemas['CapabilityRecord']): Schemas['CapabilityRecord'] & Record<string, unknown> {
+  const ready = r.network === 'facebook' || r.network === 'instagram';
+  return {
+    ...r,
+    status: ready ? 'ready' : 'not_built',
+    publishing_available: ready,
+    status_reason: ready ? null : 'This app does not send posts to this channel yet.',
+    publishable_content_types: ready ? r.formats.filter((f) => f.enabled).map((f) => f.content_type) : [],
+  };
+}
