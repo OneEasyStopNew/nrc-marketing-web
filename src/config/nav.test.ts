@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Capability } from '@/api/session';
-import { NAV, menuItems } from './nav';
+import { NAV, mayOpen, menuItems } from './nav';
 
 /**
  * The side menu (7 Dec 2026 demo): a real build hides the sections with no backend yet
@@ -32,5 +32,36 @@ describe('menuItems', () => {
   it('shows Dashboards only with analytics:read, as API main grants it', () => {
     const publisher = (c: Capability) => c === 'creative:read' || c === 'analytics:read';
     expect(names(menuItems(publisher, false))).toContain('Dashboards');
+  });
+
+  // NRC-58: only an admin (membership:manage) may connect a Page or the ad account, so the admin
+  // role alone (as API main grants it) must reach both sections. A publisher keeps them too.
+  const ADMIN_ONLY = (c: Capability) => ['creative:read', 'membership:manage', 'media:archive', 'analytics:read', 'spend:read'].includes(c);
+
+  it('shows Ads and Connected accounts to the admin role alone', () => {
+    expect(names(menuItems(ADMIN_ONLY, false))).toEqual(['Validation', 'Media', 'Studies', 'Rules', 'Ads', 'Connected accounts', 'Social sets', 'Dashboards']);
+  });
+
+  it('still shows Ads and Connected accounts to a publisher', () => {
+    const publisher = (c: Capability) => ['creative:read', 'publication:manage', 'analytics:read'].includes(c);
+    expect(names(menuItems(publisher, false))).toEqual(['Validation', 'Media', 'Studies', 'Rules', 'Publications', 'Ads', 'Connected accounts', 'Dashboards']);
+  });
+});
+
+describe('mayOpen', () => {
+  const item = (name: string) => NAV.find((i) => i.name === name)!;
+  const only = (cap: Capability) => (c: Capability) => c === cap;
+
+  it('opens Ads and Connected accounts with either publication:manage or membership:manage', () => {
+    for (const name of ['Ads', 'Connected accounts']) {
+      expect(mayOpen(item(name), only('publication:manage'))).toBe(true);
+      expect(mayOpen(item(name), only('membership:manage'))).toBe(true);
+      expect(mayOpen(item(name), only('creative:read'))).toBe(false);
+    }
+  });
+
+  it('keeps Publications for publishers only', () => {
+    expect(mayOpen(item('Publications'), only('membership:manage'))).toBe(false);
+    expect(mayOpen(item('Publications'), only('publication:manage'))).toBe(true);
   });
 });

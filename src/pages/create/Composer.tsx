@@ -590,6 +590,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               <Button variant="ghost" size="sm" onClick={() => void simulate(`/__sim/creatives/${creative.id}/concurrent-edit`, 'A colleague saved a newer version')}>Someone else saves a newer version</Button>
               <Button variant="ghost" size="sm" onClick={() => void simulate('/__sim/fail-next-save', 'The next save will fail')}>Make the next save fail</Button>
               <Button variant="ghost" size="sm" onClick={() => void simulate('/__sim/next-image-low-ocr', 'The next image check will find unclear words')}>Make the next image check find unclear words</Button>
+              <Button variant="ghost" size="sm" onClick={() => void simulate('/__sim/next-image-regions', 'The next image check will mark areas on the image')}>Make the next image check mark areas on the image</Button>
             </CardBody>
           </Card>
         )}

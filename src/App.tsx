@@ -4,7 +4,7 @@ import { lazy, Suspense, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthProvider';
 import { HOME_PATH } from '@/auth/returnTo';
-import { NAV, type NavItem } from '@/config/nav';
+import { NAV, mayOpen, type NavItem } from '@/config/nav';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { PageErrorBoundary } from '@/components/ErrorBoundary';
 import { PageLoader } from '@/components/ui/Misc';
@@ -51,7 +51,7 @@ const PAGES: Record<string, React.ComponentType> = {
 /** Route-level check. Menu visibility is not authorization; the API decides, this keeps the UI honest. */
 function Guarded({ item }: { item: NavItem }) {
   const { can } = useAuth();
-  if (!can(item.capability)) return <NoPermission section={item.name} />;
+  if (!mayOpen(item, can)) return <NoPermission section={item.name} />;
   const Page = PAGES[item.href];
   return Page ? <Page /> : <Section item={item} />;
 }

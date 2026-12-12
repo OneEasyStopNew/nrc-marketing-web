@@ -141,6 +141,17 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await page.getByRole('region', { name: 'Parts of the image to look at' }).waitFor();
     await page.waitForTimeout(400);
   } },
+  { name: 'validation-image-regions', open: async (page) => {
+    // An image check that points to two areas: numbered boxes over the picture (9 Dec 2026).
+    await simTools(page);
+    await signInAt(page, '/marketing/create/sim-cr-0001', 'creator');
+    await page.getByRole('button', { name: 'Make the next image check mark areas on the image' }).click();
+    await page.getByRole('button', { name: /^Validate version \d+$/ }).click();
+    await page.waitForURL(/\/marketing\/validation\/sim-cr-0001\/checks\/[^/]+\/sim-run-/);
+    await page.getByRole('group', { name: 'Checks of this version' }).getByText('Image', { exact: true }).click();
+    await page.getByRole('img', { name: /with 2 marked areas listed below$/ }).waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(400);
+  } },
   { name: 'publish-post', open: (page) => signInAt(page, '/marketing/publications/publish/sim-cr-0003', 'publisher') },
   { name: 'publish-expired', open: (page) => signInAt(page, '/marketing/publications/publish/sim-cr-0005', 'admin') },
   { name: 'publication-blocked', open: (page) => signInAt(page, '/marketing/publications/item/sim-pub-n-blocked', 'publisher') },
