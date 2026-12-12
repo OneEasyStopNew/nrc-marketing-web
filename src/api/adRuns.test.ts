@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureHttp } from './http';
 import { isApiError } from './errors';
 import * as S from './schemas.gen';
-import { adControlsApi, adRunsApi, adSpendApi, newAdRunKey, studyAdSettingsApi } from './adRuns';
+import { AdRunIn, AdRunPageIn, adControlsApi, adRunsApi, adSpendApi, newAdRunKey, studyAdSettingsApi } from './adRuns';
+import pr96 from './__fixtures__/adRuns.pr96.json';
 import runs from './__fixtures__/adRuns.nrc52.json';
 import spend from './__fixtures__/adSpend.nrc54.json';
 
@@ -37,10 +38,15 @@ const waiting = runs.ad_run_active_with_budget_change_waiting.body as unknown as
 
 describe('the backend samples', () => {
   it('every ad run, control and settings sample reads with the generated schema', () => {
+    // These samples are from before API #96, so they lack may_be_spending and operator_action: the app reads them as optional.
     for (const k of ['ad_run_created_paused', 'ad_run_active_with_budget_change_waiting', 'ad_run_unknown_after_a_lost_answer'] as const) {
-      expect(S.AdRunRead.safeParse(runs[k].body).success, k).toBe(true);
+      expect(AdRunIn.safeParse(runs[k].body).success, k).toBe(true);
     }
-    expect(S.AdRunPage.safeParse(runs.ad_run_page.body).success).toBe(true);
+    expect(AdRunPageIn.safeParse(runs.ad_run_page.body).success).toBe(true);
+    // API #96's own samples carry both fields and read with the generated schema as it is.
+    for (const k of ['ad_run_pause_unconfirmed', 'ad_run_pause_refused', 'ad_run_created_paused'] as const) {
+      expect(S.AdRunRead.safeParse(pr96[k].body).success, k).toBe(true);
+    }
     expect(S.AdRunEventList.safeParse(runs.ad_run_events.body).success).toBe(true);
     expect(S.AdControlsRead.safeParse(runs.ad_controls_after_emergency_stop.body).success).toBe(true);
     expect(S.StudyAdSettingsRead.safeParse(runs.study_ad_settings.body).success).toBe(true);

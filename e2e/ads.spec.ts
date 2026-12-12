@@ -116,6 +116,9 @@ test('a published Facebook post becomes a paused ad that its creator cannot acti
   await page.getByRole('button', { name: 'Create paused ad' }).click();
   await expect(page).toHaveURL(/\/marketing\/ads\/runs\/sim-adrun-/);
   await expect(seen(page, 'Paused, waiting for activation').first()).toBeVisible();
+  // A toast at the bottom-right (in the page on a phone): the rest is behind Read more.
+  await expect(seen(page, 'Waiting for a second person')).toBeVisible();
+  await page.getByRole('button', { name: 'Read more' }).first().click();
   await expect(seen(page, /You created this ad, so someone else with approval rights activates it/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Activate' })).toHaveCount(0);
   await settle(page);
@@ -176,4 +179,41 @@ test('a linked post that may not run as an ad says so and offers the list', asyn
   await expect(seen(page, 'This post cannot run as an ad')).toBeVisible();
   await page.getByRole('button', { name: 'Choose another post' }).click();
   await expect(seen(page, '1. Choose the post')).toBeVisible();
+});
+
+// NRC-55: Meta did not confirm a pause (Dinesh's fix/NRC-52-unconfirmed-compensating-pause). The run
+// says the pause is requested and may still spend, and offers Pause again; pausing settles it.
+test('an unconfirmed pause says the ad may still spend, and Pause again settles it', async ({ page }) => {
+  await signInAt(page, '/marketing/ads/runs/sim-adrun-0007', 'admin');
+  await expect(page.getByText('Pause requested', { exact: true }).first()).toBeVisible();
+  await expect(seen(page, 'Pause requested, may still be spending until Meta confirms')).toBeVisible();
+  // A toast at the bottom-right (in the page on a phone): the rest is behind Read more.
+  await page.getByRole('button', { name: 'Read more' }).first().click();
+  await expect(seen(page, /NRC keeps sending the pause until Meta confirms it/)).toBeVisible();
+  // One box, not two: the unconfirmed pause already says the page updates by itself.
+  await expect(page.getByText('A change is being sent to Meta')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Check with Meta' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(seen(page, 'Ad paused')).toBeVisible();
+  await expect(seen(page, 'Pause requested, may still be spending until Meta confirms')).toHaveCount(0);
+  await expect(page.getByText('Pause requested', { exact: true })).toHaveCount(0);
+});
+
+// Vishnu's review of web PR #26, on Dinesh's API PR #96: Meta refused the stop for good after an
+// activation it never confirmed (activated_at null). The ad may still spend, so Pause stays; the
+// operator action says to pause it in Meta Ads Manager first, then Pause again settles it.
+test('a refused pause keeps Pause, says what the operator does, and Pause again settles it', async ({ page }) => {
+  await signInAt(page, '/marketing/ads/runs/sim-adrun-0032', 'admin');
+  await expect(page.getByText('Pause refused', { exact: true }).first()).toBeVisible();
+  await expect(seen(page, 'Pause this ad in Meta Ads Manager, then press Pause again')).toBeVisible();
+  await page.getByRole('button', { name: 'Read more' }).first().click();
+  await expect(seen(page, /Meta: \(#200\) Permissions error/)).toBeVisible();
+  // The worker stopped retrying: nothing says the page updates by itself.
+  await expect(page.getByText('A change is being sent to Meta')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(seen(page, 'Ad paused')).toBeVisible();
+  await expect(seen(page, 'Pause this ad in Meta Ads Manager, then press Pause again')).toHaveCount(0);
+  await expect(page.getByText('Pause refused', { exact: true })).toHaveCount(0);
 });

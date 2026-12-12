@@ -67,12 +67,87 @@ const PAUSE_WORD: Record<NonNullable<AdRun['pause_reason']>, string> = {
   RECRUITMENT_ENDED: 'Paused: the study stopped recruiting',
 };
 
-export function runStateLook(r: Pick<AdRun, 'state' | 'pause_reason' | 'activated_at'>): { label: string; variant: BadgeVariant } {
+/**
+ * A lost Meta answer leaves the run UNKNOWN with a code naming the step Meta did not confirm
+ * (API main, app/services/ad_runs.py); reconcile settles it. OUTCOME_UNKNOWN is the lost answer
+ * while creating. A code not listed here keeps the general words.
+ */
+const UNCONFIRMED: Record<string, { label: string; title: string; text: string }> = {
+  // Dinesh's fix/NRC-52-unconfirmed-compensating-pause (docs/ads.md): the API's worker retries the pause.
+  PAUSE_UNCONFIRMED: {
+    label: 'Pause requested',
+    title: 'Pause requested, may still be spending until Meta confirms',
+    text: 'NRC keeps sending the pause until Meta confirms it, and this page updates by itself. Pause again sends it once more now.',
+  },
+  ACTIVATION_UNCONFIRMED: {
+    label: 'Activation not confirmed',
+    title: 'Meta did not confirm the activation',
+    text: 'The ad may already be running. Check with Meta looks it up and never sends it twice. Pause stops it either way.',
+  },
+  BUDGET_UNCONFIRMED: {
+    label: 'Budget change not confirmed',
+    title: 'Meta did not confirm the budget change',
+    text: 'Meta may still be using the old budget. Check with Meta looks it up and never sends the change twice.',
+  },
+  // API PR #96: Meta refused the stop for good; the worker stops retrying and a person has to act.
+  PAUSE_REFUSED: {
+    label: 'Pause refused',
+    title: 'Meta refused the pause, the ad may still be spending',
+    text: 'Meta refused the pause, so the ad may still be spending. NRC does not retry it by itself.',
+  },
+};
+
+/** The heading and the next step for an UNKNOWN run, by its state code. */
+export function unknownWords(code: string | null): { title: string; text: string } {
+  const known = code ? UNCONFIRMED[code] : undefined;
+  return known ? { title: known.title, text: known.text } : { title: "Meta's answer was lost", text: 'Check with Meta looks the ad up again and never sends it twice.' };
+}
+
+/** The notice of an UNKNOWN run: a refused pause needs a person (operator_action), the others wait on Meta. */
+export function unknownNotice(r: Pick<AdRun, 'state_code' | 'state_message' | 'operator_action'>): { tone: 'waiting' | 'blocked'; title: string; text: string } {
+  if (r.operator_action === 'PAUSE_IN_ADS_MANAGER' || r.state_code === 'PAUSE_REFUSED') {
+    const words = UNCONFIRMED.PAUSE_REFUSED;
+    return {
+      tone: 'blocked',
+      title: r.operator_action === 'PAUSE_IN_ADS_MANAGER' ? 'Pause this ad in Meta Ads Manager, then press Pause again' : words.title,
+      // The API's message says what to do and ends with Meta's reason: shown as it is.
+      text: r.state_message ?? words.text,
+    };
+  }
+  const w = unknownWords(r.state_code ?? null);
+  // For an unconfirmed pause the API's message explains the retry; for the others it is Meta's answer.
+  return { tone: 'waiting', title: w.title, text: w.text + (r.state_message && r.state_code !== 'PAUSE_UNCONFIRMED' ? ` Meta's last answer: ${r.state_message}.` : '') };
+}
+
+/**
+ * Meta has not settled a change yet, so the run is read again until it has: while creating, while a
+ * change is in flight, and while a pause is unconfirmed (refreshed until PAUSED, docs/ads.md).
+ */
+export const stillSettling = (r: Pick<AdRun, 'state' | 'state_code' | 'pending_operation'>): boolean =>
+  r.state === 'CREATING' || !!r.pending_operation || (r.state === 'UNKNOWN' && r.state_code === 'PAUSE_UNCONFIRMED');
+
+/**
+ * Something on Meta may be delivering: the API always accepts Pause then. API #96 says so itself
+ * (may_be_spending), and that answer is used when it is sent. An API before #96 does not send it, so
+ * it is worked out: a lost or refused pause after a lost activation leaves activated_at null, and the
+ * ad may still deliver.
+ */
+const MAY_DELIVER_CODES = new Set(['ACTIVATION_UNCONFIRMED', 'PAUSE_UNCONFIRMED', 'PAUSE_REFUSED']);
+const mayDeliver = (r: Pick<AdRun, 'state' | 'state_code' | 'activated_at' | 'may_be_spending'>): boolean =>
+  typeof r.may_be_spending === 'boolean'
+    ? r.may_be_spending
+    : r.state === 'ACTIVE' || (r.state === 'UNKNOWN' && (!!r.activated_at || MAY_DELIVER_CODES.has(r.state_code ?? '')));
+
+export function runStateLook(r: Pick<AdRun, 'state' | 'pause_reason' | 'activated_at'> & { state_code?: string | null; may_be_spending?: boolean }): { label: string; variant: BadgeVariant } {
   switch (r.state) {
     case 'ACTIVE': return { label: 'Running', variant: 'done' };
     case 'CREATING': return { label: 'Being created', variant: 'waiting' };
     case 'FAILED': return { label: 'Failed', variant: 'blocked' };
-    case 'UNKNOWN': return { label: 'Outcome not known', variant: 'waiting' };
+    case 'UNKNOWN': {
+      const named = r.state_code ? UNCONFIRMED[r.state_code]?.label : undefined;
+      if (r.state_code === 'PAUSE_REFUSED') return { label: named ?? 'Pause refused', variant: 'blocked' };
+      return { label: named ?? (r.may_be_spending ? 'May still be spending' : 'Outcome not known'), variant: 'waiting' };
+    }
     case 'PAUSED':
       if (!r.activated_at && !r.pause_reason) return { label: 'Paused, waiting for activation', variant: 'waiting' };
       return { label: PAUSE_WORD[r.pause_reason ?? 'MANUAL'], variant: 'neutral' };
@@ -99,7 +174,7 @@ export function runActions(r: AdRun, controls: AdControls, v: Viewer): Record<Ru
   return {
     activate: free && r.state === 'PAUSED' && !r.activated_at && second,
     resume: free && r.state === 'PAUSED' && !!r.activated_at && second,
-    pause: on && r.state === 'ACTIVE' && (publisher || approver),
+    pause: on && mayDeliver(r) && (publisher || approver),
     retry: free && r.state === 'FAILED' && publisher,
     reconcile: on && r.state === 'UNKNOWN' && publisher,
     requestBudget: free && (r.state === 'ACTIVE' || r.state === 'PAUSED') && !pending && publisher,
@@ -129,6 +204,12 @@ const TITLE: Record<string, string> = {
 
 interface CapDetails { month?: string; cap?: number; committed?: number; requested?: number; currency?: string }
 
+/** Activate or resume refused while a stop is open (API #96: 409 AD_RUN_STATE_CONFLICT, details.state_code). */
+const STOP_OPEN: Record<string, string> = {
+  PAUSE_UNCONFIRMED: 'Meta has not confirmed the last pause',
+  PAUSE_REFUSED: 'Meta refused the last pause',
+};
+
 /** A refused ad command: a title, the server's own words (with the figures of a cap refusal) and the reference. */
 export function adRunProblem(e: unknown): { title: string; text: string; reference?: string } {
   if (!isApiError(e)) return { title: 'The change was not made', text: 'Try again in a moment.' };
@@ -138,6 +219,11 @@ export function adRunProblem(e: unknown): { title: string; text: string; referen
     if (d.cap != null && d.committed != null && d.requested != null) {
       text += ` Cap for ${d.month ?? 'this month'}: ${fmtCents(d.cap, d.currency)}. Already committed: ${fmtCents(d.committed, d.currency)}. This asks for ${fmtCents(d.requested, d.currency)}.`;
     }
+  }
+  if (e.code === 'AD_RUN_STATE_CONFLICT') {
+    const code = (e.details as { state_code?: unknown } | undefined)?.state_code;
+    const stop = typeof code === 'string' ? STOP_OPEN[code] : undefined;
+    if (stop) return { title: stop, text: `${text} Nothing was activated.`, reference: e.requestId };
   }
   return { title: TITLE[e.code] ?? (e.status === 501 ? TITLE.NOT_IMPLEMENTED : 'The change was not made'), text, reference: e.requestId };
 }
