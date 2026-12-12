@@ -1,4 +1,4 @@
-import { PLATFORM_NAME } from '@/components/ui/PlatformLogo';
+import { platformName } from '@/components/ui/PlatformLogo';
 import { reviewHref } from '@/pages/approvals/queueList';
 import { useRef, useState, type ReactElement } from 'react';
 import { useParams } from 'react-router-dom';
@@ -181,7 +181,7 @@ function Detail(): ReactElement {
           <MetadataList>
             <MetadataListItem label="Status">{status.word}</MetadataListItem>
             <MetadataListItem label="Post"><Link href={can('approval:decide') ? reviewHref(p.creative_id) : `/marketing/publications/publish/${encodeURIComponent(p.creative_id)}`}>{`Version ${p.creative_version}`}</Link></MetadataListItem>
-            <MetadataListItem label="Channel">{PLATFORM_NAME[p.channel]}</MetadataListItem>
+            <MetadataListItem label="Channel">{platformName(p.channel)}</MetadataListItem>
             <MetadataListItem label="Kind of post">{p.content_type === 'image' ? 'Image post' : p.content_type === 'text' ? 'Text post' : p.content_type}</MetadataListItem>
             <MetadataListItem label="When">{wall(p)}</MetadataListItem>
             <MetadataListItem label="Made">{`${fmtDateTime(p.created_at)} by ${p.created_by}`}</MetadataListItem>
