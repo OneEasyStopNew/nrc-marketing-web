@@ -83,10 +83,12 @@ export function PolicyEvidence({ context, ruleTitle }: {
       </Text>
 
       {context.missing_context.length > 0 && (
-        <Alert tone="waiting" title="The policy context is not complete">
+        <Alert tone="waiting" title="Some policy context was not found">
           <VStack gap={1}>
             {context.missing_context.map((m, i) => <Text key={i} type="body" wordBreak="break-word">{missingContextNote(m)}</Text>)}
-            <Text type="body">An incomplete context never counts as a pass.</Text>
+            {/* NRC-57: this context is evidence; the verdict above comes from the run's own checks, so
+                the two messages must not contradict each other. */}
+            <Text type="body">The result above comes from the run&apos;s own checks. These gaps are listed for the policy team to fill.</Text>
           </VStack>
         </Alert>
       )}

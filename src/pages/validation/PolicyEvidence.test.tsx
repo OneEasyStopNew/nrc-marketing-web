@@ -65,13 +65,13 @@ describe('PolicyEvidence', () => {
 
   it('warns that the context is incomplete and that this is not a pass', () => {
     show(sample());
-    expect(screen.getByText('The policy context is not complete')).toBeTruthy();
+    expect(screen.getByText('Some policy context was not found')).toBeTruthy();
     expect(screen.getByText('The policy text was searched by words only; the meaning-based search did not run.')).toBeTruthy();
   });
 
   it('shows no warning when nothing is missing', () => {
     show(sample({ missing_context: [] }));
-    expect(screen.queryByText('The policy context is not complete')).toBeNull();
+    expect(screen.queryByText('Some policy context was not found')).toBeNull();
   });
 
   it('names what could not be settled for a rule', () => {

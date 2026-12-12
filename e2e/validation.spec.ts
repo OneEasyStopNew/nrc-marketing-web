@@ -160,7 +160,7 @@ test('the results show the rules the run was checked against, with their source 
   await expect(rules.nth(2)).toContainText('Optional');
   await expect(seen(page, 'Synthetic rules')).toBeVisible();
   // The simulation searches by words only: said as a gap, never as a pass.
-  await expect(seen(page, 'The policy context is not complete')).toBeVisible();
+  await expect(seen(page, 'Some policy context was not found')).toBeVisible();
   await rules.nth(1).getByRole('button', { name: 'Source text (1)' }).click();
   await expect(rules.nth(1).getByText(/^Clause Sim /)).toBeVisible();
 });

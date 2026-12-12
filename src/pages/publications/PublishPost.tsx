@@ -1,3 +1,4 @@
+import { postLabel } from '../shared/postLabel';
 import { platformName } from '@/components/ui/PlatformLogo';
 import { reviewHref } from '@/pages/approvals/queueList';
 import { useRef, useState, type ReactElement } from 'react';
@@ -81,7 +82,7 @@ function Publish(): ReactElement {
   });
   const checkWord = check.data ? publishCheckWord(check.data) : null;
 
-  const crumbs = [{ label: 'Publications', to: '/marketing/publications' }, { label: creativeId, mono: true }];
+  const crumbs = [{ label: 'Publications', to: '/marketing/publications' }, { label: postLabel(creativeId) }];
   const h = history.data;
   if (!h) {
     const gone = history.isError && isApiError(history.error) && history.error.kind === 'not_found';

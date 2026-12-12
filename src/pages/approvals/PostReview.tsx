@@ -1,3 +1,4 @@
+import { postLabel } from '../shared/postLabel';
 import { platformName } from '@/components/ui/PlatformLogo';
 import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
@@ -97,7 +98,7 @@ function Review(): ReactElement {
     const gone = manifest.isError && isApiError(manifest.error) && (manifest.error.kind === 'not_found' || manifest.error.kind === 'forbidden');
     return (
       <VStack gap={8}>
-        <PageHeader title="Review post" crumbs={[{ label: 'Approvals', to: '/marketing/approvals' }, { label: creativeId, mono: true }]} />
+        <PageHeader title="Review post" crumbs={[{ label: 'Approvals', to: '/marketing/approvals' }, { label: postLabel(creativeId) }]} />
         {gone
           ? <EmptyState icon="search" title="Post not found" description="It does not exist, or it is not available to you in this organisation." />
           : <QueryState query={manifest} what="the post">{() => null}</QueryState>}
@@ -150,7 +151,7 @@ function Review(): ReactElement {
   return (
     <VStack gap={6}>
       <PageHeader title="Review post"
-        crumbs={[{ label: 'Approvals', to: '/marketing/approvals' }, { label: creativeId, mono: true }]}
+        crumbs={[{ label: 'Approvals', to: '/marketing/approvals' }, { label: postLabel(creativeId, m.creative_version) }]}
         badge={status && <Badge variant={status.tone}>{status.word}</Badge>}
         actions={<Button variant="secondary" href={listHref('/marketing/approvals')}>Back to the queue</Button>}
         description="You are deciding on exactly what is shown here. Any later edit makes the decision out of date." />

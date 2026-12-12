@@ -81,7 +81,9 @@ export function ChecksWorkspace(): ReactElement {
     if (!set.data) return { kind: 'loading' };
     const run = set.data.fields.find((f) => f.input_kind === k);
     if (run) return { kind: 'run', run };
-    return set.data.not_provided.includes(k) ? { kind: 'not-given' } : { kind: 'loading' };
+    // NRC-57: a finished set with no run for this part never had it (a draft with no text on the
+    // image), so it is "Not given", not "Loading" forever.
+    return set.data.not_provided.includes(k) || isTerminal(set.data.state) ? { kind: 'not-given' } : { kind: 'loading' };
   };
   const states = Object.fromEntries(KINDS.map((k) => [k, stateOf(k)])) as Record<ValidationInputKind, TabState>;
   const order = tabOrder(Object.fromEntries(KINDS.map((k) => [k, states[k].kind === 'not-given'])) as Record<ValidationInputKind, boolean>);
