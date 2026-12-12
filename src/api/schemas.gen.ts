@@ -634,7 +634,7 @@ export type AnalyticsWindow = z.infer<typeof AnalyticsWindow>;
 export const Applicability = z.enum(["true", "false", "unresolved"]);
 export type Applicability = z.infer<typeof Applicability>;
 
-export const BlockerCode = z.enum(["NOT_CURRENT_VERSION", "STUDY_CLOSED", "STUDY_CHANGED", "NO_ACTIVE_POLICY", "VALIDATION_MISSING", "VALIDATION_STALE", "VALIDATION_FAILED", "RULE_UNABLE_TO_ASSESS", "VALIDATION_UNRESOLVED", "VALIDATION_INCOMPLETE", "IMAGE_MISSING", "IMAGE_NOT_VALIDATED", "MEDIA_AUTHORIZATION_MISSING", "MEDIA_AUTHORIZATION_EXPIRED", "MEDIA_CHANNEL_NOT_PERMITTED", "PLACEMENT_MISSING", "ACCOUNT_FORMAT_NOT_SUPPORTED", "CHANNEL_RULES_NOT_CHECKED", "ASSET_ARCHIVED", "MEDIA_ITEMS_NOT_SUPPORTED", "CAPTION_TOO_LONG", "VIDEO_MISSING", "VIDEO_NOT_VALIDATED"]);
+export const BlockerCode = z.enum(["NOT_CURRENT_VERSION", "STUDY_CLOSED", "STUDY_CHANGED", "NO_ACTIVE_POLICY", "VALIDATION_MISSING", "VALIDATION_STALE", "VALIDATION_FAILED", "RULE_UNABLE_TO_ASSESS", "VALIDATION_UNRESOLVED", "VALIDATION_INCOMPLETE", "IMAGE_MISSING", "CAPTION_MISSING", "IMAGE_NOT_VALIDATED", "MEDIA_AUTHORIZATION_MISSING", "MEDIA_AUTHORIZATION_EXPIRED", "MEDIA_CHANNEL_NOT_PERMITTED", "PLACEMENT_MISSING", "ACCOUNT_FORMAT_NOT_SUPPORTED", "CHANNEL_RULES_NOT_CHECKED", "CAPTION_TOO_LONG", "MEDIA_ITEMS_NOT_SUPPORTED", "ASSET_ARCHIVED", "VIDEO_MISSING", "VIDEO_NOT_VALIDATED"]);
 export type BlockerCode = z.infer<typeof BlockerCode>;
 
 export const ApprovalBlocker = z.object({
@@ -644,6 +644,8 @@ export const ApprovalBlocker = z.object({
   validation_run_id: z.string().nullable().optional(),
   rule_id: z.string().nullable().optional(),
   channel_account_id: z.string().nullable().optional(),
+  asset_id: z.string().nullable().optional(),
+  position: z.number().int().nullable().optional(),
 });
 export type ApprovalBlocker = z.infer<typeof ApprovalBlocker>;
 
@@ -763,6 +765,7 @@ export const ManifestValidationRun = z.object({
   outcome: Outcome.nullable(),
   input_hash: z.string(),
   policy_bundle_version: z.number().int(),
+  asset_id: z.string().nullable().optional(),
 });
 export type ManifestValidationRun = z.infer<typeof ManifestValidationRun>;
 
@@ -785,6 +788,7 @@ export const ApprovalManifest = z.object({
   content: ManifestContent,
   placement: ManifestPlacement,
   asset: ManifestAsset.nullable(),
+  assets: z.array(ManifestAsset).nullable().optional(),
   study: ManifestStudy,
   policy: ManifestPolicy.nullable(),
   validation_runs: z.array(ManifestValidationRun),
@@ -820,7 +824,7 @@ export const PermissionPolicy = z.object({
 export type PermissionPolicy = z.infer<typeof PermissionPolicy>;
 
 /** Why an approval no longer covers what would be published. Once one of these is recorded for an approval, the approval stays stale. */
-export const StaleReason = z.enum(["CONTENT_CHANGED", "ASSET_CHANGED", "VALIDATION_CHANGED", "POLICY_CHANGED", "STUDY_CHANGED", "STUDY_CLOSED", "MEDIA_AUTHORIZATION_EXPIRED", "EXPIRED", "SUPERSEDED"]);
+export const StaleReason = z.enum(["CONTENT_CHANGED", "ASSET_CHANGED", "VALIDATION_CHANGED", "IMAGE_NOT_VALIDATED", "POLICY_CHANGED", "STUDY_CHANGED", "STUDY_CLOSED", "MEDIA_AUTHORIZATION_EXPIRED", "EXPIRED", "SUPERSEDED"]);
 export type StaleReason = z.infer<typeof StaleReason>;
 
 export const InvalidationSource = z.enum(["edit", "decision", "reconcile", "dispatch"]);
@@ -2333,6 +2337,23 @@ export const MediaItem = z.object({
   archived: AssetArchive.nullable().optional(),
 });
 export type MediaItem = z.infer<typeof MediaItem>;
+
+/** A version's image list now. Approvals bind it: any change makes them stale. */
+export const MediaItemsRead = z.object({
+  creative_id: z.string(),
+  creative_version: z.number().int(),
+  revision: z.number().int(),
+  asset_ids: z.array(z.string()),
+  set_by: z.string().nullable(),
+  set_at: z.iso.datetime({ offset: true }).nullable(),
+});
+export type MediaItemsRead = z.infer<typeof MediaItemsRead>;
+
+/** The images of a carousel or multi-photo post, in the order they are shown (NRC-32). */
+export const MediaItemsSet = z.object({
+  asset_ids: z.array(z.string()),
+});
+export type MediaItemsSet = z.infer<typeof MediaItemsSet>;
 
 export const MediaPage = z.object({
   items: z.array(MediaItem),
@@ -3937,6 +3958,8 @@ export interface Schemas {
   MediaAttach: MediaAttach;
   MediaAuthorizationInput: MediaAuthorizationInput;
   MediaItem: MediaItem;
+  MediaItemsRead: MediaItemsRead;
+  MediaItemsSet: MediaItemsSet;
   MediaPage: MediaPage;
   MetaAdsConnectionRead: MetaAdsConnectionRead;
   MetaBindRequest: MetaBindRequest;

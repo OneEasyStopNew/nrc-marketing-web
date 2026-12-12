@@ -90,6 +90,14 @@ export const IN_DEVELOPMENT = {
    */
   multiAccount: true,
   /**
+   * Several images in one post (NRC-32 Instagram carousel and Facebook multi-photo, Dinesh's API
+   * PR #100; NRC-34/36 Threads and LinkedIn, #106): the draft lists its images in order
+   * (PUT /creatives/{id}/media-items), the review shows each image with its own check and blockers,
+   * and the post is published as multi_image. Neither PR is merged; until they ship, real builds keep
+   * one image per post. Set to false in the deploy that ships API #100.
+   */
+  multiImage: true,
+  /**
    * The "Needs IRB" notice (NRC-66) on a check result and on the approval review page. Reads
    * irb_flag on a validation run and irb_needed / irb_flags on the approval manifest, from
    * Firoz's API #121 (NRC-67, open). Every field is optional, so today's API still loads.

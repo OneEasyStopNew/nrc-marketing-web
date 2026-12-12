@@ -37,6 +37,8 @@ export const mockServer = {
   /** Publications (NRC-14) by tenant, newest first; each keeps the Idempotency-Key and payload that made it so a retry replays it. */
   publications: new Map<string, { key: string | null; payload: string | null; pub: PublicationRead }[]>(),
   /** Publication batches (NRC-68, API PR #93) by `${tenant}:${batch_id}`; each keeps its Idempotency-Key and payload so a retry replays it. */
+  /** The image lists of multi-image posts (NRC-32, API PR #100) by `${tenant}:${creative_id}:${version}`. */
+  mediaItems: new Map<string, { creative_id: string; creative_version: number; revision: number; asset_ids: string[]; set_by: string | null; set_at: string | null }>(),
   batches: new Map<string, { key: string; payload: string; batch_id: string; creative_id: string; creative_version: number; approval_id: string; created_by: string; created_at: string; accounts: string[] }>(),
   /** The tenant's publishing pause by tenant. */
   publishingPause: new Map<string, Pick<PublishingControlsRead, 'tenant_paused' | 'reason' | 'changed_by' | 'changed_at'>>(),
