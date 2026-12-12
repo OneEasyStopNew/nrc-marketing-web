@@ -58,6 +58,7 @@ const canPublish = (a: SocialAccount): boolean => a.state === 'CONNECTED' || a.s
 const TAKES: Record<Schemas['AccountChannel'], { text_only: boolean; image: boolean; video: boolean }> = {
   facebook: { text_only: false, image: true, video: false }, instagram: { text_only: false, image: true, video: false },
   threads: { text_only: true, image: true, video: false }, linkedin: { text_only: true, image: true, video: false },
+  x: { text_only: true, image: true, video: false },
   tiktok: { text_only: false, image: false, video: true }, youtube: { text_only: false, image: false, video: true },
 };
 
@@ -178,9 +179,12 @@ export function connectionOf(req: MetaRequest, network?: MockMetaConnection['net
   return c && (c.started_by === null || c.started_by === req.user.user_id) ? c : notFound();
 }
 
-/** Adds an account a login found, or returns the one already connected for that provider id. */
+/**
+ * Adds an account a login found, or returns the one already connected for that provider id.
+ * Never an X account: the simulation has no X connector yet (NRC-71).
+ */
 export function addAccount(req: MetaRequest, found: {
-  channel: Schemas['AccountChannel']; provider_account_id: string; name: string; handle: string | null; missing_permissions: string[];
+  channel: Exclude<Schemas['AccountChannel'], 'x'>; provider_account_id: string; name: string; handle: string | null; missing_permissions: string[];
   linkedin_kind?: Schemas['LinkedInAccountKind']; reason_ok: string; reason_missing: string;
 }): string {
   const ws = wsOf(req);
@@ -228,7 +232,8 @@ function bind(req: MetaRequest): Response {
     chosen.push(hit);
   }
   const ids = chosen.map((cand) => addAccount(req, {
-    channel: cand.channel, provider_account_id: cand.provider_account_id, name: cand.name, handle: cand.handle ?? null, missing_permissions: cand.missing_permissions,
+    // A Meta login only ever offers Facebook and Instagram accounts (candidatesOf).
+    channel: cand.channel as 'facebook' | 'instagram', provider_account_id: cand.provider_account_id, name: cand.name, handle: cand.handle ?? null, missing_permissions: cand.missing_permissions,
     reason_missing: `Meta did not grant: ${cand.missing_permissions.join(', ')}. Reconnect and allow them; a Page admin must give you the Create content task.`,
     reason_ok: 'The Meta app is in development mode: only accounts with a role on the app can publish.',
   }));
