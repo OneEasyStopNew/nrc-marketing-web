@@ -1,10 +1,12 @@
 import { PLATFORM_NAME } from '@/components/ui/PlatformLogo';
-import { useRef, useState, type ReactElement } from 'react';
+import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { DateInput } from '@astryxdesign/core/DateInput';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
@@ -26,9 +28,9 @@ import { listHref } from '@/lib/urlState';
 import { fmtDateTime } from '@/lib/utils';
 import { PostPreview } from '@/pages/create/parts';
 import NoPermission from '@/pages/NoPermission';
-import { QueryState, ValidationBadge, accountWord } from '@/pages/shared/ui';
+import { QueryState, ValidationBadge, accountWord, useInDevelopment } from '@/pages/shared/ui';
 import { DecisionBar } from './DecisionBar';
-import { answerKey, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, MIN_GAP_NOTE_CHARS, staleWord, type Answers, type GapNotes } from './reviewRules';
+import { adNotSaved, answerKey, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, IRB_LIMITS, MIN_GAP_NOTE_CHARS, NO_AD, staleWord, todayUtc, type AdAnswer, type Answers, type GapNotes } from './reviewRules';
 
 /**
  * Review of one post, opened by its creative id (/marketing/approvals/post/:creativeId), from the
@@ -61,7 +63,13 @@ function Review(): ReactElement {
   const client = useQueryClient();
   const [answers, setAnswers] = useState<Answers>({});
   const [notes, setNotes] = useState<GapNotes>({});
+  const [ad, setAd] = useState<AdAnswer>(NO_AD);
+  // "Post for ad?" waits for API #81 in real builds (config/inDevelopment.ts): nothing is asked or sent.
+  const adInDev = useInDevelopment('postForAd');
+  const adNow = adInDev ? NO_AD : ad;
   const [problem, setProblem] = useState<string | null>(null);
+  /** Approved, but the reply came back without the ad answer that was sent (an API without #81). */
+  const [adLost, setAdLost] = useState(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
 
   const accounts = useQuery({
@@ -97,7 +105,7 @@ function Review(): ReactElement {
     );
   }
 
-  const gate = approveGate(m, answers, me.user_id, notes, context.acts_alone);
+  const gate = approveGate(m, answers, me.user_id, notes, adNow, context.acts_alone);
   const effective = history.data?.pages[0]?.effective;
   const decisions = history.data?.pages.flatMap((p) => p.items) ?? [];
   const status = effective ? effectiveView(effective) : undefined;
@@ -107,23 +115,29 @@ function Review(): ReactElement {
 
   const pick = (id: string | null) => {
     setProblem(null);
+    setAdLost(false);
     setParams(id ? { account: id } : {}, { replace: true });
   };
 
   /** Records the decision. The same Idempotency-Key is kept while the same decision is retried. */
   const record = async (d: S.ApprovalDecision, reason: string): Promise<void> => {
-    const body = buildDecision(m, d, reason, answers, notes);
+    const body = buildDecision(m, d, reason, answers, notes, adNow);
     const payload = JSON.stringify(body);
     if (attempt.current?.payload !== payload) attempt.current = { payload, key: newApprovalKey() };
     setProblem(null);
+    setAdLost(false);
     try {
-      await decide.mutateAsync({ body, key: attempt.current.key });
+      const saved = await decide.mutateAsync({ body, key: attempt.current.key });
+      const lost = adNotSaved(body, saved);
       attempt.current = null;
       setAnswers({});
       setNotes({});
+      setAd(NO_AD);
       await reload();
       // The queue, the drafts list and the activity read the same decision.
       for (const k of ['approvals', 'drafts', 'activity']) void client.invalidateQueries({ queryKey: ['ws', tenant, k] });
+      // Never a plain success when the ad answer was dropped: the warning below says what to do.
+      if (lost) { setAdLost(true); return; }
       toast(d === 'APPROVE' ? `Version ${m.creative_version} approved` : d === 'REJECT' ? 'Post rejected' : 'Changes requested', 'done',
         d === 'APPROVE' ? 'A publisher can now schedule it. Approval is not publication.' : 'The creator sees your reason on the draft.');
     } catch (err) {
@@ -217,10 +231,16 @@ function Review(): ReactElement {
 
       {m.adjudications_required.length > 0 && <Adjudications manifest={m} answers={answers} onChange={setAnswers} />}
       {m.gap_acknowledgements_required.length > 0 && <GapAcknowledgements manifest={m} notes={notes} onChange={setNotes} />}
+      {!adInDev && <AdDetails ad={ad} onChange={setAd} />}
 
       <Card aria-label="Your decision">
         {problem && (
           <Alert tone="blocked" title="The decision was not recorded">{problem}</Alert>
+        )}
+        {adLost && (
+          <Alert tone="blocked" title="Approved, but the ad choice was not kept">
+            {`The approval of version ${m.creative_version} is on file, but the service did not keep "Post for ad" or the IRB details. Do not run this post as an ad. Ask an admin to check that the service is up to date.`}
+          </Alert>
         )}
         <DecisionBar version={m.creative_version} canApprove={gate.canApprove} approveBlockedWhy={gate.why}
           blocked={false} busy={decide.isPending} onSubmit={record} />
@@ -340,6 +360,67 @@ function DecisionRow({ d }: { d: ApprovalRead }): ReactElement {
           {`Looked at the ${KIND_WORD[g.input_kind].toLowerCase()}: ${g.note}`}
         </Text>
       ))}
+      {d.post_for_ad && <Text type="supporting" color="secondary" wordBreak="break-word">{adWords(d.irb)}</Text>}
     </VStack>
+  );
+}
+
+/** "Post for ad: yes" and the IRB details on file, in one line (API #81). Older APIs leave it out. */
+function adWords(irb: ApprovalRead['irb']): string {
+  if (!irb) return 'Post for ad: yes. No IRB details given.';
+  const parts = [
+    irb.reference && `reference ${irb.reference}`, irb.board_name && `board ${irb.board_name}`,
+    irb.approval_date && `approved ${irb.approval_date}`, irb.note && `note: ${irb.note}`,
+  ].filter(Boolean);
+  return `Post for ad: yes. IRB ${parts.join(', ')}.`;
+}
+
+/**
+ * "Post for ad?" (API #81): asked of every approval, No by default. It never blocks the approval
+ * and is not part of what was reviewed; with Yes the reviewer may add the IRB approval of the ad.
+ * Sent only with Approve.
+ */
+type ISODate = NonNullable<ComponentProps<typeof DateInput>['value']>;
+const tooLong = (value: string, max: number) =>
+  value.trim().length > max ? { type: 'error' as const, message: `Up to ${max} characters (${value.trim().length} now).` } : undefined;
+
+function AdDetails({ ad, onChange }: { ad: AdAnswer; onChange: (a: AdAnswer) => void }): ReactElement {
+  const set = (patch: Partial<AdAnswer>) => onChange({ ...ad, ...patch });
+  const today = todayUtc();
+  const future = ad.postForAd && ad.approvalDate > today;
+  return (
+    <section aria-label="Post for ad">
+      <Card>
+        <HStack gap={3} vAlign="center" wrap="wrap">
+          <StackItem size="fill">
+            <VStack gap={1}>
+              <Heading level={3}>Post for ad?</Heading>
+              <Text type="body" color="secondary">Recorded with your approval. It does not change what you approve, and it is only sent when you approve.</Text>
+            </VStack>
+          </StackItem>
+          <VStack width={200}>
+            <SegmentedControl label="Post for ad?" layout="fill" value={ad.postForAd ? 'yes' : 'no'} onChange={(v) => set({ postForAd: v === 'yes' })}>
+              <SegmentedControlItem value="no" label="No" />
+              <SegmentedControlItem value="yes" label="Yes" />
+            </SegmentedControl>
+          </VStack>
+        </HStack>
+        {ad.postForAd && (
+          <VStack gap={3}>
+            <Text type="body">IRB approval of the ad, if you have it. Every field is optional.</Text>
+            <Grid columns={{ minWidth: 240 }} gap={3}>
+              <TextInput label="IRB reference" width="100%" value={ad.reference} onChange={(v) => set({ reference: v })}
+                status={tooLong(ad.reference, IRB_LIMITS.reference)} />
+              <TextInput label="Board name" width="100%" value={ad.boardName} onChange={(v) => set({ boardName: v })}
+                status={tooLong(ad.boardName, IRB_LIMITS.boardName)} />
+              <DateInput label="IRB approval date" width="100%" hasClear max={today as ISODate} value={(ad.approvalDate || undefined) as ISODate | undefined}
+                status={future ? { type: 'error', message: "Can't be after today (UTC)." } : undefined}
+                onChange={(v) => set({ approvalDate: v ?? '' })} />
+            </Grid>
+            <TextArea label="IRB note" rows={2} width="100%" maxLength={IRB_LIMITS.note} value={ad.note} onChange={(v) => set({ note: v })} />
+          </VStack>
+        )}
+      </Card>
+    </section>
   );
 }

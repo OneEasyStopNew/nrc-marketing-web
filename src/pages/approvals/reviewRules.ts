@@ -63,13 +63,54 @@ export const gapKey = (g: { validation_run_id: string; gap_id: string }): string
 export const MIN_GAP_NOTE_CHARS = 20;
 const noteOk = (n: string | undefined): boolean => (n ?? '').trim().length >= MIN_GAP_NOTE_CHARS;
 
+/** The reviewer's answer to "Post for ad?" and the optional IRB details of the ad (API #81). */
+export interface AdAnswer { postForAd: boolean; reference: string; boardName: string; approvalDate: string; note: string }
+export const NO_AD: AdAnswer = { postForAd: false, reference: '', boardName: '', approvalDate: '', note: '' };
+/** IrbApprovalCreate's limits (API #81). */
+export const IRB_LIMITS = { reference: 200, boardName: 200, note: 2000 } as const;
+/** Today's UTC date: the API refuses an IRB approval date after it (422 irb_date_in_future). */
+export const todayUtc = (now: Date = new Date()): string => now.toISOString().slice(0, 10);
+const IRB_DATE_WHY = "The IRB approval date can't be after today (UTC). Change the date first.";
+/** An IRB detail is longer than the API takes (it counts after trimming). */
+export const irbTooLong = (ad: AdAnswer): boolean =>
+  ad.reference.trim().length > IRB_LIMITS.reference || ad.boardName.trim().length > IRB_LIMITS.boardName || ad.note.trim().length > IRB_LIMITS.note;
+
+/**
+ * The ad fields of an approval. Nothing is sent for "No", so an API from before #81, which refuses
+ * fields it does not know, still records the approval; irb only when something was filled in.
+ */
+export function adBody(ad: AdAnswer): Pick<ApprovalCreate, 'post_for_ad' | 'irb'> {
+  if (!ad.postForAd) return {};
+  const t = (s: string): string | null => s.trim() || null;
+  const irb = { reference: t(ad.reference), board_name: t(ad.boardName), approval_date: ad.approvalDate || null, note: t(ad.note) };
+  return { post_for_ad: true, ...(Object.values(irb).some((v) => v !== null) ? { irb } : {}) };
+}
+
+/**
+ * An approval sent with "Post for ad: yes" whose answer did not come back: the decision is on file
+ * but the ad choice or the IRB details are not. approvals.ts reads missing fields as false and null.
+ */
+export function adNotSaved(sent: Pick<ApprovalCreate, 'post_for_ad' | 'irb'>, kept: { post_for_ad: boolean; irb: IrbFields | null }): boolean {
+  if (sent.post_for_ad !== true) return false;
+  if (kept.post_for_ad !== true) return true;
+  // Every IRB field must come back as sent: a field left out, an older value, or details the
+  // reviewer never gave all mean the reply is not what was approved.
+  return IRB_FIELDS.some((k) => irbText(sent.irb?.[k]) !== irbText(kept.irb?.[k]));
+}
+
+type IrbFields = Partial<Record<(typeof IRB_FIELDS)[number], string | null | undefined>>;
+const IRB_FIELDS = ['reference', 'board_name', 'approval_date', 'note'] as const;
+/** An IRB value as the API stores it: NFC, line breaks as \n, trimmed, blank as null (API #81, optional_text). */
+const irbText = (v: string | null | undefined): string | null =>
+  v == null ? null : v.normalize('NFC').replace(/\r\n?/g, '\n').trim() || null;
+
 /**
  * Approve is allowed when nothing blocks the manifest, every required adjudication has a reason
  * and every gap a person must look at has a note. `me` is the signed-in person: the API refuses
  * anyone who wrote the post (SELF_APPROVAL_NOT_ALLOWED), so say it first; unless they act alone
  * in one-person mode (acts_alone in /context, NRC-65), who may approve their own post.
  */
-export function approveGate(m: ApprovalManifestRead | undefined, answers: Answers, me?: string, notes: GapNotes = {}, actsAlone = false): { canApprove: boolean; why?: string } {
+export function approveGate(m: ApprovalManifestRead | undefined, answers: Answers, me?: string, notes: GapNotes = {}, ad: AdAnswer = NO_AD, actsAlone = false): { canApprove: boolean; why?: string } {
   if (!m) return { canApprove: false, why: 'The post is still loading.' };
   if (me && !actsAlone && m.manifest.creative.authors.includes(me)) return { canApprove: false, why: 'You made this post, so someone else must approve it.' };
   if (m.blockers.length) return { canApprove: false, why: `${m.blockers[0].message} Resolve the blockers first.` };
@@ -78,6 +119,10 @@ export function approveGate(m: ApprovalManifestRead | undefined, answers: Answer
   if (open.length) return { canApprove: false, why: `Answer ${open.map((a) => a.rule_id).join(', ')} first: say why you accept the result.` };
   if (m.gap_acknowledgements_required.some((g) => !noteOk(notes[gapKey(g)]))) {
     return { canApprove: false, why: `Look at the image and write what you checked for each unclear part first (${MIN_GAP_NOTE_CHARS} characters or more).` };
+  }
+  if (ad.postForAd && ad.approvalDate > todayUtc()) return { canApprove: false, why: IRB_DATE_WHY };
+  if (ad.postForAd && irbTooLong(ad)) {
+    return { canApprove: false, why: `Shorten the IRB details first: the reference and the board name up to ${IRB_LIMITS.reference} characters, the note up to ${IRB_LIMITS.note}.` };
   }
   return { canApprove: true };
 }
@@ -99,7 +144,7 @@ export function adjudicationBody(m: ApprovalManifestRead, answers: Answers): S.A
  * acknowledgements go only with APPROVE, and the field is left out when there are none: an API
  * without PR 70 refuses fields it does not know.
  */
-export function buildDecision(m: ApprovalManifestRead, decision: S.ApprovalDecision, reason: string, answers: Answers, notes: GapNotes = {}): ApprovalCreate {
+export function buildDecision(m: ApprovalManifestRead, decision: S.ApprovalDecision, reason: string, answers: Answers, notes: GapNotes = {}, ad: AdAnswer = NO_AD): ApprovalCreate {
   const gaps = decision === 'APPROVE'
     ? m.gap_acknowledgements_required.map((g) => ({ validation_run_id: g.validation_run_id, gap_id: g.gap_id, note: (notes[gapKey(g)] ?? '').trim() }))
     : [];
@@ -113,6 +158,7 @@ export function buildDecision(m: ApprovalManifestRead, decision: S.ApprovalDecis
     adjudications: decision === 'APPROVE' ? adjudicationBody(m, answers) : [],
     expected_sequence: m.latest_sequence,
     ...(gaps.length ? { gap_acknowledgements: gaps } : {}),
+    ...(decision === 'APPROVE' ? adBody(ad) : {}),
   };
 }
 
@@ -128,6 +174,18 @@ export function decisionProblem(e: unknown): { message: string; reload: boolean 
       return { message: `Someone else decided first, so nothing was recorded. The history has been loaded again: check it, then decide if it still needs you.${ref(e.requestId)}`, reload: true };
     case 'SELF_APPROVAL_NOT_ALLOWED':
       return { message: `You made this post, so someone else must approve it.${ref(e.requestId)}`, reload: false };
+    case 'AD_DETAILS_CONFLICT':
+      return { message: `This approval is already recorded with other ad details, so nothing changed. The history has been loaded again: check what is on file.${ref(e.requestId)}`, reload: true };
+    case 'VALIDATION_FAILED': {
+      const fields = (e.details as { fields?: { type?: string }[] } | null | undefined)?.fields ?? [];
+      if (fields.some((f) => f.type === 'irb_date_in_future')) return { message: `${IRB_DATE_WHY}${ref(e.requestId)}`, reload: false };
+      // An API from before #81 refuses the ad fields it does not know, and records nothing.
+      const unknownAd = (f: { type?: string; loc?: unknown[] }) => f.type === 'extra_forbidden' && ['post_for_ad', 'irb'].includes(String(f.loc?.[1]));
+      if ((fields as { type?: string; loc?: unknown[] }[]).some(unknownAd)) {
+        return { message: `This version of the service does not take "Post for ad" yet, so nothing was recorded. Choose No for "Post for ad?" and approve again.${ref(e.requestId)}`, reload: false };
+      }
+      return { message: `${e.message}${ref(e.requestId)}`, reload: false };
+    }
     case 'APPROVAL_NOT_ALLOWED': {
       const d = e.details as {
         missing_adjudications?: { rule_id: string }[]; invalid_adjudications?: { rule_id: string }[];
