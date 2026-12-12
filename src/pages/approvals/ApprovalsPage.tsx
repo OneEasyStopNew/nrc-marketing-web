@@ -1,13 +1,14 @@
 import { useMemo, type ReactElement } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
-import { VStack } from '@astryxdesign/core/Layout';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { Table, pixel, proportional, useTableSortable, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { APPROVAL_SORTS, ApprovalCheck, type ApprovalRequest, type ApprovalSort } from '@/api/workspace';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
@@ -132,6 +133,15 @@ const queueColumns: TableColumn<ApprovalRequest>[] = [
   },
   { key: 'submitted_by', header: 'Submitted', width: pixel(170), sortable: { sortKey: 'submitted_at' }, renderCell: (a) => <VStack gap={0.5}><Text type="body">{a.is_own ? 'You' : a.submitted_by}</Text><Timestamp value={a.submitted_at} format="relative" type="supporting" color="secondary" /></VStack> },
   { key: 'validation', header: 'Validation', width: pixel(150), renderCell: (a) => <ValidationBadge value={a.validation.is_current ? a.validation.outcome : 'STALE'} /> },
-  { key: 'state', header: 'Status', width: pixel(170), renderCell: (a) => <ReviewBadge value={a.state} /> },
+  {
+    key: 'state', header: 'Status', width: pixel(170),
+    // "For ad": the approval was marked "Post for ad" (API #81).
+    renderCell: (a) => (
+      <HStack gap={1} wrap="wrap">
+        <ReviewBadge value={a.state} />
+        {a.post_for_ad && <Badge variant="brand">For ad</Badge>}
+      </HStack>
+    ),
+  },
 ];
 

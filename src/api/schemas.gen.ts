@@ -654,6 +654,15 @@ export type GapAcknowledgementCreate = z.infer<typeof GapAcknowledgementCreate>;
 export const CreativeKind = z.enum(["creative", "client_creative"]);
 export type CreativeKind = z.infer<typeof CreativeKind>;
 
+/** The IRB approval of an ad, as the reviewer records it. Every field is optional. Text is trimmed and a blank value is stored as null. The details are stored on the approval only: they are not part of the manifest or its hash and never block the approval. */
+export const IrbApprovalCreate = z.object({
+  reference: z.string().max(200).nullable().optional(),
+  board_name: z.string().max(200).nullable().optional(),
+  approval_date: z.string().nullable().optional(),
+  note: z.string().max(2000).nullable().optional(),
+});
+export type IrbApprovalCreate = z.infer<typeof IrbApprovalCreate>;
+
 export const ApprovalCreate = z.object({
   creative_id: z.string(),
   creative_version: z.number().int().min(1),
@@ -665,6 +674,8 @@ export const ApprovalCreate = z.object({
   gap_acknowledgements: z.array(GapAcknowledgementCreate).optional(),
   expected_sequence: z.number().int().min(0),
   creative_kind: CreativeKind.optional(),
+  post_for_ad: z.boolean().optional(),
+  irb: IrbApprovalCreate.nullable().optional(),
 });
 export type ApprovalCreate = z.infer<typeof ApprovalCreate>;
 
@@ -827,6 +838,15 @@ export const ApprovalInvalidationRead = z.object({
 });
 export type ApprovalInvalidationRead = z.infer<typeof ApprovalInvalidationRead>;
 
+/** IRB approval details recorded with an approval marked for ad; null fields were not given. */
+export const IrbApproval = z.object({
+  reference: z.string().nullable(),
+  board_name: z.string().nullable(),
+  approval_date: z.string().nullable(),
+  note: z.string().nullable(),
+});
+export type IrbApproval = z.infer<typeof IrbApproval>;
+
 export const ApprovalRead = z.object({
   approval_id: z.string(),
   creative_id: z.string(),
@@ -848,6 +868,8 @@ export const ApprovalRead = z.object({
   stale_reasons: z.array(StaleReason),
   invalidations: z.array(ApprovalInvalidationRead),
   creative_kind: CreativeKind.optional(),
+  post_for_ad: z.boolean(),
+  irb: IrbApproval.nullable(),
 });
 export type ApprovalRead = z.infer<typeof ApprovalRead>;
 
@@ -942,6 +964,7 @@ export const ApprovalRequest = z.object({
   decided_by: z.string().nullable(),
   decided_at: z.iso.datetime({ offset: true }).nullable(),
   reason: z.string().nullable(),
+  post_for_ad: z.boolean(),
   is_own: z.boolean(),
 });
 export type ApprovalRequest = z.infer<typeof ApprovalRequest>;
@@ -1787,6 +1810,7 @@ export const CreativeRead = z.object({
   id: z.string(),
   study_id: z.string(),
   version: z.number().int(),
+  current_version: z.number().int(),
   original_prompt: z.string(),
   current_prompt: z.string(),
   caption: z.string().nullable(),
@@ -3206,6 +3230,27 @@ export const StudyPage = z.object({
 });
 export type StudyPage = z.infer<typeof StudyPage>;
 
+export const StudySearchPage = z.object({
+  items: z.array(StudyRead),
+  total: z.number().int().min(0),
+  page: z.number().int().min(1),
+  page_size: z.number().int().min(1),
+});
+export type StudySearchPage = z.infer<typeof StudySearchPage>;
+
+/** A search of the studies the caller may use (web app's StudySearchQuery). Arrays mean any of these; empty or left out means any. Days are whole UTC days, both ends included. */
+export const StudySearchQuery = z.object({
+  sort: z.enum(["title", "approved_at"]),
+  direction: z.enum(["asc", "desc"]),
+  page: z.number().int().min(1).max(1000000),
+  page_size: z.union([z.literal(10), z.literal(20), z.literal(30), z.literal(50)]),
+  q: z.string().max(200).nullable().optional(),
+  availability: z.array(StudyAvailability).optional(),
+  approved_from: z.string().nullable().optional(),
+  approved_to: z.string().nullable().optional(),
+});
+export type StudySearchQuery = z.infer<typeof StudySearchQuery>;
+
 export const StudySnapshotPage = z.object({
   items: z.array(StudySnapshotRead),
   next_cursor: z.number().int().nullable(),
@@ -3671,6 +3716,7 @@ export interface Schemas {
   ApprovalDecision: ApprovalDecision;
   GapAcknowledgementCreate: GapAcknowledgementCreate;
   CreativeKind: CreativeKind;
+  IrbApprovalCreate: IrbApprovalCreate;
   ApprovalCreate: ApprovalCreate;
   ManifestCreative: ManifestCreative;
   Language: Language;
@@ -3694,6 +3740,7 @@ export interface Schemas {
   StaleReason: StaleReason;
   InvalidationSource: InvalidationSource;
   ApprovalInvalidationRead: ApprovalInvalidationRead;
+  IrbApproval: IrbApproval;
   ApprovalRead: ApprovalRead;
   ApprovalState: ApprovalState;
   NextAction: NextAction;
@@ -3957,6 +4004,8 @@ export interface Schemas {
   StudyAvailability: StudyAvailability;
   StudyRead: StudyRead;
   StudyPage: StudyPage;
+  StudySearchPage: StudySearchPage;
+  StudySearchQuery: StudySearchQuery;
   StudySnapshotPage: StudySnapshotPage;
   SuggestionFailure: SuggestionFailure;
   SuggestionScope: SuggestionScope;
