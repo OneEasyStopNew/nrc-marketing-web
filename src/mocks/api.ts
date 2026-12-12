@@ -1050,6 +1050,7 @@ const ROUTES: Record<string, Handler> = {
     const bad = listQueryProblem(body, APPROVAL_SORTS);
     if (bad) return fieldsProblem([bad]);
     syncReviewQueue(req);
+    queueSeededApprovals(req);
     const q = body as ApprovalQuery;
     const checkOf = (a: MockWorkspace['approvals'][number]): ApprovalCheck => (a.validation.is_current ? a.validation.outcome : 'STALE');
     const rows = ws(req).approvals.map((a) => ({ ...a, is_own: a.submitted_by === req.user.user_id, post_for_ad: a.post_for_ad ?? false }));
@@ -1191,7 +1192,10 @@ const ROUTES: Record<string, Handler> = {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
     const rec = publicationRecord(req, req.params.id);
-    return rec ? json(200, settlePublication(req, rec)) : problem(404, 'NOT_FOUND', 'Publication not found or not visible to you.');
+    if (rec) return json(200, settlePublication(req, rec));
+    // The planner's sample posts answer as a PublicationRead too, so a move or cancel can read the version first.
+    const sample = ws(req).publications.find((p) => p.publication_id === req.params.id);
+    return sample ? json(200, sampleAsRead(sample, sampleVersion(req, sample))) : problem(404, 'NOT_FOUND', 'Publication not found or not visible to you.');
   },
 
   'POST /publications/:id/retry': (req) => {
@@ -1360,12 +1364,17 @@ const ROUTES: Record<string, Handler> = {
     if (denied) return denied;
     const pub = ws(req).publications.find((p) => p.publication_id === req.params.id);
     if (!pub) return problem(404, 'NOT_FOUND', 'This publication does not exist.');
+    // As the API: the version seen (If-Match) and an Idempotency-Key, answered as a PublicationRead.
+    const stale = versionProblem(req, sampleAsRead(pub, sampleVersion(req, pub)));
+    if (stale) return stale;
     if (pub.state !== 'SCHEDULED' && pub.state !== 'QUEUED') return problem(409, 'NOT_CANCELLABLE', 'Only a post that has not been sent can be cancelled.');
     pub.state = 'CANCELLED';
     pub.state_reason = 'Cancelled before sending.';
     pub.channels.forEach((c) => { c.state = 'CANCELLED'; });
+    const version = raiseSampleVersion(req, pub);
     logActivity(req, 'cancelled', pub.publication_id, '/marketing/publications/planner');
-    return json(200, pub);
+    saveWorkspaces();
+    return json(200, { ...sampleAsRead(pub, version), state: 'CANCELLED', cancelled_at: new Date().toISOString() });
   },
 
   'POST /publications/:id/reschedule': (req) => {
@@ -1375,15 +1384,22 @@ const ROUTES: Record<string, Handler> = {
     if (denied) return denied;
     const pub = ws(req).publications.find((p) => p.publication_id === req.params.id);
     if (!pub) return problem(404, 'NOT_FOUND', 'This publication does not exist.');
+    const stale = versionProblem(req, sampleAsRead(pub, sampleVersion(req, pub)));
+    if (stale) return stale;
     if (pub.state !== 'SCHEDULED') return problem(409, 'NOT_RESCHEDULABLE', 'Only a scheduled post that has not been sent can be moved.');
-    const b = req.body as { publish_at?: string; timezone?: string };
-    if (!b.publish_at) return fieldsProblem([{ loc: ['body', 'publish_at'], msg: 'Choose a date and time.', type: 'missing' }]);
-    if (Date.parse(b.publish_at) < Date.now() - 60_000) return fieldsProblem([{ loc: ['body', 'publish_at'], msg: 'Choose a time in the future.', type: 'value_error' }]);
-    pub.publish_at = b.publish_at;
+    // The contract's PublicationReschedule (extra fields refused), answered as a PublicationRead.
+    const b = (req.body ?? {}) as Partial<Schemas['PublicationReschedule']> & Record<string, unknown>;
+    const extra = Object.keys(b).find((k) => !['publish_now', 'scheduled_local_time', 'timezone'].includes(k));
+    if (extra) return fieldsProblem([{ loc: ['body', extra], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' }]);
+    const local = b.scheduled_local_time;
+    if (!local) return fieldsProblem([{ loc: ['body', 'scheduled_local_time'], msg: 'Choose a date and time.', type: 'missing' }]);
+    if (Date.parse(local) < Date.now() - 60_000) return fieldsProblem([{ loc: ['body', 'scheduled_local_time'], msg: 'Choose a time in the future.', type: 'value_error' }]);
+    pub.publish_at = local.slice(0, 16);
     pub.timezone = b.timezone ?? pub.timezone;
+    const version = raiseSampleVersion(req, pub);
     logActivity(req, 'rescheduled', pub.publication_id, '/marketing/publications/planner');
     saveWorkspaces();
-    return json(200, pub);
+    return json(200, sampleAsRead(pub, version));
   },
 
   'GET /members': (req) => {
@@ -2211,6 +2227,28 @@ function publicationOf(req: MockRequest, a: ApprovalRead, o: { id: string; at: s
   };
 }
 
+/** A sample post's version: 2 until it is first moved or cancelled, then one more each time. */
+const sampleVersion = (req: MockRequest, p: MockWorkspace['publications'][number]): number => ws(req).publication_versions?.[p.publication_id] ?? 2;
+const raiseSampleVersion = (req: MockRequest, p: MockWorkspace['publications'][number]): number => {
+  const w = ws(req);
+  const next = sampleVersion(req, p) + 1;
+  w.publication_versions = { ...w.publication_versions, [p.publication_id]: next };
+  return next;
+};
+
+/** A sample-data publication answered in the contract's PublicationRead shape (reschedule's answer). */
+function sampleAsRead(p: MockWorkspace['publications'][number], version: number): PublicationRead {
+  const local = p.publish_at ? (p.publish_at.length === 16 ? `${p.publish_at}:00` : p.publish_at) : null;
+  const first = p.channels[0];
+  return {
+    publication_id: p.publication_id, creative_id: p.creative_id, creative_version: p.creative_version, approval_id: `sim-approval-${p.publication_id}`, approval_manifest_hash: '0'.repeat(64),
+    channel_account_id: first?.account_id ?? '', channel: first?.channel === 'instagram' ? 'instagram' : 'facebook', content_type: 'text', asset_id: null, asset_ids: [],
+    state: 'SCHEDULED', state_code: null, state_message: null, version, publish_now: false, scheduled_local_time: local, timezone: p.timezone,
+    dispatch_at: local ? new Date(local).toISOString() : p.created_at, provider_post_id: null, permalink_url: null, simulated: true, published_at: null, unknown_since: null,
+    created_by: p.created_by, created_at: p.created_at, updated_at: new Date().toISOString(), cancelled_at: null, residual_risk: null, attempts: [],
+  };
+}
+
 const publicationRecord = (req: MockRequest, id: string): FakePublication | undefined => publications(req).find((r) => r.pub.publication_id === id);
 
 /** The labelled simulator's answer: PUBLISHED, marked simulated everywhere, with a link that goes nowhere. */
@@ -2618,6 +2656,35 @@ function queueDecision(req: MockRequest, c: MockCreative, approval: ApprovalRead
   entry.reason = approval.reason;
   entry.post_for_ad = approval.decision === 'APPROVE' && approval.post_for_ad;
   logActivity(req, entry.state === 'APPROVED' ? 'approved' : entry.state === 'REJECTED' ? 'rejected' : 'requested changes on', `${c.id} v${approval.creative_version}`, `/marketing/approvals/post/${encodeURIComponent(c.id)}`);
+}
+
+/**
+ * The posts PUBLISH_SIM approves are approved in the queue too, as in the real API, where both read
+ * one store: Schedule a post (planner) lists them, and their Publish page can send them. Added once,
+ * quietly (no activity entry), only while the approval still holds.
+ */
+function queueSeededApprovals(req: MockRequest) {
+  const queue = ws(req).approvals;
+  let changed = false;
+  for (const seed of req.data.PUBLISH_SIM?.approvals ?? []) {
+    const c = [...store(req).values()].find((x) => x.id === seed.creative_id && x.tenant_id === req.tenantId);
+    if (!c) continue;
+    const effective = reviewEffective(req, c);
+    const approval = reviewDecisions(req, c).find((d) => d.approval.approval_id === effective.approval_id)?.approval;
+    if (effective.state !== 'APPROVED' || !effective.fresh || !approval) continue;
+    if (queue.some((a) => a.approval_id === approval.approval_id)) continue;
+    const study = (req.data.STUDIES[c.tenant_id] ?? []).find((st) => st.study_id === c.study_id);
+    queue.unshift({
+      approval_id: approval.approval_id, creative_id: c.id, creative_version: approval.creative_version,
+      study_title: study?.study_title ?? c.study_id, caption: c.caption ?? '', prompt: c.current_prompt,
+      channel_label: `${c.channel === 'instagram' ? 'Instagram' : 'Facebook'} · Feed image`,
+      submitted_by: c.created_by, submitted_at: approval.created_at, due_at: null, state: 'APPROVED',
+      validation: { outcome: 'PASS', is_current: true, run_id: readyForReview(req, c) ?? '', open_findings: 0 },
+      decided_by: approval.approver_sub, decided_at: approval.created_at, reason: approval.reason,
+    });
+    changed = true;
+  }
+  if (changed) saveWorkspaces();
 }
 
 function logActivity(req: MockRequest, action: string, target: string, href: string | null) {
