@@ -2,15 +2,25 @@
 // (NRC Marketing API 0.1.0). Do not edit by hand: run `npm run gen:api`.
 import { z } from 'zod';
 
+/**
+ * A word from a list the API grows (scripts/gen-api-schemas.mjs, OPEN). An unknown one is kept as its
+ * text rather than failing the answer; it is typed as the known words, so every label lookup of these
+ * lists falls back to the text itself (see the label maps that read them).
+ */
+const openWord = <T extends z.ZodEnum>(known: T) => known.or(z.string()) as unknown as z.ZodType<z.infer<T>, z.infer<T>>;
+/** A list of such words: the ones this web does not know yet are left out. */
+const knownWords = <T extends z.ZodEnum>(known: T) =>
+  z.array(z.unknown()).transform((words) => words.filter((w): w is z.infer<T> => known.safeParse(w).success));
+
 /** What an entry in social_access_events records. Values are part of the API. */
-export const AccessEventAction = z.enum(["SET_CREATED", "SET_UPDATED", "ACCOUNT_ADDED", "ACCOUNT_MOVED", "ACCOUNT_REMOVED", "GROUP_CREATED", "GROUP_UPDATED", "MEMBER_ADDED", "MEMBER_REMOVED", "GRANT_SET", "GRANT_REMOVED", "ACCOUNT_CONNECTED", "ACCOUNT_RECONNECTED", "ACCOUNT_STATE_CHANGED", "ACCOUNT_DISCONNECTED", "AD_ACCOUNT_BOUND", "AD_ACCOUNT_UNBOUND", "AD_ACCOUNT_STATE_CHANGED", "AD_PACING_ALERT", "AD_PACING_CLEARED", "DISPATCH_ALLOWED", "DISPATCH_BLOCKED"]);
+export const AccessEventAction = z.enum(["SET_CREATED", "SET_UPDATED", "ACCOUNT_ADDED", "ACCOUNT_MOVED", "ACCOUNT_REMOVED", "GROUP_CREATED", "GROUP_UPDATED", "MEMBER_ADDED", "MEMBER_REMOVED", "GRANT_SET", "GRANT_REMOVED", "ACCOUNT_CONNECTED", "ACCOUNT_RECONNECTED", "ACCOUNT_STATE_CHANGED", "ACCOUNT_DISCONNECTED", "AD_ACCOUNT_BOUND", "AD_ACCOUNT_UNBOUND", "AD_ACCOUNT_STATE_CHANGED", "AD_PACING_ALERT", "AD_PACING_CLEARED", "DISPATCH_ALLOWED", "DISPATCH_BLOCKED", "ACCOUNT_DATA_DELETED"]);
 export type AccessEventAction = z.infer<typeof AccessEventAction>;
 
 export const AccessEventRead = z.object({
   id: z.string(),
   occurred_at: z.iso.datetime({ offset: true }),
   actor: z.string().nullable(),
-  action: AccessEventAction,
+  action: openWord(AccessEventAction),
   account_id: z.string().nullable(),
   social_set_id: z.string().nullable(),
   group_id: z.string().nullable(),
@@ -172,11 +182,11 @@ export const AccountCapabilityRead = z.object({
 });
 export type AccountCapabilityRead = z.infer<typeof AccountCapabilityRead>;
 
-export const AccountChannel = z.enum(["facebook", "instagram", "threads", "tiktok", "linkedin", "youtube"]);
+export const AccountChannel = z.enum(["facebook", "instagram", "threads", "tiktok", "linkedin", "youtube", "x"]);
 export type AccountChannel = z.infer<typeof AccountChannel>;
 
 export const AccountSelection = z.object({
-  channel: AccountChannel,
+  channel: openWord(AccountChannel),
   provider_account_id: z.string(),
 });
 export type AccountSelection = z.infer<typeof AccountSelection>;
@@ -587,7 +597,7 @@ export type RuleResultValue = z.infer<typeof RuleResultValue>;
 
 export const Adjudication = z.object({
   validation_run_id: z.string(),
-  input_kind: ValidationInputKind,
+  input_kind: openWord(ValidationInputKind),
   rule_id: z.string(),
   rule_version: z.number().int(),
   result: RuleResultValue,
@@ -624,13 +634,13 @@ export type AnalyticsWindow = z.infer<typeof AnalyticsWindow>;
 export const Applicability = z.enum(["true", "false", "unresolved"]);
 export type Applicability = z.infer<typeof Applicability>;
 
-export const BlockerCode = z.enum(["NOT_CURRENT_VERSION", "STUDY_CLOSED", "STUDY_CHANGED", "NO_ACTIVE_POLICY", "VALIDATION_MISSING", "VALIDATION_STALE", "VALIDATION_FAILED", "RULE_UNABLE_TO_ASSESS", "VALIDATION_UNRESOLVED", "VALIDATION_INCOMPLETE", "IMAGE_MISSING", "IMAGE_NOT_VALIDATED", "MEDIA_AUTHORIZATION_MISSING", "MEDIA_AUTHORIZATION_EXPIRED", "MEDIA_CHANNEL_NOT_PERMITTED", "PLACEMENT_MISSING"]);
+export const BlockerCode = z.enum(["NOT_CURRENT_VERSION", "STUDY_CLOSED", "STUDY_CHANGED", "NO_ACTIVE_POLICY", "VALIDATION_MISSING", "VALIDATION_STALE", "VALIDATION_FAILED", "RULE_UNABLE_TO_ASSESS", "VALIDATION_UNRESOLVED", "VALIDATION_INCOMPLETE", "IMAGE_MISSING", "IMAGE_NOT_VALIDATED", "MEDIA_AUTHORIZATION_MISSING", "MEDIA_AUTHORIZATION_EXPIRED", "MEDIA_CHANNEL_NOT_PERMITTED", "PLACEMENT_MISSING", "ACCOUNT_FORMAT_NOT_SUPPORTED", "CHANNEL_RULES_NOT_CHECKED", "ASSET_ARCHIVED", "MEDIA_ITEMS_NOT_SUPPORTED", "CAPTION_TOO_LONG", "VIDEO_MISSING", "VIDEO_NOT_VALIDATED"]);
 export type BlockerCode = z.infer<typeof BlockerCode>;
 
 export const ApprovalBlocker = z.object({
-  code: BlockerCode,
+  code: openWord(BlockerCode),
   message: z.string(),
-  input_kind: ValidationInputKind.nullable().optional(),
+  input_kind: openWord(ValidationInputKind).nullable().optional(),
   validation_run_id: z.string().nullable().optional(),
   rule_id: z.string().nullable().optional(),
 });
@@ -692,16 +702,16 @@ export const ManifestContent = z.object({
 });
 export type ManifestContent = z.infer<typeof ManifestContent>;
 
-export const Channel = z.enum(["facebook", "instagram"]);
+export const Channel = z.enum(["facebook", "instagram", "linkedin", "threads", "x"]);
 export type Channel = z.infer<typeof Channel>;
 
-export const PostFormat = z.enum(["feed_image", "story_image"]);
+export const PostFormat = z.enum(["feed_image", "story_image", "short_video"]);
 export type PostFormat = z.infer<typeof PostFormat>;
 
 /** Where the post appears and who sees it. An approval covers this placement only. */
 export const ManifestPlacement = z.object({
-  channel: Channel,
-  post_format: PostFormat,
+  channel: openWord(Channel),
+  post_format: openWord(PostFormat),
   channel_account_id: z.string().nullable(),
   audience: z.string().nullable(),
   site: z.string().nullable(),
@@ -738,7 +748,7 @@ export const Outcome = z.enum(["PASS", "FAIL", "NEEDS_REVIEW"]);
 export type Outcome = z.infer<typeof Outcome>;
 
 export const ManifestValidationRun = z.object({
-  input_kind: ValidationInputKind,
+  input_kind: openWord(ValidationInputKind),
   validation_run_id: z.string(),
   outcome: Outcome.nullable(),
   input_hash: z.string(),
@@ -779,7 +789,7 @@ export type CoverageGapCode = z.infer<typeof CoverageGapCode>;
 /** A coverage gap the approver acknowledged: who, when, and what they checked. */
 export const GapAcknowledgement = z.object({
   validation_run_id: z.string(),
-  input_kind: ValidationInputKind,
+  input_kind: openWord(ValidationInputKind),
   gap_id: z.string(),
   code: CoverageGapCode,
   reason: z.string(),
@@ -876,7 +886,7 @@ export type ApprovalHistory = z.infer<typeof ApprovalHistory>;
 /** A rule result a reviewer must explicitly accept, with a reason, to approve. */
 export const RequiredAdjudication = z.object({
   validation_run_id: z.string(),
-  input_kind: ValidationInputKind,
+  input_kind: openWord(ValidationInputKind),
   rule_id: z.string(),
   rule_version: z.number().int(),
   mandatory: z.boolean(),
@@ -887,12 +897,49 @@ export type RequiredAdjudication = z.infer<typeof RequiredAdjudication>;
 /** A coverage gap a reviewer must explicitly acknowledge, with a note, to approve: the gap asks a person to look at the image (code LOW_OCR_CONFIDENCE). */
 export const RequiredGapAcknowledgement = z.object({
   validation_run_id: z.string(),
-  input_kind: ValidationInputKind,
+  input_kind: openWord(ValidationInputKind),
   gap_id: z.string(),
   code: CoverageGapCode,
   reason: z.string(),
 });
 export type RequiredGapAcknowledgement = z.infer<typeof RequiredGapAcknowledgement>;
+
+export const IrbReason = z.enum(["TERM_FOUND", "STUDY_SETTING"]);
+export type IrbReason = z.infer<typeof IrbReason>;
+
+/** Zero-based Unicode code-point offsets into the validated text; end is exclusive. */
+export const TextSpan = z.object({
+  start: z.number().int().min(0),
+  end: z.number().int().min(0),
+});
+export type TextSpan = z.infer<typeof TextSpan>;
+
+export const IrbTermSource = z.enum(["BUNDLE_RULE", "STUDY_SPONSOR", "STUDY_TERM"]);
+export type IrbTermSource = z.infer<typeof IrbTermSource>;
+
+export const IrbTerm = z.object({
+  text: z.string(),
+  span: TextSpan,
+  source: IrbTermSource,
+  rule_id: z.string().nullable().optional(),
+  rule_version: z.number().int().nullable().optional(),
+});
+export type IrbTerm = z.infer<typeof IrbTerm>;
+
+/** "Needs IRB": a notice beside the outcome. It never changes the outcome or blocks. */
+export const IrbFlag = z.object({
+  needed: z.boolean(),
+  reasons: z.array(IrbReason),
+  terms: z.array(IrbTerm),
+});
+export type IrbFlag = z.infer<typeof IrbFlag>;
+
+export const ReviewIrbFlag = z.object({
+  input_kind: openWord(ValidationInputKind),
+  validation_run_id: z.string(),
+  irb_flag: IrbFlag.nullable(),
+});
+export type ReviewIrbFlag = z.infer<typeof ReviewIrbFlag>;
 
 export const ApprovalManifestRead = z.object({
   creative_id: z.string(),
@@ -904,6 +951,8 @@ export const ApprovalManifestRead = z.object({
   adjudications_required: z.array(RequiredAdjudication),
   gap_acknowledgements_required: z.array(RequiredGapAcknowledgement),
   latest_sequence: z.number().int(),
+  irb_needed: z.boolean().nullable().optional(),
+  irb_flags: z.array(ReviewIrbFlag).optional(),
 });
 export type ApprovalManifestRead = z.infer<typeof ApprovalManifestRead>;
 
@@ -1014,7 +1063,7 @@ export type AuthorizationStatus = z.infer<typeof AuthorizationStatus>;
 export const MediaAuthorization = z.object({
   identifiable_person: IdentifiablePerson,
   usage_authorization_ref: z.string().nullable(),
-  permitted_channels: z.array(Channel),
+  permitted_channels: knownWords(Channel),
   expires_at: z.iso.datetime({ offset: true }).nullable(),
   status: AuthorizationStatus,
 });
@@ -1114,7 +1163,7 @@ export const Severity = z.enum(["critical", "major", "minor"]);
 export type Severity = z.infer<typeof Severity>;
 
 /** What makes the final decision for a rule: code alone, or the model after a phrase check. */
-export const CheckType = z.enum(["deterministic", "semantic", "manual_attestation"]);
+export const CheckType = z.enum(["deterministic", "semantic", "manual_attestation", "irb_flag"]);
 export type CheckType = z.infer<typeof CheckType>;
 
 /** When a rule or exception applies. An empty list means no restriction on that dimension. The values are the policy's own tags, so they may name channels or languages the API doesn't offer yet; that's why they are strings, not the API's enums. */
@@ -1186,7 +1235,7 @@ export type CallToAction = z.infer<typeof CallToAction>;
 export const CanonicalMetric = z.enum(["views", "impressions", "reach", "reactions", "comments", "shares", "saves", "clicks", "watch_time"]);
 export type CanonicalMetric = z.infer<typeof CanonicalMetric>;
 
-export const Capability = z.enum(["creative:read", "creative:write", "validation:run", "generation:run", "approval:decide", "policy:manage", "policy:approve", "policy:activate", "publication:manage", "membership:manage", "analytics:read", "spend:read", "media:archive"]);
+export const Capability = z.enum(["creative:read", "creative:write", "validation:run", "generation:run", "approval:decide", "policy:manage", "policy:approve", "policy:activate", "publication:manage", "membership:manage", "analytics:read", "spend:read", "media:archive", "job:operate", "policy_alert:manage"]);
 export type Capability = z.infer<typeof Capability>;
 
 export const CapabilityRegistryRead = z.object({
@@ -1201,7 +1250,7 @@ export const ChannelCapabilities = z.object({
   requires_media: z.boolean(),
   image: z.boolean(),
   video: z.boolean(),
-  formats: z.array(PostFormat),
+  formats: knownWords(PostFormat),
   image_mime_types: z.array(z.string()),
   max_image_bytes: z.number().int().nullable(),
   min_aspect_ratio: z.string().nullable(),
@@ -1214,7 +1263,7 @@ export type ChannelCapabilities = z.infer<typeof ChannelCapabilities>;
 
 export const ChannelAccountRead = z.object({
   id: z.string(),
-  channel: AccountChannel,
+  channel: openWord(AccountChannel),
   provider_account_id: z.string(),
   name: z.string(),
   handle: z.string().nullable(),
@@ -1274,8 +1323,8 @@ export type CheckCode = z.infer<typeof CheckCode>;
 export const ClientCreativeCreate = z.object({
   study_id: z.string(),
   language: Language,
-  channel: Channel,
-  post_format: PostFormat,
+  channel: openWord(Channel),
+  post_format: openWord(PostFormat),
   caption: z.string().min(1).max(2200).nullable().optional(),
   media_asset_ids: z.array(z.string()).optional(),
 });
@@ -1312,8 +1361,8 @@ export const ClientCreativeVersionRead = z.object({
   caption: z.string().nullable(),
   media: z.array(ClientMediaRead),
   language: Language,
-  channel: Channel,
-  post_format: PostFormat,
+  channel: openWord(Channel),
+  post_format: openWord(PostFormat),
   study_snapshot_version: z.number().int().nullable(),
   content_sha256: z.string(),
   created_by: z.string(),
@@ -1383,13 +1432,6 @@ export const SourceReference = z.object({
 });
 export type SourceReference = z.infer<typeof SourceReference>;
 
-/** Zero-based Unicode code-point offsets into the validated text; end is exclusive. */
-export const TextSpan = z.object({
-  start: z.number().int().min(0),
-  end: z.number().int().min(0),
-});
-export type TextSpan = z.infer<typeof TextSpan>;
-
 /** Fractions (0..1) of the stored image's original width and height, top-left origin. */
 export const ImageRegion = z.object({
   x: z.number().min(0).max(1),
@@ -1439,7 +1481,7 @@ export const ComponentReport = z.object({
 export type ComponentReport = z.infer<typeof ComponentReport>;
 
 export const ConnectCandidate = z.object({
-  channel: AccountChannel,
+  channel: openWord(AccountChannel),
   provider_account_id: z.string(),
   name: z.string(),
   handle: z.string().nullable(),
@@ -1484,7 +1526,7 @@ export const ContextExceptionRead = z.object({
 });
 export type ContextExceptionRead = z.infer<typeof ContextExceptionRead>;
 
-export const Role = z.enum(["creator", "reviewer", "policy_admin", "policy_approver", "publisher", "admin"]);
+export const Role = z.enum(["creator", "reviewer", "policy_admin", "policy_approver", "publisher", "admin", "operator"]);
 export type Role = z.infer<typeof Role>;
 
 /** Where a study snapshot's title comes from. */
@@ -1507,6 +1549,9 @@ export const StudyFacts = z.object({
   required_disclosure_records: z.array(ApprovedWording),
   compensation_statement: z.string().nullable().optional(),
   contact_url: z.string().nullable().optional(),
+  sponsor: z.string().max(200).nullable().optional(),
+  irb_terms: z.array(z.string().max(200)).optional(),
+  irb_review_every_post: z.boolean().optional(),
 });
 export type StudyFacts = z.infer<typeof StudyFacts>;
 
@@ -1530,8 +1575,8 @@ export const StudySnapshotRead = z.object({
 export type StudySnapshotRead = z.infer<typeof StudySnapshotRead>;
 
 export const PostFormatOption = z.object({
-  channel: Channel,
-  post_format: PostFormat,
+  channel: openWord(Channel),
+  post_format: openWord(PostFormat),
   aspect_ratio: z.string(),
   width_px: z.number().int(),
   height_px: z.number().int(),
@@ -1553,8 +1598,8 @@ export type PolicySummary = z.infer<typeof PolicySummary>;
 export const ContextRead = z.object({
   tenant_id: z.string(),
   tenant_name: z.string(),
-  roles: z.array(Role),
-  capabilities: z.array(Capability),
+  roles: knownWords(Role),
+  capabilities: knownWords(Capability),
   studies: z.array(StudySnapshotRead),
   languages: z.array(Language),
   post_formats: z.array(PostFormatOption),
@@ -1711,8 +1756,8 @@ export const CreativeCreate = z.object({
   caption: z.string().min(1).max(2200).nullable().optional(),
   image_text: z.string().min(1).max(300).nullable().optional(),
   language: Language,
-  channel: Channel,
-  post_format: PostFormat,
+  channel: openWord(Channel),
+  post_format: openWord(PostFormat),
   headline: z.string().max(150).nullable().optional(),
   call_to_action: CallToAction.nullable().optional(),
   destination_url: z.string().min(1).max(2048).nullable().optional(),
@@ -1735,7 +1780,7 @@ export type CreativeJobCreate = z.infer<typeof CreativeJobCreate>;
 
 export const ValidationRunSummary = z.object({
   validation_run_id: z.string(),
-  input_kind: ValidationInputKind,
+  input_kind: openWord(ValidationInputKind),
   creative_version: z.number().int(),
   state: ExecutionState,
   outcome: Outcome.nullable(),
@@ -1761,8 +1806,8 @@ export const CreativeRead = z.object({
   caption: z.string().nullable(),
   image_text: z.string().nullable(),
   language: Language,
-  channel: Channel,
-  post_format: PostFormat,
+  channel: openWord(Channel),
+  post_format: openWord(PostFormat),
   study_snapshot_id: z.string(),
   study_snapshot_version: z.number().int(),
   asset_id: z.string().nullable().optional(),
@@ -1801,8 +1846,8 @@ export const CreativeVersionRead = z.object({
   image_text: z.string().nullable(),
   study_snapshot_id: z.string(),
   language: Language,
-  channel: Channel,
-  post_format: PostFormat,
+  channel: openWord(Channel),
+  post_format: openWord(PostFormat),
   asset_id: z.string().nullable(),
   created_by: z.string(),
   created_by_name: z.string().nullable(),
@@ -2117,7 +2162,7 @@ export const InputKindOutcomes = z.object({
   fail_rate: z.number().nullable(),
   needs_review_rate: z.number().nullable(),
   status: z.literal("available").optional(),
-  input_kind: ValidationInputKind,
+  input_kind: openWord(ValidationInputKind),
 });
 export type InputKindOutcomes = z.infer<typeof InputKindOutcomes>;
 
@@ -2229,8 +2274,8 @@ export type ManualReplacement = z.infer<typeof ManualReplacement>;
 export const TenantMembershipRead = z.object({
   tenant_id: z.string(),
   tenant_name: z.string(),
-  roles: z.array(Role),
-  capabilities: z.array(Capability),
+  roles: knownWords(Role),
+  capabilities: knownWords(Capability),
 });
 export type TenantMembershipRead = z.infer<typeof TenantMembershipRead>;
 
@@ -2249,7 +2294,7 @@ export type MediaAttach = z.infer<typeof MediaAttach>;
 export const MediaAuthorizationInput = z.object({
   identifiable_person: IdentifiablePerson,
   usage_authorization_ref: z.string().min(1).max(200).nullable().optional(),
-  permitted_channels: z.array(Channel).optional(),
+  permitted_channels: knownWords(Channel).optional(),
   expires_at: z.iso.datetime({ offset: true }).nullable().optional(),
 });
 export type MediaAuthorizationInput = z.infer<typeof MediaAuthorizationInput>;
@@ -2333,9 +2378,9 @@ export const MissingContextRead = z.object({
 export type MissingContextRead = z.infer<typeof MissingContextRead>;
 
 export const NodeCreate = z.object({
-  input_kinds: z.array(ValidationInputKind).optional(),
-  channels: z.array(Channel).optional(),
-  post_formats: z.array(PostFormat).optional(),
+  input_kinds: knownWords(ValidationInputKind).optional(),
+  channels: knownWords(Channel).optional(),
+  post_formats: knownWords(PostFormat).optional(),
   languages: z.array(PolicyLanguage).optional(),
   audiences: z.array(z.string().min(1).max(64)).optional(),
   jurisdictions: z.array(z.string().min(1).max(64)).optional(),
@@ -2354,9 +2399,9 @@ export type NodeCreate = z.infer<typeof NodeCreate>;
 export const NodeUpdate = z.object({
   text: z.string().min(1).max(20000).nullable().optional(),
   source_clause_id: z.string().nullable().optional(),
-  input_kinds: z.array(ValidationInputKind).nullable().optional(),
-  channels: z.array(Channel).nullable().optional(),
-  post_formats: z.array(PostFormat).nullable().optional(),
+  input_kinds: knownWords(ValidationInputKind).nullable().optional(),
+  channels: knownWords(Channel).nullable().optional(),
+  post_formats: knownWords(PostFormat).nullable().optional(),
   languages: z.array(PolicyLanguage).nullable().optional(),
   audiences: z.array(z.string().min(1).max(64)).nullable().optional(),
   jurisdictions: z.array(z.string().min(1).max(64)).nullable().optional(),
@@ -2487,7 +2532,7 @@ export const PolicyRule = z.object({
   gate: Gate,
   severity: Severity,
   mandatory: z.boolean(),
-  applies_to: z.array(ValidationInputKind),
+  applies_to: knownWords(ValidationInputKind),
   source: SourceReference,
   study_wording_sources: z.array(StudyWordingSource).optional(),
 });
@@ -2786,7 +2831,7 @@ export type PublicationDisplayState = z.infer<typeof PublicationDisplayState>;
 /** The one channel account a publication goes to (a backend publication has one target). */
 export const PublicationTargetRead = z.object({
   account_id: z.string(),
-  channel: AccountChannel,
+  channel: openWord(AccountChannel),
   account_name: z.string(),
   format: z.string(),
   state: PublicationDisplayState,
@@ -2818,7 +2863,7 @@ export const PublicationSummary = z.object({
   approval_id: z.string(),
   approval_manifest_hash: z.string(),
   channel_account_id: z.string(),
-  channel: AccountChannel,
+  channel: openWord(AccountChannel),
   content_type: ContentType,
   asset_id: z.string().nullable(),
   asset_ids: z.array(z.string()),
@@ -2855,7 +2900,7 @@ export const PublicationRead = z.object({
   approval_id: z.string(),
   approval_manifest_hash: z.string(),
   channel_account_id: z.string(),
-  channel: AccountChannel,
+  channel: openWord(AccountChannel),
   content_type: ContentType,
   asset_id: z.string().nullable(),
   asset_ids: z.array(z.string()),
@@ -3022,9 +3067,9 @@ export const ReviewDecisionRequest = z.object({
 export type ReviewDecisionRequest = z.infer<typeof ReviewDecisionRequest>;
 
 export const RuleCreate = z.object({
-  input_kinds: z.array(ValidationInputKind).optional(),
-  channels: z.array(Channel).optional(),
-  post_formats: z.array(PostFormat).optional(),
+  input_kinds: knownWords(ValidationInputKind).optional(),
+  channels: knownWords(Channel).optional(),
+  post_formats: knownWords(PostFormat).optional(),
   languages: z.array(PolicyLanguage).optional(),
   audiences: z.array(z.string().min(1).max(64)).optional(),
   jurisdictions: z.array(z.string().min(1).max(64)).optional(),
@@ -3199,7 +3244,7 @@ export const StudySnapshotPage = z.object({
 export type StudySnapshotPage = z.infer<typeof StudySnapshotPage>;
 
 /** Why suggestions are UNAVAILABLE. The frontend branches on these values. */
-export const SuggestionFailure = z.enum(["MODEL_OFF", "INVALID_ANSWER", "MODEL_UNAVAILABLE", "MODEL_REJECTED", "DEADLINE_PASSED"]);
+export const SuggestionFailure = z.enum(["MODEL_OFF", "INVALID_ANSWER", "MODEL_UNAVAILABLE", "MODEL_REJECTED", "DEADLINE_PASSED", "VALIDATION_COST_LIMIT", "VALIDATION_DAILY_BUDGET_REACHED"]);
 export type SuggestionFailure = z.infer<typeof SuggestionFailure>;
 
 /** Whether a suggested replacement rewrites the whole field or only its flagged parts. */
@@ -3217,7 +3262,7 @@ export const SupersededRuleRead = z.object({
 export type SupersededRuleRead = z.infer<typeof SupersededRuleRead>;
 
 export const TextSetFieldAccepted = z.object({
-  input_kind: ValidationInputKind,
+  input_kind: openWord(ValidationInputKind),
   validation_run_id: z.string(),
   state: ExecutionState,
 });
@@ -3227,7 +3272,7 @@ export const TextSetAccepted = z.object({
   text_set_id: z.string(),
   state: ExecutionState,
   fields: z.array(TextSetFieldAccepted),
-  not_provided: z.array(ValidationInputKind),
+  not_provided: knownWords(ValidationInputKind),
 });
 export type TextSetAccepted = z.infer<typeof TextSetAccepted>;
 
@@ -3239,7 +3284,7 @@ export type TextSetCreate = z.infer<typeof TextSetCreate>;
 
 export const ValidationRunRead = z.object({
   validation_run_id: z.string(),
-  input_kind: ValidationInputKind,
+  input_kind: openWord(ValidationInputKind),
   creative_version: z.number().int(),
   state: ExecutionState,
   outcome: Outcome.nullable(),
@@ -3254,11 +3299,12 @@ export const ValidationRunRead = z.object({
   rule_results: z.array(RuleResult),
   findings: z.array(Finding),
   coverage_gaps: z.array(CoverageGap),
+  irb_flag: IrbFlag.nullable().optional(),
 });
 export type ValidationRunRead = z.infer<typeof ValidationRunRead>;
 
 export const TextSuggestionItem = z.object({
-  input_kind: ValidationInputKind,
+  input_kind: openWord(ValidationInputKind),
   replacement: z.string(),
   scope: SuggestionScope,
   rule_ids: z.array(z.string()),
@@ -3269,7 +3315,7 @@ export type TextSuggestionItem = z.infer<typeof TextSuggestionItem>;
 export const TextSuggestions = z.object({
   state: ExecutionState,
   result: SuggestionState.nullable(),
-  failure: SuggestionFailure.nullable().optional(),
+  failure: openWord(SuggestionFailure).nullable().optional(),
   is_simulated: z.boolean().optional(),
   model_id: z.string().nullable().optional(),
   prompt_version: z.string().nullable().optional(),
@@ -3286,8 +3332,9 @@ export const TextSetRead = z.object({
   is_current: z.boolean(),
   gates: z.array(GateResult),
   fields: z.array(ValidationRunRead),
-  not_provided: z.array(ValidationInputKind),
+  not_provided: knownWords(ValidationInputKind),
   suggestions: TextSuggestions,
+  irb_needed: z.boolean().nullable().optional(),
 });
 export type TextSetRead = z.infer<typeof TextSetRead>;
 
@@ -3496,9 +3543,9 @@ export const ValidationContextRead = z.object({
   is_synthetic: z.boolean(),
   study_snapshot_id: z.string(),
   study_snapshot_version: z.number().int(),
-  input_kind: ValidationInputKind,
-  channel: Channel,
-  post_format: PostFormat.nullable(),
+  input_kind: openWord(ValidationInputKind),
+  channel: openWord(Channel),
+  post_format: openWord(PostFormat).nullable(),
   language: PolicyLanguage,
   audience: z.string().nullable(),
   jurisdiction: z.string().nullable(),
@@ -3518,7 +3565,7 @@ export type ValidationContextRead = z.infer<typeof ValidationContextRead>;
 export const ValidationCreate = z.object({
   creative_id: z.string(),
   creative_version: z.number().int().min(1),
-  input_kind: ValidationInputKind,
+  input_kind: openWord(ValidationInputKind),
   asset_id: z.string().nullable().optional(),
 });
 export type ValidationCreate = z.infer<typeof ValidationCreate>;
@@ -3686,6 +3733,12 @@ export interface Schemas {
   ApprovalHistory: ApprovalHistory;
   RequiredAdjudication: RequiredAdjudication;
   RequiredGapAcknowledgement: RequiredGapAcknowledgement;
+  IrbReason: IrbReason;
+  TextSpan: TextSpan;
+  IrbTermSource: IrbTermSource;
+  IrbTerm: IrbTerm;
+  IrbFlag: IrbFlag;
+  ReviewIrbFlag: ReviewIrbFlag;
   ApprovalManifestRead: ApprovalManifestRead;
   ReviewStatus: ReviewStatus;
   CheckOutcome: CheckOutcome;
@@ -3747,7 +3800,6 @@ export interface Schemas {
   ComponentStatus: ComponentStatus;
   RuleResult: RuleResult;
   SourceReference: SourceReference;
-  TextSpan: TextSpan;
   ImageRegion: ImageRegion;
   RegionSource: RegionSource;
   Finding: Finding;

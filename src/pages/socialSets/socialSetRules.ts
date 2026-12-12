@@ -75,6 +75,7 @@ export function eventText(e: AccessEventRead, names: EventNames): string {
     case 'ACCOUNT_RECONNECTED': return `${Account} reconnected`;
     case 'ACCOUNT_STATE_CHANGED': return `${Account} changed state${d.state ? ` to ${text(d.state)}` : ''}`;
     case 'ACCOUNT_DISCONNECTED': return `${Account} disconnected`;
+    case 'ACCOUNT_DATA_DELETED': return `${Account}: its data was deleted at the network's request`;
     case 'AD_ACCOUNT_BOUND': return `Ad account linked to ${set}`;
     case 'AD_ACCOUNT_UNBOUND': return `Ad account unlinked from ${set}`;
     case 'AD_ACCOUNT_STATE_CHANGED': return `Ad account of ${set} changed state`;
@@ -82,6 +83,8 @@ export function eventText(e: AccessEventRead, names: EventNames): string {
     case 'AD_PACING_CLEARED': return `Ad spend alert cleared on ${set}`;
     case 'DISPATCH_ALLOWED': return `Publishing to ${account} allowed`;
     case 'DISPATCH_BLOCKED': return `Publishing to ${account} refused${d.reason ? ` (${text(d.reason)})` : ''}`;
+    // An entry the API added after this web was built: its own word, in plain case.
+    default: { const w = String(e.action).replace(/_/g, ' ').toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1); }
   }
 }
 
