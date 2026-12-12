@@ -93,12 +93,14 @@ export const STUDY_ROUTES: Record<string, (req: MetaRequest) => Response | Promi
   'POST /studies/search': (req) => {
     const denied = member(req);
     if (denied) return denied;
-    const body = (req.body ?? {}) as Partial<StudySearchQuery>;
+    const raw = (req.body ?? {}) as Partial<StudySearchQuery>;
+    // The contract allows null for the optional words and days; null means not given.
+    const body = { ...raw, q: raw.q ?? undefined, approved_from: raw.approved_from ?? undefined, approved_to: raw.approved_to ?? undefined };
     const bad = listQueryProblem(body, STUDY_SORTS);
     if (bad) return problem(422, 'VALIDATION_FAILED', 'Some fields need a fix.', { fields: [bad] });
     const rows = studiesOf(req).map(studyRead);
     const wanted = body.availability?.length ? body.availability : null;
-    const { counts: _counts, ...page } = searchList(rows, body as StudySearchQuery, {
+    const { counts: _counts, ...page } = searchList(rows, body as typeof body & Pick<StudySearchQuery, 'sort' | 'direction' | 'page' | 'page_size'>, {
       id: (s) => s.study_id,
       text: (s) => `${s.title} ${s.external_ref ?? ''}`,
       keep: (s) => (!wanted || wanted.includes(s.availability)) && within(s.latest_snapshot?.approved_at, body.approved_from, body.approved_to),

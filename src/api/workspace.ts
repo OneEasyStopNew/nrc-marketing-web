@@ -140,6 +140,11 @@ const ApprovalRequestSchema = z.object({
   reason: z.string().nullable(),
   /** The submitter: governance forbids approving your own work. */
   is_own: z.boolean(),
+  /**
+   * The latest decision is an approval the reviewer marked "Post for ad" (API #81). Read as false
+   * when an API from before #81 leaves it out, so the queue still loads during the rollout.
+   */
+  post_for_ad: z.boolean().default(false),
 });
 export type ApprovalRequest = Row<typeof ApprovalRequestSchema>;
 

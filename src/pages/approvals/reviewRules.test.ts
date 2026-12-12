@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/errors';
 import * as S from '@/api/schemas.gen';
 import samples from '@/api/__fixtures__/approvals.nrc12.json';
-import { adjudicationBody, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, staleWord, type Answers } from './reviewRules';
+import { adBody, adNotSaved, adjudicationBody, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, NO_AD, staleWord, todayUtc, type AdAnswer, type Answers } from './reviewRules';
 
 const ready = S.ApprovalManifestRead.parse(samples.manifest_ready.body);
 const noAccount = S.ApprovalManifestRead.parse(samples.manifest_no_account.body);
@@ -196,5 +196,102 @@ describe('gap acknowledgements', () => {
       details: { blockers: [], missing_adjudications: [], invalid_adjudications: [], missing_gap_acknowledgements: [gap], invalid_gap_acknowledgements: [] },
     });
     expect(decisionProblem(e).message).toBe('This creative version cannot be approved yet. Still to acknowledge: the unclear words on the image. Reference req-1.');
+  });
+});
+
+describe('Post for ad and IRB (API #81)', () => {
+  const yes = (patch: Partial<AdAnswer> = {}): AdAnswer => ({ ...NO_AD, postForAd: true, ...patch });
+
+  it('sends nothing for No, so an API from before #81 still records the approval', () => {
+    expect(adBody(NO_AD)).toEqual({});
+    expect(buildDecision(ready, 'APPROVE', '', {}, {}, NO_AD)).not.toHaveProperty('post_for_ad');
+  });
+
+  it('sends post_for_ad alone when no IRB detail is filled in', () => {
+    expect(adBody(yes({ reference: '   ' }))).toEqual({ post_for_ad: true });
+  });
+
+  it('sends the IRB details trimmed, with blanks as null', () => {
+    expect(adBody(yes({ reference: ' IRB-0042 ', approvalDate: '2026-12-01' }))).toEqual({
+      post_for_ad: true, irb: { reference: 'IRB-0042', board_name: null, approval_date: '2026-12-01', note: null },
+    });
+  });
+
+  it('sends the ad answer only with Approve', () => {
+    const body = buildDecision(ready, 'REQUEST_CHANGES', 'Fix the caption.', {}, {}, yes({ reference: 'IRB-0042' }));
+    expect(body).not.toHaveProperty('post_for_ad');
+    expect(body).not.toHaveProperty('irb');
+  });
+
+  it('holds Approve while the IRB date is after today (UTC) or a detail is too long', () => {
+    const tomorrow = todayUtc(new Date(Date.now() + 86_400_000));
+    expect(approveGate(ready, {}, undefined, {}, yes({ approvalDate: tomorrow }))).toEqual({
+      canApprove: false, why: "The IRB approval date can't be after today (UTC). Change the date first.",
+    });
+    expect(approveGate(ready, {}, undefined, {}, yes({ approvalDate: todayUtc() }))).toEqual({ canApprove: true });
+    expect(approveGate(ready, {}, undefined, {}, yes({ reference: 'x'.repeat(201) })).canApprove).toBe(false);
+    // With No, filled-in IRB fields are not sent, so they do not hold anything.
+    expect(approveGate(ready, {}, undefined, {}, { ...NO_AD, approvalDate: tomorrow })).toEqual({ canApprove: true });
+  });
+
+  it('explains a decision already recorded with other ad details, and reloads', () => {
+    const e = new ApiError(409, { code: 'AD_DETAILS_CONFLICT', message: 'Recorded with other details.', request_id: 'req-2', details: { approval_id: 'a-1', recorded: { post_for_ad: false, irb: null } } });
+    expect(decisionProblem(e)).toEqual({
+      message: 'This approval is already recorded with other ad details, so nothing changed. The history has been loaded again: check what is on file. Reference req-2.',
+      reload: true,
+    });
+  });
+
+  it('explains an API from before #81 that refuses the ad fields: nothing was recorded', () => {
+    const e = new ApiError(422, { code: 'VALIDATION_FAILED', message: 'The request has invalid fields.', request_id: 'req-4', details: { fields: [{ loc: ['body', 'post_for_ad'], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' }] } });
+    expect(decisionProblem(e)).toEqual({
+      message: 'This version of the service does not take "Post for ad" yet, so nothing was recorded. Choose No for "Post for ad?" and approve again. Reference req-4.',
+      reload: false,
+    });
+  });
+
+  it('finds an approval whose ad answer the API did not keep', () => {
+    const sent = buildDecision(ready, 'APPROVE', '', {}, {}, yes({ reference: 'IRB-0042' }));
+    const kept = { post_for_ad: true, irb: { reference: 'IRB-0042', board_name: null, approval_date: null, note: null } };
+    expect(adNotSaved(sent, kept)).toBe(false);
+    // An older API answers without the fields; approvals.ts reads that as false and null.
+    expect(adNotSaved(sent, { post_for_ad: false, irb: null })).toBe(true);
+    expect(adNotSaved(sent, { post_for_ad: true, irb: null })).toBe(true);
+    expect(adNotSaved(buildDecision(ready, 'APPROVE', '', {}, {}, yes()), { post_for_ad: true, irb: null })).toBe(false);
+    expect(adNotSaved(buildDecision(ready, 'APPROVE', '', {}, {}, NO_AD), { post_for_ad: false, irb: null })).toBe(false);
+  });
+
+  describe('compares each IRB field with the reply (Vishnu, PR #23)', () => {
+    const full = yes({ reference: 'IRB-0042', boardName: 'Central IRB', approvalDate: '2026-12-01', note: 'Approved for Facebook ads.' });
+    const sent = buildDecision(ready, 'APPROVE', '', {}, {}, full);
+    const all = { reference: 'IRB-0042', board_name: 'Central IRB', approval_date: '2026-12-01', note: 'Approved for Facebook ads.' };
+
+    it('is saved when every field the reviewer filled in comes back the same', () => {
+      expect(adNotSaved(sent, { post_for_ad: true, irb: all })).toBe(false);
+    });
+
+    it('is not saved when the reply keeps only some of the fields', () => {
+      expect(adNotSaved(sent, { post_for_ad: true, irb: { ...all, board_name: null, note: null } })).toBe(true);
+    });
+
+    it('is not saved when a field comes back with another (older) value', () => {
+      expect(adNotSaved(sent, { post_for_ad: true, irb: { ...all, reference: 'IRB-0041' } })).toBe(true);
+      expect(adNotSaved(sent, { post_for_ad: true, irb: { ...all, approval_date: '2026-11-01' } })).toBe(true);
+    });
+
+    it('is not saved when IRB details come back that the reviewer did not give', () => {
+      const none = buildDecision(ready, 'APPROVE', '', {}, {}, yes());
+      expect(adNotSaved(none, { post_for_ad: true, irb: all })).toBe(true);
+    });
+
+    it('reads the reply the way the API stores text: NFC, line breaks as \\n, trimmed', () => {
+      const typed = buildDecision(ready, 'APPROVE', '', {}, {}, yes({ reference: 'IRB-0042', note: 'Line one\r\nLine two', boardName: 'Comité central' }));
+      expect(adNotSaved(typed, { post_for_ad: true, irb: { reference: 'IRB-0042', board_name: 'Comité central', approval_date: null, note: 'Line one\nLine two' } })).toBe(false);
+    });
+  });
+
+  it('explains an IRB date the API found in the future', () => {
+    const e = new ApiError(422, { code: 'VALIDATION_FAILED', message: 'Some fields need a fix.', request_id: 'req-3', details: { fields: [{ loc: ['body', 'irb', 'approval_date'], msg: 'must be on or before the review date', type: 'irb_date_in_future' }] } });
+    expect(decisionProblem(e)).toEqual({ message: "The IRB approval date can't be after today (UTC). Change the date first. Reference req-3.", reload: false });
   });
 });

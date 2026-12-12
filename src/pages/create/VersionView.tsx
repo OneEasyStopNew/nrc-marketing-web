@@ -1,7 +1,8 @@
 import type { ReactElement, ReactNode } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { VStack } from '@astryxdesign/core/Layout';
+import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
+import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useSession } from '@/auth/AuthProvider';
@@ -13,9 +14,10 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHead } from '@/components/ui/Card';
 import { Alert, EmptyState, PageHeader, SkeletonRows } from '@/components/ui/Misc';
 import { fmtDateTime } from '@/lib/utils';
+import { ValidationBadge } from '@/pages/shared/ui';
 
 /**
- * One saved version of a draft, read only: its text and its own image (8 Dec 2026). The media
+ * One saved version of a draft, read only: its text, its own image and its own checks. The media
  * library links here, so an image of version 2 opens version 2 and not the draft's latest version.
  * The latest version opens the draft page itself, where it can be edited and validated. Saved
  * versions never change, so nothing here can be edited.
@@ -81,11 +83,49 @@ export function VersionView(): ReactElement {
       </Card>
       <Card>
         <CardHead title="Checks" icon="check" />
-        <Text type="body" color="secondary">
-          Check results are shown for the latest version only. Open the latest version to see its results or to validate it.
-        </Text>
+        <VersionChecks creativeId={creativeId} version={v.version} />
       </Card>
     </Page>
+  );
+}
+
+const KIND_WORD = { brief: 'Brief', text: 'Caption', image_text: 'Text on the image', image: 'Image' } as const;
+
+/**
+ * The checks of this version as they were (API #82: GET /creatives/{id}?creative_version=N), each
+ * with a link to its evidence. An API from before #82 answers with the newest version instead;
+ * then nothing is shown as if it belonged to this version.
+ */
+function VersionChecks({ creativeId, version }: { creativeId: string; version: number }): ReactElement {
+  const { context } = useSession();
+  const checks = useQuery({
+    queryKey: ['creative-version-checks', context.tenant.tenant_id, creativeId, version],
+    queryFn: ({ signal }) => creativesApi.getVersion(creativeId, version, signal),
+  });
+  if (checks.isError) {
+    return (
+      <Alert tone="blocked" title="The checks of this version could not be loaded"
+        action={<Button variant="secondary" size="sm" icon="refresh" onClick={() => void checks.refetch()}>Try again</Button>}>
+        {isApiError(checks.error) ? checks.error.message : 'Try again in a moment.'}
+      </Alert>
+    );
+  }
+  if (!checks.data) return <SkeletonRows rows={3} />;
+  if (checks.data.version !== version) {
+    return <Text type="body" color="secondary">Check results of earlier versions are not available yet. Open the latest version to see its results.</Text>;
+  }
+  const runs = checks.data.validation_runs ?? [];
+  if (runs.length === 0) return <Text type="body" color="secondary">{`No checks were run on version ${version}.`}</Text>;
+  return (
+    <VStack gap={3}>
+      {runs.map((r) => (
+        <HStack key={r.validation_run_id} gap={3} vAlign="center" wrap="wrap">
+          <StackItem size="fill"><Text type="body">{KIND_WORD[r.input_kind]}</Text></StackItem>
+          <ValidationBadge value={r.outcome ?? 'RUNNING'} />
+          <Link href={`/marketing/validation/${encodeURIComponent(creativeId)}/${encodeURIComponent(r.validation_run_id)}`}>Evidence</Link>
+        </HStack>
+      ))}
+    </VStack>
   );
 }
 

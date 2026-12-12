@@ -1,4 +1,4 @@
-import { PLATFORM_NAME } from '@/components/ui/PlatformLogo';
+import { platformName } from '@/components/ui/PlatformLogo';
 import { reviewHref } from '@/pages/approvals/queueList';
 import { useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -184,7 +184,7 @@ const accountName = (a: ApprovalRead, list?: { id: string; name: string; channel
   const id = a.manifest.placement.channel_account_id;
   const found = list?.find((x) => x.id === id);
   if (!found) return a.manifest.placement.channel === 'facebook' ? 'Facebook Page' : a.manifest.placement.channel;
-  return `${PLATFORM_NAME[found.channel]} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${accountWord(found.state as never)}`}`;
+  return `${platformName(found.channel)} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${accountWord(found.state as never)}`}`;
 };
 
 /** Why this post cannot be published now, and the way back: its review page. */

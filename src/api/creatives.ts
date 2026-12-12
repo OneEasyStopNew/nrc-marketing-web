@@ -45,6 +45,8 @@ const RunSummarySchema = S.ValidationRunSummary.extend({ input_kind: InputKind }
 const ImageTextField = z.string().nullable().optional();
 const CreativeSchema = S.CreativeRead.extend({
   language: LanguageOption, channel: ChannelOption, image_text: ImageTextField, validation_runs: z.array(RunSummarySchema).optional(),
+  // Dinesh's PR 82; an API from before it leaves it out (the app reads `version` and the ETag).
+  current_version: z.number().int().optional(),
 });
 const CreativeVersionSchema = S.CreativeVersionRead.extend({ language: LanguageOption, channel: ChannelOption, image_text: ImageTextField });
 const VersionPageSchema = S.CreativeVersionPage.extend({ items: z.array(CreativeVersionSchema) });
@@ -102,6 +104,8 @@ export const newIdempotencyKey = (): string => `create_${crypto.randomUUID().rep
 export interface CreativesApi {
   list(signal?: AbortSignal): Promise<CreativeSummary[]>;
   get(id: string, signal?: AbortSignal): Promise<Versioned>;
+  /** One version as it was saved, with its own image and check results (API #82); read only. */
+  getVersion(id: string, version: number, signal?: AbortSignal): Promise<Creative>;
   generationEligibility(id: string, signal?: AbortSignal): Promise<GenerationEligibility>;
   create(body: DraftSetup & { study_id: string } & BriefText, idempotencyKey: string): Promise<Versioned>;
   versions(id: string, opts?: { cursor?: number; limit?: number; signal?: AbortSignal }): Promise<CreativeVersionPage>;
@@ -117,6 +121,10 @@ export const creativesApi: CreativesApi = {
 
   get: async (id, signal) =>
     versioned(await requestWithMeta('GET', `/creatives/${encodeURIComponent(id)}`, CreativeSchema, { signal })),
+
+  /** `version` and its checks; `current_version` names the newest. 404 for a version the draft never had. */
+  getVersion: (id, version, signal) =>
+    http.get(`/creatives/${encodeURIComponent(id)}`, CreativeSchema, { query: { creative_version: String(version) }, signal }),
 
   /** May the image be generated for the current version, and if not, why (the server applies the same check). */
   generationEligibility: (id, signal) =>
