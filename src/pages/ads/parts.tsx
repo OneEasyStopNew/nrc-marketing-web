@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import type { AdRun } from '@/api/adRuns';
 import { Badge } from '@/components/ui/Badge';
 import { Alert } from '@/components/ui/Misc';
@@ -21,11 +21,11 @@ export function RunStateBadge({ run }: { run: Pick<AdRun, 'state' | 'pause_reaso
   );
 }
 
-/** A refused ad command, with the reference to quote. */
-export function AdProblem({ error }: { error: unknown }): ReactElement {
+/** A refused ad command, with the reference to quote, and the one way to fix it when there is one. */
+export function AdProblem({ error, action }: { error: unknown; action?: ReactNode }): ReactElement {
   const p = adRunProblem(error);
   return (
-    <Alert tone="blocked" title={p.title}>
+    <Alert tone="blocked" title={p.title} action={action || undefined}>
       {p.text}{p.reference ? ` Reference: ${p.reference}.` : ''}
     </Alert>
   );
