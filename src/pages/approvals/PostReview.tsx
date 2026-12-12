@@ -1,10 +1,11 @@
 import { platformName } from '@/components/ui/PlatformLogo';
 import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DateInput } from '@astryxdesign/core/DateInput';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Link } from '@astryxdesign/core/Link';
+import { MultiSelector } from '@astryxdesign/core/MultiSelector';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
@@ -12,7 +13,7 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useAuth, useSession } from '@/auth/AuthProvider';
-import { approvalsApi, newApprovalKey, type ApprovalManifestRead, type ApprovalRead, type ChannelAccountRead } from '@/api/approvals';
+import { approvalsApi, coveredAccounts, MAX_APPROVAL_ACCOUNTS, newApprovalKey, type ApprovalCreate, type ApprovalManifestRead, type ApprovalRead, type ChannelAccountRead } from '@/api/approvals';
 import { isApiError } from '@/api/errors';
 import type * as S from '@/api/schemas.gen';
 import { Badge } from '@/components/ui/Badge';
@@ -40,6 +41,7 @@ import { adNotSaved, answerKey, approveGate, buildDecision, decisionProblem, eff
  * account the post goes to (an approval covers that account only), reads exactly what would be
  * published (the approval manifest), answers what needs a person, and records one decision bound
  * to that manifest. The account is kept in the address (?account=) so the link can be shared.
+ * With NRC-68 (API #93) one approval covers up to 10 accounts, each kept as its own ?account=.
  */
 export default function PostReview(): ReactElement {
   const { can } = useAuth();
@@ -58,7 +60,10 @@ function Review(): ReactElement {
   const { creativeId = '' } = useParams();
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
-  const accountId = params.get('account') ?? '';
+  // Several accounts wait for API #93 in real builds (config/inDevelopment.ts): one account then.
+  const multi = !useInDevelopment('multiAccount');
+  const asked = [...new Set(params.getAll('account').filter(Boolean))];
+  const accountIds = multi ? asked.slice(0, MAX_APPROVAL_ACCOUNTS) : asked.slice(0, 1);
   const { context, me } = useSession();
   const tenant = context.tenant.tenant_id;
   const { toast } = useToast();
@@ -80,10 +85,12 @@ function Review(): ReactElement {
     queryKey: ['review', tenant, 'accounts'],
     queryFn: ({ signal }) => approvalsApi.channelAccounts({ limit: 100 }, signal),
   });
-  const manifestKey = ['review', tenant, 'manifest', creativeId, accountId];
+  const manifestKey = ['review', tenant, 'manifest', creativeId, ...accountIds];
   const manifest = useQuery({
     queryKey: manifestKey,
-    queryFn: ({ signal }) => approvalsApi.manifest(creativeId, { channelAccountId: accountId || undefined }, signal),
+    queryFn: ({ signal }) => approvalsApi.manifest(creativeId, { channelAccountIds: accountIds }, signal),
+    // Choosing another account keeps the page (and the open account list) while the new manifest loads.
+    placeholderData: keepPreviousData,
   });
   const historyKey = ['review', tenant, 'history', creativeId];
   const history = useInfiniteQuery({
@@ -94,7 +101,7 @@ function Review(): ReactElement {
   });
   const reload = () => Promise.all([client.invalidateQueries({ queryKey: manifestKey }), client.invalidateQueries({ queryKey: historyKey })]);
 
-  const decide = useMutation({ mutationFn: (v: { body: S.ApprovalCreate; key: string }) => approvalsApi.decide(v.body, v.key) });
+  const decide = useMutation({ mutationFn: (v: { body: ApprovalCreate; key: string }) => approvalsApi.decide(v.body, v.key) });
 
   const m = manifest.data;
   if (!m) {
@@ -110,6 +117,8 @@ function Review(): ReactElement {
   }
 
   const gate = approveGate(m, answers, me.user_id, notes, adNow);
+  /** The manifest on screen is for the accounts chosen before: nothing may be decided on it. */
+  const loadingAccounts = manifest.isPlaceholderData;
   const effective = history.data?.pages[0]?.effective;
   const decisions = history.data?.pages.flatMap((p) => p.items) ?? [];
   const status = effective ? effectiveView(effective) : undefined;
@@ -119,11 +128,16 @@ function Review(): ReactElement {
   const irbLines = irbOn ? reviewIrbLines(m.irb_needed, m.irb_flags) : null;
   const irbRuns = new Set(irbOn ? (m.irb_flags ?? []).filter((f) => needsIrb(f.irb_flag)).map((f) => f.validation_run_id) : []);
 
-  const pick = (id: string | null) => {
+  const pick = (ids: string[]) => {
     setProblem(null);
     setAdLost(false);
-    setParams(id ? { account: id } : {}, { replace: true });
+    setParams(new URLSearchParams(ids.slice(0, MAX_APPROVAL_ACCOUNTS).map((id) => ['account', id])), { replace: true });
   };
+  const accountOptions = (accounts.data?.items ?? []).map((a) => ({ value: a.id, label: accountLabel(a) }));
+  const nameOf = (id: string): string => accounts.data?.items.find((a) => a.id === id)?.name ?? 'This account';
+  /** Blockers about one account (#93): the reviewer can drop that account and approve the rest. */
+  const accountBlockers = m.blockers.filter((b) => !!b.channel_account_id && accountIds.includes(b.channel_account_id));
+  const covered = coveredAccounts(m.manifest);
 
   /** Records the decision. The same Idempotency-Key is kept while the same decision is retried. */
   const record = async (d: S.ApprovalDecision, reason: string): Promise<void> => {
@@ -182,12 +196,32 @@ function Review(): ReactElement {
 
       <Card aria-label="Where it goes">
         <Heading level={3}>Where it goes</Heading>
-        <Selector label="Channel account" width="100%" placeholder="Choose the account this post goes to" hasClear
-          value={accountId || null} isDisabled={accounts.isPending}
-          options={(accounts.data?.items ?? []).map((a) => ({ value: a.id, label: accountLabel(a) }))}
-          onChange={(v) => pick(v ?? null)} />
+        {multi ? (
+          <MultiSelector label="Channel accounts" width="100%" placeholder="Choose the accounts this post goes to" hasClear
+            triggerDisplay="badges" hasSearch={accountOptions.length > 15} presentation="adaptive"
+            value={accountIds} isDisabled={accounts.isPending} options={accountOptions}
+            onChange={(v) => pick(v)} />
+        ) : (
+          <Selector label="Channel account" width="100%" placeholder="Choose the account this post goes to" hasClear
+            value={accountIds[0] ?? null} isDisabled={accounts.isPending} options={accountOptions}
+            onChange={(v) => pick(v ? [v] : [])} />
+        )}
         {accounts.isError && <Text type="supporting" color="secondary">The accounts could not be loaded. Reload the page.</Text>}
-        <Text type="supporting" color="secondary">An approval covers the account you choose here, and no other.</Text>
+        {accountBlockers.map((b) => (
+          <HStack key={`${b.code}:${b.channel_account_id}`} gap={3} vAlign="center" wrap="wrap">
+            {/* Icon and message stay together; on a narrow screen only the Drop button moves down. */}
+            <StackItem size="fill">
+              <HStack gap={3} vAlign="center">
+                <Icon name="alert-circle" size={16} color="warning" />
+                <StackItem size="fill"><Text type="body">{`${nameOf(b.channel_account_id!)}: ${b.message}`}</Text></StackItem>
+              </HStack>
+            </StackItem>
+            <Button variant="secondary" size="sm" onClick={() => pick(accountIds.filter((id) => id !== b.channel_account_id))}>{`Drop ${nameOf(b.channel_account_id!)}`}</Button>
+          </HStack>
+        ))}
+        <Text type="supporting" color="secondary">
+          {multi ? `An approval covers the accounts you choose here, up to ${MAX_APPROVAL_ACCOUNTS}, and no others.` : 'An approval covers the account you choose here, and no other.'}
+        </Text>
       </Card>
 
       {/* A card at the bottom-left; the reason also sits next to Approve (DecisionBar). */}
@@ -210,6 +244,7 @@ function Review(): ReactElement {
             <MetadataList>
               <MetadataListItem label="Post">{`Version ${m.creative_version}`}</MetadataListItem>
               <MetadataListItem label="Placement">{`${placement.channel === 'facebook' ? 'Facebook' : placement.channel} · ${placement.post_format.replace('_', ' ')}`}</MetadataListItem>
+              {covered.length > 1 && <MetadataListItem label="Accounts">{covered.map(nameOf).join(', ')}</MetadataListItem>}
               <MetadataListItem label="Study">{`Study snapshot version ${m.manifest.study.snapshot_version}`}</MetadataListItem>
               <MetadataListItem label="Rules">{m.manifest.policy ? `Policy version ${m.manifest.policy.version}` : 'No policy recorded'}</MetadataListItem>
               <MetadataListItem label="Written by">{m.manifest.creative.authors.join(', ') || '—'}</MetadataListItem>
@@ -251,8 +286,8 @@ function Review(): ReactElement {
             {`The approval of version ${m.creative_version} is on file, but the service did not keep "Post for ad" or the IRB details. Do not run this post as an ad. Ask an admin to check that the service is up to date.`}
           </Alert>
         )}
-        <DecisionBar version={m.creative_version} canApprove={gate.canApprove} approveBlockedWhy={gate.why}
-          blocked={false} busy={decide.isPending} onSubmit={record} />
+        <DecisionBar version={m.creative_version} canApprove={gate.canApprove && !loadingAccounts} approveBlockedWhy={gate.why}
+          blocked={loadingAccounts} busy={decide.isPending} onSubmit={record} />
       </Card>
 
       <section aria-label="Decision history">

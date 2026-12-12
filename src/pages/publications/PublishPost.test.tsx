@@ -10,6 +10,7 @@ import { configureHttp } from '@/api/http';
 import approvals from '@/api/__fixtures__/approvals.nrc12.json';
 import accounts from '@/api/__fixtures__/channelAccounts.nrc13.json';
 import samples from '@/api/__fixtures__/publications.nrc49.json';
+import batches from '@/api/__fixtures__/publication_batches.nrc68.json';
 import { BLOCKED_EXPIRED } from './publishRules';
 import PublishPost from './PublishPost';
 
@@ -27,11 +28,17 @@ vi.mock('@/auth/AuthProvider', () => ({
   useAuth: () => ({ can: (c: string) => can(c) }),
 }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast }) }));
+// Several accounts wait for API #93 in real builds (config/inDevelopment.ts); these tests run with #93 unless one says otherwise.
+const flags = vi.hoisted(() => ({ multiAccountInDev: false }));
+vi.mock('@/pages/shared/ui', async (orig) => ({
+  ...(await orig<typeof import('@/pages/shared/ui')>()),
+  useInDevelopment: (f: string) => (f === 'multiAccount' ? flags.multiAccountInDev : false),
+}));
 vi.mock('@/pages/create/parts', () => ({ PostPreview: ({ caption }: { caption: string }) => <p>{`Preview: ${caption}`}</p> }));
 
 const server = setupServer();
 beforeAll(() => { server.listen({ onUnhandledRequest: 'error' }); configureHttp({ baseUrl: BASE, fetch: (...a) => fetch(...a), tokens: null, tenantId: null }); });
-afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); can.mockImplementation(() => true); });
+afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); can.mockImplementation(() => true); flags.multiAccountInDev = false; });
 afterAll(() => server.close());
 
 const APPROVAL = approvals.history_after_edit.body.items[0];
@@ -193,5 +200,99 @@ describe('PublishPost when the API refuses', () => {
     server.use(mock.get(`${BASE}/creatives/:id/approvals`, () => HttpResponse.json({ code: 'NOT_FOUND', message: 'No.', request_id: 'r', details: null, retryable: false }, { status: 404 })));
     show();
     expect(await screen.findByText('Post not found')).toBeTruthy();
+  });
+});
+
+describe('PublishPost to several accounts (NRC-68, Dinesh\'s API PR #93)', () => {
+  const FB = '2c4e6a8b-0d1f-4b3c-9e5d-7f9a1b3c5d7e';
+  const IG = '6b8d0f2a-4c6e-4a1b-8d3f-5e7a9c1b3d5f';
+  const BOTH = {
+    ...APPROVAL, fresh: true, stale_reasons: [], channel_account_ids: [FB, IG],
+    manifest: {
+      ...APPROVAL.manifest, manifest_schema: 'approval-manifest-v2',
+      placement: { ...APPROVAL.manifest.placement, channel_account_id: null, channel_accounts: [{ channel_account_id: FB, channel: 'facebook' }, { channel_account_id: IG, channel: 'instagram' }] },
+    },
+  };
+  const [fbRow, igRow] = accounts.channel_accounts.body.items;
+  const batchPosts: { body: Body; key: string | null }[] = [];
+  const retries: { id: string; ifMatch: string | null }[] = [];
+  let batchReply: { status: number; body: unknown } = { status: 202, body: batches.batch_created.body };
+  let batchNow: unknown = null;
+  beforeEach(() => {
+    batchPosts.length = 0; retries.length = 0;
+    batchReply = { status: 202, body: batches.batch_created.body };
+    batchNow = null;
+    history = { ...FRESH, items: [BOTH] };
+    server.use(
+      mock.get(`${BASE}/channel-accounts`, () => HttpResponse.json({
+        items: [{ ...fbRow, id: FB, name: 'Synthetic Page', state: 'CONNECTED' }, { ...igRow, id: IG, name: 'Synthetic Insta', state: 'CONNECTED' }], next_cursor: null,
+      })),
+      mock.post(`${BASE}/publication-batches`, async ({ request }) => {
+        batchPosts.push({ body: await request.json() as Body, key: request.headers.get('Idempotency-Key') });
+        return HttpResponse.json(batchReply.body as Body, { status: batchReply.status });
+      }),
+      // The batch as it reads now: the same as it was made, unless a test says otherwise.
+      mock.get(`${BASE}/publication-batches/:id`, () => HttpResponse.json((batchNow ?? batchReply.body) as Body)),
+      mock.post(`${BASE}/publications/:id/retry`, ({ params, request }) => {
+        retries.push({ id: String(params.id), ifMatch: request.headers.get('If-Match') });
+        return HttpResponse.json({ ...samples.publication_scheduled.body, batch_id: null }, { status: 202 });
+      }),
+    );
+  });
+
+  it('lists every account the approval covers, and publishes to all of them with one request', async () => {
+    show();
+    const what = await screen.findByRole('region', { name: 'What will be published' });
+    expect(await within(what).findByText('Facebook · Synthetic Page, Instagram · Synthetic Insta')).toBeTruthy();
+    fireEvent.click(publish());
+    await waitFor(() => expect(batchPosts).toHaveLength(1));
+    expect(batchPosts[0].body).toMatchObject({ approval_id: APPROVAL.approval_id, approval_manifest_hash: APPROVAL.manifest_sha256, channel_account_ids: [FB, IG], publish_now: true });
+    expect('channel_account_id' in batchPosts[0].body).toBe(false);
+    expect(batchPosts[0].key).toMatch(/^batch_/);
+    expect(posts).toHaveLength(0);
+    // One row per account, each with its own state.
+    const result = await screen.findByRole('region', { name: 'Sent to each account' });
+    expect(within(result).getByText('Facebook · Synthetic Page')).toBeTruthy();
+    expect(within(result).getByText('Instagram · Synthetic Insta')).toBeTruthy();
+    expect(within(result).getAllByText('Scheduled')).toHaveLength(2);
+  });
+
+  it('shows an account that failed next to one that posted, and retries only the failed one', async () => {
+    batchReply = { status: 202, body: batches.batch_one_published_one_failed.body };
+    show();
+    await screen.findByText(/Preview:/);
+    fireEvent.click(publish());
+    const result = await screen.findByRole('region', { name: 'Sent to each account' });
+    expect(await within(result).findByText('Published')).toBeTruthy();
+    expect(within(result).getByText('Failed')).toBeTruthy();
+    expect(within(result).getByText(/Instagram could not create the media/)).toBeTruthy();
+    const retry = within(result).getAllByRole('button', { name: /^Retry/ });
+    expect(retry).toHaveLength(1);
+    fireEvent.click(retry[0]);
+    await waitFor(() => expect(retries).toEqual([{ id: '3c5e7a9b-1d2f-4a6c-8e0b-4d6f8a0c2e33', ifMatch: '"4"' }]));
+  });
+
+  it('names each refused account, then sends again without them under a new key', async () => {
+    batchReply = { status: 409, body: batches.error_batch_precheck_failed.body };
+    show();
+    await screen.findByText(/Preview:/);
+    fireEvent.click(publish());
+    const refused = await screen.findByRole('region', { name: 'Accounts that cannot take this post' });
+    expect(within(refused).getByText(/Instagram · Synthetic Insta/)).toBeTruthy();
+    expect(within(refused).getByText(/already has a publication/)).toBeTruthy();
+    expect(within(refused).getByRole('link', { name: 'Open that publication' })).toBeTruthy();
+    batchReply = { status: 202, body: batches.batch_created.body };
+    fireEvent.click(within(refused).getByRole('button', { name: 'Send without these accounts' }));
+    await waitFor(() => expect(batchPosts).toHaveLength(2));
+    expect(batchPosts[1].body.channel_account_ids).toEqual([FB]);
+    expect(batchPosts[1].key).not.toBe(batchPosts[0].key);
+  });
+
+  it('says so, and sends nothing, when this build does not publish to several accounts yet', async () => {
+    flags.multiAccountInDev = true;
+    show();
+    expect(await screen.findByText(/covers several accounts/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Publish now|Schedule post/ })).toBeNull();
+    expect(batchPosts).toHaveLength(0);
   });
 });

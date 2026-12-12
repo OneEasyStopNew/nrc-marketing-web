@@ -35,15 +35,17 @@ afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); });
 afterAll(() => server.close());
 
 type Pub = PublicationRead;
-const scheduled = samples.publication_scheduled.body as Pub;
+/** The samples predate #93's batch_id; the app reads a missing one as null. */
+const asPub = (body: unknown): Pub => ({ ...(body as Omit<Pub, 'batch_id'>), batch_id: null });
+const scheduled = asPub(samples.publication_scheduled.body);
 const blocked: Pub = {
   ...scheduled, state: 'BLOCKED', state_code: 'APPROVAL_NOT_FRESH', state_message: 'The approval is no longer fresh (EXPIRED).', version: 2,
   attempts: [{ ...scheduled.attempts[0], state: 'BLOCKED', failure_code: 'APPROVAL_NOT_FRESH', failure_message: 'The approval is no longer fresh (EXPIRED).' }],
 };
 const failed: Pub = { ...blocked, state_code: 'PROVIDER_REJECTED', state_message: 'Meta refused the post.', state: 'FAILED' };
-const unknown = samples.publication_unknown.body as Pub;
-const simulated = samples.publication_published_simulated.body as Pub;
-const live = samples.publication_published.body as Pub;
+const unknown = asPub(samples.publication_unknown.body);
+const simulated = asPub(samples.publication_published_simulated.body);
+const live = asPub(samples.publication_published.body);
 
 const PUB = scheduled.publication_id;
 const CONTROLS = { ...samples.publishing_paused.body, tenant_paused: false, reason: null, publishing_mode: 'live' };
