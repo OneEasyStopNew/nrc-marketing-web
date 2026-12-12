@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configureHttp } from './http';
-import { clientFileProblem, isUploadMoving, mediaFileProblem, RELEASE_REF, typeWords, uploadsApi, type Upload, type UploadLimits } from './uploads';
+import { clientFileProblem, isUploadMoving, mediaFileProblem, RELEASE_REF, typeWords, uploadLimitWords, uploadsApi, type Upload, type UploadLimits } from './uploads';
 
 const LIMITS: UploadLimits = { image_types: ['image/png', 'image/jpeg'], image_max_bytes: 20_971_520, upload_url_ttl_seconds: 600 };
 
@@ -36,6 +36,7 @@ describe('clientFileProblem', () => {
   it('takes images and, where the server allows them, videos', () => {
     expect(clientFileProblem({ type: 'image/png', size: 1024 }, WITH_VIDEO)).toBeNull();
     expect(clientFileProblem({ type: 'video/mp4', size: 1024 }, WITH_VIDEO)).toBeNull();
+    expect(clientFileProblem({ type: 'video/quicktime', size: 1024 }, WITH_VIDEO)).toBe('This video type is not accepted. Export it as an MP4 and upload that file.');
     expect(clientFileProblem({ type: 'video/mp4', size: 104_857_601 }, WITH_VIDEO)).toBe('The video is larger than 100 MB.');
     expect(clientFileProblem({ type: 'image/gif', size: 1024 }, WITH_VIDEO)).toBe('Choose a PNG or JPEG image, or an MP4 video.');
     expect(clientFileProblem({ type: 'image/png', size: 0 }, WITH_VIDEO)).toBe('The file is empty.');
@@ -109,5 +110,14 @@ describe('uploadsApi', () => {
   it('refuses an upload whose status this build does not know', async () => {
     configureHttp({ fetch: () => Promise.resolve(json(200, { ...uploadBody(), status: 'TELEPORTED' })) });
     await expect(uploadsApi.get('7a1e2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b')).rejects.toMatchObject({ kind: 'contract' });
+  });
+});
+
+describe('uploadLimitWords', () => {
+  const lim = { image_types: ['image/png', 'image/jpeg'], image_max_bytes: 20_971_520, video_types: ['video/mp4'], video_max_bytes: 104_857_600, video_max_seconds: 90 } as UploadLimits;
+  it('says the image limit, and the video limit when videos are taken', () => {
+    expect(uploadLimitWords(lim, false)).toBe('PNG or JPEG up to 20 MB.');
+    expect(uploadLimitWords(lim, true)).toBe('PNG or JPEG up to 20 MB, or MP4 up to 100 MB and 90 seconds.');
+    expect(uploadLimitWords({ ...lim, video_types: [] }, true)).toBe('PNG or JPEG up to 20 MB.');
   });
 });
