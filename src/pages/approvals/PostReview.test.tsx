@@ -20,8 +20,9 @@ const BASE = 'http://api.test/v1/marketing';
 const CREATIVE = '4d2f8b6a-1c3e-4a75-9b08-5e7f1a3c9d02';
 const ACCOUNT = samples.manifest_ready.body.manifest.placement.channel_account_id;
 const toast = vi.fn();
+const auth = vi.hoisted(() => ({ actsAlone: false }));
 vi.mock('@/auth/AuthProvider', () => ({
-  useSession: () => ({ me: { user_id: 'reviewer-sam' }, context: { tenant: { tenant_id: 'tenant-1', name: 'Synthetic org' }, post_formats: [] } }),
+  useSession: () => ({ me: { user_id: 'reviewer-sam' }, context: { tenant: { tenant_id: 'tenant-1', name: 'Synthetic org' }, post_formats: [], acts_alone: auth.actsAlone } }),
   useAuth: () => ({ can: () => true }),
 }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast }) }));
@@ -36,7 +37,7 @@ vi.mock('@/pages/create/parts', () => ({ PostPreview: ({ caption }: { caption: s
 
 const server = setupServer();
 beforeAll(() => { server.listen({ onUnhandledRequest: 'error' }); configureHttp({ baseUrl: BASE, fetch: (...a) => fetch(...a), tokens: null, tenantId: null }); });
-afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); flags.postForAdInDev = false; });
+afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); auth.actsAlone = false; flags.postForAdInDev = false; });
 afterAll(() => server.close());
 
 type Body = Record<string, unknown>;
@@ -360,6 +361,33 @@ describe('PostReview', () => {
     expect(within(list).getByText('Anand Rao')).toBeTruthy();
     expect(within(list).getByText('Approval expired')).toBeTruthy();
     expect(within(list).getByText('Matches the approved study materials.')).toBeTruthy();
+  });
+
+  // NRC-65/66: one-person mode.
+  it('says in the history when the same person wrote and approved the post (one-person mode)', async () => {
+    const item = samples.history_after_edit.body.items[0];
+    history = {
+      items: [{ ...item, permission_policy: { ...item.permission_policy, separation_required: false, one_person_mode: true, self_approved: true } }],
+      next_cursor: null,
+      effective: { ...samples.history_after_edit.body.effective, current_version: 1, next_action: 'REVIEW', blockers: [] },
+    };
+    show();
+    const list = await screen.findByRole('region', { name: 'Decision history' });
+    expect(await within(list).findByText('Approved by the same person who wrote it (one-person mode)')).toBeTruthy();
+  });
+
+  it('lets a person who acts alone approve their own post, and nobody else who wrote it', async () => {
+    const own = { ...samples.manifest_ready.body, manifest: { ...samples.manifest_ready.body.manifest, creative: { ...samples.manifest_ready.body.manifest.creative, authors: ['reviewer-sam'] } } };
+    manifest = own;
+    show();
+    await screen.findByText(/Preview: This is a research study/);
+    await waitFor(() => expect(isOff(approve())).toBe(true));
+    cleanup();
+    auth.actsAlone = true;
+    manifest = own;
+    show();
+    await screen.findByText(/Preview: This is a research study/);
+    await waitFor(() => expect(isOff(approve())).toBe(false));
   });
 
   it('shows a post that was never reviewed as not reviewed yet', async () => {

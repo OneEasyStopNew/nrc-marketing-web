@@ -109,7 +109,7 @@ function Review(): ReactElement {
     );
   }
 
-  const gate = approveGate(m, answers, me.user_id, notes, adNow);
+  const gate = approveGate(m, answers, me.user_id, notes, adNow, context.acts_alone);
   const effective = history.data?.pages[0]?.effective;
   const decisions = history.data?.pages.flatMap((p) => p.items) ?? [];
   const status = effective ? effectiveView(effective) : undefined;
@@ -352,6 +352,9 @@ function DecisionRow({ d }: { d: ApprovalRead }): ReactElement {
         <Text type="supporting" color="secondary">{`Version ${d.creative_version}`}</Text>
       </HStack>
       <Text type="body">{d.approver_name ?? d.approver_sub}</Text>
+      {d.permission_policy.self_approved && (
+        <Text type="supporting" color="secondary">Approved by the same person who wrote it (one-person mode)</Text>
+      )}
       <Text type="supporting" color="secondary">
         {`${fmtDateTime(d.created_at)}${d.expires_at && d.decision === 'APPROVE' ? ` · valid until ${fmtDateTime(d.expires_at)}` : ''}`}
       </Text>
