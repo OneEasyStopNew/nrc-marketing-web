@@ -41,7 +41,7 @@ export interface DummyUser {
 export type BriefFieldName = 'headline' | 'call_to_action' | 'destination_url' | 'site' | 'audience' | 'visual_instructions';
 
 /** A stored draft plus the tenant that owns it (the API never returns tenant_id in the body). */
-export interface MockCreative extends Omit<Creative, BriefFieldName>, Partial<Pick<Creative, BriefFieldName>> {
+export interface MockCreative extends Omit<Creative, BriefFieldName | 'current_version'>, Partial<Pick<Creative, BriefFieldName>> {
   tenant_id: string;
   /** Earlier versions, oldest first (served by GET /creatives/{id}/versions). */
   history?: CreativeVersion[];
@@ -251,7 +251,7 @@ export interface MockWorkspace {
   media: OmitKnown<MediaAsset, 'preview_url'>[];
   /** No longer read (the old /rules screen is gone). Optional so older data.ts files still compile. */
   rules?: unknown[];
-  approvals: OmitKnown<ApprovalRequest, 'is_own'>[];
+  approvals: (OmitKnown<ApprovalRequest, 'is_own' | 'post_for_ad'> & { post_for_ad?: boolean })[];
   /** Brand or region groups of accounts (NRC-31/NRC-39). */
   social_sets: SocialSet[];
   accounts: SocialAccount[];

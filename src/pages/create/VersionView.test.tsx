@@ -45,10 +45,23 @@ beforeAll(() => {
 afterEach(() => { server.resetHandlers(); cleanup(); });
 afterAll(() => server.close());
 
-/** The API: the draft is on version 5; versions 1 to 4 are older. Version 3 has no image. */
-function serve() {
+const run = (id: string, kind: string, n: number, outcome: string) => ({
+  validation_run_id: id, input_kind: kind, creative_version: n, state: 'SUCCEEDED', outcome, is_current: false, evaluated_at: '2026-11-12T10:05:00Z',
+});
+
+/**
+ * The API: the draft is on version 5; versions 1 to 4 are older. Version 3 has no image. With
+ * `pr82` it reads an older version with its own checks (Dinesh's PR 82); without it, as an API
+ * from before it, it ignores creative_version and answers with the latest version.
+ */
+function serve({ pr82 = false } = {}) {
   server.use(
-    mock.get(`${BASE}/creatives/:id`, () => HttpResponse.json(creative, { headers: { ETag: '"5"' } })),
+    mock.get(`${BASE}/creatives/:id`, ({ request }) => {
+      const asked = Number(new URL(request.url).searchParams.get('creative_version') ?? 0);
+      if (!pr82 || !asked || asked === 5) return HttpResponse.json(creative, { headers: { ETag: '"5"' } });
+      const runs = asked === 2 ? [run('run-v2-brief', 'brief', 2, 'PASS'), run('run-v2-image', 'image', 2, 'FAIL')] : [];
+      return HttpResponse.json({ ...creative, ...version(asked, `asset-v${asked}`), version: asked, current_version: 5, validation_runs: runs }, { headers: { ETag: '"5"' } });
+    }),
     mock.get(`${BASE}/creatives/:id/versions`, ({ request }) => {
       const cursor = Number(new URL(request.url).searchParams.get('cursor') ?? 6);
       const all = [5, 4, 3, 2, 1].map((n) => version(n, n === 3 ? null : `asset-v${n}`));
@@ -115,6 +128,28 @@ describe('VersionView', () => {
     serve();
     open('9');
     expect(await screen.findByText('Version not found')).toBeTruthy();
+  });
+
+  it("shows that version's own checks, each with a link to its evidence (PR 82)", async () => {
+    serve({ pr82: true });
+    open('2');
+    const evidence = await screen.findAllByRole('link', { name: 'Evidence' });
+    expect(evidence.map((a) => a.getAttribute('href'))).toEqual([
+      `/marketing/validation/${ID}/run-v2-brief`, `/marketing/validation/${ID}/run-v2-image`,
+    ]);
+  });
+
+  it('says so when no check was run on the version (PR 82)', async () => {
+    serve({ pr82: true });
+    open('4');
+    expect(await screen.findByText('No checks were run on version 4.')).toBeTruthy();
+  });
+
+  it("shows no checks as if they were this version's when the API is from before PR 82", async () => {
+    serve();
+    open('2');
+    expect(await screen.findByText(/check results of earlier versions are not available yet/i)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Evidence' })).toBeNull();
   });
 
   it('treats a version that is not a number as not found, without asking the API for it', async () => {
