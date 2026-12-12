@@ -3,7 +3,7 @@ import { TENANT_HEADER } from '@/api/http';
 import type { Capability, ContextWire, MeWire } from '@/api/session';
 import { CAPTION_MAX, PROMPT_MAX, type Creative } from '@/api/creatives';
 import type { DummyUser, MockTextKind, MockAsset, MockCreative, MockData, MockJob, MockMediaUpload, MockPolicyBundle, MockPolicySource, MockTextSet, MockValidationRun, MockWorkspace } from './types';
-import { sumMoney } from '@/api/usage';
+import { fromMicros, sumMoney, toMicros, type Balance } from '@/api/usage';
 import type { Schemas } from '@/api/schemas.gen';
 import type { ValidationContext, ValidationRun as ValidationRunRead } from '@/api/validations';
 import { evaluate } from './validator';
@@ -1427,10 +1427,27 @@ const ROUTES: Record<string, Handler> = {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
     const u = req.data.USAGE?.[req.tenantId ?? ''];
-    return json(200, u?.balance ?? {
+    return json(200, withReconciliation(u?.balance ?? {
       provider: 'Higgsfield (simulation)', currency: 'USD', source: 'UNAVAILABLE', amount: null, as_of: null,
       reserved: '0.00', allocation: null, low_threshold: '5.00', recharge_url: null, provider_tokens: null,
-    });
+    }));
+  },
+
+  // API PR 83: an admin records the console balance (SNAPSHOT) or funds added (TOP_UP); the balance follows it.
+  'POST /usage/balance-entries': (req) => {
+    const denied = needCap(req, 'membership:manage');
+    if (denied) return denied;
+    const b = (req.body ?? {}) as { kind?: string; amount?: string; note?: string | null };
+    if (b.kind !== 'SNAPSHOT' && b.kind !== 'TOP_UP') return fieldsProblem([{ loc: ['body', 'kind'], msg: 'Choose what you are recording.', type: 'missing' }]);
+    const amount = Number(b.amount);
+    if (!b.amount || !Number.isFinite(amount) || amount < 0) return fieldsProblem([{ loc: ['body', 'amount'], msg: 'Enter an amount in dollars, 0 or more.', type: 'value_error' }]);
+    const usage = (req.data.USAGE ??= {});
+    const u = (usage[req.tenantId ?? ''] ??= { attempts: [] } as unknown as NonNullable<MockData['USAGE']>[string]);
+    const at = new Date().toISOString();
+    const before = u.balance?.amount != null ? Number(u.balance.amount) : 0;
+    const now = b.kind === 'SNAPSHOT' ? amount : before + amount;
+    u.balance = { ...u.balance, source: 'LIVE', amount: now.toFixed(2), as_of: at };
+    return json(201, { id: `sim-entry-${crypto.randomUUID()}`, provider: 'higgsfield', kind: b.kind, amount: amount.toFixed(6), as_of: at, note: b.note ?? null, recorded_by: req.user.user_id, created_at: at });
   },
 
   'GET /usage/attempts': (req) => {
@@ -1464,6 +1481,91 @@ const ROUTES: Record<string, Handler> = {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
     return req.data.PRICES ? json(200, req.data.PRICES) : problem(503, 'PRICES_UNAVAILABLE', 'Prices are not available right now.', true);
+  },
+
+  // API #122: billing alerts. Stored ones first; otherwise the open ones follow the balance.
+  'GET /usage/alerts': (req) => {
+    const denied = needCap(req, 'creative:read');
+    if (denied) return denied;
+    const u = req.data.USAGE?.[req.tenantId ?? ''];
+    if (u?.alerts) return json(200, { items: u.alerts });
+    const b = withReconciliation(u?.balance ?? null);
+    const items = [];
+    if (b?.source === 'SNAPSHOT' || b?.stale) items.push({ id: 'sim-alert-stale', kind: 'STALE_SNAPSHOT', opened_at: b.as_of ?? new Date().toISOString(), cleared_at: null, amount: null, count: null });
+    if (b?.available_to_spend != null && toMicros(b.available_to_spend) <= toMicros(b.low_threshold)) {
+      items.push({ id: 'sim-alert-low', kind: 'LOW_BALANCE', opened_at: b.as_of ?? new Date().toISOString(), cleared_at: null, amount: b.available_to_spend, count: null });
+    }
+    return json(200, { items });
+  },
+
+  // API #122: the monthly allocation; an administrator sets it (null removes the cap).
+  'GET /usage/allocation': (req) => {
+    const denied = needCap(req, 'creative:read');
+    if (denied) return denied;
+    return json(200, allocationOf(req));
+  },
+  'PUT /usage/allocation': (req) => {
+    const denied = needCap(req, 'membership:manage');
+    if (denied) return denied;
+    const raw = (req.body as { amount?: unknown } | null)?.amount;
+    const usage = (req.data.USAGE ??= {});
+    const u = (usage[req.tenantId ?? ''] ??= { attempts: [] } as unknown as NonNullable<MockData['USAGE']>[string]);
+    if (raw === null) {
+      u.balance = { ...u.balance, allocation: null };
+    } else {
+      const n = Number(raw);
+      if (typeof raw !== 'string' || !Number.isFinite(n) || n < 0 || n > 1_000_000) return fieldsProblem([{ loc: ['body', 'amount'], msg: 'Enter an amount in dollars, from 0 to 1,000,000.', type: 'value_error' }]);
+      const { billed, reserved } = allocationOf(req);
+      const left = toMicros(n.toFixed(2)) - toMicros(billed) - toMicros(reserved);
+      u.balance = { ...u.balance, allocation: { allocated: n.toFixed(2), confirmed_used: billed, reserved, remaining: fromMicros(left < 0n ? 0n : left) } };
+    }
+    u.allocation_set = { by: req.user.user_id, at: new Date().toISOString() };
+    return json(200, allocationOf(req));
+  },
+
+  // API #122: price a plan of usable images against what can be spent. Read-only.
+  'POST /usage/forecasts': (req) => {
+    const denied = needCap(req, 'creative:read');
+    if (denied) return denied;
+    const lines = (req.body as { items?: { model?: string; count?: number; kind?: string }[] } | null)?.items ?? [];
+    if (!lines.length || lines.some((l) => !l.model || !Number.isInteger(l.count) || (l.count ?? 0) < 1 || (l.count ?? 0) > 100000)) {
+      return fieldsProblem([{ loc: ['body', 'items'], msg: 'Each line needs a model and 1 to 100,000 images.', type: 'value_error' }]);
+    }
+    const b = withReconciliation(req.data.USAGE?.[req.tenantId ?? '']?.balance ?? null);
+    const allocation = b?.allocation ? b.allocation.remaining : null;
+    const available = b?.available_to_spend ?? null;
+    const reason = !b || b.source === 'UNAVAILABLE' || available == null ? 'NO_BALANCE' : b.source === 'SNAPSHOT' || b.stale ? 'STALE_BALANCE' : null;
+    const spendable = reason ? null : allocation != null && toMicros(allocation) < toMicros(available!) ? allocation : available;
+    const ALLOWANCE = 0.5;
+    const withRetries = (micros: bigint, count: number) => (micros * BigInt(Math.round(count * (1 + ALLOWANCE) * 1000))) / 1000n;
+    const items = lines.map((l) => {
+      const prices = (req.data.PRICES?.items ?? []).filter((p) => p.model === l.model);
+      const kind = prices[0]?.kind ?? (l.kind === 'video' ? 'video' : 'image');
+      const lineReason = !prices.length ? 'MODEL_NOT_ENABLED' : kind === 'video' ? 'VIDEO_NOT_PRICED' : null;
+      if (lineReason) return { kind, model: l.model!, count: l.count!, status: 'UNAVAILABLE', reason: lineReason, unit_price: null, unit_price_max: null, price_source: null, price_as_of: null, cost: null, cost_max: null, affordable_min: null, affordable_max: null };
+      const units = prices.map((p) => toMicros(p.unit_price)).sort((x, y) => (x < y ? -1 : 1));
+      const [lo, hi] = [units[0], units[units.length - 1]];
+      const per = (u: bigint) => withRetries(u, 1);
+      return {
+        kind, model: l.model!, count: l.count!, status: 'AVAILABLE', reason: null,
+        unit_price: fromMicros(lo), unit_price_max: fromMicros(hi), price_source: 'PINNED', price_as_of: req.data.PRICES?.as_of ?? null,
+        cost: fromMicros(withRetries(lo, l.count!)), cost_max: fromMicros(withRetries(hi, l.count!)),
+        affordable_min: spendable != null ? Number(toMicros(spendable) / per(hi)) : null,
+        affordable_max: spendable != null ? Number(toMicros(spendable) / per(lo)) : null,
+      };
+    });
+    const priced = items.every((i) => i.cost != null);
+    const total = priced ? sumMoney(items.map((i) => i.cost)) : null;
+    const totalMax = priced ? sumMoney(items.map((i) => i.cost_max)) : null;
+    const fit = !reason && priced && spendable != null && total && totalMax
+      ? (toMicros(totalMax) <= toMicros(spendable) ? 'FITS' : toMicros(total) <= toMicros(spendable) ? 'MAY_FIT' : 'DOES_NOT_FIT') : null;
+    return json(200, {
+      provider: b?.provider ?? 'Higgsfield (simulation)', currency: 'USD', status: fit ? 'AVAILABLE' : 'UNAVAILABLE',
+      reason: reason ?? (priced ? null : items.find((i) => i.reason)?.reason ?? null),
+      as_of: new Date().toISOString(), balance_as_of: b?.reconciled_at ?? null,
+      available_to_spend: available, allocation_remaining: allocation, spendable, regeneration_allowance: String(ALLOWANCE),
+      total_cost: total, total_cost_max: totalMax, fit, items,
+    });
   },
 
   /* Simulation tools, for testing failure paths by hand and in e2e. */
@@ -2512,6 +2614,32 @@ function placeholderImage(w: number, h: number, caption = 'Simulation image', no
     + `<text x="50%" y="${h * 0.71}" text-anchor="middle" font-family="sans-serif" font-size="${w * 0.03}" fill="#64748b">${note.replace(/[<&>]/g, '')}</text>`
     + '</svg>';
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+/** API #122's balance fields, worked out the way its hourly reconciliation does: a $1.00 safety reserve, and a console figure older than 2 days is stale. */
+const SIM_SAFETY_RESERVE = '1.00';
+function withReconciliation<B extends Balance | null>(b: B): B {
+  if (!b) return b;
+  if (b.amount == null || b.source === 'UNAVAILABLE') return { ...b, safety_reserve: SIM_SAFETY_RESERVE, available_to_spend: null, stale: null, snapshot_age_seconds: null, reconciled_at: null, unconfirmed_since_snapshot: 0 };
+  const left = toMicros(b.amount) - toMicros(b.reserved) - toMicros(SIM_SAFETY_RESERVE);
+  const age = b.as_of ? Math.max(0, Math.floor((Date.now() - Date.parse(b.as_of)) / 1000)) : null;
+  return {
+    ...b, safety_reserve: SIM_SAFETY_RESERVE, available_to_spend: fromMicros(left < 0n ? 0n : left),
+    stale: b.stale ?? (b.source === 'SNAPSHOT'), snapshot_age_seconds: age, reconciled_at: b.reconciled_at ?? b.as_of, unconfirmed_since_snapshot: b.unconfirmed_since_snapshot ?? 0,
+  };
+}
+
+/** API #122's monthly allocation of the request's organisation, from its balance. */
+function allocationOf(req: MockRequest) {
+  const u = req.data.USAGE?.[req.tenantId ?? ''];
+  const a = u?.balance?.allocation ?? null;
+  const now = new Date();
+  return {
+    amount: a?.allocated ?? null, period: 'MONTH', period_start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString(),
+    billed: a?.confirmed_used ?? sumMoney((u?.attempts ?? []).map((x) => x.confirmed).filter((v): v is string => v != null)),
+    reserved: a?.reserved ?? u?.balance?.reserved ?? '0.00', remaining: a?.remaining ?? null,
+    set_by: u?.allocation_set?.by ?? null, set_at: u?.allocation_set?.at ?? null,
+  };
 }
 
 /** Attempts per page of the usage list (NRC-44). */
