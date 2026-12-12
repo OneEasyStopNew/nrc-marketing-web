@@ -95,9 +95,9 @@ export const IN_DEVELOPMENT = {
    * The "Needs IRB" notice (NRC-66) on a check result and on the approval review page. Reads
    * irb_flag on a validation run and irb_needed / irb_flags on the approval manifest, from
    * Firoz's API #121 (NRC-67, open). Every field is optional, so today's API still loads.
-   * Set to false when #121 is merged and deployed.
+   * #121 is on API main and staging (batch 1, #128, 12 Dec).
    */
-  needsIrb: true,
+  needsIrb: false,
   /**
    * "Post for ad?" and the IRB details on the review page (NRC-12): Dinesh's API #81. The API
    * refuses fields it does not know (422), so until #81 ships, real builds do not ask. Set to false
