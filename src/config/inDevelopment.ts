@@ -92,6 +92,12 @@ export const IN_DEVELOPMENT = {
    * Set to false when #94 is in API main and on staging.
    */
   studyAdmin: true,
+  /**
+   * "Post for ad?" and the IRB details on the review page (NRC-12): Dinesh's API #81. The API
+   * refuses fields it does not know (422), so until #81 ships, real builds do not ask. Set to false
+   * in the deploy that ships API #81 with this web build (Vishnu's review of web PR #23).
+   */
+  postForAd: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;

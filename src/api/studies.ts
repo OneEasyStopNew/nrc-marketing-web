@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { PAGE_SIZES } from '@/lib/listState';
 import { http } from './http';
 import * as S from './schemas.gen';
 
@@ -28,29 +27,14 @@ export type StudySnapshotRead = S.StudySnapshotRead;
 
 /**
  * A search of the studies, one numbered page at a time, with the total of every match
- * (POST /studies/search), following "Paging, filters and sort" in docs/contracts/workspace.md.
- * A frontend proposal (8 Dec 2026) until Dinesh adds it to the API: the Studies page runs it only
- * in simulation (config/inDevelopment.ts studySearch).
+ * (POST /studies/search, API #80), following "Paging, filters and sort" in docs/contracts/workspace.md.
+ * Dates are whole UTC days, both ends included. Real builds run it once the flag
+ * config/inDevelopment.ts studySearch is off (after API #80 is on main); the simulation always does.
  */
-export type StudySort = 'title' | 'approved_at';
-export interface StudySearchQuery {
-  /** Words of the title or the external reference, any case. */
-  q?: string;
-  availability?: StudyAvailability[];
-  /** Latest facts approved on or after this day (YYYY-MM-DD). */
-  approved_from?: string;
-  /** Latest facts approved on or before this day (YYYY-MM-DD). */
-  approved_to?: string;
-  sort: StudySort;
-  direction: 'asc' | 'desc';
-  /** From 1. */
-  page: number;
-  page_size: (typeof PAGE_SIZES)[number];
-}
-export const StudySearchPage = z.object({
-  items: z.array(StudyListed), total: z.number().int().nonnegative(), page: z.number().int().positive(), page_size: z.number().int().positive(),
-});
-export type StudySearchPage = z.infer<typeof StudySearchPage>;
+export type StudySort = S.StudySearchQuery['sort'];
+export type StudySearchQuery = S.StudySearchQuery;
+export const StudySearchPage = S.StudySearchPage;
+export type StudySearchPage = S.StudySearchPage;
 
 /*
  * Adding, editing and importing studies (NRC-73 screen) on Dinesh's API PR #94 (NRC-72,
