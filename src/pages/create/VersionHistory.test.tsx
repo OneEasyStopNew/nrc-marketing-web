@@ -21,7 +21,7 @@ vi.mock('@/auth/AuthProvider', () => ({ useSession: () => ({ context: { tenant: 
 
 const creative: Creative = {
   headline: null, call_to_action: null, destination_url: null, site: null, audience: null, visual_instructions: null,
-  id: 'cccccccc-0000-4000-8000-000000000001', study_id: 'ssssssss-0000-4000-8000-000000000001', version: 12,
+  id: 'cccccccc-0000-4000-8000-000000000001', study_id: 'ssssssss-0000-4000-8000-000000000001', version: 12, current_version: 12,
   original_prompt: 'Synthetic prompt', current_prompt: 'Synthetic prompt', caption: null, language: 'en', channel: 'facebook',
   post_format: 'feed_image', study_snapshot_id: 'snap-0001', study_snapshot_version: 2, asset_id: null, created_by: 'user-1',
   created_at: '2026-11-12T09:00:00Z', updated_at: '2026-11-12T09:30:00Z', validation_runs: [],
