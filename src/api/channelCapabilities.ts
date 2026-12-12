@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { http } from './http';
 import * as S from './schemas.gen';
 
@@ -8,13 +9,30 @@ import * as S from './schemas.gen';
  * runs the same check again, and so does sending.
  */
 
+/**
+ * NRC-31 (API PR #87, in API main 4d1d0c9): each channel also says
+ * whether publishing works (ready, waiting for the platform's approval, or not built) and why, and X
+ * joins the list. Read leniently: the network is any name (a new one such as "x" must not break the
+ * page), and an API before NRC-31 reads as "not reported" (null).
+ */
+export const ChannelStatus = z.enum(['ready', 'waiting_for_platform_approval', 'not_built']);
+export type ChannelStatus = z.infer<typeof ChannelStatus>;
+const ChannelCapability = S.CapabilityRecord.extend({
+  network: z.string(),
+  status: ChannelStatus.nullable().catch(null).default(null),
+  publishing_available: z.boolean().nullable().default(null),
+  status_reason: z.string().nullable().default(null),
+  publishable_content_types: z.array(z.string()).default([]),
+});
+const Registry = z.object({ items: z.array(ChannelCapability) });
+export type ChannelCapability = z.infer<typeof ChannelCapability>;
 export type CapabilityRecord = S.CapabilityRecord;
 export type ContentType = S.ContentType;
 export type PublishCheckRead = S.PublishCheckRead;
 export type DispatchBlock = S.DispatchBlock;
 
 export const channelCapabilitiesApi = {
-  registry: async (signal?: AbortSignal): Promise<S.CapabilityRegistryRead> => http.get('/channel-capabilities', S.CapabilityRegistryRead, { signal }),
+  registry: async (signal?: AbortSignal): Promise<{ items: ChannelCapability[] }> => http.get('/channel-capabilities', Registry, { signal }),
   /** May the caller publish this kind of content, for this study, to this account now? Reads only. */
   publishCheck: async (body: S.PublishCheckRequest): Promise<S.PublishCheckRead> => http.post('/publish-checks', S.PublishCheckRead, body),
 };

@@ -5,6 +5,7 @@ import { SelectableCard } from '@astryxdesign/core/SelectableCard';
 import { Text } from '@astryxdesign/core/Text';
 import type { ValidationInputKind, ValidationRun } from '@/api/validations';
 import { Icon, type IconColor, type IconName } from '@/components/ui/Icon';
+import { IrbBadge } from '@/pages/shared/IrbNotice';
 import { KIND_WORD } from './parts';
 import { verdictSummary, type VerdictSummary } from './resultWords';
 
@@ -22,7 +23,8 @@ const TONE_ICON: Record<VerdictSummary['tone'], [IconName, IconColor]> = {
 
 /* ---------- The result, in one line under the page title ---------- */
 
-export function VerdictLine({ run, stale }: { run: ValidationRun; stale: boolean }): ReactElement {
+/** `irb`: show the "Needs IRB" badge. The page decides, so this line stays free of hooks. */
+export function VerdictLine({ run, stale, irb = false }: { run: ValidationRun; stale: boolean; irb?: boolean }): ReactElement {
   const verdict = verdictSummary(run, stale);
   if (!verdict) {
     return <Text type="large"><span className="live-text">Checking the {KIND_WORD[run.input_kind]} against the rules…</span></Text>;
@@ -33,6 +35,7 @@ export function VerdictLine({ run, stale }: { run: ValidationRun; stale: boolean
       <Icon name={icon} size={20} color={color} />
       <Text type="body" weight="semibold" color="primary">{verdict.title}</Text>
       <Text type="body" color="secondary">· {verdict.note}</Text>
+      {irb && <IrbBadge />}
     </HStack>
   );
 }

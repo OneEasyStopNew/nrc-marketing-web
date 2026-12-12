@@ -6,7 +6,7 @@ import type { DummyUser, MockTextKind, MockAsset, MockCreative, MockData, MockJo
 import { sumMoney } from '@/api/usage';
 import type { Schemas } from '@/api/schemas.gen';
 import type { ValidationContext, ValidationRun as ValidationRunRead } from '@/api/validations';
-import { evaluate } from './validator';
+import { anyIrbNeeded, evaluate, simIrbFlag } from './validator';
 import { loadMockData, MOCK_DATA_PATH } from './load';
 import { mockServer, saveWorkspaces, workspaceFor } from './server';
 import { APPROVAL_SORTS, DRAFT_SORTS, PUBLICATION_SORTS, type ActivityQuery, type PublicationQuery, type PublicationSort, type PublicationView, type ApprovalCheck, type ApprovalQuery, type ApprovalSort, type DraftQuery, type DraftSummary, type Member, type Publication, type PublicationRequest } from '@/api/workspace';
@@ -1619,7 +1619,7 @@ function readRun(run: MockValidationRun, c: MockCreative): ValidationRunRead {
   if (elapsed < RUNNING_MS) {
     return {
       ...run.final, state: elapsed < QUEUED_MS ? 'QUEUED' : 'RUNNING', outcome: null, is_current,
-      evaluated_at: null, gates: [], rule_results: [], findings: [], coverage_gaps: [],
+      evaluated_at: null, gates: [], rule_results: [], findings: [], coverage_gaps: [], irb_flag: null,
     };
   }
   // A visibly fake replacement for findings with a span and advice, so "Use the suggested wording" can be tried (NRC-22; real wording comes from NRC-11).
@@ -1666,6 +1666,8 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
       evaluated_at: null, input_hash: `sim-${text.length}`, asset_id: inputKind === 'image' ? assetId : null,
       study_snapshot_version: c.study_snapshot_version, policy_bundle_version: req.data.POLICY_BUNDLE_VERSION,
       ...result,
+      // "Needs IRB" (NRC-66, API #121): checked on finished text runs only, as #121 does for brief and caption.
+      irb_flag: failure || inputKind === 'image' ? null : simIrbFlag(text),
     },
   };
   mockServer.runs(req.data.VALIDATION_RUNS).set(id, run);
@@ -1748,6 +1750,7 @@ function readTextSet(req: MockRequest, set: MockTextSet, c: MockCreative) {
     gates: running ? [] : gates,
     fields,
     not_provided: set.not_provided,
+    irb_needed: anyIrbNeeded(fields.map((f) => f.irb_flag)),
     suggestions: {
       state: running ? 'RUNNING' : 'SUCCEEDED',
       result: running ? null : items.length ? 'READY' : 'NOT_NEEDED',
@@ -2107,6 +2110,7 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
   if (!asset) block('IMAGE_MISSING', 'This post has no image yet.', 'image');
   const word = { brief: 'brief', text: 'caption', image: 'image' } as const;
   const validation_runs: ReviewManifest['manifest']['validation_runs'] = [];
+  const irbFlags: NonNullable<ReviewManifest['irb_flags']> = [];
   for (const kind of ['brief', 'text', 'image'] as const) {
     if ((kind === 'text' && !c.caption) || (kind === 'image' && !asset)) continue;
     const mine = runsFor(req, c).find((r) => r.final.input_kind === kind && r.final.creative_version === c.version);
@@ -2114,6 +2118,7 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
     const run = readRun(mine, c);
     validation_runs.push({ input_kind: kind, validation_run_id: run.validation_run_id, outcome: run.outcome, input_hash: run.input_hash, policy_bundle_version: run.policy_bundle_version ?? req.data.POLICY_BUNDLE_VERSION });
     const id = run.validation_run_id;
+    irbFlags.push({ input_kind: kind, validation_run_id: id, irb_flag: run.irb_flag ?? null });
     const gaps = reviewableGaps(run);
     if (run.state !== 'SUCCEEDED' || !run.outcome) block('VALIDATION_INCOMPLETE', `The ${word[kind]} check is still running.`, kind, id);
     else if (run.outcome === 'FAIL') block('VALIDATION_FAILED', `The ${word[kind]} failed its validation. The creator must fix it and check the new version.`, kind, id);
@@ -2139,6 +2144,8 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
   return {
     creative_id: c.id, creative_version: c.version, manifest, manifest_sha256: fakeHash(sim.hash_prefix, JSON.stringify(manifest)),
     approvable: !blockers.length, blockers, adjudications_required: adjudications, gap_acknowledgements_required: gapsRequired, latest_sequence: reviewDecisions(req, c).length,
+    // Outside the manifest and its hash, as in API #121: the notice never makes an approval stale.
+    irb_needed: anyIrbNeeded(irbFlags.map((f) => f.irb_flag)), irb_flags: irbFlags,
   };
 }
 

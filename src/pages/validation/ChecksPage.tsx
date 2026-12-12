@@ -15,6 +15,8 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Alert, EmptyState, PageHeader, SkeletonRows } from '@/components/ui/Misc';
+import { needsIrb } from '@/pages/shared/irb';
+import { useInDevelopment } from '@/pages/shared/ui';
 import { useToast } from '@/components/ui/Toast';
 import { readyForImage, tabOrder, withChosen, type TextResult } from './checksFlow';
 import { useStartChecks, useTextSet } from './useChecks';
@@ -57,6 +59,7 @@ export function ChecksWorkspace(): ReactElement {
   const [params, setParams] = useSearchParams();
   const { context } = useSession();
   const { can } = useAuth();
+  const irbOn = !useInDevelopment('needsIrb');
   const set = useTextSet(textId);
   const imageRun = useValidationRun(imageId);
   // The same cache entry as one run's page: never a copy taken while a run was still going.
@@ -182,7 +185,7 @@ export function ChecksWorkspace(): ReactElement {
     <VStack gap={6}>
       {header(
         inView ? undefined : version ? `Version ${version}: every check of this version, together.` : undefined,
-        inView ? <VerdictLine run={inView} stale={staleRun(inView)} />
+        inView ? <VerdictLine run={inView} stale={staleRun(inView)} irb={irbOn && needsIrb(inView.irb_flag)} />
           // Nothing is known about the check in view yet: say so in the same moving text a running check uses.
           : current.kind === 'loading' ? <Text type="large"><span className="live-text">Loading the checks…</span></Text> : undefined,
       )}
