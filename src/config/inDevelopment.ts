@@ -51,6 +51,14 @@ export const IN_DEVELOPMENT = {
    */
   analytics: false,
   /**
+   * The figures Dinesh's API PR #101 (NRC-45, not merged) adds to Dashboards: approved and
+   * published counts and Meta engagement per network, day and post on Social posts, image checks
+   * on Validation, and the cost per usable image on Image generation. The page reads #101's
+   * shapes either way (api/analytics.ts), so an API with #101 never breaks it; while true, real
+   * builds keep today's view. Set to false when #101 is in API main and on staging.
+   */
+  engagement: true,
+  /**
    * Choosing the image model and "Text in image" (NRC-21): GET /generation-models
    * (Firoz, NRC-10 #24) and image_text on the creative (Dinesh, NRC-2 #32/#35) are in API main.
    */

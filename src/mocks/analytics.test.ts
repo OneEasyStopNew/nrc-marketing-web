@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { API_PREFIX } from '@/config/env';
 import { TENANT_HEADER } from '@/api/http';
 import * as S from '@/api/schemas.gen';
+import { SocialAnalyticsRead } from '@/api/analytics';
 import { mockFetch } from './api';
 import { mockServer } from './server';
 import { loadMockData } from './load';
@@ -26,8 +27,8 @@ withData('fake analytics', () => {
     expect(g.window.start_at).toBe('2026-10-31T18:30:00.000Z');
     expect(g.daily).toHaveLength(61);
     S.ValidationAnalytics.parse((await call('admin', `/analytics/validation?${W}`)).body);
-    const s = S.SocialAnalytics.parse((await call('admin', `/analytics/social?${W}`)).body);
-    expect(s.engagement.status).toBe('unavailable');
+    const s = SocialAnalyticsRead.parse((await call('admin', `/analytics/social?${W}`)).body);
+    expect(s.engagement.status).toBe('available');
   });
 
   it('refuses a creator, who has no analytics:read', async () => {
