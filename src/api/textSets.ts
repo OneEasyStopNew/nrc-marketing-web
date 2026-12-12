@@ -82,6 +82,8 @@ export const TextSetRead = z.object({
   fields: z.array(S.ValidationRunRead.extend({ input_kind: InputKind })),
   not_provided: z.array(InputKind),
   suggestions: TextSuggestions,
+  /** "Needs IRB" across the fields (API #121, NRC-67): true, false, or null when not checked yet. */
+  irb_needed: z.boolean().nullable().optional(),
 });
 export type TextSetRead = z.infer<typeof TextSetRead>;
 
