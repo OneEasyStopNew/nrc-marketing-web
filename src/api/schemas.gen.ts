@@ -935,7 +935,7 @@ export const IrbFlag = z.object({
 export type IrbFlag = z.infer<typeof IrbFlag>;
 
 export const ReviewIrbFlag = z.object({
-  input_kind: ValidationInputKind,
+  input_kind: openWord(ValidationInputKind),
   validation_run_id: z.string(),
   irb_flag: IrbFlag.nullable(),
 });
