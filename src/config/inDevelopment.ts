@@ -84,6 +84,13 @@ export const IN_DEVELOPMENT = {
    */
   studySearch: true,
   /**
+   * Approve and publish a checked client post (NRC-40 "Check an existing post", Dinesh's API #99,
+   * open): GET /client-creatives/{id}/approval-manifest and /approvals, and creative_kind
+   * client_creative on POST /approvals and POST /publications. Today's API has neither path and
+   * refuses creative_kind (422). Set to false in the deploy that ships API #99.
+   */
+  clientApproval: true,
+  /**
    * The "Needs IRB" notice (NRC-66) on a check result and on the approval review page. Reads
    * irb_flag on a validation run and irb_needed / irb_flags on the approval manifest, from
    * Firoz's API #121 (NRC-67, open). Every field is optional, so today's API still loads.

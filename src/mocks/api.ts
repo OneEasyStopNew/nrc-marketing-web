@@ -13,7 +13,7 @@ import { APPROVAL_SORTS, DRAFT_SORTS, PUBLICATION_SORTS, type ActivityQuery, typ
 import { listQueryProblem, searchList, within } from './listSearch';
 import { searchDraftRows } from './draftSearch';
 import { ADS_ROUTES } from './ads';
-import { CLIENT_CREATIVE_ROUTES } from './clientCreatives';
+import { CLIENT_CREATIVE_ROUTES, clientForReview, recordClientDecision, type ClientForReview } from './clientCreatives';
 import { META_ROUTES, channelAccountsOf } from './metaAccounts';
 import { META_ADS_ROUTES } from './metaAdAccounts';
 import { NETWORK_ROUTES } from './networkAccounts';
@@ -1091,6 +1091,28 @@ const ROUTES: Record<string, Handler> = {
     return json(200, { items, next_cursor: older.length > limit ? items[items.length - 1].sequence : null, effective: reviewEffective(req, c) });
   },
 
+  /* A checked client post (NRC-40 on API #99): the same review, read from mocks/clientCreatives.ts. */
+  'GET /client-creatives/:id/approval-manifest': (req) => {
+    const denied = needCap(req, 'approval:decide');
+    if (denied) return denied;
+    const p = clientForReview(req, req.params.id);
+    if (!p) return problem(404, 'NOT_FOUND', 'This post does not exist or is not available to you.');
+    const read = clientManifest(req, p, req.query.get('channel_account_id') || null);
+    return read instanceof Response ? read : json(200, read);
+  },
+
+  'GET /client-creatives/:id/approvals': (req) => {
+    const denied = needCap(req, 'approval:decide') && needCap(req, 'publication:manage');
+    if (denied) return denied;
+    const p = clientForReview(req, req.params.id);
+    if (!p) return problem(404, 'NOT_FOUND', 'This post does not exist or is not available to you.');
+    const cursor = req.query.get('cursor');
+    const limit = Math.max(1, Math.min(100, Number(req.query.get('limit') ?? 20)));
+    const older = [...p.decisions].reverse().filter((d) => !cursor || d.approval.sequence < Number(cursor));
+    const items = older.slice(0, limit).map((d) => clientRead(req, p, d.approval));
+    return json(200, { items, next_cursor: older.length > limit ? items[items.length - 1].sequence : null, effective: clientEffective(req, p) });
+  },
+
   'POST /approvals': (req) => {
     const denied = needCap(req, 'approval:decide');
     if (denied) return denied;
@@ -1099,6 +1121,7 @@ const ROUTES: Record<string, Handler> = {
       return fieldsProblem([{ loc: ['header', 'Idempotency-Key'], msg: 'Send an Idempotency-Key of 8 to 128 letters, digits, _ or -.', type: 'missing' }]);
     }
     const b = (req.body ?? {}) as Partial<Schemas['ApprovalCreate']>;
+    if (b.creative_kind === 'client_creative') return clientDecide(req, key, b);
     const c = b.creative_id ? store(req).get(b.creative_id) : undefined;
     if (c?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
     const earlier = reviewDecisions(req, c).find((d) => d.key === key);
@@ -1204,7 +1227,7 @@ const ROUTES: Record<string, Handler> = {
     if (stale) return stale;
     if (p.state === 'UNKNOWN') return stateConflict(p, 'retried', 'An UNKNOWN publication cannot be retried: reconcile it, so a post that may be live is never sent twice.');
     if (p.state !== 'FAILED' && p.state !== 'BLOCKED') return stateConflict(p, 'retried', `A ${p.state} publication cannot be retried. Only FAILED or BLOCKED ones can.`);
-    const refused = approvalRefusal(req, p.creative_id, p.approval_id);
+    const refused = approvalRefusal(req, p.creative_id, p.approval_id, p.creative_kind);
     if (refused) return refused;
     const at = new Date().toISOString();
     p.attempts.push(newAttempt(p.attempts.length + 1, 'retry', 'QUEUED', at, at));
@@ -2164,6 +2187,131 @@ function reviewEffective(req: MockRequest, c: MockCreative): Schemas['EffectiveA
     : { ...head, state: 'APPROVED', fresh: true, stale_reasons: [], next_action: 'DISPATCH' };
 }
 
+/* ---------- Review of a checked client post (NRC-40 on API #99) ---------- */
+
+/** The client manifest (approval-manifest-client-v1): the version's report instead of runs, and no prompt. */
+function clientManifest(req: MockRequest, p: ClientForReview, accountId: string | null): ReviewManifest | Response {
+  const sim = req.data.REVIEW_SIM;
+  if (!sim) return problem(503, 'MOCK_DATA_MISSING', 'Simulation needs REVIEW_SIM in src/mocks/data.ts.');
+  if (accountId && !reviewAccounts(req).some((a) => a.id === accountId)) return problem(404, 'NOT_FOUND', 'This channel account does not exist or is not available to you.');
+  const blockers: ReviewManifest['blockers'] = [];
+  const block = (code: ReviewManifest['blockers'][number]['code'], message: string) => blockers.push({ code, message, input_kind: null, validation_run_id: null, rule_id: null });
+  const study = (req.data.STUDIES[p.tenant_id] ?? []).find((s) => s.study_id === p.study_id);
+  if (study?.recruitment_status !== 'recruiting') block('STUDY_CLOSED', 'The study is closed to recruitment, so this post cannot be approved.');
+  if (!accountId) block('PLACEMENT_MISSING', 'Choose the channel account the post goes to. An approval covers that account only.');
+  const r = p.report;
+  if (!r) block('VALIDATION_MISSING', 'This version has no validation report yet. The creator checks the post first.');
+  else if (r.state !== 'SUCCEEDED') block('VALIDATION_INCOMPLETE', 'The check of this version is still running.');
+  else if (!r.ready_for_approval) block('VALIDATION_FAILED', 'The validation report did not pass. The creator fixes the post and checks it again.');
+  const first = p.version.media.find((m) => m.kind === 'image');
+  const asset = first ? findAsset(req, first.asset_id) : undefined;
+  const manifest: ReviewManifest['manifest'] = {
+    manifest_schema: 'approval-manifest-client-v1',
+    creative: { creative_id: p.id, version: p.version.version, authors: [p.created_by] },
+    content: { prompt: null, caption: p.version.caption, language: p.version.language, script: null },
+    placement: { channel: 'facebook', post_format: p.version.post_format, channel_account_id: accountId, audience: null, site: null, destination_url: null },
+    asset: first ? { asset_id: first.asset_id, checksum_sha256: first.checksum_sha256, s3_version_id: first.storage_version_id, mime_type: asset?.mime_type ?? 'image/png', size_bytes: asset?.size_bytes ?? 0, width_px: asset?.width_px ?? 1080, height_px: asset?.height_px ?? 1080 } : null,
+    study: { study_id: p.study_id, snapshot_id: study?.snapshot_id ?? null, snapshot_version: r?.study_snapshot_version ?? null },
+    policy: { policy_bundle_id: SIM_POLICY_BUNDLE_ID, version: req.data.POLICY_BUNDLE_VERSION },
+    validation_runs: [],
+    media_authorizations: [],
+    validation_report: r && {
+      report_id: r.report_id, content_sha256: r.content_sha256, state: r.state, outcome: r.outcome, ready_for_approval: r.ready_for_approval,
+      policy_bundle_id: SIM_POLICY_BUNDLE_ID, policy_bundle_version: r.policy_bundle_version, study_snapshot_version: r.study_snapshot_version,
+      validation_run_ids: r.components.flatMap((x) => (x.media_checks ?? []).flatMap((m) => (m.validation_run_id ? [m.validation_run_id] : []))),
+    },
+  };
+  return {
+    creative_kind: 'client_creative', creative_id: p.id, creative_version: p.version.version, manifest, manifest_sha256: fakeHash(sim.hash_prefix, JSON.stringify(manifest)),
+    approvable: !blockers.length, blockers, adjudications_required: [], gap_acknowledgements_required: [], latest_sequence: p.decisions.length,
+  };
+}
+
+function clientStale(req: MockRequest, p: ClientForReview, a: ApprovalRead): Schemas['StaleReason'][] {
+  const out: Schemas['StaleReason'][] = [];
+  if (Date.now() > Date.parse(a.expires_at ?? '')) out.push('EXPIRED');
+  if (a.sequence < p.decisions.length) out.push('SUPERSEDED');
+  if (a.creative_version !== p.version.version) out.push('CONTENT_CHANGED');
+  else {
+    const now = clientManifest(req, p, a.manifest.placement.channel_account_id);
+    if (!(now instanceof Response) && now.manifest_sha256 !== a.manifest_sha256) out.push('VALIDATION_CHANGED');
+  }
+  return out;
+}
+
+function clientRead(req: MockRequest, p: ClientForReview, a: ApprovalRead): ApprovalRead {
+  if (a.decision !== 'APPROVE') return a;
+  const stale = clientStale(req, p, a);
+  return { ...a, fresh: !stale.length, stale_reasons: stale };
+}
+
+function clientEffective(req: MockRequest, p: ClientForReview): Schemas['EffectiveApproval'] {
+  const latest = p.decisions.at(-1)?.approval;
+  const base = { current_version: p.version.version, blockers: [] as Schemas['ApprovalBlocker'][] };
+  if (!latest) {
+    const m = clientManifest(req, p, null);
+    const blockers = m instanceof Response ? [] : m.blockers.filter((b) => b.code !== 'PLACEMENT_MISSING');
+    return { ...base, state: 'NOT_REVIEWED', approval_id: null, decision_version: null, fresh: false, stale_reasons: [], next_action: blockers.length ? 'RESOLVE_BLOCKERS' : 'REVIEW', blockers };
+  }
+  const head = { ...base, approval_id: latest.approval_id, decision_version: latest.creative_version };
+  if (latest.decision === 'REJECT') return { ...head, state: 'REJECTED', fresh: false, stale_reasons: [], next_action: 'REVISE' };
+  if (latest.decision === 'REQUEST_CHANGES') return { ...head, state: 'CHANGES_REQUESTED', fresh: false, stale_reasons: [], next_action: 'REVISE' };
+  const stale = clientStale(req, p, latest);
+  return stale.length
+    ? { ...head, state: 'STALE', fresh: false, stale_reasons: stale, next_action: 'REVIEW' }
+    : { ...head, state: 'APPROVED', fresh: true, stale_reasons: [], next_action: 'DISPATCH' };
+}
+
+/** POST /approvals with creative_kind client_creative: the same rules as for a generated post. */
+function clientDecide(req: MockRequest, key: string, b: Partial<Schemas['ApprovalCreate']>): Response {
+  const p = b.creative_id ? clientForReview(req, b.creative_id) : undefined;
+  if (!p) return problem(404, 'NOT_FOUND', 'This post does not exist or is not available to you.');
+  const earlier = p.decisions.find((d) => d.key === key);
+  if (earlier) {
+    return earlier.payload === JSON.stringify(b) ? json(201, clientRead(req, p, earlier.approval)) : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This key was used for a different request.');
+  }
+  if (!['APPROVE', 'REJECT', 'REQUEST_CHANGES'].includes(b.decision ?? '')) return fieldsProblem([{ loc: ['body', 'decision'], msg: 'Choose a decision.', type: 'missing' }]);
+  const ad = adDetailsOf(b);
+  if (ad instanceof Response) return ad;
+  if (p.created_by === req.user.user_id) return problem(403, 'SELF_APPROVAL_NOT_ALLOWED', 'You wrote or uploaded part of this content, so you cannot approve it.');
+  const m = clientManifest(req, p, b.channel_account_id ?? null);
+  if (m instanceof Response) return m;
+  if (b.creative_version !== p.version.version || b.manifest_sha256 !== m.manifest_sha256) {
+    return problem(409, 'APPROVAL_MANIFEST_MISMATCH', 'The creative changed since you loaded it. Reload and review it again.', false, { manifest_sha256: m.manifest_sha256, current_version: p.version.version });
+  }
+  if (b.expected_sequence !== m.latest_sequence) return problem(409, 'DECISION_CONFLICT', 'Someone else decided on this creative first. Reload the history.', false, { current_sequence: m.latest_sequence });
+  if (b.decision !== 'APPROVE' && !b.reason?.trim()) return fieldsProblem([{ loc: ['body', 'reason'], msg: 'Say what needs to change.', type: 'missing' }]);
+  if (b.decision === 'APPROVE' && m.blockers.length) {
+    return problem(409, 'APPROVAL_NOT_ALLOWED', 'This creative version cannot be approved yet.', false, {
+      blockers: m.blockers, missing_adjudications: [], invalid_adjudications: [], missing_gap_acknowledgements: [], invalid_gap_acknowledgements: [],
+    });
+  }
+  const sim = req.data.REVIEW_SIM!;
+  const now = Date.now();
+  const approval: ApprovalRead = {
+    approval_id: `sim-approval-${crypto.randomUUID().slice(0, 8)}`, creative_kind: 'client_creative', creative_id: p.id, creative_version: p.version.version,
+    sequence: m.latest_sequence + 1, decision: b.decision!, manifest_sha256: m.manifest_sha256, manifest: m.manifest,
+    approver_sub: req.user.user_id, approver_name: displayName(req, req.user.user_id), approver_roles: req.user.grants[req.tenantId ?? '']?.roles ?? [],
+    reason: b.reason?.trim() || null, ...ad, adjudications: [], gap_acknowledgements: [],
+    permission_policy: { policy: 'approval-permissions-v1', capability: 'approval:decide', approver_roles: ['reviewer'], separation_required: true, validity_days: sim.validity_hours / 24 },
+    expires_at: new Date(now + sim.validity_hours * 3600_000).toISOString(), created_at: new Date(now).toISOString(),
+    fresh: null, stale_reasons: [], invalidations: [],
+  };
+  recordClientDecision(p, { key, payload: JSON.stringify(b), approval });
+  return json(201, clientRead(req, p, approval));
+}
+
+/** May this approval of a checked post still be published? The same answers as approvalRefusal. */
+function clientRefusal(req: MockRequest, p: ClientForReview, approvalId: string): Response | null {
+  const approval = p.decisions.find((d) => d.approval.approval_id === approvalId)?.approval;
+  if (approval?.decision !== 'APPROVE') {
+    return problem(409, 'PUBLICATION_NOT_ALLOWED', 'There is no approval with that id for this post. Get an approval.', false, { reason: 'APPROVAL_NOT_FOUND', approval_id: approvalId });
+  }
+  const stale = clientStale(req, p, approval);
+  return stale.length ? problem(409, 'PUBLICATION_NOT_ALLOWED', 'The approval no longer covers the creative as it is now. Get a new approval.', false,
+    { reason: 'APPROVAL_NOT_FRESH', approval_id: approvalId, decision: 'APPROVE', stale_reasons: stale }) : null;
+}
+
 /* ---------- Publishing helpers (NRC-14, NRC-49) ---------- */
 
 interface FakePublication { key: string | null; payload: string | null; pub: PublicationRead }
@@ -2247,9 +2395,11 @@ function settlePublication(req: MockRequest, rec: FakePublication): PublicationR
   }
   const at = new Date().toISOString();
   const last = p.attempts.at(-1)!;
-  const c = store(req).get(p.creative_id);
-  const approval = c && reviewDecisions(req, c).find((d) => d.approval.approval_id === p.approval_id)?.approval;
-  const stale = c && approval ? reviewStale(req, c, approval) : (['SUPERSEDED'] as Schemas['StaleReason'][]);
+  // A checked client post (API #99) is held to its own approvals, the same way.
+  const post = p.creative_kind === 'client_creative' ? clientForReview(req, p.creative_id) : undefined;
+  const c = post ? undefined : store(req).get(p.creative_id);
+  const approval = (post?.decisions ?? (c ? reviewDecisions(req, c) : [])).find((d) => d.approval.approval_id === p.approval_id)?.approval;
+  const stale: Schemas['StaleReason'][] = !approval ? ['SUPERSEDED'] : post ? clientStale(req, post, approval) : reviewStale(req, c!, approval);
   Object.assign(last, { validating_at: at });
   if (stale.length) {
     const message = `The approval is no longer fresh (${stale.join(', ')}). Nothing was sent to Meta.`;
@@ -2264,7 +2414,11 @@ function settlePublication(req: MockRequest, rec: FakePublication): PublicationR
 }
 
 /** A request the approval guard refuses: the same 409 for create and retry. Null when the approval still holds. */
-function approvalRefusal(req: MockRequest, creativeId: string, approvalId: string): Response | null {
+function approvalRefusal(req: MockRequest, creativeId: string, approvalId: string, kind?: Schemas['CreativeKind'] | null): Response | null {
+  if (kind === 'client_creative') {
+    const post = clientForReview(req, creativeId);
+    return post ? clientRefusal(req, post, approvalId) : problem(404, 'NOT_FOUND', 'Creative or account not found or not visible.');
+  }
   const c = store(req).get(creativeId);
   const approval = c && reviewDecisions(req, c).find((d) => d.approval.approval_id === approvalId)?.approval;
   if (!c || approval?.decision !== 'APPROVE') {
@@ -2319,8 +2473,10 @@ function publicationCreate(req: MockRequest): Response {
     return fieldsProblem([{ loc: ['header', 'Idempotency-Key'], msg: 'Send an Idempotency-Key of 8 to 128 letters, digits, _ or -.', type: 'missing' }]);
   }
   const b = (req.body ?? {}) as Partial<Schemas['PublicationCreate']>;
-  const c = b.creative_id ? store(req).get(b.creative_id) : undefined;
-  if (c?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'Creative or account not found or not visible.');
+  // A checked client post (API #99) rests on its own approvals; everything after that is the same.
+  const post = b.creative_kind === 'client_creative' ? clientForReview(req, b.creative_id ?? '') : undefined;
+  const c = !post && b.creative_kind !== 'client_creative' && b.creative_id ? store(req).get(b.creative_id) : undefined;
+  if (!post && c?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'Creative or account not found or not visible.');
   const earlier = publications(req).find((r) => r.key === key);
   if (earlier) {
     return earlier.payload === JSON.stringify(b) ? json(202, settlePublication(req, earlier)) : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This key was used for a different request.');
@@ -2331,9 +2487,9 @@ function publicationCreate(req: MockRequest): Response {
   if (!b.content_type) errs.push({ loc: ['body', 'content_type'], msg: 'Say what kind of post it is.', type: 'missing' });
   else if (b.content_type !== 'text' && !b.asset_id) errs.push({ loc: ['body', 'asset_id'], msg: 'A post with an image or video needs its asset.', type: 'missing' });
   if (errs.length) return fieldsProblem(errs);
-  const refused = approvalRefusal(req, c.id, b.approval_id ?? '');
+  const refused = post ? clientRefusal(req, post, b.approval_id ?? '') : approvalRefusal(req, c!.id, b.approval_id ?? '');
   if (refused) return refused;
-  const approval = reviewDecisions(req, c).find((d) => d.approval.approval_id === b.approval_id)!.approval;
+  const approval = (post ? post.decisions : reviewDecisions(req, c!)).find((d) => d.approval.approval_id === b.approval_id)!.approval;
   if (approval.manifest.placement.channel_account_id !== b.channel_account_id) {
     return problem(409, 'PUBLICATION_NOT_ALLOWED', 'The approval covers a different account or destination. Get an approval for this account.', false,
       { reason: 'APPROVAL_PLACEMENT_MISMATCH', approval_id: approval.approval_id, fields: ['channel_account_id'] });
@@ -2346,9 +2502,12 @@ function publicationCreate(req: MockRequest): Response {
   const list = publications(req);
   // Newest first and never the same millisecond twice, so the keyset page's `before` cannot skip one.
   const now = Math.max(Date.now(), (Date.parse(list[0]?.pub.created_at ?? '') || 0) + 1);
-  const pub = publicationOf(req, approval, { id: crypto.randomUUID(), at: new Date(now).toISOString(), publish_now: b.publish_now === true, ...when, state: b.publish_now ? 'QUEUED' : 'SCHEDULED' });
+  const pub = {
+    ...publicationOf(req, approval, { id: crypto.randomUUID(), at: new Date(now).toISOString(), publish_now: b.publish_now === true, ...when, state: b.publish_now ? 'QUEUED' : 'SCHEDULED' }),
+    ...(post ? { creative_kind: 'client_creative' as const } : {}),
+  };
   list.unshift({ key, payload: JSON.stringify(b), pub });
-  logActivity(req, b.publish_now ? 'queued' : 'scheduled', `${c.id} v${c.version}`, `/marketing/publications/item/${pub.publication_id}`);
+  logActivity(req, b.publish_now ? 'queued' : 'scheduled', `${approval.creative_id} v${approval.creative_version}`, `/marketing/publications/item/${pub.publication_id}`);
   return json(202, pub);
 }
 
@@ -2500,12 +2659,12 @@ const IMAGE_LOW_OCR_RESULT: typeof IMAGE_RESULT = {
   coverage_gaps: [{ rule_id: null, code: 'LOW_OCR_CONFIDENCE', reason: '2 words on the image were read below the minimum OCR confidence (simulation). Look at the image to confirm what they say.' }],
 };
 
-/** The asset with a short-lived link: a labelled placeholder picture, clearly not a real generated image. */
+/** The asset with a short-lived link: a labelled placeholder picture, clearly not a real image (generated or uploaded). */
 function assetRead(a: MockAsset) {
   const { tenant_id: _tenant, ...asset } = a;
   return {
     ...asset,
-    download_url: placeholderImage(a.width_px, a.height_px),
+    download_url: placeholderImage(a.width_px, a.height_px, undefined, a.origin === 'uploaded' ? 'Not a real uploaded image' : undefined),
     download_url_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
   };
 }

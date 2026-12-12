@@ -17,10 +17,6 @@ import * as S from './schemas.gen';
  * is on every environment. The same goes for "Post for ad" and IRB (Dinesh's PR 81): a missing
  * answer reads as not for ad, with no IRB details.
  */
-/*
- * API #93 names its manifest "approval-manifest-v2" with the same fields as v1, and the generated
- * schema allows only v1: read any name, so a manifest of a newer kind still opens for review.
- */
 export const ManifestSchema = S.ApprovalManifestRead.extend({
   manifest: S.ApprovalManifest.extend({ manifest_schema: z.string().optional() }),
   gap_acknowledgements_required: z.array(S.RequiredGapAcknowledgement).default([]),
@@ -39,6 +35,8 @@ export type RequiredGapAcknowledgement = S.RequiredGapAcknowledgement;
 export type GapAcknowledgementCreate = S.GapAcknowledgementCreate;
 export type ApprovalCreate = S.ApprovalCreate;
 export type ChannelAccountRead = S.ChannelAccountRead;
+/** A generated post (creative) or a checked client post (client_creative, NRC-40 on API #99). */
+export type CreativeKind = S.CreativeKind;
 
 const isSafeId = (id: string): boolean => id.trim() !== '' && !id.includes('/') && !id.includes('\\') && !id.includes('..');
 const idOf = (id: string): string => {
@@ -49,10 +47,13 @@ const idOf = (id: string): string => {
 /** A new key per decision the reviewer makes; the same key when retrying the same decision. */
 export const newApprovalKey = (): string => `approval_${crypto.randomUUID().replace(/-/g, '')}`;
 
+/** Where a post's review lives: /creatives/{id} or, for a checked client post, /client-creatives/{id}. */
+const base = (kind: CreativeKind): string => (kind === 'client_creative' ? '/client-creatives' : '/creatives');
+
 export const approvalsApi = {
   /** The manifest of one version. Without an account it is shown with a PLACEMENT_MISSING blocker. */
-  manifest: async (creativeId: string, opts: { version?: number; channelAccountId?: string } = {}, signal?: AbortSignal): Promise<ApprovalManifestRead> =>
-    http.get(`/creatives/${idOf(creativeId)}/approval-manifest`, ManifestSchema, {
+  manifest: async (creativeId: string, opts: { version?: number; channelAccountId?: string; kind?: CreativeKind } = {}, signal?: AbortSignal): Promise<ApprovalManifestRead> =>
+    http.get(`${base(opts.kind ?? 'creative')}/${idOf(creativeId)}/approval-manifest`, ManifestSchema, {
       query: { version: opts.version, channel_account_id: opts.channelAccountId }, signal,
     }),
 
@@ -61,8 +62,8 @@ export const approvalsApi = {
     (await requestWithMeta('POST', '/approvals', ApprovalSchema, { body, idempotencyKey })).data,
 
   /** Decisions of one post, newest first, with the effective state (fresh or not, and why). */
-  history: async (creativeId: string, opts: { cursor?: number; limit?: number } = {}, signal?: AbortSignal): Promise<ApprovalHistory> =>
-    http.get(`/creatives/${idOf(creativeId)}/approvals`, HistorySchema, { query: { cursor: opts.cursor, limit: opts.limit }, signal }),
+  history: async (creativeId: string, opts: { cursor?: number; limit?: number; kind?: CreativeKind } = {}, signal?: AbortSignal): Promise<ApprovalHistory> =>
+    http.get(`${base(opts.kind ?? 'creative')}/${idOf(creativeId)}/approvals`, HistorySchema, { query: { cursor: opts.cursor, limit: opts.limit }, signal }),
 
   /** The Facebook Pages and Instagram accounts of the organisation (one source: channelAccounts.ts). */
   channelAccounts: channelAccountsApi.list,

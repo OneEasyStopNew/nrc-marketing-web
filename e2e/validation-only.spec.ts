@@ -5,7 +5,8 @@ import { lightTheme, seen, signInAt } from './helpers';
  * Checking a client's existing post without generating anything (NRC-40), in simulation mode on the
  * client-creatives contract (api/clientCreatives.ts). Files are NRC-3 uploads of the post's study and
  * carry the release answers, asked once per post. The fake checker reads the caption and the
- * disclosure; pictures, video and cross-media checks answer "not available" until the backend has them.
+ * disclosure; each image gets its own image check (API #99), and video checks answer "not available" until
+ * the backend has them.
  */
 
 let pageErrors: string[] = [];
@@ -51,7 +52,7 @@ test('files wait for the release answers, then a failing post shows what blocks 
   await expect(page).toHaveURL(/\/marketing\/create\/check\/[^/]+$/);
   await expect(page.getByRole('list', { name: 'What keeps the post from being ready' })).toBeVisible({ timeout: 15_000 });
   const parts = page.getByRole('list', { name: 'Parts of the check' });
-  await expect(parts.getByText(/Waits for NRC-8 image validation/).first()).toBeVisible();
+  await expect(parts.getByText('Image 1: passed.')).toBeVisible();
   // Suggestions and paid regeneration say why they are off.
   await expect(seen(page, 'Correction proposals (NRC-11) are not available yet.')).toBeVisible();
   await page.getByRole('button', { name: 'Regenerate (paid)' }).click();
