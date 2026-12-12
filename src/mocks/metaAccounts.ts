@@ -58,8 +58,8 @@ const canPublish = (a: SocialAccount): boolean => a.state === 'CONNECTED' || a.s
 const TAKES: Record<Schemas['AccountChannel'], { text_only: boolean; image: boolean; video: boolean }> = {
   facebook: { text_only: false, image: true, video: false }, instagram: { text_only: false, image: true, video: false },
   threads: { text_only: true, image: true, video: false }, linkedin: { text_only: true, image: true, video: false },
-  tiktok: { text_only: false, image: false, video: true }, youtube: { text_only: false, image: false, video: true },
   x: { text_only: true, image: true, video: false },
+  tiktok: { text_only: false, image: false, video: true }, youtube: { text_only: false, image: false, video: true },
 };
 
 /** One social account in the shape of GET /channel-accounts. */

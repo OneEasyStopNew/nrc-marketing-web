@@ -23,7 +23,7 @@ import { trackScrollEdges } from '@/components/ui/scrollFade';
 
 export const ROLE_LABELS: Record<MarketingContext['roles'][number], string> = {
   creator: 'Creator', reviewer: 'Reviewer', policy_admin: 'Policy administrator', policy_approver: 'Policy approver',
-  publisher: 'Publisher', admin: 'Administrator',
+  publisher: 'Publisher', admin: 'Administrator', operator: 'Operator',
 };
 
 /**

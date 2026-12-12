@@ -13,6 +13,9 @@ export const PLATFORM_NAME: Record<Platform, string> = {
   linkedin: 'LinkedIn', youtube: 'YouTube', pinterest: 'Pinterest', snapchat: 'Snapchat', x: 'X',
 };
 
+/** A channel's own name; one this web does not know yet (the API grows the list) is shown as it is. */
+export const platformName = (channel: string): string => PLATFORM_NAME[channel as Platform] ?? channel;
+
 /**
  * The official platform marks (paths from Simple Icons, CC0), unaltered:
  * each in its brand colour; the black marks (Threads, TikTok, X) follow the text
@@ -50,16 +53,17 @@ const MARK: Record<Platform, IconType> = {
 /** Which platform a label such as "Facebook · Feed image (1:1)" names, if any. */
 export function platformOf(text: string | null | undefined): Platform | null {
   const t = (text ?? '').toLowerCase();
-  // X is one letter, so it must be the whole word ("X" or "X · Text"), not the start of another.
-  return (Object.keys(PLATFORM_NAME) as Platform[]).find((p) => (p === 'x' ? /^x(\s|$)/.test(t) : t.startsWith(p))) ?? null;
+  // The whole word only, so a label that merely starts with an x is not taken for X.
+  return (Object.keys(PLATFORM_NAME) as Platform[]).find((p) => t.startsWith(p) && !/[a-z]/.test(t.charAt(p.length))) ?? null;
 }
 
 /**
  * A platform's logo at an Astryx icon size. Pass `decorative` when the
- * platform's name is written right next to it, so it is not read twice.
+ * platform's name is written right next to it, so it is not read twice. A channel this web does not
+ * know yet gets a neutral icon and its own text.
  */
 export function PlatformLogo({ platform, size = 20, decorative }: { platform: Platform; size?: 16 | 20 | 24; decorative?: boolean }): ReactElement {
-  return <AxIcon icon={MARK[platform]} size={({ 16: 'sm', 20: 'md', 24: 'lg' } as const)[size]} label={decorative ? undefined : PLATFORM_NAME[platform]} />;
+  return <AxIcon icon={MARK[platform] ?? GlobeAltIcon} size={({ 16: 'sm', 20: 'md', 24: 'lg' } as const)[size]} label={decorative ? undefined : platformName(platform)} />;
 }
 
 /** "Facebook · Feed image (1:1)" with the Facebook logo in front; plain text when no platform is named. */
