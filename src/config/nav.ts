@@ -17,6 +17,8 @@ export interface NavItem {
    * development (config/inDevelopment.ts). Its address still opens the in-development screen.
    */
   inDevelopment?: InDevelopmentFeature;
+  /** Once this feature is live, the section is for admins only (membership:manage) instead of `capability`. */
+  adminOnlyWith?: InDevelopmentFeature;
 }
 
 /**
@@ -27,7 +29,7 @@ export const NAV: NavItem[] = [
   { name: 'Create post', href: '/marketing/create', icon: 'edit', capability: 'creative:write', hint: 'Write a brief, check it and generate the image' },
   { name: 'Validation', href: '/marketing/validation', icon: 'shield', capability: 'creative:read', hint: 'Rule findings and the evidence behind them', regulatory: true },
   { name: 'Media', href: '/marketing/media', icon: 'img', capability: 'creative:read', hint: 'Images and files you may use' },
-  { name: 'Studies', href: '/marketing/studies', icon: 'study', capability: 'creative:read', hint: 'The studies posts are written for, and their approved facts' },
+  { name: 'Studies', href: '/marketing/studies', icon: 'study', capability: 'creative:read', adminOnlyWith: 'studyAdmin', hint: 'The studies posts are written for, and their approved facts' },
   { name: 'Rules', href: '/marketing/rules', icon: 'doc', capability: 'creative:read', hint: 'The active policy rules every post is checked against' },
   { name: 'Approvals', href: '/marketing/approvals', icon: 'check', capability: 'approval:decide', hint: 'Posts waiting for a reviewer decision' },
   { name: 'Publications', href: '/marketing/publications', icon: 'send', capability: 'publication:manage', hint: 'What was scheduled or published, and where' },
@@ -45,7 +47,12 @@ export const NAV: NavItem[] = [
  * authorization; every route checks the capability too.
  */
 export function menuItems(can: (c: Capability) => boolean, simulation: boolean): NavItem[] {
-  return NAV.filter((i) => can(i.capability) && !(i.inDevelopment && inDevelopmentNow(i.inDevelopment, simulation)));
+  return NAV.filter((i) => can(capabilityOf(i, simulation)) && !(i.inDevelopment && inDevelopmentNow(i.inDevelopment, simulation)));
+}
+
+/** The capability a section needs now: membership:manage once its admin-only feature is live (Studies, NRC-73). */
+export function capabilityOf(item: NavItem, simulation: boolean): Capability {
+  return item.adminOnlyWith && !inDevelopmentNow(item.adminOnlyWith, simulation) ? 'membership:manage' : item.capability;
 }
 
 export const HOME_ITEM = { name: 'Home', href: '/marketing', icon: 'home' as IconName };

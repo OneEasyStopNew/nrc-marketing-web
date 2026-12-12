@@ -1,4 +1,4 @@
-import { useCallback, type ReactElement } from 'react';
+import { useCallback, useState, type ReactElement } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
@@ -9,7 +9,7 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
-import { useSession } from '@/auth/AuthProvider';
+import { useAuth, useSession } from '@/auth/AuthProvider';
 import { StudyAvailability } from '@/api/schemas.gen';
 import { studiesApi, type StudyRead, type StudySearchQuery, type StudySnapshotRead } from '@/api/studies';
 import { Badge } from '@/components/ui/Badge';
@@ -23,9 +23,11 @@ import { PAGE_SIZES as SEARCH_SIZES, readPage, readPageSize } from '@/lib/listSt
 import { useUrlFilters } from '@/lib/urlState';
 import { useCursorList } from '@/lib/useCursorList';
 import { StudyFacts } from '@/pages/create/parts';
+import { useMembers } from '@/pages/shared/queries';
 import { QueryState, useInDevelopment } from '@/pages/shared/ui';
 import { STUDY_ORDERS, studiesQuery, type StudyOrder } from './studyList';
-import { AVAILABILITY, recruitmentWindow } from './studyRules';
+import { AVAILABILITY, changedBy, recruitmentWindow, sitesText } from './studyRules';
+import { ImportDrawer, StudyFormDrawer } from './StudyAdmin';
 
 /**
  * Studies (API main): the studies posts are written for, whether each takes new drafts, and the
@@ -49,18 +51,47 @@ export default function StudiesPage(): ReactElement {
   const [params, setParams] = useSearchParams();
   const openId = params.get('study');
   const open = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set('study', id); else n.delete('study'); return n; });
+  // Adding, editing and importing (NRC-73): admins only, behind the studyAdmin flag.
+  const { can } = useAuth();
+  const admin = !useInDevelopment('studyAdmin') && can('membership:manage');
+  const [editing, setEditing] = useState<{ studyId: string | null } | null>(null);
+  const [importing, setImporting] = useState(false);
 
   return (
     <VStack gap={6}>
       <PageHeader title="Studies"
-        description="The studies posts are written for, and their approved facts. The facts come from the study team's approved version and cannot be changed here." />
+        description={admin
+          ? 'The studies posts are written for, and their approved facts. Each save is a new version; drafts keep the version they were made with.'
+          : "The studies posts are written for, and their approved facts. The facts come from the study team's approved version and cannot be changed here."}
+        actions={admin ? (
+          <>
+            <Button variant="secondary" icon="up" onClick={() => setImporting(true)}>Import CSV</Button>
+            <Button variant="primary" icon="plus" onClick={() => setEditing({ studyId: null })}>Add study</Button>
+          </>
+        ) : undefined} />
       {searchInDev ? <PlainStudies open={open} /> : <SearchedStudies open={open} />}
-      {openId && <StudyDrawer studyId={openId} onClose={() => open(null)} />}
+      {openId && !editing && <StudyDrawer studyId={openId} onClose={() => open(null)} onEdit={admin ? () => setEditing({ studyId: openId }) : undefined} />}
+      {editing && <StudyFormDrawer studyId={editing.studyId} onClose={() => setEditing(null)} onSaved={(s) => open(s.study_id)} />}
+      {importing && <ImportDrawer onClose={() => setImporting(false)} />}
     </VStack>
   );
 }
 
-function studyColumns(open: (id: string) => void): TableColumn<StudyRead>[] {
+/**
+ * "Last changed by" in words (API #94's recorded_by is a user id). Names come from the members
+ * list, which only admins may read and only an API with the Team page serves; without it the
+ * viewer's own id still reads "You" (studyRules changedBy).
+ */
+function useChangedBy(): (recordedBy: string | null | undefined) => string {
+  const { me } = useSession();
+  const { can } = useAuth();
+  const teamLive = !useInDevelopment('team');
+  const members = useMembers(teamLive && can('membership:manage'));
+  const names = new Map((members.data ?? []).map((m) => [m.user_id, m.name] as const));
+  return (recordedBy) => changedBy(recordedBy, names, me.user_id);
+}
+
+function studyColumns(open: (id: string) => void, who: (recordedBy: string | null | undefined) => string): TableColumn<StudyRead>[] {
 return [
   {
     key: 'title', header: 'Study', width: proportional(3, { minWidth: 220 }),
@@ -71,16 +102,28 @@ return [
       </VStack>
     ),
   },
-  { key: 'availability', header: 'Availability', width: pixel(190), renderCell: (s) => <Badge variant={AVAILABILITY[s.availability].variant}>{AVAILABILITY[s.availability].word}</Badge> },
-  { key: 'version', header: 'Facts version', width: pixel(120), renderCell: (s) => <Text type="body">{s.latest_snapshot ? `Version ${s.latest_snapshot.version}` : 'None'}</Text> },
+  { key: 'availability', header: 'Availability', width: pixel(170), renderCell: (s) => <Badge variant={AVAILABILITY[s.availability].variant}>{AVAILABILITY[s.availability].word}</Badge> },
   {
-    key: 'approved', header: 'Approved', width: pixel(140),
+    key: 'sites', header: 'Sites', width: proportional(2, { minWidth: 150 }),
+    renderCell: (s) => <Text type="body">{s.latest_snapshot ? sitesText(s.latest_snapshot.facts.sites) : 'None given'}</Text>,
+  },
+  { key: 'version', header: 'Facts version', width: pixel(110), renderCell: (s) => <Text type="body">{s.latest_snapshot ? `Version ${s.latest_snapshot.version}` : 'None'}</Text> },
+  {
+    key: 'changed', header: 'Last changed by', width: proportional(2, { minWidth: 170 }),
     renderCell: (s) => s.latest_snapshot
-      ? <Timestamp value={s.latest_snapshot.approved_at} format="relative" type="supporting" color="secondary" />
+      ? (
+        <VStack gap={0.5}>
+          <Text type="body">{who(s.latest_snapshot.recorded_by)}</Text>
+          <Text type="supporting" color="secondary">
+            {`Approved by ${s.latest_snapshot.approved_by}, `}
+            <Timestamp value={s.latest_snapshot.approved_at} format="relative" type="supporting" color="secondary" />
+          </Text>
+        </VStack>
+      )
       : <Text type="supporting" color="secondary">Not yet</Text>,
   },
   {
-    key: 'actions', header: <VisuallyHidden>Actions</VisuallyHidden>, width: pixel(110), align: 'end',
+    key: 'actions', header: <VisuallyHidden>Actions</VisuallyHidden>, width: pixel(90), align: 'end',
     renderCell: (s) => <Button variant="ghost" size="sm" aria-label={`Open ${s.title}`} tip="Its approved facts and earlier versions" onClick={() => open(s.study_id)}>Open</Button>,
   },
 ];
@@ -89,12 +132,13 @@ return [
 /** The list as GET /studies gives it: by title, paged with a cursor, no search or total. */
 function PlainStudies({ open }: { open: (id: string) => void }): ReactElement {
   const { context } = useSession();
+  const who = useChangedBy();
   const studies = useCursorList(['studies', context.tenant.tenant_id, 'list'], (q, s) => studiesApi.list(q, s), PAGE_SIZES[0]);
   return (
     <VStack gap={4} data-tour="studies-list">
       <QueryState query={studies.query} what="the studies">
         {() => studies.items.length
-          ? <Table<StudyRead> data={studies.items} columns={studyColumns(open)} idKey="study_id" density="balanced" dividers="rows" />
+          ? <Table<StudyRead> data={studies.items} columns={studyColumns(open, who)} idKey="study_id" density="balanced" dividers="rows" />
           : <EmptyState kind="none" icon="study" title="No studies yet" description="Studies appear here once the study team's approved facts are imported." />}
       </QueryState>
       {studies.query.isSuccess && (
@@ -115,6 +159,7 @@ function SearchedStudies({ open }: { open: (id: string) => void }): ReactElement
   const pageSize = (f.size ? readPageSize(f.size) : SEARCH_SIZES[0]) as StudySearchQuery['page_size'];
   const setPage = useCallback((p: number) => setF({ page: p > 1 ? String(p) : undefined }), [setF]);
   const { search, setSearch, settled } = useListSearch(setPage);
+  const who = useChangedBy();
   const availability = StudyAvailability.safeParse(f.availability).data;
   const order: StudyOrder = STUDY_ORDERS.find((o) => o.value === f.order)?.value ?? 'title-asc';
   const query = studiesQuery({ search: settled, availability, approvedFrom: f.from, approvedTo: f.to, order, page, pageSize });
@@ -147,7 +192,7 @@ function SearchedStudies({ open }: { open: (id: string) => void }): ReactElement
       <VStack gap={4} data-tour="studies-list">
         <QueryState query={studies} what="the studies">
           {(data) => data.items.length
-            ? <Table<StudyRead> data={data.items} columns={studyColumns(open)} idKey="study_id" density="balanced" dividers="rows" />
+            ? <Table<StudyRead> data={data.items} columns={studyColumns(open, who)} idKey="study_id" density="balanced" dividers="rows" />
             : filtered
               ? <EmptyState icon="search" title="No studies match" description="Change or clear the search and filters."
                   action={<Button variant="secondary" onClick={clear}>Clear filters</Button>} />
@@ -162,7 +207,7 @@ function SearchedStudies({ open }: { open: (id: string) => void }): ReactElement
   );
 }
 
-function StudyDrawer({ studyId, onClose }: { studyId: string; onClose: () => void }): ReactElement {
+function StudyDrawer({ studyId, onClose, onEdit }: { studyId: string; onClose: () => void; onEdit?: () => void }): ReactElement {
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const study = useQuery({ queryKey: ['studies', tenant, 'one', studyId], queryFn: ({ signal }) => studiesApi.get(studyId, signal) });
@@ -171,7 +216,12 @@ function StudyDrawer({ studyId, onClose }: { studyId: string; onClose: () => voi
   return (
     <Drawer open onClose={onClose} title={title} width={640}
       badge={a ? <Badge variant={a.variant}>{a.word}</Badge> : undefined}
-      footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+      footer={(
+        <>
+          {onEdit && <Button variant="ghost" icon="edit" onClick={onEdit}>Edit</Button>}
+          <Button variant="secondary" onClick={onClose}>Close</Button>
+        </>
+      )}>
       <QueryState query={study} what="this study">
         {(s) => (
           <VStack gap={6}>
