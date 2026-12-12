@@ -35,7 +35,7 @@ export interface MultiImageRule { min: number; max: number; network: string }
  * when the network supports it and this app publishes it now. This app sends at most 10 on
  * Instagram and Facebook even where a network allows more; the registry says so.
  */
-export function multiImageRule(records: readonly Pick<S.CapabilityRecord, 'network' | 'formats'>[] | undefined, network: string): MultiImageRule | null {
+export function multiImageRule(records: readonly { network: string; formats: S.CapabilityRecord['formats'] }[] | undefined, network: string): MultiImageRule | null {
   const record = records?.find((r) => r.network === network);
   const rule = record?.formats.find((f) => f.content_type === 'multi_image');
   if (!rule || !rule.enabled || rule.support === 'unsupported') return null;

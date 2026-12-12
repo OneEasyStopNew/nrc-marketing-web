@@ -209,6 +209,10 @@ export function publishProblem(e: unknown): PublishProblem {
     if (!reasons.length || reasons.includes('EXPIRED')) return { ...base, message: BLOCKED_EXPIRED, expired: true };
     return { ...base, message: `Blocked: the approval no longer covers the post (${reasons.map(staleWord).join(', ')}). Nothing was sent to Meta. Get a new approval.` };
   }
+  if (e.code === 'PUBLICATION_NOT_ALLOWED' && d.reason === 'CONTENT_TYPE_NOT_APPROVED') {
+    // API #117: a feed approval sent as a Story, or the other way round.
+    return { ...base, message: 'Blocked: the approval is for another post format (feed or Story). Nothing was sent to Meta. Publish it as the approved format, or get an approval for this one.' };
+  }
   switch (e.code) {
     case 'VERSION_CONFLICT':
       return { ...base, reload: true, message: 'Someone changed this publication first, so nothing was done. It has been loaded again: check it, then decide if it still needs you.' };

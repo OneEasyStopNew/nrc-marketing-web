@@ -24,14 +24,16 @@ import * as S from './schemas.gen';
  * The generated schemas read both. #93 always sends channel_account_ids on a decision; today's API
  * does not, so it is optional here and coveredAccounts falls back to the manifest.
  */
-const ManifestSchema = S.ApprovalManifestRead.extend({ gap_acknowledgements_required: z.array(S.RequiredGapAcknowledgement).default([]) });
-const ApprovalSchema = S.ApprovalRead.extend({
+export const ManifestSchema = S.ApprovalManifestRead.extend({
+  gap_acknowledgements_required: z.array(S.RequiredGapAcknowledgement).default([]),
+});
+export const ApprovalSchema = S.ApprovalRead.extend({
   gap_acknowledgements: z.array(S.GapAcknowledgement).default([]),
   channel_account_ids: z.array(z.string()).optional(),
   post_for_ad: z.boolean().default(false),
   irb: S.IrbApproval.nullable().default(null),
 });
-const HistorySchema = S.ApprovalHistory.extend({ items: z.array(ApprovalSchema) });
+export const HistorySchema = S.ApprovalHistory.extend({ items: z.array(ApprovalSchema) });
 
 export type ApprovalManifestRead = z.infer<typeof ManifestSchema>;
 export type ApprovalRead = z.infer<typeof ApprovalSchema>;
