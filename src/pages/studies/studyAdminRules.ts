@@ -12,7 +12,7 @@ import type { BadgeVariant } from '@/components/ui/Badge';
 export interface WordingRow { key: string; text: string }
 
 export interface StudyForm {
-  /** Only when adding: the protocol number in eClinPro, the key the import matches on. Empty: the API gives one. */
+  /** Only when adding: the study reference, the key the import matches on. Empty: the API gives one. */
   externalRef: string;
   title: string;
   protocolNumber: string;
@@ -184,7 +184,7 @@ export function fileRejectedLines(d: StudyFileRejected): string[] {
   return out;
 }
 
-/** The columns an eClinPro export may have (docs/studies-from-the-app.md in API #94). */
+/** The columns an exported studies file may have (docs/studies-from-the-app.md in API #94). */
 export const IMPORT_COLUMNS = {
   required: ['external_ref', 'title', 'recruitment_status', 'condition', 'eligibility_summary', 'sites', 'approved_claims'],
   optional: ['required_disclosures', 'language', 'recruitment_starts_at', 'recruitment_ends_at', 'min_age', 'max_age',

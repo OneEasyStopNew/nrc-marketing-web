@@ -133,7 +133,7 @@ function FormBody({ title, studyId, start, version, onClose, onSaved }: {
 
         <Section title="Study">
           {!studyId && (
-            <Input label="Protocol number in eClinPro" value={form.externalRef} error={errors.externalRef}
+            <Input label="Study reference" value={form.externalRef} error={errors.externalRef}
               help="The key an import matches on. Leave empty and one is given." onChange={(e) => set('externalRef', e.target.value)} />
           )}
           <Input label="Title" required value={form.title} error={errors.title} onChange={(e) => set('title', e.target.value)} />
@@ -271,7 +271,7 @@ export function ImportDrawer({ onClose }: { onClose: () => void }): ReactElement
   const run = useMutation({
     mutationFn: async (commit: boolean) => {
       const e: typeof errors = {};
-      if (!file) e.file = 'Choose the CSV file exported from eClinPro.';
+      if (!file) e.file = 'Choose the CSV file with your studies.';
       else if (csv != null && csv.length > MAX_IMPORT_CHARS) e.file = 'The file is over 1,000,000 characters. Split it and import each part.';
       if (!approvedBy.trim()) e.approvedBy = 'Enter who approved these facts: an e-mail address or a record id.';
       if (!approvedOn) e.approvedOn = 'Enter the approval date.';
@@ -380,7 +380,7 @@ function ImportReport({ report }: { report: StudyImportReport }): ReactElement {
       {report.committed
         ? <Alert tone="done" title="Saved">{`${report.created} new studies and ${report.new_version} new versions were saved. ${report.unchanged} rows were unchanged. Creators can pick the new studies on Create post.`}</Alert>
         : report.refused > 0
-          ? <Alert tone="blocked" title={report.refused === 1 ? '1 row is refused' : `${report.refused} rows are refused`}>Nothing will be saved. Fix the refused rows in eClinPro, export again and check the new file.</Alert>
+          ? <Alert tone="blocked" title={report.refused === 1 ? '1 row is refused' : `${report.refused} rows are refused`}>Nothing will be saved. Fix the refused rows in your file, export it again and check the new file.</Alert>
           : nothing
             ? <Alert tone="info" title="Nothing to save">Every row matches the latest version of its study.</Alert>
             : <Alert tone="info" title="Ready to save">Nothing is saved until you confirm.</Alert>}

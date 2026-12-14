@@ -6,7 +6,7 @@ import { json, needCap, problem, type MetaRequest } from './metaAccounts';
 
 /**
  * Fake study admin (Dinesh's API PR #94, NRC-72): add a study, save its next version, check or
- * save an eClinPro CSV, and list the saved imports. Admins only (membership:manage). A save never
+ * save a studies CSV, and list the saved imports. Admins only (membership:manage). A save never
  * changes an earlier version; the same facts again are "unchanged". A study added here goes into
  * the tenant's studies, so every member's /context lists it (as #94 grants it to every member).
  * Earlier versions are kept in memory for the page's life.
@@ -178,7 +178,7 @@ function importCsv(req: MetaRequest): Response {
       },
     };
     const reasons = refused(w);
-    if (!external || !SAFE_REF.test(external)) reasons.unshift('external_ref: the protocol number in eClinPro is needed');
+    if (!external || !SAFE_REF.test(external)) reasons.unshift('external_ref: the study reference is needed');
     if (status !== 'recruiting' && status !== 'closed') reasons.push("recruitment_status: use 'recruiting' or 'closed'");
     const base = { row: i + 2, external_ref: external || null, title: title || null };
     if (reasons.length) { rows.push({ ...base, result: 'refused', version: null, study_id: null, reasons }); return; }

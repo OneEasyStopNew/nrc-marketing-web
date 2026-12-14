@@ -79,7 +79,7 @@ export interface StudySnapshotWrite {
   approved_at: string;
 }
 export interface StudyCreate extends StudySnapshotWrite {
-  /** The protocol number in eClinPro, the key the import matches on. Left out: the server gives one starting with "app-". */
+  /** The study reference, the key the import matches on. Left out: the server gives one starting with "app-". */
   external_ref?: string | null;
 }
 
