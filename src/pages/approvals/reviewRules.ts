@@ -14,6 +14,8 @@ const STALE_WORDS: Record<S.StaleReason, string> = {
   CONTENT_CHANGED: 'Content changed since approval',
   ASSET_CHANGED: 'Image changed since approval',
   VALIDATION_CHANGED: 'Checks changed since approval',
+  // NRC-32 (API #100): an image of a multi-image post has no current image check.
+  IMAGE_NOT_VALIDATED: 'An image is not checked',
   POLICY_CHANGED: 'Rules changed since approval',
   STUDY_CHANGED: 'Study facts changed since approval',
   STUDY_CLOSED: 'Study closed since approval',

@@ -31,6 +31,7 @@ import { imageAltForBrief } from '@/components/media/imageAlt';
 import { listHref } from '@/lib/urlState';
 import { fmtDateTime } from '@/lib/utils';
 import { PostPreview } from '@/pages/create/parts';
+import { blockerText, PostImages } from '@/pages/create/multiImage/PostImages';
 import NoPermission from '@/pages/NoPermission';
 import { InDevelopment, QueryState, ValidationBadge, accountWord, useInDevelopment, useSimTools } from '@/pages/shared/ui';
 import { IrbBadge, IrbNotice } from '@/pages/shared/IrbNotice';
@@ -63,6 +64,8 @@ const DECISION_WORD: Record<S.ApprovalDecision, [string, 'done' | 'blocked']> = 
   APPROVE: ['Approved', 'done'], REJECT: ['Rejected', 'blocked'], REQUEST_CHANGES: ['Changes requested', 'blocked'],
 };
 const KIND_WORD = { brief: 'Brief', text: 'Caption', image_text: 'Text on the image', image: 'Image' } as const;
+/** An account blocker that means the account can't take this kind of post at all (#93, #100). */
+const NOT_AVAILABLE: readonly S.BlockerCode[] = ['ACCOUNT_FORMAT_NOT_SUPPORTED', 'MEDIA_ITEMS_NOT_SUPPORTED'];
 const accountLabel = (a: ChannelAccountRead): string =>
   `${platformName(a.channel)} · ${a.name}${a.state === 'CONNECTED' ? '' : ` · ${accountWord(a.state)}`}`;
 
@@ -267,6 +270,7 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
               <StackItem size="fill">
                 <HStack gap={3} vAlign="center">
                   <Icon name="alert-circle" size={16} color="warning" />
+                  {NOT_AVAILABLE.includes(b.code) && <Badge variant="blocked">Not available</Badge>}
                   <StackItem size="fill"><Text type="body">{`${nameOf(b.channel_account_id!)}: ${b.message}`}</Text></StackItem>
                 </HStack>
               </StackItem>
@@ -283,7 +287,7 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
       {/* A card at the bottom-left; the reason also sits next to Approve (DecisionBar). */}
       {m.blockers.length > 0 && (
         <PageNotice id="review-blockers" tone="blocked" title="This post cannot be approved yet">
-          {m.blockers.map((b) => b.message).join(' ')}
+          {m.blockers.map(blockerText).join(' ')}
         </PageNotice>
       )}
 
@@ -300,6 +304,7 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
             <MetadataList>
               <MetadataListItem label="Post">{`Version ${m.creative_version}`}</MetadataListItem>
               {client && <MetadataListItem label="Kind of post">Checked client post</MetadataListItem>}
+              {(m.manifest.assets?.length ?? 0) > 1 && <MetadataListItem label="Images">{`${m.manifest.assets?.length} images, in order`}</MetadataListItem>}
               <MetadataListItem label="Placement">{`${placement.channel === 'facebook' ? 'Facebook' : placement.channel} · ${placement.post_format === 'text' ? 'Text post' : placement.post_format.replace('_', ' ')}`}</MetadataListItem>
               {covered.length > 1 && <MetadataListItem label="Accounts">{covered.map(nameOf).join(', ')}</MetadataListItem>}
               <MetadataListItem label="Study">{m.manifest.study.snapshot_version == null ? 'No approved study snapshot' : `Study snapshot version ${m.manifest.study.snapshot_version}`}</MetadataListItem>
@@ -321,7 +326,7 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
               <VStack gap={3}>
                 {m.manifest.validation_runs.map((r) => (
                   <HStack key={r.validation_run_id} gap={3} vAlign="center" wrap="wrap">
-                    <StackItem size="fill"><Text type="body">{KIND_WORD[r.input_kind]}</Text></StackItem>
+                    <StackItem size="fill"><Text type="body">{runName(r, m.manifest.assets)}</Text></StackItem>
                     {irbRuns.has(r.validation_run_id) && <IrbBadge />}
                     <ValidationBadge value={r.outcome ?? 'RUNNING'} />
                     <Link href={`/marketing/validation/${encodeURIComponent(m.creative_id)}/${encodeURIComponent(r.validation_run_id)}`}>Evidence</Link>
@@ -332,6 +337,8 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
           </section>
         </VStack>
       </Grid>
+
+      <PostImages manifest={m} creativeId={m.creative_id} />
 
       {m.adjudications_required.length > 0 && <Adjudications manifest={m} answers={answers} onChange={setAnswers} />}
       {m.gap_acknowledgements_required.length > 0 && <GapAcknowledgements manifest={m} notes={notes} onChange={setNotes} />}
@@ -376,6 +383,12 @@ function ClientChecks({ manifest: m, creativeId }: { manifest: ApprovalManifestR
       <Link href={`/marketing/create/check/${encodeURIComponent(creativeId)}`}>Evidence</Link>
     </HStack>
   );
+}
+
+/** A check's name; an image run of a multi-image post (#100) says which image it checked. */
+function runName(r: { input_kind: S.ValidationInputKind; asset_id?: string | null }, assets: { asset_id: string }[] | null | undefined): string {
+  const i = r.asset_id && assets ? assets.findIndex((a) => a.asset_id === r.asset_id) : -1;
+  return i >= 0 ? `Image ${i + 1}` : KIND_WORD[r.input_kind];
 }
 
 /** One reason (required) and one piece of evidence (optional) for each rule result a person must accept. */
