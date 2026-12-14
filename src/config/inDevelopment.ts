@@ -6,10 +6,11 @@
  */
 export const IN_DEVELOPMENT = {
   /**
-   * Role dashboards and recent activity on Home. Shown in real builds from 15 Dec 2026 (Praneeth:
-   * what is built on Home has to show on staging). Was hidden from 11 Nov as in no ticket.
+   * Role dashboards and recent activity on Home. Hidden in real builds: they read GET /accounts,
+   * GET /members and POST /activity/search, which the API does not have yet (not in
+   * contracts/openapi.json on API main, 15 Dec 2026), so they would show errors on staging.
    */
-  dashboards: false,
+  dashboards: true,
   /** Team page, inviting people and changing roles: in no ticket. */
   team: true,
   /**
