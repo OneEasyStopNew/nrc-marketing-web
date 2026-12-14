@@ -137,7 +137,7 @@ function SearchedStudies({ open }: { open: (id: string) => void }): ReactElement
         <Selector label="Availability" width="100%" hasClear placeholder="Any availability" value={availability ?? null}
           options={StudyAvailability.options.map((a) => ({ value: a, label: AVAILABILITY[a].word }))}
           onChange={(v) => choose({ availability: StudyAvailability.safeParse(v).data })} />
-        <DateRangeInput label="Facts approved" width="100%" placeholder="Any date" presets={DATE_PRESETS}
+        <DateRangeInput label="Facts approved" labelTooltip="The day the study's latest facts were approved, in UTC. Both days are included." width="100%" placeholder="Any date" presets={DATE_PRESETS}
           value={rangeOf(f.from, f.to)}
           onChange={(r) => choose({ from: r?.start, to: r?.end })} />
         <Selector label="Order" width="100%" value={order}

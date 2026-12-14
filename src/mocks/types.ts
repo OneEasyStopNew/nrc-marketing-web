@@ -3,7 +3,7 @@ import type { CreativeVersion } from '@/api/creatives';
 import type { Schemas } from '@/api/schemas.gen';
 import type { ValidationRun } from '@/api/validations';
 import type { Creative } from '@/api/creatives';
-import type { Attempt, Balance, PriceList } from '@/api/usage';
+import type { Attempt, Balance, BillingAlert, PriceList } from '@/api/usage';
 import type { GenerationModel } from '@/api/generationModels';
 import type { ActivityItem, ApprovalRequest, MediaAsset, Member, Publication, SocialAccount, SocialChannel, SocialSet } from '@/api/workspace';
 
@@ -18,6 +18,8 @@ import type { ActivityItem, ApprovalRequest, MediaAsset, Member, Publication, So
 export interface Grant {
   roles: Schemas['Role'][];
   capabilities: Capability[];
+  /** NRC-65: this tenant runs in one-person mode (an operator setting in the real API). */
+  one_person_mode?: boolean;
 }
 
 export interface DummyUser {
@@ -41,7 +43,7 @@ export interface DummyUser {
 export type BriefFieldName = 'headline' | 'call_to_action' | 'destination_url' | 'site' | 'audience' | 'visual_instructions';
 
 /** A stored draft plus the tenant that owns it (the API never returns tenant_id in the body). */
-export interface MockCreative extends Omit<Creative, BriefFieldName>, Partial<Pick<Creative, BriefFieldName>> {
+export interface MockCreative extends Omit<Creative, BriefFieldName | 'current_version'>, Partial<Pick<Creative, BriefFieldName>> {
   tenant_id: string;
   /** Earlier versions, oldest first (served by GET /creatives/{id}/versions). */
   history?: CreativeVersion[];
@@ -129,8 +131,8 @@ type StudyAdded = 'study_title_source' | 'recruitment_starts_at' | 'recruitment_
 export type MockStudy = Omit<StudySnapshot, 'facts' | StudyAdded> & Partial<Pick<StudySnapshot, StudyAdded>> & {
   facts: Omit<StudySnapshot['facts'], ApprovedRecords> & Partial<Pick<StudySnapshot['facts'], ApprovedRecords>>;
 };
-/** A post format in dummy data: link_fields and refused_fields are optional and served as []; mime_type defaults by channel. */
-type PostFormatAdded = 'link_fields' | 'refused_fields' | 'mime_type';
+/** A post format in dummy data: link_fields and refused_fields are optional and served as []; mime_type defaults by channel; has_image is false for text only (postFormats.ts). */
+type PostFormatAdded = 'link_fields' | 'refused_fields' | 'mime_type' | 'has_image';
 export type MockPostFormat = Omit<PostFormat, PostFormatAdded> & Partial<Pick<PostFormat, PostFormatAdded>>;
 
 export interface MockData {
@@ -230,7 +232,8 @@ export interface MockAds {
   social_set_id: string;
   /** Site key to its label: the backend's ADS_SITE_PRESETS (no endpoint lists them). */
   site_presets: Record<string, string>;
-  runs: Schemas['AdRunRead'][];
+  /** Without may_be_spending and operator_action: the fake server works them out when it answers, as API #96 does. */
+  runs: Omit<Schemas['AdRunRead'], 'may_be_spending' | 'operator_action'>[];
   study_settings: Schemas['StudyAdSettingsRead'][];
   /** Spend reports of any set with an ad account; days outside `summary.daily` read as not synced. */
   spend: { summary: Schemas['AdSpendSummaryRead']; campaigns: Schemas['AdCampaignRead'][]; ads: Schemas['AdRead'][] };
@@ -240,6 +243,10 @@ export interface MockAds {
 export interface MockUsage {
   balance: Balance;
   attempts: OmitKnown<Attempt, never>[];
+  /** Billing alerts (API #122). Left out: the open ones are worked out from the balance. */
+  alerts?: BillingAlert[];
+  /** Who set the monthly allocation, and when (API #122). */
+  allocation_set?: { by: string; at: string };
 }
 
 /**
@@ -253,11 +260,16 @@ export interface MockWorkspace {
   media: OmitKnown<MediaAsset, 'preview_url'>[];
   /** No longer read (the old /rules screen is gone). Optional so older data.ts files still compile. */
   rules?: unknown[];
-  approvals: OmitKnown<ApprovalRequest, 'is_own'>[];
+  approvals: (OmitKnown<ApprovalRequest, 'is_own' | 'post_for_ad'> & { post_for_ad?: boolean })[];
   /** Brand or region groups of accounts (NRC-31/NRC-39). */
   social_sets: SocialSet[];
   accounts: SocialAccount[];
   publications: Publication[];
+  /**
+   * The version of each sample post, by publication id, that moving or cancelling it raises
+   * (If-Match). Left out: every post starts at version 2. Optional so older data.ts files compile.
+   */
+  publication_versions?: Record<string, number>;
   members: Member[];
   activity: ActivityItem[];
   /**
@@ -323,7 +335,7 @@ export interface MockMetaConnection {
   /** 'ads' for an ads login (NRC-51): it binds an ad account, never a Page, and the other way round. */
   purpose?: 'ads';
   /** The network of a Threads, TikTok, LinkedIn or YouTube login (NRC-34 to NRC-37); none = Meta. */
-  network?: 'threads' | 'tiktok' | 'linkedin' | 'youtube';
+  network?: 'threads' | 'tiktok' | 'linkedin' | 'youtube' | 'x';
 }
 
 /** Fixed values for the simulated Threads, TikTok, LinkedIn and YouTube logins (NRC-34 to NRC-37). Every value is visibly fake. */
@@ -336,7 +348,13 @@ export interface MockNetworkSim {
   linkedin: Schemas['LinkedInCandidate'][];
   /** The channels a simulated Google login offers. */
   youtube: Schemas['YouTubeChannelCandidate'][];
-  /** A login that already failed (login_cancelled), so the failed outcome can be opened by address for any of the four. */
+  /**
+   * The account a simulated X login returns (NRC-71, API PR #97), and the API's X_ACCESS_MODE:
+   * 'waiting' connects it as PENDING_APP_REVIEW (no platform access), 'test_only' as TEST_ONLY.
+   * Missing = X connect answers 501, like an API where X is not set up.
+   */
+  x?: { profile: Schemas['XProfileCandidate']; access_mode: 'waiting' | 'test_only' };
+  /** A login that already failed (login_cancelled), so the failed outcome can be opened by address for any of them. */
   failed_connection_id: string;
   /** What the capabilities view shows, per network. */
   capability_records: Record<'threads' | 'tiktok' | 'linkedin' | 'youtube', Schemas['CapabilityRecord']>;

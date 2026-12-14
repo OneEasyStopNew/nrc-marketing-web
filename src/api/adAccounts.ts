@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { ApiError } from './errors';
 import { http, requestWithMeta } from './http';
 import * as S from './schemas.gen';
@@ -16,8 +17,29 @@ export type SocialSetPage = S.SocialSetPage;
 export type SocialSetRead = S.SocialSetRead;
 export type MetaAdsConnectionRead = S.MetaAdsConnectionRead;
 export type AdAccountFacts = S.AdAccountFacts;
-export type SocialSetAdAccountRead = S.SocialSetAdAccountRead;
-export type AdAccountHealthRead = S.AdAccountHealthRead;
+/**
+ * Payment state of the ad account (NRC-62, Prabhu's API PR 84, not merged yet): Meta's account
+ * status and the spend against the account spending limit, plus billing_url to Meta's billing
+ * settings. Read only: Marketing never adds or moves money. Optional until PR 84 ships, so the
+ * page reads an API without it as "not reported".
+ */
+export const PaymentState = z.enum(['OK', 'PAYMENT_FAILED', 'UNDER_REVIEW', 'DISABLED', 'CLOSED', 'UNKNOWN']);
+export type PaymentState = z.infer<typeof PaymentState>;
+export const AdAccountPayment = z.object({
+  state: PaymentState,
+  message: z.string().nullable(),
+  spend_cap: z.number().int().nullable(),
+  amount_spent: z.number().int(),
+  remaining_before_cap: z.number().int().nullable(),
+  cap_used_pct: z.number().int().nullable(),
+  near_cap: z.boolean(),
+  billing_url: z.string(),
+});
+export type AdAccountPayment = z.infer<typeof AdAccountPayment>;
+const AdAccountRead = S.SocialSetAdAccountRead.extend({ payment: AdAccountPayment.nullable().default(null) });
+const HealthRead = S.AdAccountHealthRead.extend({ ad_account: AdAccountRead });
+export type SocialSetAdAccountRead = z.infer<typeof AdAccountRead>;
+export type AdAccountHealthRead = z.infer<typeof HealthRead>;
 export type RejectedAdRead = S.RejectedAdRead;
 export type AdAccountBindRequest = S.AdAccountBindRequest;
 
@@ -44,18 +66,18 @@ export const adAccountsApi = {
     http.get(`/integrations/meta/ads/connections/${idOf(connectionId)}`, S.MetaAdsConnectionRead, { signal }),
 
   /** The set's ad account as stored at the last bind or check. 404 NOT_FOUND: the set has none. */
-  get: async (setId: string, signal?: AbortSignal): Promise<S.SocialSetAdAccountRead> =>
-    http.get(adAccount(setId), S.SocialSetAdAccountRead, { signal }),
+  get: async (setId: string, signal?: AbortSignal): Promise<SocialSetAdAccountRead> =>
+    http.get(adAccount(setId), AdAccountRead, { signal }),
 
   /** Binds one ad account of the login to the set; binding again replaces it. A login binds once. */
-  bind: async (setId: string, body: S.AdAccountBindRequest, idempotencyKey: string): Promise<S.SocialSetAdAccountRead> =>
-    (await requestWithMeta('PUT', adAccount(setId), S.SocialSetAdAccountRead, { body, idempotencyKey })).data,
+  bind: async (setId: string, body: S.AdAccountBindRequest, idempotencyKey: string): Promise<SocialSetAdAccountRead> =>
+    (await requestWithMeta('PUT', adAccount(setId), AdAccountRead, { body, idempotencyKey })).data,
 
   /** Health check: asks Meta for access, account status and recently rejected ads. 503: Meta did not answer, nothing changed. */
-  check: async (setId: string, idempotencyKey: string): Promise<S.AdAccountHealthRead> =>
-    (await requestWithMeta('POST', adAccount(setId, 'check'), S.AdAccountHealthRead, { idempotencyKey })).data,
+  check: async (setId: string, idempotencyKey: string): Promise<AdAccountHealthRead> =>
+    (await requestWithMeta('POST', adAccount(setId, 'check'), HealthRead, { idempotencyKey })).data,
 
   /** Unbinds the ad account and forgets its token. It stays listed as DISCONNECTED; ads on Meta are not touched. */
-  disconnect: async (setId: string, idempotencyKey: string): Promise<S.SocialSetAdAccountRead> =>
-    (await requestWithMeta('POST', adAccount(setId, 'disconnect'), S.SocialSetAdAccountRead, { idempotencyKey })).data,
+  disconnect: async (setId: string, idempotencyKey: string): Promise<SocialSetAdAccountRead> =>
+    (await requestWithMeta('POST', adAccount(setId, 'disconnect'), AdAccountRead, { idempotencyKey })).data,
 };

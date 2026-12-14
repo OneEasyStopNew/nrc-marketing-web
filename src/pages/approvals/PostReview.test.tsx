@@ -9,6 +9,7 @@ import { setupServer } from 'msw/node';
 import { configureHttp } from '@/api/http';
 import samples from '@/api/__fixtures__/approvals.nrc12.json';
 import accounts from '@/api/__fixtures__/channelAccounts.nrc13.json';
+import batches from '@/api/__fixtures__/publication_batches.nrc68.json';
 import PostReview from './PostReview';
 
 /**
@@ -20,17 +21,26 @@ const BASE = 'http://api.test/v1/marketing';
 const CREATIVE = '4d2f8b6a-1c3e-4a75-9b08-5e7f1a3c9d02';
 const ACCOUNT = samples.manifest_ready.body.manifest.placement.channel_account_id;
 const toast = vi.fn();
+const auth = vi.hoisted(() => ({ actsAlone: false, caps: null as string[] | null }));
 vi.mock('@/auth/AuthProvider', () => ({
-  useSession: () => ({ me: { user_id: 'reviewer-sam' }, context: { tenant: { tenant_id: 'tenant-1', name: 'Synthetic org' }, post_formats: [] } }),
-  useAuth: () => ({ can: () => true }),
+  useSession: () => ({ me: { user_id: 'reviewer-sam' }, context: { tenant: { tenant_id: 'tenant-1', name: 'Synthetic org' }, post_formats: [], acts_alone: auth.actsAlone } }),
+  // null: every capability. A list: only those.
+  useAuth: () => ({ can: (c: string) => auth.caps === null || auth.caps.includes(c) }),
 }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast }) }));
+// Two features wait for their API PRs in real builds (config/inDevelopment.ts): several accounts (#93) and
+// "Post for ad?" (#81). These tests run with both shipped unless one says otherwise.
+const flags = vi.hoisted(() => ({ multiAccountInDev: false, postForAdInDev: false }));
+vi.mock('@/pages/shared/ui', async (orig) => ({
+  ...(await orig<typeof import('@/pages/shared/ui')>()),
+  useInDevelopment: (f: string) => (f === 'multiAccount' ? flags.multiAccountInDev : f === 'postForAd' ? flags.postForAdInDev : false),
+}));
 // The picture is drawn through the assets API; the page's own words are what is tested here.
 vi.mock('@/pages/create/parts', () => ({ PostPreview: ({ caption }: { caption: string }) => <p>{`Preview: ${caption}`}</p> }));
 
 const server = setupServer();
 beforeAll(() => { server.listen({ onUnhandledRequest: 'error' }); configureHttp({ baseUrl: BASE, fetch: (...a) => fetch(...a), tokens: null, tenantId: null }); });
-afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); });
+afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); auth.actsAlone = false; auth.caps = null; flags.multiAccountInDev = false; flags.postForAdInDev = false; });
 afterAll(() => server.close());
 
 type Body = Record<string, unknown>;
@@ -113,6 +123,92 @@ describe('PostReview', () => {
     });
     expect(posts[0].key).toMatch(/^approval_/);
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything()));
+  });
+
+  it('asks "Post for ad?" with No by default, and sends nothing for it then', async () => {
+    show();
+    await screen.findByText(/Preview:/);
+    expect(screen.getByRole('radio', { name: 'No' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByRole('textbox', { name: 'IRB reference' })).toBeNull();
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).not.toHaveProperty('post_for_ad');
+    expect(posts[0].body).not.toHaveProperty('irb');
+  });
+
+  it('does not ask "Post for ad?" in a real build before API #81, and sends nothing for it', async () => {
+    flags.postForAdInDev = true;
+    show();
+    await screen.findByText(/Preview:/);
+    expect(screen.queryByRole('region', { name: 'Post for ad' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Yes' })).toBeNull();
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).not.toHaveProperty('post_for_ad');
+    expect(posts[0].body).not.toHaveProperty('irb');
+  });
+
+  it('says the ad choice was not kept when the reply leaves it out, instead of a plain success', async () => {
+    const { post_for_ad: _p, irb: _i, ...older } = samples.approved.body as Record<string, unknown>;
+    decision = { status: 201, body: older };
+    show();
+    await screen.findByText(/Preview:/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'IRB reference' }), { target: { value: 'IRB-0042' } });
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    expect(await screen.findByText('Approved, but the ad choice was not kept')).toBeTruthy();
+    expect(screen.getByText(/Do not run this post as an ad/)).toBeTruthy();
+    expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything());
+  });
+
+  it('says the ad choice was not kept when the reply keeps only some IRB details, instead of a plain success', async () => {
+    // Sent: reference and note. The reply keeps the reference and drops the note.
+    decision = { status: 201, body: { ...samples.approved.body, post_for_ad: true, irb: { reference: 'IRB-0042', board_name: null, approval_date: null, note: null } } };
+    show();
+    await screen.findByText(/Preview:/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'IRB reference' }), { target: { value: 'IRB-0042' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'IRB note' }), { target: { value: 'Approved for Facebook ads.' } });
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    expect(await screen.findByText('Approved, but the ad choice was not kept')).toBeTruthy();
+    expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything());
+  });
+
+  it('shows the plain success when every IRB detail comes back as sent', async () => {
+    decision = { status: 201, body: { ...samples.approved.body, post_for_ad: true, irb: { reference: 'IRB-0042', board_name: null, approval_date: null, note: 'Approved for Facebook ads.' } } };
+    show();
+    await screen.findByText(/Preview:/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'IRB reference' }), { target: { value: ' IRB-0042 ' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'IRB note' }), { target: { value: 'Approved for Facebook ads.' } });
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything()));
+    expect(screen.queryByText('Approved, but the ad choice was not kept')).toBeNull();
+  });
+
+  it('with Yes, sends post_for_ad and the IRB details filled in (API #81)', async () => {
+    show();
+    await screen.findByText(/Preview:/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'IRB reference' }), { target: { value: ' IRB-0042 ' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'IRB note' }), { target: { value: 'Approved for Facebook ads.' } });
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toMatchObject({
+      decision: 'APPROVE', post_for_ad: true, irb: { reference: 'IRB-0042', board_name: null, approval_date: null, note: 'Approved for Facebook ads.' },
+    });
   });
 
   it('asks for a reason for each rule that needs a person, and sends it with the decision', async () => {
@@ -270,6 +366,33 @@ describe('PostReview', () => {
     expect(within(list).getByText('Matches the approved study materials.')).toBeTruthy();
   });
 
+  // NRC-65/66: one-person mode.
+  it('says in the history when the same person wrote and approved the post (one-person mode)', async () => {
+    const item = samples.history_after_edit.body.items[0];
+    history = {
+      items: [{ ...item, permission_policy: { ...item.permission_policy, separation_required: false, one_person_mode: true, self_approved: true } }],
+      next_cursor: null,
+      effective: { ...samples.history_after_edit.body.effective, current_version: 1, next_action: 'REVIEW', blockers: [] },
+    };
+    show();
+    const list = await screen.findByRole('region', { name: 'Decision history' });
+    expect(await within(list).findByText('Approved by the same person who wrote it (one-person mode)')).toBeTruthy();
+  });
+
+  it('lets a person who acts alone approve their own post, and nobody else who wrote it', async () => {
+    const own = { ...samples.manifest_ready.body, manifest: { ...samples.manifest_ready.body.manifest, creative: { ...samples.manifest_ready.body.manifest.creative, authors: ['reviewer-sam'] } } };
+    manifest = own;
+    show();
+    await screen.findByText(/Preview: This is a research study/);
+    await waitFor(() => expect(isOff(approve())).toBe(true));
+    cleanup();
+    auth.actsAlone = true;
+    manifest = own;
+    show();
+    await screen.findByText(/Preview: This is a research study/);
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+  });
+
   it('shows a post that was never reviewed as not reviewed yet', async () => {
     show();
     const status = await screen.findByRole('region', { name: 'Approval status' });
@@ -299,5 +422,98 @@ describe('PostReview', () => {
     const status = await screen.findByRole('region', { name: 'Approval status' });
     await within(status).findByText('Approval expired');
     expect(screen.queryByRole('link', { name: 'Publish this post' })).toBeNull();
+  });
+
+  // NRC-58: an empty account list must say why, instead of leaving an empty dropdown.
+  describe('when no account can be chosen', () => {
+    const noAccounts = () => server.use(mock.get(`${BASE}/channel-accounts`, () => HttpResponse.json({ items: [], next_cursor: null })));
+    const where = () => screen.findByRole('region', { name: 'Where it goes' });
+
+    it('tells a reviewer the two reasons and who fixes them, without a link to a page they cannot open', async () => {
+      auth.caps = ['creative:read', 'approval:decide'];
+      noAccounts();
+      show('');
+      expect(await within(await where()).findByText('No account is available to choose. Either none is connected yet, or every connected account is in a social set your access groups cannot use. An administrator connects accounts and gives groups access to social sets.')).toBeTruthy();
+      expect(within(await where()).queryByRole('link', { name: /Connected accounts/ })).toBeNull();
+    });
+
+    it('tells an administrator nothing is connected yet and links to Connected accounts', async () => {
+      auth.caps = ['creative:read', 'approval:decide', 'membership:manage'];
+      noAccounts();
+      show('');
+      expect(await within(await where()).findByText('No social account is connected yet. Connect a Facebook Page or Instagram account first, then choose it here.')).toBeTruthy();
+      expect(within(await where()).getByRole('link', { name: 'Open Connected accounts' }).getAttribute('href')).toBe('/marketing/integrations');
+    });
+
+    it('says nothing extra while the accounts load or when there are some', async () => {
+      show('');
+      const region = await where();
+      await waitFor(() => expect(within(region).getByText(/An approval covers the account/)).toBeTruthy());
+      await waitFor(() => expect(within(region).queryByText(/No account is available|No social account is connected/)).toBeNull());
+    });
+  });
+});
+
+describe('PostReview for several accounts (NRC-68, Dinesh\'s API PR #93)', () => {
+  const FB = '2c4e6a8b-0d1f-4b3c-9e5d-7f9a1b3c5d7e';
+  const IG = '9d1f3b5a-7c2e-4e6a-b8d0-1f3b5d7a9c22';
+  const [fbRow, igRow] = accounts.channel_accounts.body.items;
+  beforeEach(() => {
+    // The connected accounts the #93 samples name: a Facebook Page and an Instagram account.
+    server.use(mock.get(`${BASE}/channel-accounts`, () => HttpResponse.json({ ...accounts.channel_accounts.body, items: [{ ...fbRow, id: FB }, { ...igRow, id: IG }] })));
+  });
+
+  it('asks for the manifest of every account chosen, and one decision covers them all', async () => {
+    // This sample's Instagram account is another one than the blocked sample's.
+    const IG2 = batches.manifest_two_accounts.body.manifest.placement.channel_accounts[1].channel_account_id;
+    manifest = batches.manifest_two_accounts.body;
+    show(`?account=${FB}&account=${IG2}`);
+    await screen.findByText(/Preview:/);
+    expect(manifestCalls[0]).toBe(`?channel_account_ids=${FB}&channel_account_ids=${IG2}`);
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+    fireEvent.click(approve());
+    fireEvent.click(record());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body.channel_account_ids).toEqual([FB, IG2]);
+    expect('channel_account_id' in posts[0].body).toBe(false);
+    expect(screen.getByText(/An approval covers the accounts you choose here/)).toBeTruthy();
+  });
+
+  it('names the account a blocker is about, and drops just that account on request', async () => {
+    manifest = batches.manifest_blocked_facebook_draft_to_instagram.body;
+    show(`?account=${FB}&account=${IG}`);
+    const region = await screen.findByLabelText('Where it goes');
+    const message = batches.manifest_blocked_facebook_draft_to_instagram.body.blockers[0].message;
+    expect(await within(region).findByText(new RegExp(`${igRow.name}.*${message.slice(0, 20)}`))).toBeTruthy();
+    fireEvent.click(within(region).getByRole('button', { name: `Drop ${igRow.name}` }));
+    // One account left: asked the v1 way, as today's API knows it.
+    await waitFor(() => expect(manifestCalls.at(-1)).toBe(`?channel_account_id=${FB}`));
+  });
+
+  it('keeps the page while another account loads, and lets nobody decide on the old one meanwhile', async () => {
+    manifest = batches.manifest_blocked_facebook_draft_to_instagram.body;
+    let release: () => void = () => undefined;
+    show(`?account=${FB}&account=${IG}`);
+    const region = await screen.findByLabelText('Where it goes');
+    server.use(mock.get(`${BASE}/creatives/:id/approval-manifest`, async ({ request }) => {
+      manifestCalls.push(new URL(request.url).search);
+      await new Promise<void>((r) => { release = r; });
+      return HttpResponse.json(samples.manifest_ready.body);
+    }));
+    fireEvent.click(within(region).getByRole('button', { name: `Drop ${igRow.name}` }));
+    await waitFor(() => expect(manifestCalls.at(-1)).toBe(`?channel_account_id=${FB}`));
+    expect(screen.getByLabelText('Where it goes')).toBeTruthy();
+    expect(isOff(approve())).toBe(true);
+    expect(isOff(record())).toBe(true);
+    release();
+    await waitFor(() => expect(isOff(approve())).toBe(false));
+  });
+
+  it('keeps one account per approval while #93 is not live in this build', async () => {
+    flags.multiAccountInDev = true;
+    show(`?account=${FB}&account=${IG}`);
+    await screen.findByText(/Preview:/);
+    expect(manifestCalls[0]).toBe(`?channel_account_id=${FB}`);
+    expect(screen.getByText('An approval covers the account you choose here, and no other.')).toBeTruthy();
   });
 });

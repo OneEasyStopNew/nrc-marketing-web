@@ -28,12 +28,25 @@ export const IN_DEVELOPMENT = {
   /** Connected accounts (NRC-13, in API main): the Meta connect flow is live. */
   accounts: false,
   /**
+   * Connecting an X account on Connected accounts (NRC-71): start, confirm, check and reconnect on
+   * /integrations/x/... from Dinesh's API PR #97. While true, real builds hide X in the Connect menu
+   * and the Check and Reconnect buttons of X accounts (the API answers 404 before #97); listed X
+   * accounts and their Disconnect still show. Set to false when #97 is in API main.
+   */
+  xConnect: true,
+  /**
    * Removing a file from the media library (NRC-18): POST /assets/{id}/archive and
    * /restore are in API main (Firoz's NRC-3, #48), so the Remove dialog in MediaPage.tsx runs.
    */
   mediaRemove: false,
-  /** Video in the media library (NRC-18): upload, the Videos filter and the player (GET /assets/upload-limits video_types, VideoInfo). */
-  mediaVideo: false,
+  /**
+   * Video in the media library (NRC-18): upload, the Videos filter and the player (GET /assets/upload-limits
+   * video_types, VideoInfo). Hidden in real builds until the media worker that processes video is on
+   * (NRC-69, Prabhu; API #118, not merged): before that an accepted MP4 would stay processing forever
+   * (Vishnu's review of web PR #28). Set to false once NRC-69 is live on staging and, there, a real MP4
+   * reaches READY and a bad video is rejected. The simulation shows it already.
+   */
+  mediaVideo: true,
   /**
    * The list of drafts: POST /creatives/search (API #62, body DraftQuery; there
    * is no GET /creatives, which answers 405). Used by "Your drafts" on Create
@@ -41,15 +54,23 @@ export const IN_DEVELOPMENT = {
    */
   draftList: false,
   /**
-   * Usage and balance (NRC-44). The endpoints are a frontend proposal
-   * (api/usage.ts) until Firoz's NRC-42/NRC-43 exist. Set to false when they are live.
+   * Usage and balance (NRC-44) on Firoz's NRC-42/NRC-43 (API #83 and #122). Live: both are in
+   * API main and on staging (batches 3b and 3c, 14 Dec).
    */
-  usage: true,
+  usage: false,
   /**
    * Dashboards (NRC-46). Live on Dinesh's analytics API (NRC-45): /analytics/generation,
    * /validation and /social (api/analytics.ts).
    */
   analytics: false,
+  /**
+   * The figures Dinesh's API PR #101 (NRC-45, not merged) adds to Dashboards: approved and
+   * published counts and Meta engagement per network, day and post on Social posts, image checks
+   * on Validation, and the cost per usable image on Image generation. The page reads #101's
+   * shapes either way (api/analytics.ts), so an API with #101 never breaks it; while true, real
+   * builds keep today's view. #101 is in API main (batch 2b, #130) and on staging from 12 Dec.
+   */
+  engagement: false,
   /**
    * Choosing the image model and "Text in image" (NRC-21): GET /generation-models
    * (Firoz, NRC-10 #24) and image_text on the creative (Dinesh, NRC-2 #32/#35) are in API main.
@@ -84,18 +105,56 @@ export const IN_DEVELOPMENT = {
    */
   studySearch: true,
   /**
-   * "Check a video" in the composer and the video results (NRC-19 on Firoz's NRC-9, API branch
-   * feature/NRC-9-video-validation, not merged). Today's API refuses input_kind video (422). Set to
-   * false in the deploy that ships NRC-9.
+   * "Check a video" in the video step and the video results (NRC-19 on Firoz's NRC-9, API PR #110,
+   * in API main since 14 Dec). An API without #110 refuses input_kind video (422). Set to false in
+   * the deploy that puts #110 on staging.
    */
   videoValidation: true,
   /**
-   * Video generation in Create post (NRC-10 on Firoz's API PR #108, not merged): step 3 asks Image
-   * or Video, and for a video step 4 offers model, length, sound and shape from GET /video-models.
-   * Today's API has no /video-models and refuses kind video_generation. Set to false in the deploy
-   * that ships PR #108.
+   * Video generation in Create post (NRC-10 on Firoz's API PR #108, in API main since 12 Dec): step 3
+   * asks Image or Video, and for a video step 4 offers model, length, sound and shape from GET
+   * /video-models. An API without #108 has no /video-models and refuses kind video_generation. Set to
+   * false in the deploy that puts #108 on staging.
    */
   videoGeneration: true,
+  /**
+   * Approve and publish a checked client post (NRC-40 "Check an existing post", Dinesh's API #99):
+   * GET /client-creatives/{id}/approval-manifest and /approvals, and creative_kind client_creative
+   * on POST /approvals and POST /publications. #99 is in API #133 (batch 3b), going to staging on 14 Dec.
+   */
+  clientApproval: false,
+  /**
+   * One post to several accounts (NRC-68): one approval for up to 10 accounts and one publish that
+   * makes a publication per account (Dinesh's API PR #93). #93 is on staging (14 Dec), so real
+   * builds now offer several accounts.
+   */
+  multiAccount: false,
+  /**
+   * The "Needs IRB" notice (NRC-66) on a check result and on the approval review page. Reads
+   * irb_flag on a validation run and irb_needed / irb_flags on the approval manifest, from
+   * Firoz's API #121 (NRC-67, open). Every field is optional, so today's API still loads.
+   * #121 is on API main and staging (batch 1, #128, 12 Dec).
+   */
+  needsIrb: false,
+  /**
+   * "Post for ad?" and the IRB details on the review page (NRC-12): Dinesh's API #81. The API
+   * refuses fields it does not know (422), so until #81 ships, real builds do not ask. Set to false
+   * in the deploy that ships API #81 with this web build (Vishnu's review of web PR #23).
+   */
+  postForAd: true,
+  /**
+   * The study's apply page on Ads, where an ad sends people, and the ad's results (NRC-55 on
+   * Dinesh's NRC-63, API PR #86, not merged). Vishnu (9 Dec): stays hidden until the matched build
+   * passes the link, no-link and rejected-host checks on staging. Set to false then.
+   */
+  applyLink: true,
+  /**
+   * The IRB number as optional in Study ad settings (NRC-65, Dinesh's API #90). An API before #90
+   * refuses a cap saved without an IRB number, so until #90 ships, real builds keep it required
+   * and never send it blank (Vishnu's review of web PR #27). Set to false in the deploy that
+   * ships API #90 with this web build.
+   */
+  optionalIrb: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;

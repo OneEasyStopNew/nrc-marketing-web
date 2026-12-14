@@ -3,17 +3,18 @@ import { TENANT_HEADER } from '@/api/http';
 import type { Capability, ContextWire, MeWire } from '@/api/session';
 import { CAPTION_MAX, PROMPT_MAX, type Creative } from '@/api/creatives';
 import type { DummyUser, MockTextKind, MockAsset, MockCreative, MockData, MockJob, MockMediaUpload, MockPolicyBundle, MockPolicySource, MockTextSet, MockValidationRun, MockWorkspace } from './types';
-import { sumMoney } from '@/api/usage';
+import { fromMicros, sumMoney, toMicros, type Balance } from '@/api/usage';
 import type { Schemas } from '@/api/schemas.gen';
 import type { ValidationContext, ValidationRun as ValidationRunRead } from '@/api/validations';
-import { evaluate } from './validator';
+import { anyIrbNeeded, evaluate, simIrbFlag } from './validator';
 import { loadMockData, MOCK_DATA_PATH } from './load';
 import { mockServer, saveWorkspaces, workspaceFor } from './server';
 import { APPROVAL_SORTS, DRAFT_SORTS, PUBLICATION_SORTS, type ActivityQuery, type PublicationQuery, type PublicationSort, type PublicationView, type ApprovalCheck, type ApprovalQuery, type ApprovalSort, type DraftQuery, type DraftSummary, type Member, type Publication, type PublicationRequest } from '@/api/workspace';
 import { listQueryProblem, searchList, within } from './listSearch';
 import { searchDraftRows } from './draftSearch';
 import { ADS_ROUTES } from './ads';
-import { CLIENT_CREATIVE_ROUTES } from './clientCreatives';
+import { actsAlone, onePerson } from './onePerson';
+import { CLIENT_CREATIVE_ROUTES, clientForReview, recordClientDecision, type ClientForReview } from './clientCreatives';
 import { META_ROUTES, channelAccountsOf } from './metaAccounts';
 import { META_ADS_ROUTES } from './metaAdAccounts';
 import { NETWORK_ROUTES } from './networkAccounts';
@@ -22,11 +23,12 @@ import { STUDY_ROUTES, studyWire } from './studies';
 import { POLICY_BUNDLE_RULE_ROUTES, SIM_POLICY_BUNDLE_ID } from './policyBundleRules';
 import { ANALYTICS_ROUTES } from './analytics';
 import { fitForInstagram } from './instagramCopy';
-import type { ApprovalManifestRead, ApprovalRead, ChannelAccountRead } from '@/api/approvals';
+import { coveredAccounts, MAX_APPROVAL_ACCOUNTS, type ApprovalManifestRead, type ApprovalRead, type ChannelAccountRead, type EffectiveApproval } from '@/api/approvals';
 import type { PublicationRead } from '@/api/publications';
 import { zonedToUtc } from './publishing';
 import nrc9 from '@/api/__fixtures__/validations.nrc9.json';
 import nrc10VideoModels from '@/api/__fixtures__/videoModels.nrc10.json';
+import { formatImage } from './postFormats';
 
 /**
  * Fake Marketing API for simulation mode, following the backend's published
@@ -56,6 +58,7 @@ type Handler = (req: MockRequest) => Response | Promise<Response>;
 const hasActivePolicy = (data: MockData, tenantId: string | null | undefined): boolean =>
   !!tenantId && !(data.NO_ACTIVE_POLICY_TENANTS ?? []).includes(tenantId);
 
+
 const ROUTES: Record<string, Handler> = {
   /* Meta ads (NRC-52/54): see mocks/ads.ts. */
   ...ADS_ROUTES,
@@ -77,7 +80,7 @@ const ROUTES: Record<string, Handler> = {
       username: user.id,
       memberships: Object.values(data.TENANTS)
         .filter((t) => user.grants[t.tenant_id])
-        .map((t) => ({ tenant_id: t.tenant_id, tenant_name: t.name, ...user.grants[t.tenant_id] })),
+        .map((t) => ({ tenant_id: t.tenant_id, tenant_name: t.name, roles: user.grants[t.tenant_id].roles, capabilities: user.grants[t.tenant_id].capabilities, ...onePerson(user.grants[t.tenant_id]) })),
     };
     return json(200, me);
   },
@@ -87,12 +90,11 @@ const ROUTES: Record<string, Handler> = {
     const grant = tenantId ? user.grants[tenantId] : undefined;
     if (!tenant || !grant) return problem(403, 'FORBIDDEN', 'This account cannot work in that organisation.');
     const ctx: ContextWire = {
-      tenant_id: tenant.tenant_id, tenant_name: tenant.name, roles: grant.roles, capabilities: grant.capabilities,
+      tenant_id: tenant.tenant_id, tenant_name: tenant.name, roles: grant.roles, capabilities: grant.capabilities, ...onePerson(grant),
       studies: (data.STUDIES[tenant.tenant_id] ?? []).map(studyWire),
       languages: data.LANGUAGES,
       post_formats: data.POST_FORMATS.map((f) => ({
-        ...f, link_fields: f.link_fields ?? [], refused_fields: f.refused_fields ?? [],
-        mime_type: f.mime_type ?? (f.channel === 'instagram' ? 'image/jpeg' : 'image/png'),
+        ...f, link_fields: f.link_fields ?? [], refused_fields: f.refused_fields ?? [], ...formatImage(f),
       })),
       call_to_actions: ['learn_more', 'sign_up', 'apply_now', 'contact_us'],
       active_policy: hasActivePolicy(data, tenant.tenant_id) ? {
@@ -148,7 +150,15 @@ const ROUTES: Record<string, Handler> = {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
     const c = find(req);
-    return c ? versioned(req, 200, c) : problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
+    if (!c) return problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
+    // An older version with its own text, image and checks (API #82); left out, the current one.
+    const raw = req.query.get('creative_version');
+    if (raw === null) return versioned(req, 200, c);
+    if (!/^[1-9]\d*$/.test(raw)) return fieldsProblem([{ loc: ['query', 'creative_version'], msg: 'Input should be greater than or equal to 1', type: 'greater_than_equal' }]);
+    const n = Number(raw);
+    if (n === c.version) return versioned(req, 200, c);
+    const saved = c.history?.find((v) => v.version === n);
+    return saved ? olderVersion(req, c, saved) : problem(404, 'NOT_FOUND', `This draft has no version ${n}.`);
   },
 
   'POST /creatives': (req) => {
@@ -240,6 +250,9 @@ const ROUTES: Record<string, Handler> = {
       return json(201, earlier.result);
     }
     if (req.ifMatch !== etagOf(c)) return problem(412, 'VERSION_CONFLICT', 'Someone saved a newer version of this draft.', false, { current_version: c.version });
+    if (c.post_format === 'text') {
+      return problem(409, 'MEDIA_ATTACH_NOT_SUPPORTED', 'A text post has no image.', false, { channel: c.channel, post_format: c.post_format });
+    }
     if (c.channel !== 'instagram' || c.post_format !== 'feed_image') {
       return problem(409, 'MEDIA_ATTACH_NOT_SUPPORTED', 'Uploaded images can be attached to Instagram feed posts only.', false, { channel: c.channel, post_format: c.post_format });
     }
@@ -439,6 +452,22 @@ const ROUTES: Record<string, Handler> = {
     return json(200, { ok: true });
   },
 
+  'POST /__sim/next-image-regions': () => {
+    mockServer.nextImageRegions = true;
+    return json(200, { ok: true });
+  },
+
+  'POST /__sim/hide-channel-accounts': (req) => {
+    mockServer.hideChannelAccounts = (req.body as { on?: unknown } | undefined)?.on === true;
+    return json(200, { ok: true });
+  },
+
+  'POST /__sim/ad-account-payment': (req) => {
+    const mode = (req.body as { mode?: unknown } | undefined)?.mode;
+    mockServer.adAccountPayment = mode === 'OK' || mode === 'NEAR_CAP' || mode === 'PAYMENT_FAILED' ? mode : null;
+    return json(200, { ok: true });
+  },
+
   'POST /__sim/fail-next-validation': (req) => {
     const mode = (req.body as { mode?: string } | undefined)?.mode;
     mockServer.nextValidationFailure = mode === 'extraction' ? 'extraction' : 'timeout';
@@ -506,6 +535,8 @@ const ROUTES: Record<string, Handler> = {
     }
     const c = store(req).get(body.creative_id ?? '');
     if (c?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
+    // API #95 (NRC-14): a Facebook text post has no image to generate.
+    if (c.post_format === 'text') return problem(409, 'GENERATION_NOT_ELIGIBLE', 'A text post has no image to generate.', false, { reason: 'FORMAT_NOT_ALLOWED' });
     const e = eligibilityOf(req, c, body.creative_version);
     if (!e.eligible) return problem(409, 'GENERATION_NOT_ELIGIBLE', e.message, false, { reason: e.reason });
     if (body.kind === 'video_generation') return startVideoJob(req, c, key, payload);
@@ -1059,9 +1090,10 @@ const ROUTES: Record<string, Handler> = {
     const bad = listQueryProblem(body, APPROVAL_SORTS);
     if (bad) return fieldsProblem([bad]);
     syncReviewQueue(req);
+    queueSeededApprovals(req);
     const q = body as ApprovalQuery;
     const checkOf = (a: MockWorkspace['approvals'][number]): ApprovalCheck => (a.validation.is_current ? a.validation.outcome : 'STALE');
-    const rows = ws(req).approvals.map((a) => ({ ...a, is_own: a.submitted_by === req.user.user_id }));
+    const rows = ws(req).approvals.map((a) => ({ ...a, is_own: a.submitted_by === req.user.user_id, post_for_ad: a.post_for_ad ?? false }));
     return json(200, searchList(rows, q, {
       id: (a) => a.approval_id,
       text: (a) => `${a.creative_id} ${a.caption} ${a.study_title} ${a.submitted_by}`,
@@ -1081,7 +1113,10 @@ const ROUTES: Record<string, Handler> = {
     const c = find(req);
     if (!c) return problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
     const asked = req.query.get('version');
-    const read = reviewManifest(req, c, req.query.get('channel_account_id') || null, asked ? Number(asked) : undefined);
+    const ids = req.query.getAll('channel_account_ids');
+    const bad = accountListProblem('query', ids, req.query.get('channel_account_id'));
+    if (bad) return bad;
+    const read = reviewManifest(req, c, ids.length ? ids : req.query.get('channel_account_id') || null, asked ? Number(asked) : undefined);
     return read instanceof Response ? read : json(200, read);
   },
 
@@ -1100,6 +1135,28 @@ const ROUTES: Record<string, Handler> = {
     return json(200, { items, next_cursor: older.length > limit ? items[items.length - 1].sequence : null, effective: reviewEffective(req, c) });
   },
 
+  /* A checked client post (NRC-40 on API #99): the same review, read from mocks/clientCreatives.ts. */
+  'GET /client-creatives/:id/approval-manifest': (req) => {
+    const denied = needCap(req, 'approval:decide');
+    if (denied) return denied;
+    const p = clientForReview(req, req.params.id);
+    if (!p) return problem(404, 'NOT_FOUND', 'This post does not exist or is not available to you.');
+    const read = clientManifest(req, p, req.query.get('channel_account_id') || null);
+    return read instanceof Response ? read : json(200, read);
+  },
+
+  'GET /client-creatives/:id/approvals': (req) => {
+    const denied = needCap(req, 'approval:decide') && needCap(req, 'publication:manage');
+    if (denied) return denied;
+    const p = clientForReview(req, req.params.id);
+    if (!p) return problem(404, 'NOT_FOUND', 'This post does not exist or is not available to you.');
+    const cursor = req.query.get('cursor');
+    const limit = Math.max(1, Math.min(100, Number(req.query.get('limit') ?? 20)));
+    const older = [...p.decisions].reverse().filter((d) => !cursor || d.approval.sequence < Number(cursor));
+    const items = older.slice(0, limit).map((d) => clientRead(req, p, d.approval));
+    return json(200, { items, next_cursor: older.length > limit ? items[items.length - 1].sequence : null, effective: clientEffective(req, p) });
+  },
+
   'POST /approvals': (req) => {
     const denied = needCap(req, 'approval:decide');
     if (denied) return denied;
@@ -1108,6 +1165,7 @@ const ROUTES: Record<string, Handler> = {
       return fieldsProblem([{ loc: ['header', 'Idempotency-Key'], msg: 'Send an Idempotency-Key of 8 to 128 letters, digits, _ or -.', type: 'missing' }]);
     }
     const b = (req.body ?? {}) as Partial<Schemas['ApprovalCreate']>;
+    if (b.creative_kind === 'client_creative') return clientDecide(req, key, b);
     const c = b.creative_id ? store(req).get(b.creative_id) : undefined;
     if (c?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
     const earlier = reviewDecisions(req, c).find((d) => d.key === key);
@@ -1117,11 +1175,31 @@ const ROUTES: Record<string, Handler> = {
         : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This key was used for a different request.');
     }
     if (!['APPROVE', 'REJECT', 'REQUEST_CHANGES'].includes(b.decision ?? '')) return fieldsProblem([{ loc: ['body', 'decision'], msg: 'Choose a decision.', type: 'missing' }]);
-    if (reviewAuthors(c).includes(req.user.user_id)) return problem(403, 'SELF_APPROVAL_NOT_ALLOWED', 'You wrote or generated part of this content, so you cannot approve it.');
-    const m = reviewManifest(req, c, b.channel_account_id ?? null);
+    const olderApi = simApprovalsApi();
+    if (olderApi === 'before-81') {
+      // The real API refuses body fields it does not know (RequestModel, extra="forbid").
+      const extra = (['post_for_ad', 'irb'] as const).filter((k) => k in b);
+      if (extra.length) return fieldsProblem(extra.map((k) => ({ loc: ['body', k], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' })));
+    }
+    const ad = olderApi === 'drops-ad' ? { post_for_ad: false, irb: null } : adDetailsOf(b);
+    if (ad instanceof Response) return ad;
+    const selfApproved = reviewAuthors(c).includes(req.user.user_id);
+    if (selfApproved && !actsAlone(req)) return problem(403, 'SELF_APPROVAL_NOT_ALLOWED', 'You wrote or generated part of this content, so you cannot approve it.');
+    const badList = accountListProblem('body', b.channel_account_ids ?? [], b.channel_account_id);
+    if (badList) return badList;
+    const m = reviewManifest(req, c, b.channel_account_ids?.length ? b.channel_account_ids : b.channel_account_id ?? null);
     if (m instanceof Response) return m;
     if (b.creative_version !== c.version || b.manifest_sha256 !== m.manifest_sha256) {
       return problem(409, 'APPROVAL_MANIFEST_MISMATCH', 'The creative changed since you loaded it. Reload and review it again.', false, { manifest_sha256: m.manifest_sha256, current_version: c.version });
+    }
+    // The same decision on the same manifest again returns the recorded one, unless its ad details differ (API #81).
+    const latest = reviewDecisions(req, c).at(-1)?.approval;
+    if (latest && b.expected_sequence === latest.sequence - 1 && latest.decision === b.decision && latest.manifest_sha256 === b.manifest_sha256) {
+      const recorded = { post_for_ad: latest.post_for_ad, irb: latest.irb };
+      if (JSON.stringify(recorded) !== JSON.stringify(ad)) {
+        return problem(409, 'AD_DETAILS_CONFLICT', 'This decision is already recorded with other post-for-ad or IRB details.', false, { approval_id: latest.approval_id, recorded });
+      }
+      return json(201, reviewRead(req, c, latest), { 'Idempotent-Replayed': 'true' });
     }
     if (b.expected_sequence !== m.latest_sequence) {
       return problem(409, 'DECISION_CONFLICT', 'Someone else decided on this creative first. Reload the history.', false, { current_sequence: m.latest_sequence });
@@ -1149,9 +1227,10 @@ const ROUTES: Record<string, Handler> = {
     const now = Date.now();
     const approval: ApprovalRead = {
       approval_id: `sim-approval-${crypto.randomUUID().slice(0, 8)}`, creative_id: c.id, creative_version: c.version, sequence: m.latest_sequence + 1,
-      decision: b.decision!, manifest_sha256: m.manifest_sha256, manifest: m.manifest,
+      decision: b.decision!, manifest_sha256: m.manifest_sha256, manifest: m.manifest, channel_account_ids: coveredAccounts(m.manifest),
       approver_sub: req.user.user_id, approver_name: displayName(req, req.user.user_id), approver_roles: req.user.grants[req.tenantId ?? '']?.roles ?? [],
       reason: b.reason?.trim() || null,
+      ...ad,
       adjudications: (b.adjudications ?? []).map((g) => {
         const need = m.adjudications_required.find((a) => a.validation_run_id === g.validation_run_id && a.rule_id === g.rule_id);
         return { validation_run_id: g.validation_run_id, input_kind: need?.input_kind ?? 'brief', rule_id: g.rule_id, rule_version: need?.rule_version ?? 1, result: need?.result ?? 'NEEDS_REVIEW', reason: g.reason, evidence: g.evidence ?? null };
@@ -1160,7 +1239,11 @@ const ROUTES: Record<string, Handler> = {
         const need = m.gap_acknowledgements_required.find((a) => a.validation_run_id === g.validation_run_id && a.gap_id === g.gap_id)!;
         return { validation_run_id: g.validation_run_id, input_kind: need.input_kind, gap_id: g.gap_id, code: need.code, reason: need.reason, note: g.note.trim(), acknowledged_by: req.user.user_id, acknowledged_at: new Date(now).toISOString() };
       }),
-      permission_policy: { policy: 'approval-permissions-v1', capability: 'approval:decide', approver_roles: ['reviewer'], separation_required: true, validity_days: sim.validity_hours / 24 },
+      // One-person mode drops the separation and says so on the record (API PR #89).
+      permission_policy: {
+        policy: 'approval-permissions-v1', capability: 'approval:decide', approver_roles: ['reviewer'], separation_required: !actsAlone(req), validity_days: sim.validity_hours / 24,
+        ...(actsAlone(req) ? { one_person_mode: true, self_approved: selfApproved } : {}),
+      },
       expires_at: new Date(now + sim.validity_hours * 3600_000).toISOString(), created_at: new Date(now).toISOString(),
       fresh: null, stale_reasons: [], invalidations: [],
     };
@@ -1168,6 +1251,11 @@ const ROUTES: Record<string, Handler> = {
     list.push({ key, payload: JSON.stringify(b), approval });
     mockServer.decisions.set(`${req.tenantId}:${c.id}`, list);
     queueDecision(req, c, approval);
+    if (olderApi === 'drops-ad') {
+      // An API that takes the approval but answers without the #81 fields at all.
+      const { post_for_ad: _p, irb: _i, ...older } = reviewRead(req, c, approval) as unknown as Record<string, unknown>;
+      return json(201, older);
+    }
     return json(201, reviewRead(req, c, approval));
   },
 
@@ -1177,7 +1265,10 @@ const ROUTES: Record<string, Handler> = {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
     const rec = publicationRecord(req, req.params.id);
-    return rec ? json(200, settlePublication(req, rec)) : problem(404, 'NOT_FOUND', 'Publication not found or not visible to you.');
+    if (rec) return json(200, settlePublication(req, rec));
+    // The planner's sample posts answer as a PublicationRead too, so a move or cancel can read the version first.
+    const sample = ws(req).publications.find((p) => p.publication_id === req.params.id);
+    return sample ? json(200, sampleAsRead(sample, sampleVersion(req, sample))) : problem(404, 'NOT_FOUND', 'Publication not found or not visible to you.');
   },
 
   'POST /publications/:id/retry': (req) => {
@@ -1190,7 +1281,7 @@ const ROUTES: Record<string, Handler> = {
     if (stale) return stale;
     if (p.state === 'UNKNOWN') return stateConflict(p, 'retried', 'An UNKNOWN publication cannot be retried: reconcile it, so a post that may be live is never sent twice.');
     if (p.state !== 'FAILED' && p.state !== 'BLOCKED') return stateConflict(p, 'retried', `A ${p.state} publication cannot be retried. Only FAILED or BLOCKED ones can.`);
-    const refused = approvalRefusal(req, p.creative_id, p.approval_id);
+    const refused = approvalRefusal(req, p.creative_id, p.approval_id, p.creative_kind);
     if (refused) return refused;
     const at = new Date().toISOString();
     p.attempts.push(newAttempt(p.attempts.length + 1, 'retry', 'QUEUED', at, at));
@@ -1252,7 +1343,8 @@ const ROUTES: Record<string, Handler> = {
 
   'GET /accounts': (req) => {
     const denied = needCap(req, 'creative:read');
-    return denied ?? json(200, ws(req).accounts);
+    // X accounts (NRC-71) are only in /channel-accounts: this older proposed list has no X.
+    return denied ?? json(200, ws(req).accounts.filter((a) => (a.channel as string) !== 'x'));
   },
 
   'GET /publications': (req) => {
@@ -1289,6 +1381,17 @@ const ROUTES: Record<string, Handler> = {
       by_day[d] = (by_day[d] ?? 0) + 1;
     }
     return json(200, { ...page, by_day });
+  },
+
+  /* ---------- One post to several accounts (NRC-68, API PR #93) ---------- */
+
+  'POST /publication-batches': (req) => batchCreate(req),
+
+  'GET /publication-batches/:id': (req) => {
+    const denied = needCap(req, 'creative:read');
+    if (denied) return denied;
+    const rec = mockServer.batches.get(`${req.tenantId}:${req.params.id}`);
+    return rec ? json(200, batchRead(req, rec)) : problem(404, 'NOT_FOUND', 'Publication batch not found or not visible to you.');
   },
 
   'POST /publications': (req) => {
@@ -1346,12 +1449,17 @@ const ROUTES: Record<string, Handler> = {
     if (denied) return denied;
     const pub = ws(req).publications.find((p) => p.publication_id === req.params.id);
     if (!pub) return problem(404, 'NOT_FOUND', 'This publication does not exist.');
+    // As the API: the version seen (If-Match) and an Idempotency-Key, answered as a PublicationRead.
+    const stale = versionProblem(req, sampleAsRead(pub, sampleVersion(req, pub)));
+    if (stale) return stale;
     if (pub.state !== 'SCHEDULED' && pub.state !== 'QUEUED') return problem(409, 'NOT_CANCELLABLE', 'Only a post that has not been sent can be cancelled.');
     pub.state = 'CANCELLED';
     pub.state_reason = 'Cancelled before sending.';
     pub.channels.forEach((c) => { c.state = 'CANCELLED'; });
+    const version = raiseSampleVersion(req, pub);
     logActivity(req, 'cancelled', pub.publication_id, '/marketing/publications/planner');
-    return json(200, pub);
+    saveWorkspaces();
+    return json(200, { ...sampleAsRead(pub, version), state: 'CANCELLED', cancelled_at: new Date().toISOString() });
   },
 
   'POST /publications/:id/reschedule': (req) => {
@@ -1361,15 +1469,22 @@ const ROUTES: Record<string, Handler> = {
     if (denied) return denied;
     const pub = ws(req).publications.find((p) => p.publication_id === req.params.id);
     if (!pub) return problem(404, 'NOT_FOUND', 'This publication does not exist.');
+    const stale = versionProblem(req, sampleAsRead(pub, sampleVersion(req, pub)));
+    if (stale) return stale;
     if (pub.state !== 'SCHEDULED') return problem(409, 'NOT_RESCHEDULABLE', 'Only a scheduled post that has not been sent can be moved.');
-    const b = req.body as { publish_at?: string; timezone?: string };
-    if (!b.publish_at) return fieldsProblem([{ loc: ['body', 'publish_at'], msg: 'Choose a date and time.', type: 'missing' }]);
-    if (Date.parse(b.publish_at) < Date.now() - 60_000) return fieldsProblem([{ loc: ['body', 'publish_at'], msg: 'Choose a time in the future.', type: 'value_error' }]);
-    pub.publish_at = b.publish_at;
+    // The contract's PublicationReschedule (extra fields refused), answered as a PublicationRead.
+    const b = (req.body ?? {}) as Partial<Schemas['PublicationReschedule']> & Record<string, unknown>;
+    const extra = Object.keys(b).find((k) => !['publish_now', 'scheduled_local_time', 'timezone'].includes(k));
+    if (extra) return fieldsProblem([{ loc: ['body', extra], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' }]);
+    const local = b.scheduled_local_time;
+    if (!local) return fieldsProblem([{ loc: ['body', 'scheduled_local_time'], msg: 'Choose a date and time.', type: 'missing' }]);
+    if (Date.parse(local) < Date.now() - 60_000) return fieldsProblem([{ loc: ['body', 'scheduled_local_time'], msg: 'Choose a time in the future.', type: 'value_error' }]);
+    pub.publish_at = local.slice(0, 16);
     pub.timezone = b.timezone ?? pub.timezone;
+    const version = raiseSampleVersion(req, pub);
     logActivity(req, 'rescheduled', pub.publication_id, '/marketing/publications/planner');
     saveWorkspaces();
-    return json(200, pub);
+    return json(200, sampleAsRead(pub, version));
   },
 
   'GET /members': (req) => {
@@ -1413,10 +1528,27 @@ const ROUTES: Record<string, Handler> = {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
     const u = req.data.USAGE?.[req.tenantId ?? ''];
-    return json(200, u?.balance ?? {
+    return json(200, withReconciliation(u?.balance ?? {
       provider: 'Higgsfield (simulation)', currency: 'USD', source: 'UNAVAILABLE', amount: null, as_of: null,
       reserved: '0.00', allocation: null, low_threshold: '5.00', recharge_url: null, provider_tokens: null,
-    });
+    }));
+  },
+
+  // API PR 83: an admin records the console balance (SNAPSHOT) or funds added (TOP_UP); the balance follows it.
+  'POST /usage/balance-entries': (req) => {
+    const denied = needCap(req, 'membership:manage');
+    if (denied) return denied;
+    const b = (req.body ?? {}) as { kind?: string; amount?: string; note?: string | null };
+    if (b.kind !== 'SNAPSHOT' && b.kind !== 'TOP_UP') return fieldsProblem([{ loc: ['body', 'kind'], msg: 'Choose what you are recording.', type: 'missing' }]);
+    const amount = Number(b.amount);
+    if (!b.amount || !Number.isFinite(amount) || amount < 0) return fieldsProblem([{ loc: ['body', 'amount'], msg: 'Enter an amount in dollars, 0 or more.', type: 'value_error' }]);
+    const usage = (req.data.USAGE ??= {});
+    const u = (usage[req.tenantId ?? ''] ??= { attempts: [] } as unknown as NonNullable<MockData['USAGE']>[string]);
+    const at = new Date().toISOString();
+    const before = u.balance?.amount != null ? Number(u.balance.amount) : 0;
+    const now = b.kind === 'SNAPSHOT' ? amount : before + amount;
+    u.balance = { ...u.balance, source: 'LIVE', amount: now.toFixed(2), as_of: at };
+    return json(201, { id: `sim-entry-${crypto.randomUUID()}`, provider: 'higgsfield', kind: b.kind, amount: amount.toFixed(6), as_of: at, note: b.note ?? null, recorded_by: req.user.user_id, created_at: at });
   },
 
   'GET /usage/attempts': (req) => {
@@ -1450,6 +1582,91 @@ const ROUTES: Record<string, Handler> = {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
     return req.data.PRICES ? json(200, req.data.PRICES) : problem(503, 'PRICES_UNAVAILABLE', 'Prices are not available right now.', true);
+  },
+
+  // API #122: billing alerts. Stored ones first; otherwise the open ones follow the balance.
+  'GET /usage/alerts': (req) => {
+    const denied = needCap(req, 'creative:read');
+    if (denied) return denied;
+    const u = req.data.USAGE?.[req.tenantId ?? ''];
+    if (u?.alerts) return json(200, { items: u.alerts });
+    const b = withReconciliation(u?.balance ?? null);
+    const items = [];
+    if (b?.source === 'SNAPSHOT' || b?.stale) items.push({ id: 'sim-alert-stale', kind: 'STALE_SNAPSHOT', opened_at: b.as_of ?? new Date().toISOString(), cleared_at: null, amount: null, count: null });
+    if (b?.available_to_spend != null && toMicros(b.available_to_spend) <= toMicros(b.low_threshold)) {
+      items.push({ id: 'sim-alert-low', kind: 'LOW_BALANCE', opened_at: b.as_of ?? new Date().toISOString(), cleared_at: null, amount: b.available_to_spend, count: null });
+    }
+    return json(200, { items });
+  },
+
+  // API #122: the monthly allocation; an administrator sets it (null removes the cap).
+  'GET /usage/allocation': (req) => {
+    const denied = needCap(req, 'creative:read');
+    if (denied) return denied;
+    return json(200, allocationOf(req));
+  },
+  'PUT /usage/allocation': (req) => {
+    const denied = needCap(req, 'membership:manage');
+    if (denied) return denied;
+    const raw = (req.body as { amount?: unknown } | null)?.amount;
+    const usage = (req.data.USAGE ??= {});
+    const u = (usage[req.tenantId ?? ''] ??= { attempts: [] } as unknown as NonNullable<MockData['USAGE']>[string]);
+    if (raw === null) {
+      u.balance = { ...u.balance, allocation: null };
+    } else {
+      const n = Number(raw);
+      if (typeof raw !== 'string' || !Number.isFinite(n) || n < 0 || n > 1_000_000) return fieldsProblem([{ loc: ['body', 'amount'], msg: 'Enter an amount in dollars, from 0 to 1,000,000.', type: 'value_error' }]);
+      const { billed, reserved } = allocationOf(req);
+      const left = toMicros(n.toFixed(2)) - toMicros(billed) - toMicros(reserved);
+      u.balance = { ...u.balance, allocation: { allocated: n.toFixed(2), confirmed_used: billed, reserved, remaining: fromMicros(left < 0n ? 0n : left) } };
+    }
+    u.allocation_set = { by: req.user.user_id, at: new Date().toISOString() };
+    return json(200, allocationOf(req));
+  },
+
+  // API #122: price a plan of usable images against what can be spent. Read-only.
+  'POST /usage/forecasts': (req) => {
+    const denied = needCap(req, 'creative:read');
+    if (denied) return denied;
+    const lines = (req.body as { items?: { model?: string; count?: number; kind?: string }[] } | null)?.items ?? [];
+    if (!lines.length || lines.some((l) => !l.model || !Number.isInteger(l.count) || (l.count ?? 0) < 1 || (l.count ?? 0) > 100000)) {
+      return fieldsProblem([{ loc: ['body', 'items'], msg: 'Each line needs a model and 1 to 100,000 images.', type: 'value_error' }]);
+    }
+    const b = withReconciliation(req.data.USAGE?.[req.tenantId ?? '']?.balance ?? null);
+    const allocation = b?.allocation ? b.allocation.remaining : null;
+    const available = b?.available_to_spend ?? null;
+    const reason = !b || b.source === 'UNAVAILABLE' || available == null ? 'NO_BALANCE' : b.source === 'SNAPSHOT' || b.stale ? 'STALE_BALANCE' : null;
+    const spendable = reason ? null : allocation != null && toMicros(allocation) < toMicros(available!) ? allocation : available;
+    const ALLOWANCE = 0.5;
+    const withRetries = (micros: bigint, count: number) => (micros * BigInt(Math.round(count * (1 + ALLOWANCE) * 1000))) / 1000n;
+    const items = lines.map((l) => {
+      const prices = (req.data.PRICES?.items ?? []).filter((p) => p.model === l.model);
+      const kind = prices[0]?.kind ?? (l.kind === 'video' ? 'video' : 'image');
+      const lineReason = !prices.length ? 'MODEL_NOT_ENABLED' : kind === 'video' ? 'VIDEO_NOT_PRICED' : null;
+      if (lineReason) return { kind, model: l.model!, count: l.count!, status: 'UNAVAILABLE', reason: lineReason, unit_price: null, unit_price_max: null, price_source: null, price_as_of: null, cost: null, cost_max: null, affordable_min: null, affordable_max: null };
+      const units = prices.map((p) => toMicros(p.unit_price)).sort((x, y) => (x < y ? -1 : 1));
+      const [lo, hi] = [units[0], units[units.length - 1]];
+      const per = (u: bigint) => withRetries(u, 1);
+      return {
+        kind, model: l.model!, count: l.count!, status: 'AVAILABLE', reason: null,
+        unit_price: fromMicros(lo), unit_price_max: fromMicros(hi), price_source: 'PINNED', price_as_of: req.data.PRICES?.as_of ?? null,
+        cost: fromMicros(withRetries(lo, l.count!)), cost_max: fromMicros(withRetries(hi, l.count!)),
+        affordable_min: spendable != null ? Number(toMicros(spendable) / per(hi)) : null,
+        affordable_max: spendable != null ? Number(toMicros(spendable) / per(lo)) : null,
+      };
+    });
+    const priced = items.every((i) => i.cost != null);
+    const total = priced ? sumMoney(items.map((i) => i.cost)) : null;
+    const totalMax = priced ? sumMoney(items.map((i) => i.cost_max)) : null;
+    const fit = !reason && priced && spendable != null && total && totalMax
+      ? (toMicros(totalMax) <= toMicros(spendable) ? 'FITS' : toMicros(total) <= toMicros(spendable) ? 'MAY_FIT' : 'DOES_NOT_FIT') : null;
+    return json(200, {
+      provider: b?.provider ?? 'Higgsfield (simulation)', currency: 'USD', status: fit ? 'AVAILABLE' : 'UNAVAILABLE',
+      reason: reason ?? (priced ? null : items.find((i) => i.reason)?.reason ?? null),
+      as_of: new Date().toISOString(), balance_as_of: b?.reconciled_at ?? null,
+      available_to_spend: available, allocation_remaining: allocation, spendable, regeneration_allowance: String(ALLOWANCE),
+      total_cost: total, total_cost_max: totalMax, fit, items,
+    });
   },
 
   /* Simulation tools, for testing failure paths by hand and in e2e. */
@@ -1518,6 +1735,18 @@ function checkImageText(text: string | null | undefined): FieldError[] {
   return [];
 }
 
+/**
+ * Makes POST /approvals answer like an API without #81 while sessionStorage holds the mode (the
+ * e2e tests set it): 'before-81' refuses the ad fields with 422, as every API before #81 does;
+ * 'drops-ad' records the approval and leaves the ad answer out of the reply. Anything else: #81.
+ */
+export const SIM_APPROVALS_API = 'nrc.sim.approvalsApi';
+function simApprovalsApi(): 'before-81' | 'drops-ad' | null {
+  let mode: string | null = null;
+  try { mode = sessionStorage.getItem(SIM_APPROVALS_API); } catch { /* storage blocked */ }
+  return mode === 'before-81' || mode === 'drops-ad' ? mode : null;
+}
+
 const fieldsProblem = (fields: FieldError[]) => problem(422, 'VALIDATION_FAILED', 'Some fields need a fix.', false, { fields });
 
 /** A material edit: new version. Earlier validation runs stop being current (see readRun). */
@@ -1534,8 +1763,23 @@ function applyEdit(c: MockCreative, prompt: string, caption: string | null, imag
 /** Strips the internal tenant_id and sends the ETag header. */
 function versioned(req: MockRequest, status: number, c: MockCreative, headers: Record<string, string> = {}) {
   const { tenant_id: _tenant, history: _history, ...rest } = c;
-  const creative: Creative = { ...rest, ...briefFieldsOf(c), validation_runs: ownPartRuns(runsFor(req, c).map((r) => readRun(r, c))) };
+  const creative: Creative = { ...rest, ...briefFieldsOf(c), current_version: c.version, validation_runs: ownPartRuns(runsFor(req, c).map((r) => readRun(r, c))) };
   return json(status, creative, { ETag: etagOf(c), ...headers });
+}
+
+/**
+ * An older version of a draft, as GET /creatives/{id}?creative_version=N answers (API #82): that
+ * version's text, image and checks, with current_version naming the newest. The ETag stays the
+ * newest version's, so an edit started from an old view still sends the right If-Match.
+ */
+function olderVersion(req: MockRequest, c: MockCreative, v: NonNullable<MockCreative['history']>[number]) {
+  const { tenant_id: _tenant, history: _history, ...rest } = c;
+  const { created_by_name: _name, created_at: savedAt, ...saved } = v;
+  const creative: Creative = {
+    ...rest, ...briefFieldsOf(c), ...saved, current_version: c.version, updated_at: savedAt,
+    validation_runs: ownPartRuns(runsFor(req, c).filter((r) => r.final.creative_version === v.version).map((r) => readRun(r, c))),
+  };
+  return json(200, creative, { ETag: etagOf(c) });
 }
 
 /* ---------- Validation helpers ---------- */
@@ -1555,7 +1799,7 @@ function readRun(run: MockValidationRun, c: MockCreative): ValidationRunRead {
   if (elapsed < RUNNING_MS) {
     return {
       ...run.final, state: elapsed < QUEUED_MS ? 'QUEUED' : 'RUNNING', outcome: null, is_current,
-      evaluated_at: null, gates: [], rule_results: [], findings: [], coverage_gaps: [],
+      evaluated_at: null, gates: [], rule_results: [], findings: [], coverage_gaps: [], irb_flag: null,
     };
   }
   // A visibly fake replacement for findings with a span and advice, so "Use the suggested wording" can be tried (NRC-22; real wording comes from NRC-11).
@@ -1579,6 +1823,8 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
   mockServer.nextValidationFailure = null;
   const lowOcr = inputKind === 'image' && mockServer.nextImageLowOcr;
   if (lowOcr) mockServer.nextImageLowOcr = false;
+  const regions = inputKind === 'image' && mockServer.nextImageRegions;
+  if (regions) mockServer.nextImageRegions = false;
   const id = `sim-run-${crypto.randomUUID().slice(0, 8)}`;
   const result = failure
     ? {
@@ -1591,6 +1837,7 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
         }],
       }
     : lowOcr ? IMAGE_LOW_OCR_RESULT
+    : regions ? IMAGE_REGIONS_RESULT
     : inputKind === 'image' ? IMAGE_RESULT
     : inputKind === 'video' ? VIDEO_RESULT
       // A few words on an image are never "too short to assess": only the phrase rules apply to them.
@@ -1603,6 +1850,8 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
       evaluated_at: null, input_hash: `sim-${text.length}`, asset_id: inputKind === 'image' || inputKind === 'video' ? assetId : null,
       study_snapshot_version: c.study_snapshot_version, policy_bundle_version: req.data.POLICY_BUNDLE_VERSION,
       ...result,
+      // "Needs IRB" (NRC-66, API #121): checked on finished text runs only, as #121 does for brief and caption.
+      irb_flag: failure || inputKind === 'image' ? null : simIrbFlag(text),
     },
   };
   mockServer.runs(req.data.VALIDATION_RUNS).set(id, run);
@@ -1685,6 +1934,7 @@ function readTextSet(req: MockRequest, set: MockTextSet, c: MockCreative) {
     gates: running ? [] : gates,
     fields,
     not_provided: set.not_provided,
+    irb_needed: anyIrbNeeded(fields.map((f) => f.irb_flag)),
     suggestions: {
       state: running ? 'RUNNING' : 'SUCCEEDED',
       result: running ? null : items.length ? 'READY' : 'NOT_NEEDED',
@@ -1968,8 +2218,8 @@ function seedApproval(req: MockRequest, c: MockCreative): void {
     key: `seed-${c.id}`, payload: '',
     approval: {
       approval_id: `sim-approval-seed-${c.id.slice(-4)}`, creative_id: c.id, creative_version: c.version, sequence: 1, decision: 'APPROVE',
-      manifest_sha256: m.manifest_sha256, manifest: m.manifest,
-      approver_sub: 'sim-reviewer', approver_name: displayName(req, 'sim-reviewer'), approver_roles: ['reviewer'], reason: null, adjudications: [], gap_acknowledgements: [],
+      manifest_sha256: m.manifest_sha256, manifest: m.manifest, channel_account_ids: coveredAccounts(m.manifest),
+      approver_sub: 'sim-reviewer', approver_name: displayName(req, 'sim-reviewer'), approver_roles: ['reviewer'], reason: null, post_for_ad: false, irb: null, adjudications: [], gap_acknowledgements: [],
       permission_policy: { policy: 'approval-permissions-v1', capability: 'approval:decide', approver_roles: ['reviewer'], separation_required: true, validity_days: sim.validity_hours / 24 },
       expires_at: new Date(at + sim.validity_hours * 3600_000).toISOString(), created_at: new Date(at).toISOString(), fresh: null, stale_reasons: [], invalidations: [],
     },
@@ -1978,6 +2228,44 @@ function seedApproval(req: MockRequest, c: MockCreative): void {
 
 /** As the approval gate's MIN_ADJUDICATION_REASON_CHARS (API main, app/schemas/approvals.py). */
 const MIN_GAP_NOTE_CHARS = 20;
+
+/** IRB detail limits, as IrbApprovalCreate (API #81, app/schemas/approvals.py). */
+const IRB_LIMITS = { reference: 200, board_name: 200, note: 2000 } as const;
+
+/**
+ * The "Post for ad?" answer and IRB details of a decision, checked and trimmed as API #81 does
+ * (blank becomes null; IRB only with post_for_ad true; post_for_ad only with APPROVE; an IRB date
+ * after today's UTC date is 422 irb_date_in_future). irb is null when nothing was filled in.
+ */
+function adDetailsOf(b: Partial<Schemas['ApprovalCreate']>): { post_for_ad: boolean; irb: Schemas['IrbApproval'] | null } | Response {
+  const raw = b as { post_for_ad?: unknown; irb?: unknown };
+  if (raw.post_for_ad !== undefined && typeof raw.post_for_ad !== 'boolean') {
+    return fieldsProblem([{ loc: ['body', 'post_for_ad'], msg: 'Input should be a valid boolean', type: 'bool_type' }]);
+  }
+  const postForAd = raw.post_for_ad === true;
+  const given = (raw.irb ?? null) as Record<string, unknown> | null;
+  if (given !== null && !postForAd) return fieldsProblem([{ loc: ['body'], msg: 'Value error, irb is only allowed with post_for_ad true', type: 'value_error' }]);
+  if (postForAd && b.decision !== 'APPROVE') return fieldsProblem([{ loc: ['body'], msg: 'Value error, post_for_ad is only allowed with APPROVE', type: 'value_error' }]);
+  if (given === null) return { post_for_ad: postForAd, irb: null };
+  const text = (k: keyof typeof IRB_LIMITS): string | null => {
+    const v = typeof given[k] === 'string' ? given[k].trim() : '';
+    return v || null;
+  };
+  for (const k of Object.keys(IRB_LIMITS) as (keyof typeof IRB_LIMITS)[]) {
+    if ((text(k) ?? '').length > IRB_LIMITS[k]) {
+      return fieldsProblem([{ loc: ['body', 'irb', k], msg: `String should have at most ${IRB_LIMITS[k]} characters`, type: 'string_too_long' }]);
+    }
+  }
+  const day = given.approval_date ?? null;
+  if (day !== null && (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day))) {
+    return fieldsProblem([{ loc: ['body', 'irb', 'approval_date'], msg: 'Value error, must be a calendar date as YYYY-MM-DD', type: 'value_error' }]);
+  }
+  if (typeof day === 'string' && day > new Date().toISOString().slice(0, 10)) {
+    return fieldsProblem([{ loc: ['body', 'irb', 'approval_date'], msg: 'must be on or before the review date (the UTC date of the decision)', type: 'irb_date_in_future' }]);
+  }
+  const irb = { reference: text('reference'), board_name: text('board_name'), approval_date: day, note: text('note') };
+  return { post_for_ad: postForAd, irb: Object.values(irb).every((v) => v === null) ? null : irb };
+}
 /** Gap codes a person looking at the image may acknowledge (approval_gate.REVIEWABLE_GAPS). */
 const REVIEWABLE_GAPS: readonly string[] = ['LOW_OCR_CONFIDENCE'];
 
@@ -2000,24 +2288,38 @@ const reviewAuthors = (c: MockCreative): string[] => [...new Set([c.created_by, 
  * What a reviewer would approve for one account, with the reasons it cannot be approved yet. A
  * check that failed blocks; a check that needs a person asks for an adjudication of its rules.
  */
-function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | null, asked?: number): ReviewManifest | Response {
+function reviewManifest(req: MockRequest, c: MockCreative, accounts: string | readonly string[] | null, asked?: number): ReviewManifest | Response {
   const sim = req.data.REVIEW_SIM;
   if (!sim) return problem(503, 'MOCK_DATA_MISSING', 'Simulation needs REVIEW_SIM in src/mocks/data.ts.');
-  if (accountId && !reviewAccounts(req).some((a) => a.id === accountId)) return problem(404, 'NOT_FOUND', 'This channel account does not exist or is not available to you.');
+  const ids = accounts === null ? [] : typeof accounts === 'string' ? [accounts] : [...accounts];
+  const known = reviewAccounts(req);
+  if (ids.some((id) => !known.some((a) => a.id === id))) return problem(404, 'NOT_FOUND', 'This channel account does not exist or is not available to you.');
+  const accountId = ids[0] ?? null;
+  // Two or more accounts make an approval-manifest-v2 (API PR #93); one stays v1, byte for byte.
+  const many = ids.length > 1;
   const blockers: ReviewManifest['blockers'] = [];
   const adjudications: ReviewManifest['adjudications_required'] = [];
   const gapsRequired: ReviewManifest['gap_acknowledgements_required'] = [];
-  const block = (code: ReviewManifest['blockers'][number]['code'], message: string, kind?: 'brief' | 'text' | 'image', run?: string) =>
-    blockers.push({ code, message, input_kind: kind ?? null, validation_run_id: run ?? null, rule_id: null });
+  const block = (code: ReviewManifest['blockers'][number]['code'], message: string, kind?: 'brief' | 'text' | 'image', run?: string, account?: string) =>
+    blockers.push({ code, message, input_kind: kind ?? null, validation_run_id: run ?? null, rule_id: null, channel_account_id: account ?? null });
   if (asked !== undefined && asked !== c.version) block('NOT_CURRENT_VERSION', `Version ${asked} is not the current version. Review version ${c.version}.`);
   const study = (req.data.STUDIES[c.tenant_id] ?? []).find((s) => s.study_id === c.study_id);
   if (study?.recruitment_status !== 'recruiting') block('STUDY_CLOSED', 'The study is closed to recruitment, so this post cannot be approved.');
   if (!accountId) block('PLACEMENT_MISSING', 'Choose the channel account the post goes to. An approval covers that account only.');
+  // Every fake draft is a Facebook draft: Instagram takes no PNG and no links, so it cannot go there (#93).
+  if (many) {
+    for (const id of ids.filter((x) => known.find((a) => a.id === x)?.channel !== 'facebook')) {
+      block('ACCOUNT_FORMAT_NOT_SUPPORTED', 'This Facebook draft cannot go to this account. Drop the account, or make a draft for its network.', undefined, undefined, id);
+    }
+  }
 
   const asset = c.asset_id ? findAsset(req, c.asset_id) : undefined;
-  if (!asset) block('IMAGE_MISSING', 'This post has no image yet.', 'image');
+  // API #95 (NRC-14): a text post is approved on its brief and caption; the caption is the whole post.
+  if (c.post_format === 'text') { if (!c.caption?.trim()) block('CAPTION_MISSING', 'A text post needs a caption: the caption is the whole post.', 'text'); }
+  else if (!asset) block('IMAGE_MISSING', 'This post has no image yet.', 'image');
   const word = { brief: 'brief', text: 'caption', image: 'image' } as const;
   const validation_runs: ReviewManifest['manifest']['validation_runs'] = [];
+  const irbFlags: NonNullable<ReviewManifest['irb_flags']> = [];
   for (const kind of ['brief', 'text', 'image'] as const) {
     if ((kind === 'text' && !c.caption) || (kind === 'image' && !asset)) continue;
     const mine = runsFor(req, c).find((r) => r.final.input_kind === kind && r.final.creative_version === c.version);
@@ -2025,6 +2327,7 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
     const run = readRun(mine, c);
     validation_runs.push({ input_kind: kind, validation_run_id: run.validation_run_id, outcome: run.outcome, input_hash: run.input_hash, policy_bundle_version: run.policy_bundle_version ?? req.data.POLICY_BUNDLE_VERSION });
     const id = run.validation_run_id;
+    irbFlags.push({ input_kind: kind, validation_run_id: id, irb_flag: run.irb_flag ?? null });
     const gaps = reviewableGaps(run);
     if (run.state !== 'SUCCEEDED' || !run.outcome) block('VALIDATION_INCOMPLETE', `The ${word[kind]} check is still running.`, kind, id);
     else if (run.outcome === 'FAIL') block('VALIDATION_FAILED', `The ${word[kind]} failed its validation. The creator must fix it and check the new version.`, kind, id);
@@ -2037,10 +2340,15 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
     }
   }
   const manifest: ReviewManifest['manifest'] = {
-    manifest_schema: 'approval-manifest-v1',
+    manifest_schema: many ? 'approval-manifest-v2' : 'approval-manifest-v1',
     creative: { creative_id: c.id, version: c.version, authors: reviewAuthors(c) },
     content: { prompt: c.current_prompt, caption: c.caption, language: 'en', script: null },
-    placement: { channel: 'facebook', post_format: c.post_format === 'story_image' ? 'story_image' : 'feed_image', channel_account_id: accountId, audience: null, site: null, destination_url: null },
+    placement: {
+      channel: 'facebook', post_format: c.post_format === 'story_image' || c.post_format === 'text' ? c.post_format : 'feed_image', channel_account_id: many ? null : accountId,
+      // Left out (not null) in v1, so every recorded v1 hash still matches.
+      ...(many ? { channel_accounts: ids.map((id) => ({ channel_account_id: id, channel: known.find((a) => a.id === id)?.channel === 'instagram' ? 'instagram' as const : 'facebook' as const })) } : {}),
+      audience: null, site: null, destination_url: null,
+    },
     asset: asset ? { asset_id: asset.asset_id, checksum_sha256: asset.checksum_sha256, s3_version_id: null, mime_type: asset.mime_type, size_bytes: asset.size_bytes, width_px: asset.width_px, height_px: asset.height_px } : null,
     study: { study_id: c.study_id, snapshot_id: c.study_snapshot_id ?? study?.snapshot_id ?? 'sim-snapshot', snapshot_version: c.study_snapshot_version ?? study?.version ?? 1 },
     policy: { policy_bundle_id: SIM_POLICY_BUNDLE_ID, version: req.data.POLICY_BUNDLE_VERSION },
@@ -2050,6 +2358,8 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
   return {
     creative_id: c.id, creative_version: c.version, manifest, manifest_sha256: fakeHash(sim.hash_prefix, JSON.stringify(manifest)),
     approvable: !blockers.length, blockers, adjudications_required: adjudications, gap_acknowledgements_required: gapsRequired, latest_sequence: reviewDecisions(req, c).length,
+    // Outside the manifest and its hash, as in API #121: the notice never makes an approval stale.
+    irb_needed: anyIrbNeeded(irbFlags.map((f) => f.irb_flag)), irb_flags: irbFlags,
   };
 }
 
@@ -2060,7 +2370,7 @@ function reviewStale(req: MockRequest, c: MockCreative, a: ApprovalRead): Schema
   if (a.sequence < reviewDecisions(req, c).length) out.push('SUPERSEDED');
   if (a.creative_version !== c.version) out.push('CONTENT_CHANGED');
   else {
-    const now = reviewManifest(req, c, a.manifest.placement.channel_account_id);
+    const now = reviewManifest(req, c, coveredAccounts(a.manifest, a.channel_account_ids));
     if (!(now instanceof Response) && now.manifest_sha256 !== a.manifest_sha256) out.push('VALIDATION_CHANGED');
   }
   return out;
@@ -2074,7 +2384,7 @@ function reviewRead(req: MockRequest, c: MockCreative, a: ApprovalRead): Approva
 }
 
 /** Where the post stands: the newest decision, whether it still holds, and what happens next. */
-function reviewEffective(req: MockRequest, c: MockCreative): Schemas['EffectiveApproval'] {
+function reviewEffective(req: MockRequest, c: MockCreative): EffectiveApproval {
   const latest = reviewDecisions(req, c).at(-1)?.approval;
   const base = { current_version: c.version, blockers: [] as Schemas['ApprovalBlocker'][] };
   if (!latest) {
@@ -2089,6 +2399,131 @@ function reviewEffective(req: MockRequest, c: MockCreative): Schemas['EffectiveA
   return stale.length
     ? { ...head, state: 'STALE', fresh: false, stale_reasons: stale, next_action: 'REVIEW' }
     : { ...head, state: 'APPROVED', fresh: true, stale_reasons: [], next_action: 'DISPATCH' };
+}
+
+/* ---------- Review of a checked client post (NRC-40 on API #99) ---------- */
+
+/** The client manifest (approval-manifest-client-v1): the version's report instead of runs, and no prompt. */
+function clientManifest(req: MockRequest, p: ClientForReview, accountId: string | null): ReviewManifest | Response {
+  const sim = req.data.REVIEW_SIM;
+  if (!sim) return problem(503, 'MOCK_DATA_MISSING', 'Simulation needs REVIEW_SIM in src/mocks/data.ts.');
+  if (accountId && !reviewAccounts(req).some((a) => a.id === accountId)) return problem(404, 'NOT_FOUND', 'This channel account does not exist or is not available to you.');
+  const blockers: ReviewManifest['blockers'] = [];
+  const block = (code: ReviewManifest['blockers'][number]['code'], message: string) => blockers.push({ code, message, input_kind: null, validation_run_id: null, rule_id: null });
+  const study = (req.data.STUDIES[p.tenant_id] ?? []).find((s) => s.study_id === p.study_id);
+  if (study?.recruitment_status !== 'recruiting') block('STUDY_CLOSED', 'The study is closed to recruitment, so this post cannot be approved.');
+  if (!accountId) block('PLACEMENT_MISSING', 'Choose the channel account the post goes to. An approval covers that account only.');
+  const r = p.report;
+  if (!r) block('VALIDATION_MISSING', 'This version has no validation report yet. The creator checks the post first.');
+  else if (r.state !== 'SUCCEEDED') block('VALIDATION_INCOMPLETE', 'The check of this version is still running.');
+  else if (!r.ready_for_approval) block('VALIDATION_FAILED', 'The validation report did not pass. The creator fixes the post and checks it again.');
+  const first = p.version.media.find((m) => m.kind === 'image');
+  const asset = first ? findAsset(req, first.asset_id) : undefined;
+  const manifest: ReviewManifest['manifest'] = {
+    manifest_schema: 'approval-manifest-client-v1',
+    creative: { creative_id: p.id, version: p.version.version, authors: [p.created_by] },
+    content: { prompt: null, caption: p.version.caption, language: p.version.language, script: null },
+    placement: { channel: 'facebook', post_format: p.version.post_format, channel_account_id: accountId, audience: null, site: null, destination_url: null },
+    asset: first ? { asset_id: first.asset_id, checksum_sha256: first.checksum_sha256, s3_version_id: first.storage_version_id, mime_type: asset?.mime_type ?? 'image/png', size_bytes: asset?.size_bytes ?? 0, width_px: asset?.width_px ?? 1080, height_px: asset?.height_px ?? 1080 } : null,
+    study: { study_id: p.study_id, snapshot_id: study?.snapshot_id ?? null, snapshot_version: r?.study_snapshot_version ?? null },
+    policy: { policy_bundle_id: SIM_POLICY_BUNDLE_ID, version: req.data.POLICY_BUNDLE_VERSION },
+    validation_runs: [],
+    media_authorizations: [],
+    validation_report: r && {
+      report_id: r.report_id, content_sha256: r.content_sha256, state: r.state, outcome: r.outcome, ready_for_approval: r.ready_for_approval,
+      policy_bundle_id: SIM_POLICY_BUNDLE_ID, policy_bundle_version: r.policy_bundle_version, study_snapshot_version: r.study_snapshot_version,
+      validation_run_ids: r.components.flatMap((x) => (x.media_checks ?? []).flatMap((m) => (m.validation_run_id ? [m.validation_run_id] : []))),
+    },
+  };
+  return {
+    creative_kind: 'client_creative', creative_id: p.id, creative_version: p.version.version, manifest, manifest_sha256: fakeHash(sim.hash_prefix, JSON.stringify(manifest)),
+    approvable: !blockers.length, blockers, adjudications_required: [], gap_acknowledgements_required: [], latest_sequence: p.decisions.length,
+  };
+}
+
+function clientStale(req: MockRequest, p: ClientForReview, a: ApprovalRead): Schemas['StaleReason'][] {
+  const out: Schemas['StaleReason'][] = [];
+  if (Date.now() > Date.parse(a.expires_at ?? '')) out.push('EXPIRED');
+  if (a.sequence < p.decisions.length) out.push('SUPERSEDED');
+  if (a.creative_version !== p.version.version) out.push('CONTENT_CHANGED');
+  else {
+    const now = clientManifest(req, p, a.manifest.placement.channel_account_id);
+    if (!(now instanceof Response) && now.manifest_sha256 !== a.manifest_sha256) out.push('VALIDATION_CHANGED');
+  }
+  return out;
+}
+
+function clientRead(req: MockRequest, p: ClientForReview, a: ApprovalRead): ApprovalRead {
+  if (a.decision !== 'APPROVE') return a;
+  const stale = clientStale(req, p, a);
+  return { ...a, fresh: !stale.length, stale_reasons: stale };
+}
+
+function clientEffective(req: MockRequest, p: ClientForReview): Schemas['EffectiveApproval'] {
+  const latest = p.decisions.at(-1)?.approval;
+  const base = { current_version: p.version.version, blockers: [] as Schemas['ApprovalBlocker'][] };
+  if (!latest) {
+    const m = clientManifest(req, p, null);
+    const blockers = m instanceof Response ? [] : m.blockers.filter((b) => b.code !== 'PLACEMENT_MISSING');
+    return { ...base, state: 'NOT_REVIEWED', approval_id: null, decision_version: null, fresh: false, stale_reasons: [], next_action: blockers.length ? 'RESOLVE_BLOCKERS' : 'REVIEW', blockers };
+  }
+  const head = { ...base, approval_id: latest.approval_id, decision_version: latest.creative_version };
+  if (latest.decision === 'REJECT') return { ...head, state: 'REJECTED', fresh: false, stale_reasons: [], next_action: 'REVISE' };
+  if (latest.decision === 'REQUEST_CHANGES') return { ...head, state: 'CHANGES_REQUESTED', fresh: false, stale_reasons: [], next_action: 'REVISE' };
+  const stale = clientStale(req, p, latest);
+  return stale.length
+    ? { ...head, state: 'STALE', fresh: false, stale_reasons: stale, next_action: 'REVIEW' }
+    : { ...head, state: 'APPROVED', fresh: true, stale_reasons: [], next_action: 'DISPATCH' };
+}
+
+/** POST /approvals with creative_kind client_creative: the same rules as for a generated post. */
+function clientDecide(req: MockRequest, key: string, b: Partial<Schemas['ApprovalCreate']>): Response {
+  const p = b.creative_id ? clientForReview(req, b.creative_id) : undefined;
+  if (!p) return problem(404, 'NOT_FOUND', 'This post does not exist or is not available to you.');
+  const earlier = p.decisions.find((d) => d.key === key);
+  if (earlier) {
+    return earlier.payload === JSON.stringify(b) ? json(201, clientRead(req, p, earlier.approval)) : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This key was used for a different request.');
+  }
+  if (!['APPROVE', 'REJECT', 'REQUEST_CHANGES'].includes(b.decision ?? '')) return fieldsProblem([{ loc: ['body', 'decision'], msg: 'Choose a decision.', type: 'missing' }]);
+  const ad = adDetailsOf(b);
+  if (ad instanceof Response) return ad;
+  if (p.created_by === req.user.user_id) return problem(403, 'SELF_APPROVAL_NOT_ALLOWED', 'You wrote or uploaded part of this content, so you cannot approve it.');
+  const m = clientManifest(req, p, b.channel_account_id ?? null);
+  if (m instanceof Response) return m;
+  if (b.creative_version !== p.version.version || b.manifest_sha256 !== m.manifest_sha256) {
+    return problem(409, 'APPROVAL_MANIFEST_MISMATCH', 'The creative changed since you loaded it. Reload and review it again.', false, { manifest_sha256: m.manifest_sha256, current_version: p.version.version });
+  }
+  if (b.expected_sequence !== m.latest_sequence) return problem(409, 'DECISION_CONFLICT', 'Someone else decided on this creative first. Reload the history.', false, { current_sequence: m.latest_sequence });
+  if (b.decision !== 'APPROVE' && !b.reason?.trim()) return fieldsProblem([{ loc: ['body', 'reason'], msg: 'Say what needs to change.', type: 'missing' }]);
+  if (b.decision === 'APPROVE' && m.blockers.length) {
+    return problem(409, 'APPROVAL_NOT_ALLOWED', 'This creative version cannot be approved yet.', false, {
+      blockers: m.blockers, missing_adjudications: [], invalid_adjudications: [], missing_gap_acknowledgements: [], invalid_gap_acknowledgements: [],
+    });
+  }
+  const sim = req.data.REVIEW_SIM!;
+  const now = Date.now();
+  const approval: ApprovalRead = {
+    approval_id: `sim-approval-${crypto.randomUUID().slice(0, 8)}`, creative_kind: 'client_creative', creative_id: p.id, creative_version: p.version.version,
+    sequence: m.latest_sequence + 1, decision: b.decision!, manifest_sha256: m.manifest_sha256, manifest: m.manifest,
+    approver_sub: req.user.user_id, approver_name: displayName(req, req.user.user_id), approver_roles: req.user.grants[req.tenantId ?? '']?.roles ?? [],
+    reason: b.reason?.trim() || null, ...ad, adjudications: [], gap_acknowledgements: [],
+    permission_policy: { policy: 'approval-permissions-v1', capability: 'approval:decide', approver_roles: ['reviewer'], separation_required: true, validity_days: sim.validity_hours / 24 },
+    expires_at: new Date(now + sim.validity_hours * 3600_000).toISOString(), created_at: new Date(now).toISOString(),
+    fresh: null, stale_reasons: [], invalidations: [],
+  };
+  recordClientDecision(p, { key, payload: JSON.stringify(b), approval });
+  return json(201, clientRead(req, p, approval));
+}
+
+/** May this approval of a checked post still be published? The same answers as approvalRefusal. */
+function clientRefusal(req: MockRequest, p: ClientForReview, approvalId: string): Response | null {
+  const approval = p.decisions.find((d) => d.approval.approval_id === approvalId)?.approval;
+  if (approval?.decision !== 'APPROVE') {
+    return problem(409, 'PUBLICATION_NOT_ALLOWED', 'There is no approval with that id for this post. Get an approval.', false, { reason: 'APPROVAL_NOT_FOUND', approval_id: approvalId });
+  }
+  const stale = clientStale(req, p, approval);
+  return stale.length ? problem(409, 'PUBLICATION_NOT_ALLOWED', 'The approval no longer covers the creative as it is now. Get a new approval.', false,
+    { reason: 'APPROVAL_NOT_FRESH', approval_id: approvalId, decision: 'APPROVE', stale_reasons: stale }) : null;
 }
 
 /* ---------- Publishing helpers (NRC-14, NRC-49) ---------- */
@@ -2133,15 +2568,42 @@ function publications(req: MockRequest): FakePublication[] {
   return list;
 }
 
-function publicationOf(req: MockRequest, a: ApprovalRead, o: { id: string; at: string; publish_now: boolean; local: string | null; timezone: string | null; dispatch_at: string; state: Schemas['PublicationState'] }): PublicationRead {
+function publicationOf(
+  req: MockRequest, a: ApprovalRead,
+  o: { id: string; at: string; publish_now: boolean; local: string | null; timezone: string | null; dispatch_at: string; state: Schemas['PublicationState']; account?: string; batch?: string },
+): PublicationRead {
   const asset = a.manifest.asset?.asset_id ?? null;
+  const account = o.account ?? coveredAccounts(a.manifest, a.channel_account_ids)[0] ?? '';
+  const channel = reviewAccounts(req).find((x) => x.id === account)?.channel === 'instagram' ? 'instagram' : 'facebook';
   return {
-    publication_id: o.id, creative_id: a.creative_id, creative_version: a.creative_version, approval_id: a.approval_id, approval_manifest_hash: a.manifest_sha256,
-    channel_account_id: a.manifest.placement.channel_account_id ?? '', channel: 'facebook', content_type: asset ? 'image' : 'text', asset_id: asset, asset_ids: asset ? [asset] : [],
+    publication_id: o.id, batch_id: o.batch ?? null, creative_id: a.creative_id, creative_version: a.creative_version, approval_id: a.approval_id, approval_manifest_hash: a.manifest_sha256,
+    channel_account_id: account, channel, content_type: asset ? 'image' : 'text', asset_id: asset, asset_ids: asset ? [asset] : [],
     state: o.state, state_code: null, state_message: null, version: 1, publish_now: o.publish_now, scheduled_local_time: o.local, timezone: o.timezone,
     dispatch_at: o.dispatch_at, provider_post_id: null, permalink_url: null, simulated: false, published_at: null, unknown_since: null,
     created_by: req.user.user_id, created_at: o.at, updated_at: o.at, cancelled_at: null, residual_risk: null,
     attempts: [newAttempt(1, 'create', o.state, o.dispatch_at, o.at)],
+  };
+}
+
+/** A sample post's version: 2 until it is first moved or cancelled, then one more each time. */
+const sampleVersion = (req: MockRequest, p: MockWorkspace['publications'][number]): number => ws(req).publication_versions?.[p.publication_id] ?? 2;
+const raiseSampleVersion = (req: MockRequest, p: MockWorkspace['publications'][number]): number => {
+  const w = ws(req);
+  const next = sampleVersion(req, p) + 1;
+  w.publication_versions = { ...w.publication_versions, [p.publication_id]: next };
+  return next;
+};
+
+/** A sample-data publication answered in the contract's PublicationRead shape (reschedule's answer). */
+function sampleAsRead(p: MockWorkspace['publications'][number], version: number): PublicationRead {
+  const local = p.publish_at ? (p.publish_at.length === 16 ? `${p.publish_at}:00` : p.publish_at) : null;
+  const first = p.channels[0];
+  return {
+    publication_id: p.publication_id, batch_id: null, creative_id: p.creative_id, creative_version: p.creative_version, approval_id: `sim-approval-${p.publication_id}`, approval_manifest_hash: '0'.repeat(64),
+    channel_account_id: first?.account_id ?? '', channel: first?.channel === 'instagram' ? 'instagram' : 'facebook', content_type: 'text', asset_id: null, asset_ids: [],
+    state: 'SCHEDULED', state_code: null, state_message: null, version, publish_now: false, scheduled_local_time: local, timezone: p.timezone,
+    dispatch_at: local ? new Date(local).toISOString() : p.created_at, provider_post_id: null, permalink_url: null, simulated: true, published_at: null, unknown_since: null,
+    created_by: p.created_by, created_at: p.created_at, updated_at: new Date().toISOString(), cancelled_at: null, residual_risk: null, attempts: [],
   };
 }
 
@@ -2174,14 +2636,22 @@ function settlePublication(req: MockRequest, rec: FakePublication): PublicationR
   }
   const at = new Date().toISOString();
   const last = p.attempts.at(-1)!;
-  const c = store(req).get(p.creative_id);
-  const approval = c && reviewDecisions(req, c).find((d) => d.approval.approval_id === p.approval_id)?.approval;
-  const stale = c && approval ? reviewStale(req, c, approval) : (['SUPERSEDED'] as Schemas['StaleReason'][]);
+  // A checked client post (API #99) is held to its own approvals, the same way.
+  const post = p.creative_kind === 'client_creative' ? clientForReview(req, p.creative_id) : undefined;
+  const c = post ? undefined : store(req).get(p.creative_id);
+  const approval = (post?.decisions ?? (c ? reviewDecisions(req, c) : [])).find((d) => d.approval.approval_id === p.approval_id)?.approval;
+  const stale: Schemas['StaleReason'][] = !approval ? ['SUPERSEDED'] : post ? clientStale(req, post, approval) : reviewStale(req, c!, approval);
   Object.assign(last, { validating_at: at });
+  const account = reviewAccounts(req).find((a) => a.id === p.channel_account_id);
   if (stale.length) {
     const message = `The approval is no longer fresh (${stale.join(', ')}). Nothing was sent to Meta.`;
     Object.assign(p, { state: 'BLOCKED', state_code: 'APPROVAL_NOT_FRESH', state_message: message });
     Object.assign(last, { state: 'BLOCKED', finished_at: at, failure_code: 'APPROVAL_NOT_FRESH', failure_message: message });
+  } else if (account?.state === 'EXPIRED') {
+    // The publish gate runs again before sending: an account whose access expired takes nothing.
+    const message = 'Access to this account expired. Reconnect it, then retry.';
+    Object.assign(p, { state: 'BLOCKED', state_code: 'ACCOUNT_NOT_PUBLISHABLE', state_message: message });
+    Object.assign(last, { state: 'BLOCKED', finished_at: at, failure_code: 'ACCOUNT_NOT_PUBLISHABLE', failure_message: message });
   } else {
     Object.assign(last, { submitted_at: at, due_to_submit_ms: Math.max(0, Date.now() - Date.parse(p.dispatch_at)) });
     markSimulatedPublished(p, last, `104567890123456_9000${Math.floor(Math.random() * 1e12).toString().padStart(12, '0')}`, at, 'submit');
@@ -2191,7 +2661,11 @@ function settlePublication(req: MockRequest, rec: FakePublication): PublicationR
 }
 
 /** A request the approval guard refuses: the same 409 for create and retry. Null when the approval still holds. */
-function approvalRefusal(req: MockRequest, creativeId: string, approvalId: string): Response | null {
+function approvalRefusal(req: MockRequest, creativeId: string, approvalId: string, kind?: Schemas['CreativeKind'] | null): Response | null {
+  if (kind === 'client_creative') {
+    const post = clientForReview(req, creativeId);
+    return post ? clientRefusal(req, post, approvalId) : problem(404, 'NOT_FOUND', 'Creative or account not found or not visible.');
+  }
   const c = store(req).get(creativeId);
   const approval = c && reviewDecisions(req, c).find((d) => d.approval.approval_id === approvalId)?.approval;
   if (!c || approval?.decision !== 'APPROVE') {
@@ -2203,6 +2677,98 @@ function approvalRefusal(req: MockRequest, creativeId: string, approvalId: strin
       { reason: 'APPROVAL_NOT_FRESH', approval_id: approvalId, decision: 'APPROVE', stale_reasons: stale });
   }
   return null;
+}
+
+/** A list of accounts as #93 checks it (422): not with the single field too, no repeats, at most 10. */
+function accountListProblem(where: 'query' | 'body', ids: readonly string[], one: string | null | undefined): Response | null {
+  const loc = [where, 'channel_account_ids'];
+  if (ids.length && one) return fieldsProblem([{ loc, msg: 'Send channel_account_id or channel_account_ids, not both.', type: 'value_error' }]);
+  if (ids.length > MAX_APPROVAL_ACCOUNTS) return fieldsProblem([{ loc, msg: `List should have at most ${MAX_APPROVAL_ACCOUNTS} items`, type: 'too_long' }]);
+  if (new Set(ids).size !== ids.length) return fieldsProblem([{ loc, msg: 'Each account may be listed once.', type: 'value_error' }]);
+  return null;
+}
+
+interface BatchRefusalRow { channel_account_id: string; reason: string; message: string; publication_id: string | null }
+type FakeBatch = typeof mockServer.batches extends Map<string, infer B> ? B : never;
+const BATCH_MESSAGES = {
+  ACCOUNT_NOT_AVAILABLE: "This account was not found, or you can't publish to it.",
+  ACCOUNT_NOT_COVERED: 'The approval does not cover this account. Drop it or get an approval that covers it.',
+  PUBLICATION_EXISTS: 'This version already has a publication for that account.',
+} as const;
+
+/** A batch as GET /publication-batches/{id} reads it: one publication per account, in order, and every state counted. */
+function batchRead(req: MockRequest, rec: FakeBatch): Schemas['PublicationBatchRead'] {
+  const items = rec.accounts
+    .map((id) => publications(req).find((r) => r.pub.batch_id === rec.batch_id && r.pub.channel_account_id === id))
+    .filter((r): r is FakePublication => !!r)
+    .map((r) => { const { attempts: _a, residual_risk: _r, ...summary } = settlePublication(req, r); return summary; });
+  const counts = Object.fromEntries(PUBLICATION_STATES.map((s) => [s, items.filter((i) => i.state === s).length]));
+  return { batch_id: rec.batch_id, creative_id: rec.creative_id, creative_version: rec.creative_version, approval_id: rec.approval_id, created_by: rec.created_by, created_at: rec.created_at, items, counts };
+}
+
+/** The contract's POST /publication-batches: every account passes or nothing is made (409 PUBLICATION_BATCH_NOT_ALLOWED). */
+function batchCreate(req: MockRequest): Response {
+  const denied = needCap(req, 'publication:manage');
+  if (denied) return denied;
+  const key = req.idempotencyKey;
+  if (!key || !/^[A-Za-z0-9_-]{8,128}$/.test(key)) {
+    return fieldsProblem([{ loc: ['header', 'Idempotency-Key'], msg: 'Send an Idempotency-Key of 8 to 128 letters, digits, _ or -.', type: 'missing' }]);
+  }
+  const b = (req.body ?? {}) as Partial<Schemas['PublicationBatchCreate']>;
+  const earlier = [...mockServer.batches.entries()].find(([k, r]) => k.startsWith(`${req.tenantId}:`) && r.key === key)?.[1];
+  if (earlier) {
+    return earlier.payload === JSON.stringify(b)
+      ? json(202, batchRead(req, earlier), { 'Idempotent-Replayed': 'true' })
+      : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This key was used for a different request.');
+  }
+  const c = b.creative_id ? store(req).get(b.creative_id) : undefined;
+  if (c?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'Creative not found or not visible.');
+  const ids = b.channel_account_ids ?? [];
+  const errs: FieldError[] = [];
+  if (!ids.length) errs.push({ loc: ['body', 'channel_account_ids'], msg: 'List should have at least 1 item', type: 'too_short' });
+  if (typeof b.publish_now !== 'boolean') errs.push({ loc: ['body', 'publish_now'], msg: 'Say whether to publish now.', type: 'missing' });
+  if (!b.content_type) errs.push({ loc: ['body', 'content_type'], msg: 'Say what kind of post it is.', type: 'missing' });
+  else if (b.content_type !== 'text' && !b.asset_id) errs.push({ loc: ['body', 'asset_id'], msg: 'A post with an image or video needs its asset.', type: 'missing' });
+  if (errs.length) return fieldsProblem(errs);
+  const badList = accountListProblem('body', ids, null);
+  if (badList) return badList;
+  const when = dispatchOf(b);
+  if (when instanceof Response) return when;
+
+  // A problem with the approval itself is listed for every account.
+  const refuseAll = (reason: string, message: string) => problem(409, 'PUBLICATION_BATCH_NOT_ALLOWED', 'Some accounts cannot take this post. Nothing was created.', false,
+    { accounts: ids.map((id) => ({ channel_account_id: id, reason, message, publication_id: null })) });
+  const approval = reviewDecisions(req, c).find((d) => d.approval.approval_id === b.approval_id)?.approval;
+  if (approval?.decision !== 'APPROVE') return refuseAll('APPROVAL_NOT_FOUND', 'There is no approval with that id for this post. Get an approval.');
+  if (reviewStale(req, c, approval).length) return refuseAll('APPROVAL_NOT_FRESH', 'The approval no longer covers the creative as it is now. Get a new approval.');
+  if (b.approval_manifest_hash !== approval.manifest_sha256 || b.creative_version !== approval.creative_version || (b.asset_id ?? null) !== (approval.manifest.asset?.asset_id ?? null)) {
+    return refuseAll('APPROVAL_MISMATCH', 'The request does not match what was approved: the version, manifest or media differ.');
+  }
+  const covered = coveredAccounts(approval.manifest, approval.channel_account_ids);
+  const known = reviewAccounts(req);
+  const live = publications(req).filter((r) => r.pub.creative_id === c.id && r.pub.creative_version === approval.creative_version && r.pub.state !== 'CANCELLED');
+  const refusals = ids.flatMap((id): BatchRefusalRow[] => {
+    if (!known.some((a) => a.id === id)) return [{ channel_account_id: id, reason: 'ACCOUNT_NOT_AVAILABLE', message: BATCH_MESSAGES.ACCOUNT_NOT_AVAILABLE, publication_id: null }];
+    if (!covered.includes(id)) return [{ channel_account_id: id, reason: 'ACCOUNT_NOT_COVERED', message: BATCH_MESSAGES.ACCOUNT_NOT_COVERED, publication_id: null }];
+    const exists = live.find((r) => r.pub.channel_account_id === id);
+    return exists ? [{ channel_account_id: id, reason: 'PUBLICATION_EXISTS', message: BATCH_MESSAGES.PUBLICATION_EXISTS, publication_id: exists.pub.publication_id }] : [];
+  });
+  if (refusals.length) return problem(409, 'PUBLICATION_BATCH_NOT_ALLOWED', 'Some accounts cannot take this post. Nothing was created.', false, { accounts: refusals });
+
+  const list = publications(req);
+  const batchId = `sim-batch-${crypto.randomUUID().slice(0, 8)}`;
+  let now = Math.max(Date.now(), (Date.parse(list[0]?.pub.created_at ?? '') || 0) + 1);
+  for (const id of ids) {
+    const pub = publicationOf(req, approval, { id: crypto.randomUUID(), at: new Date(now++).toISOString(), publish_now: b.publish_now === true, ...when, state: b.publish_now ? 'QUEUED' : 'SCHEDULED', account: id, batch: batchId });
+    list.unshift({ key: null, payload: null, pub });
+  }
+  const rec: FakeBatch = {
+    key, payload: JSON.stringify(b), batch_id: batchId, creative_id: c.id, creative_version: approval.creative_version, approval_id: approval.approval_id,
+    created_by: req.user.user_id, created_at: new Date(now).toISOString(), accounts: [...ids],
+  };
+  mockServer.batches.set(`${req.tenantId}:${batchId}`, rec);
+  logActivity(req, b.publish_now ? 'queued' : 'scheduled', `${c.id} v${c.version} to ${ids.length} accounts`, '/marketing/publications');
+  return json(202, batchRead(req, rec));
 }
 
 const stateConflict = (p: PublicationRead, action: string, message: string): Response =>
@@ -2246,8 +2812,10 @@ function publicationCreate(req: MockRequest): Response {
     return fieldsProblem([{ loc: ['header', 'Idempotency-Key'], msg: 'Send an Idempotency-Key of 8 to 128 letters, digits, _ or -.', type: 'missing' }]);
   }
   const b = (req.body ?? {}) as Partial<Schemas['PublicationCreate']>;
-  const c = b.creative_id ? store(req).get(b.creative_id) : undefined;
-  if (c?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'Creative or account not found or not visible.');
+  // A checked client post (API #99) rests on its own approvals; everything after that is the same.
+  const post = b.creative_kind === 'client_creative' ? clientForReview(req, b.creative_id ?? '') : undefined;
+  const c = !post && b.creative_kind !== 'client_creative' && b.creative_id ? store(req).get(b.creative_id) : undefined;
+  if (!post && c?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'Creative or account not found or not visible.');
   const earlier = publications(req).find((r) => r.key === key);
   if (earlier) {
     return earlier.payload === JSON.stringify(b) ? json(202, settlePublication(req, earlier)) : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This key was used for a different request.');
@@ -2258,10 +2826,15 @@ function publicationCreate(req: MockRequest): Response {
   if (!b.content_type) errs.push({ loc: ['body', 'content_type'], msg: 'Say what kind of post it is.', type: 'missing' });
   else if (b.content_type !== 'text' && !b.asset_id) errs.push({ loc: ['body', 'asset_id'], msg: 'A post with an image or video needs its asset.', type: 'missing' });
   if (errs.length) return fieldsProblem(errs);
-  const refused = approvalRefusal(req, c.id, b.approval_id ?? '');
+  // API #95 (NRC-14): a text post goes out as content_type text, and only a text post does.
+  if (c && (c.post_format === 'text') !== (b.content_type === 'text')) {
+    return problem(409, 'PUBLICATION_NOT_ALLOWED', "The content type does not fit the version's post format: a text post goes out as content_type text, and only a text post does.", false,
+      { reason: 'CONTENT_TYPE_MISMATCH', content_type: b.content_type, post_format: c.post_format });
+  }
+  const refused = post ? clientRefusal(req, post, b.approval_id ?? '') : approvalRefusal(req, c!.id, b.approval_id ?? '');
   if (refused) return refused;
-  const approval = reviewDecisions(req, c).find((d) => d.approval.approval_id === b.approval_id)!.approval;
-  if (approval.manifest.placement.channel_account_id !== b.channel_account_id) {
+  const approval = (post ? post.decisions : reviewDecisions(req, c!)).find((d) => d.approval.approval_id === b.approval_id)!.approval;
+  if (!coveredAccounts(approval.manifest, approval.channel_account_ids).includes(b.channel_account_id)) {
     return problem(409, 'PUBLICATION_NOT_ALLOWED', 'The approval covers a different account or destination. Get an approval for this account.', false,
       { reason: 'APPROVAL_PLACEMENT_MISMATCH', approval_id: approval.approval_id, fields: ['channel_account_id'] });
   }
@@ -2273,9 +2846,12 @@ function publicationCreate(req: MockRequest): Response {
   const list = publications(req);
   // Newest first and never the same millisecond twice, so the keyset page's `before` cannot skip one.
   const now = Math.max(Date.now(), (Date.parse(list[0]?.pub.created_at ?? '') || 0) + 1);
-  const pub = publicationOf(req, approval, { id: crypto.randomUUID(), at: new Date(now).toISOString(), publish_now: b.publish_now === true, ...when, state: b.publish_now ? 'QUEUED' : 'SCHEDULED' });
+  const pub = {
+    ...publicationOf(req, approval, { id: crypto.randomUUID(), at: new Date(now).toISOString(), publish_now: b.publish_now === true, ...when, state: b.publish_now ? 'QUEUED' : 'SCHEDULED', account: b.channel_account_id }),
+    ...(post ? { creative_kind: 'client_creative' as const } : {}),
+  };
   list.unshift({ key, payload: JSON.stringify(b), pub });
-  logActivity(req, b.publish_now ? 'queued' : 'scheduled', `${c.id} v${c.version}`, `/marketing/publications/item/${pub.publication_id}`);
+  logActivity(req, b.publish_now ? 'queued' : 'scheduled', `${approval.creative_id} v${approval.creative_version}`, `/marketing/publications/item/${pub.publication_id}`);
   return json(202, pub);
 }
 
@@ -2489,12 +3065,40 @@ const IMAGE_LOW_OCR_RESULT: typeof IMAGE_RESULT = {
   coverage_gaps: [{ rule_id: null, code: 'LOW_OCR_CONFIDENCE', reason: '2 words on the image were read below the minimum OCR confidence (simulation). Look at the image to confirm what they say.' }],
 };
 
-/** The asset with a short-lived link: a labelled placeholder picture, clearly not a real generated image. */
+/**
+ * The image check pointing to two areas of the picture (9 Dec 2026), as the real image validator
+ * (NRC-8) sends them: image_region as fractions of the image from its top-left corner, with
+ * region_source. One area read by OCR (exact), one estimated by the vision model (approximate).
+ */
+const IMAGE_REGIONS_RESULT: typeof IMAGE_RESULT = {
+  outcome: 'NEEDS_REVIEW',
+  gates: [{ gate: 'media', outcome: 'NEEDS_REVIEW' }],
+  rule_results: [{ rule_id: 'SIM-IMG-1', rule_version: 1, mandatory: false, result: 'FAIL', reason: null }],
+  findings: [
+    {
+      rule_id: 'SIM-IMG-1', rule_version: 1, severity: 'minor', needs_human_decision: true,
+      explanation: 'Words on the image put emphasis on payment (simulation finding).',
+      source: { source_id: 'SIM-SOURCE', clause: 'Sim 4.2 (simulation)', excerpt: '[Placeholder clause text]' },
+      text_span: null, image_region: { x: 0.08, y: 0.06, width: 0.42, height: 0.12 }, region_source: 'ocr',
+      offending_excerpt: 'Paid study', suggested_correction: 'Use the approved compensation wording from the study facts.',
+    },
+    {
+      rule_id: 'SIM-IMG-1', rule_version: 1, severity: 'minor', needs_human_decision: true,
+      explanation: 'A shape in the picture may look like a medical device (simulation finding).',
+      source: { source_id: 'SIM-SOURCE', clause: 'Sim 4.2 (simulation)', excerpt: '[Placeholder clause text]' },
+      text_span: null, image_region: { x: 0.55, y: 0.5, width: 0.3, height: 0.32 }, region_source: 'model_estimate',
+      offending_excerpt: null, suggested_correction: null,
+    },
+  ],
+  coverage_gaps: [],
+};
+
+/** The asset with a short-lived link: a labelled placeholder picture, clearly not a real image (generated or uploaded). */
 function assetRead(a: MockAsset) {
   const { tenant_id: _tenant, ...asset } = a;
   return {
     ...asset,
-    download_url: storedFile(a.asset_id) ?? placeholderImage(a.width_px, a.height_px),
+    download_url: storedFile(a.asset_id) ?? placeholderImage(a.width_px, a.height_px, undefined, a.origin === 'uploaded' ? 'Not a real uploaded image' : undefined),
     download_url_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
   };
 }
@@ -2508,6 +3112,32 @@ function placeholderImage(w: number, h: number, caption = 'Simulation image', no
     + `<text x="50%" y="${h * 0.71}" text-anchor="middle" font-family="sans-serif" font-size="${w * 0.03}" fill="#64748b">${note.replace(/[<&>]/g, '')}</text>`
     + '</svg>';
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+/** API #122's balance fields, worked out the way its hourly reconciliation does: a $1.00 safety reserve, and a console figure older than 2 days is stale. */
+const SIM_SAFETY_RESERVE = '1.00';
+function withReconciliation<B extends Balance | null>(b: B): B {
+  if (!b) return b;
+  if (b.amount == null || b.source === 'UNAVAILABLE') return { ...b, safety_reserve: SIM_SAFETY_RESERVE, available_to_spend: null, stale: null, snapshot_age_seconds: null, reconciled_at: null, unconfirmed_since_snapshot: 0 };
+  const left = toMicros(b.amount) - toMicros(b.reserved) - toMicros(SIM_SAFETY_RESERVE);
+  const age = b.as_of ? Math.max(0, Math.floor((Date.now() - Date.parse(b.as_of)) / 1000)) : null;
+  return {
+    ...b, safety_reserve: SIM_SAFETY_RESERVE, available_to_spend: fromMicros(left < 0n ? 0n : left),
+    stale: b.stale ?? (b.source === 'SNAPSHOT'), snapshot_age_seconds: age, reconciled_at: b.reconciled_at ?? b.as_of, unconfirmed_since_snapshot: b.unconfirmed_since_snapshot ?? 0,
+  };
+}
+
+/** API #122's monthly allocation of the request's organisation, from its balance. */
+function allocationOf(req: MockRequest) {
+  const u = req.data.USAGE?.[req.tenantId ?? ''];
+  const a = u?.balance?.allocation ?? null;
+  const now = new Date();
+  return {
+    amount: a?.allocated ?? null, period: 'MONTH', period_start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString(),
+    billed: a?.confirmed_used ?? sumMoney((u?.attempts ?? []).map((x) => x.confirmed).filter((v): v is string => v != null)),
+    reserved: a?.reserved ?? u?.balance?.reserved ?? '0.00', remaining: a?.remaining ?? null,
+    set_by: u?.allocation_set?.by ?? null, set_at: u?.allocation_set?.at ?? null,
+  };
 }
 
 /** Attempts per page of the usage list (NRC-44). */
@@ -2573,7 +3203,7 @@ function syncReviewQueue(req: MockRequest) {
     queue.unshift({
       approval_id: `${QUEUED_PREFIX}${crypto.randomUUID().slice(0, 8)}`, creative_id: c.id, creative_version: c.version,
       study_title: study?.study_title ?? c.study_id, caption: c.caption ?? '', prompt: c.current_prompt,
-      channel_label: `${c.channel === 'instagram' ? 'Instagram' : 'Facebook'} · Feed image`,
+      channel_label: `${c.channel === 'instagram' ? 'Instagram' : 'Facebook'} · ${c.post_format === 'text' ? 'Text post' : 'Feed image'}`,
       submitted_by: c.created_by, submitted_at: new Date().toISOString(), due_at: null, state: 'PENDING',
       validation: { outcome: 'PASS', is_current: true, run_id: briefRun, open_findings: 0 },
       decided_by: null, decided_at: null, reason: null,
@@ -2600,7 +3230,7 @@ function queueDecision(req: MockRequest, c: MockCreative, approval: ApprovalRead
     entry = {
       approval_id: approval.approval_id, creative_id: c.id, creative_version: approval.creative_version,
       study_title: study?.study_title ?? c.study_id, caption: c.caption ?? '', prompt: c.current_prompt,
-      channel_label: `${c.channel === 'instagram' ? 'Instagram' : 'Facebook'} · Feed image`,
+      channel_label: `${c.channel === 'instagram' ? 'Instagram' : 'Facebook'} · ${c.post_format === 'text' ? 'Text post' : 'Feed image'}`,
       submitted_by: c.created_by, submitted_at: c.updated_at, due_at: null, state: 'PENDING',
       validation: { outcome: 'PASS', is_current: true, run_id: readyForReview(req, c) ?? '', open_findings: 0 },
       decided_by: null, decided_at: null, reason: null,
@@ -2612,7 +3242,37 @@ function queueDecision(req: MockRequest, c: MockCreative, approval: ApprovalRead
   entry.decided_by = approval.approver_sub;
   entry.decided_at = approval.created_at;
   entry.reason = approval.reason;
+  entry.post_for_ad = approval.decision === 'APPROVE' && approval.post_for_ad;
   logActivity(req, entry.state === 'APPROVED' ? 'approved' : entry.state === 'REJECTED' ? 'rejected' : 'requested changes on', `${c.id} v${approval.creative_version}`, `/marketing/approvals/post/${encodeURIComponent(c.id)}`);
+}
+
+/**
+ * The posts PUBLISH_SIM approves are approved in the queue too, as in the real API, where both read
+ * one store: Schedule a post (planner) lists them, and their Publish page can send them. Added once,
+ * quietly (no activity entry), only while the approval still holds.
+ */
+function queueSeededApprovals(req: MockRequest) {
+  const queue = ws(req).approvals;
+  let changed = false;
+  for (const seed of req.data.PUBLISH_SIM?.approvals ?? []) {
+    const c = [...store(req).values()].find((x) => x.id === seed.creative_id && x.tenant_id === req.tenantId);
+    if (!c) continue;
+    const effective = reviewEffective(req, c);
+    const approval = reviewDecisions(req, c).find((d) => d.approval.approval_id === effective.approval_id)?.approval;
+    if (effective.state !== 'APPROVED' || !effective.fresh || !approval) continue;
+    if (queue.some((a) => a.approval_id === approval.approval_id)) continue;
+    const study = (req.data.STUDIES[c.tenant_id] ?? []).find((st) => st.study_id === c.study_id);
+    queue.unshift({
+      approval_id: approval.approval_id, creative_id: c.id, creative_version: approval.creative_version,
+      study_title: study?.study_title ?? c.study_id, caption: c.caption ?? '', prompt: c.current_prompt,
+      channel_label: `${c.channel === 'instagram' ? 'Instagram' : 'Facebook'} · Feed image`,
+      submitted_by: c.created_by, submitted_at: approval.created_at, due_at: null, state: 'APPROVED',
+      validation: { outcome: 'PASS', is_current: true, run_id: readyForReview(req, c) ?? '', open_findings: 0 },
+      decided_by: approval.approver_sub, decided_at: approval.created_at, reason: approval.reason,
+    });
+    changed = true;
+  }
+  if (changed) saveWorkspaces();
 }
 
 function logActivity(req: MockRequest, action: string, target: string, href: string | null) {
