@@ -119,6 +119,8 @@ export interface MockJob {
   kind?: 'video_generation';
   /** The clip's options of a video job. */
   video?: { duration_seconds: number; aspect_ratio: string; audio: boolean };
+  /** The finished picture was put on the draft once; a later image (an upload, NRC-18) is never overwritten by it. */
+  applied?: boolean;
 }
 
 /** What data.ts must export. Later tickets add their collections here. */

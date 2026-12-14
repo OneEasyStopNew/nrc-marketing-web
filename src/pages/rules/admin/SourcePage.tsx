@@ -4,7 +4,7 @@ import { Blockquote } from '@astryxdesign/core/Blockquote';
 import { Divider } from '@astryxdesign/core/Divider';
 import { VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { Card, CardHead } from '@/components/ui/Card';
 import { Alert, PageHeader } from '@/components/ui/Misc';
 import { fmtDateTime } from '@/lib/utils';
@@ -27,7 +27,7 @@ export default function SourcePage(): ReactElement {
   return (
     <VStack gap={6}>
       <PageHeader
-        crumbs={[{ label: 'Rules', to: '/marketing/rules' }, { label: 'Rulebooks', to: RULEBOOKS_PATH }, { label: 'Policy files', to: SOURCES_PATH }, { label: s?.title ?? 'File' }]}
+        crumbs={[{ label: 'Rulebook', to: '/marketing/rules' }, { label: 'Rulebooks', to: RULEBOOKS_PATH }, { label: 'Policy files', to: SOURCES_PATH }, { label: s?.title ?? 'File' }]}
         title={s?.title ?? 'Policy file'}
         badge={s && <ExtractionBadge state={s.extraction_state} />}
       />

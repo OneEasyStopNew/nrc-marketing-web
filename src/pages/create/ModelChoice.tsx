@@ -4,7 +4,7 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Selector } from '@/components/ui/Selector';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useSession } from '@/auth/AuthProvider';
 import { IMAGE_TEXT_MAX, generationModelsApi, type GenerationModel, type RequestProblem } from '@/api/generationModels';
 import type { ImageChoice } from '@/api/jobs';
@@ -106,7 +106,7 @@ export function ModelChoice({ value, onChange, brief, problem, disabled, action,
         <StackItem size="fill">
           <VStack width="100%">
             {/* Never disabled for having one model: the list is whatever the backend offers for this answer. */}
-            <Selector label="Image model" isLabelHidden={compact} width="100%" isDisabled={disabled}
+            <Selector label="Image model" labelTooltip="The AI model that makes the picture. Pick one from the list; the list changes if the picture has words on it." width="100%" isDisabled={disabled}
               value={chosen?.model}
               options={offered.map((m) => ({ value: m.model, label: modelLabel(m) }))}
               onChange={(v) => v && onChange({ ...value, model: v })}

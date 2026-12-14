@@ -9,7 +9,6 @@ export const CREATE_TERMS = {
 
 /** The create page tour, in order. */
 export const CREATE_TOUR: TourStep[] = [
-  { target: 'create-entry', optional: true, title: 'Two ways to start', text: 'Create with AI to write a brief and generate a post, or check a post the client already made.' },
   { target: 'create-study', title: 'Choose the study', text: 'Pick the recruiting study the post is for. Its approved facts show below; read them before you write.' },
   { target: 'create-format', optional: true, title: 'Format and language', text: 'Choose where the post goes and in which language. You set these once, when you create the draft.' },
   { target: 'create-brief', title: 'Write the brief', text: 'Describe the image and message you want. Words that checks flag are underlined here. The caption box sits below it.' },

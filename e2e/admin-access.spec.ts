@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { lightTheme, signInAt, simTools } from './helpers';
+import { lightTheme, signInAt, simTools, navLink } from './helpers';
 
 /**
  * NRC-58: only an admin may connect a Page or the ad account, so the admin role alone (as the
@@ -22,9 +22,9 @@ test('the admin role alone sees and opens Connected accounts and Ads', async ({ 
 
   if (!isMobile) {
     const menu = page.getByRole('navigation', { name: 'Main' });
-    await expect(menu.getByRole('link', { name: 'Connected accounts' })).toBeVisible();
+    await expect(await navLink(page, 'Connected accounts')).toBeVisible();
     await expect(menu.getByRole('link', { name: 'Ads' })).toBeVisible();
-    await expect(menu.getByRole('link', { name: 'Publications' })).toHaveCount(0);
+    await expect(menu.getByRole('button', { name: 'Publishing', exact: true })).toHaveCount(0);
   }
 
   // A reload ends the simulation session, so sign in again at the Ads address.

@@ -1,11 +1,10 @@
 import { useMemo, useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FileInput } from '@astryxdesign/core/FileInput';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
-import { Switch } from '@astryxdesign/core/Switch';
+import { FileInput, Switch } from '@/components/ui/fields';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/auth/AuthProvider';
 import { isApiError } from '@/api/errors';
 import { sendFile } from '@/api/http';
@@ -15,7 +14,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHead } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Form';
-import { Alert, EmptyState, ListPager, PageHeader, TwoColumn } from '@/components/ui/Misc';
+import { Alert, EmptyState, ListArea, ListPager, PageHeader, TwoColumn } from '@/components/ui/Misc';
 import { Select } from '@/components/ui/Select';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
@@ -41,8 +40,11 @@ export default function SourcesPage(): ReactElement {
   const { can } = useAuth();
   const list = sources.data?.items;
   const next = sources.data?.next_cursor ?? undefined;
+  // Read the next page ahead, so Next turns on only when that page has files (14 Dec 2026).
+  const ahead = usePolicySourcePage(next, next != null);
+  const hasMore = next != null && !ahead.isPlaceholderData && (ahead.data?.items.length ?? 0) > 0;
   // A count only when every file is on this one page; otherwise it would be short.
-  const count = list && cursors.length === 1 && !next ? list.length : undefined;
+  const count = list && cursors.length === 1 && !hasMore ? list.length : undefined;
   const library = (
     <Card aria-label="Policy library">
       <CardHead title="Policy library"
@@ -50,14 +52,14 @@ export default function SourcesPage(): ReactElement {
       <QueryState query={{ isPending: sources.isPending, isError: sources.isError, error: sources.error, data: list, refetch: sources.refetch }} what="the policy files"
         empty={<EmptyState icon="doc" title="No policy files yet" description="Upload the first source document with the form Upload a policy file." />}>
         {(rows) => (
-          <VStack gap={3}>
-            <Table<PolicySource> data={rows} columns={columns} idKey="id" density="balanced" dividers="rows" verticalAlign="top" textOverflow="wrap" />
-            {(next || cursors.length > 1) && (
-              <ListPager page={cursors.length} pageSize={POLICY_PAGE_MAX} shown={rows.length} hasMore={!!next} sizes={[POLICY_PAGE_MAX]} what="files"
-                onPage={(n) => setCursors(n > cursors.length ? (next ? [...cursors, next] : cursors) : cursors.slice(0, Math.max(1, n)))}
+          <ListArea pageSize={POLICY_PAGE_MAX}
+            pager={(hasMore || cursors.length > 1) ? (
+              <ListPager page={cursors.length} pageSize={POLICY_PAGE_MAX} shown={rows.length} hasMore={hasMore} sizes={[POLICY_PAGE_MAX]} what="files"
+                onPage={(n) => setCursors(n > cursors.length ? (hasMore && next ? [...cursors, next] : cursors) : cursors.slice(0, Math.max(1, n)))}
                 onPageSize={() => undefined} />
-            )}
-          </VStack>
+            ) : null}>
+            <Table<PolicySource> data={rows} columns={columns} idKey="id" density="balanced" dividers="rows" verticalAlign="top" textOverflow="wrap" />
+          </ListArea>
         )}
       </QueryState>
     </Card>
@@ -65,7 +67,7 @@ export default function SourcesPage(): ReactElement {
   return (
     <VStack gap={6}>
       <PageHeader
-        crumbs={[{ label: 'Rules', to: '/marketing/rules' }, { label: 'Rulebooks', to: RULEBOOKS_PATH }, { label: 'Policy files' }]}
+        crumbs={[{ label: 'Rulebook', to: '/marketing/rules' }, { label: 'Rulebooks', to: RULEBOOKS_PATH }, { label: 'Policy files' }]}
         title="Policy files"
         description="The source documents rulebooks are written from. Uploading a file changes no rulebook by itself."
       />
@@ -170,14 +172,14 @@ function UploadCard(): ReactElement {
           setFile(next);
           setErrors({});
         }}
-        description="PDF, plain text or Markdown, up to 50 MB"
+        labelTooltip="The policy document to add: PDF, plain text or Markdown, up to 50 MB."
         status={errors.file ? { type: 'error', message: errors.file } : undefined} statusVariant="detached" />
-      <Input label="Title" required value={title} help="How the file is named in the policy library." error={errors.title}
+      <Input label="Title" required value={title} plain error={errors.title}
         onChange={(e) => { setTitle(e.target.value); setErrors((x) => ({ ...x, title: undefined })); }} />
-      <Select label="Language" value={language} onChange={(e) => setLanguage(e.target.value as 'en' | 'es')}>
+      <Select label="Language" plain value={language} onChange={(e) => setLanguage(e.target.value as 'en' | 'es')}>
         <option value="en">English</option><option value="es">Spanish</option>
       </Select>
-      <Switch label="Synthetic test document" value={synthetic} onChange={setSynthetic} description="For placeholder documents used for testing, never the real policy." />
+      <Switch label="Synthetic test document" value={synthetic} onChange={setSynthetic} labelTooltip="Switch on for placeholder documents used for testing, never the real policy." />
       {register.error && <Alert tone="blocked" title="The file was not added">{isApiError(register.error) ? register.error.message : register.error.message}</Alert>}
       {step !== 'idle' && <Text type="body" color="secondary" role="status">{STEP_WORD[step]}</Text>}
       <HStack gap={3} vAlign="center" wrap="wrap">

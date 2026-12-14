@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactElement } from 'react';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useBlocker } from 'react-router-dom';
 import { Modal } from '@/components/ui/Overlay';
 import { Button } from '@/components/ui/Button';

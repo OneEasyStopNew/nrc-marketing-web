@@ -26,9 +26,10 @@ const jobs = (page: Page) => page.evaluate(() => (JSON.parse(sessionStorage.getI
 const FAILING = 'Join our research study. Results guaranteed for adults.';
 const PASSING = 'Join our research study for adults. [Required disclosure placeholder: this is a research study.]';
 
-test('the creator picks "Check an existing post" and sees no brief or generation step', async ({ page }) => {
+test('the creator picks "Check a post I already have" from Create and sees no brief or generation step', async ({ page }) => {
   await signInAt(page, '/marketing/create', 'creator');
-  await page.getByRole('radio', { name: 'Check an existing post' }).click();
+  await page.getByRole('button', { name: 'Create post', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Check a post I already have/ }).click();
   await expect(page).toHaveURL(/\/marketing\/create\/check$/);
   await expect(seen(page, 'Checking only, nothing is generated')).toBeVisible();
   await expect(page.getByRole('textbox', { name: /^Brief/ })).toHaveCount(0);
@@ -44,7 +45,7 @@ test('files wait for the release answers, then a failing post shows what blocks 
   await expect(seen(page, /Answer the questions about people in the files first/)).toBeVisible();
   await page.getByRole('radio', { name: 'No', exact: true }).check();
   await pick(page).setInputFiles(file('banner.png', 'image/png'));
-  await expect(seen(page, 'Ready')).toBeVisible();
+  await expect(seen(page, 'Ready', { exact: true })).toBeVisible();
   // The answers are fixed while there are files.
   await expect(page.getByRole('radio', { name: 'Yes', exact: true })).toBeDisabled();
 
@@ -95,7 +96,7 @@ test('a video post is never passed: its checks are not available yet', async ({ 
   await caption(page).fill(PASSING);
   await page.getByRole('radio', { name: 'No', exact: true }).check();
   await pick(page).setInputFiles(file('study-reel.mp4', 'video/mp4'));
-  await expect(seen(page, 'Ready')).toBeVisible();
+  await expect(seen(page, 'Ready', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Save and check' }).click();
   const parts = page.getByRole('list', { name: 'Parts of the check' });
   await expect(parts).toBeVisible({ timeout: 15_000 });

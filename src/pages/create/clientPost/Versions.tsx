@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import type { ClientCreative, ClientVersion } from '@/api/clientCreatives';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';

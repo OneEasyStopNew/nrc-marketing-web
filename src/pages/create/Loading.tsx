@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { ImageFrame } from '@/components/media/ImageFrame';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { JOB_STEPS, type JobProgress } from '@/api/jobs';
 import { Card, CardBody } from '@/components/ui/Card';
 

@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack } from '@astryxdesign/core/Layout';
 import { SelectableCard } from '@astryxdesign/core/SelectableCard';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import type { ValidationInputKind, ValidationRun } from '@/api/validations';
 import { Icon, type IconColor, type IconName } from '@/components/ui/Icon';
 import { IrbBadge } from '@/pages/shared/IrbNotice';

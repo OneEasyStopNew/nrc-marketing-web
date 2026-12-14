@@ -1,13 +1,14 @@
 import { useMemo, useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { DateInput } from '@astryxdesign/core/DateInput';
+import { DateInput } from '@/components/ui/fields';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { InfoTip } from '@/components/ui/InfoTip';
 import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { adRunsApi, newAdRunKey, type AdRunCreate } from '@/api/adRuns';
 import { isApiError } from '@/api/errors';
@@ -15,7 +16,7 @@ import { publicationsApi, type PublicationSummary } from '@/api/publications';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardFoot, CardHead } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Form';
-import { Alert, EmptyState, ListPager, PageHeader, Seg } from '@/components/ui/Misc';
+import { Alert, EmptyState, ListArea, ListPager, PageHeader, Seg } from '@/components/ui/Misc';
 import { useToast } from '@/components/ui/Toast';
 import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { fmtDateTime } from '@/lib/utils';
@@ -115,6 +116,14 @@ function ChoosePost({ live, onChoose }: { live: boolean; onChoose: (id: string) 
     queryFn: ({ signal }) => publicationsApi.list({ state: 'PUBLISHED', before: at.before, limit: size }, signal),
     placeholderData: (prev) => prev,
   });
+  // The next page is read ahead, with the key it gets when opened: Next turns on only if it has rows.
+  const nextBefore = q.data?.next_before ?? undefined;
+  const ahead = useQuery({
+    queryKey: ['ads', context.tenant.tenant_id, 'published', size, nextBefore ?? null],
+    queryFn: ({ signal }) => publicationsApi.list({ state: 'PUBLISHED', before: nextBefore, limit: size }, signal),
+    enabled: !!nextBefore,
+  });
+  const hasMore = !!nextBefore && (ahead.data?.items.length ?? 0) > 0;
   const columns = useMemo(() => postColumns(live, onChoose), [live, onChoose]);
   return (
     <Card data-tour="ads-choose-post">
@@ -123,12 +132,13 @@ function ChoosePost({ live, onChoose }: { live: boolean; onChoose: (id: string) 
         <QueryState query={q} what="published posts">
           {(page) => (page.items.length
             ? (
-              <VStack gap={4}>
-                <Table<PublicationSummary> data={page.items} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover />
-                <ListPager page={at.page} pageSize={size} shown={page.items.length} hasMore={!!page.next_before} what="posts"
-                  onPage={(n) => setAt((cur) => (n > cur.page ? olderPage(cur, page.next_before) : newerPage(cur)))}
+              <ListArea pageSize={size} pager={(
+                <ListPager page={at.page} pageSize={size} shown={page.items.length} hasMore={hasMore} what="posts"
+                  onPage={(n) => setAt((cur) => (n > cur.page ? (hasMore ? olderPage(cur, page.next_before) : cur) : newerPage(cur)))}
                   onPageSize={(s) => { setSize(s); setAt(firstPage()); }} />
-              </VStack>
+              )}>
+                <Table<PublicationSummary> data={page.items} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover />
+              </ListArea>
             )
             : <EmptyState icon="send" title="No published post yet" description="A post must be approved and published on the Facebook Page first." />)}
         </QueryState>
@@ -228,27 +238,30 @@ function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled
             </Text>
             <Grid columns={{ minWidth: 200 }} gap={4}>
               <Input label="Study site" required value={site} onChange={(e) => changed(setSite)(e.target.value)} placeholder="doral"
-                help="The site's key, as set up for this organisation (small letters, digits and -)."
+                info="The key of the study site, as set up for this organisation. Use small letters, digits and -."
                 error={fieldError('site_key') ?? (site.trim() && !SITE_KEY.test(site.trim()) ? 'Use small letters, digits and - only.' : undefined)} />
               <Input label="Radius (miles)" required value={radius} onChange={(e) => changed(setRadius)(e.target.value)}
+                info="How far around the study site the ad can reach, in miles. Enter 1 to 50."
                 error={fieldError('radius_miles') ?? (r == null ? 'Enter 1 to 50.' : undefined)} />
               <Input label="Youngest age" required value={ageMin} onChange={(e) => changed(setAgeMin)(e.target.value)}
+                info={`The youngest age the ad is shown to. Enter 18 to ${OLDEST}.`}
                 error={fieldError('age_min') ?? (lo == null ? `Enter 18 to ${OLDEST}.` : undefined)} />
               <Input label="Oldest age" required value={ageMax} onChange={(e) => changed(setAgeMax)(e.target.value)}
-                help={`Up to ${OLDEST}. Meta reads 65 as 65 and over, so an ad never sends it.`}
+                info={`The oldest age the ad is shown to, up to ${OLDEST}. Meta reads 65 as 65 and over, so an ad never sends it.`}
                 error={fieldError('age_max') ?? (hi == null ? `Enter 18 to ${OLDEST}.` : lo != null && hi < lo ? 'Not below the youngest age.' : undefined)} />
             </Grid>
             <Grid columns={{ minWidth: 200 }} gap={4}>
               <VStack gap={1}>
-                <Text type="label">Budget type</Text>
+                <HStack gap={1} vAlign="center"><Text type="label">Budget type</Text><InfoTip text="Daily caps what the ad spends each day. Total caps what it spends in all." label="About budget type" /></HStack>
                 <Seg label="Budget type" value={budgetType} onChange={changed(setBudgetType)}
                   options={[{ id: 'DAILY', label: 'Daily' }, { id: 'LIFETIME', label: 'Total' }]} />
               </VStack>
               <Input label={budgetType === 'DAILY' ? 'Budget a day (USD)' : 'Total budget (USD)'} required value={amount} placeholder="0.00"
-                onChange={(e) => changed(setAmount)(e.target.value)} help="Checked against the study's monthly ad cap."
+                onChange={(e) => changed(setAmount)(e.target.value)}
+                info={budgetType === 'DAILY' ? "The most the ad spends each day, in US dollars. It is checked against the study's monthly ad cap." : "The most the ad spends in all, in US dollars. It is checked against the study's monthly ad cap."}
                 error={fieldError('budget_amount') ?? (amount.trim() && cents == null ? 'Enter an amount like 25 or 25.50.' : undefined)} />
-              <DateInput label="Start date" value={start} min={dayOf(new Date())} onChange={(v) => changed(setStart)(v ?? undefined)} width="100%" />
-              <DateInput label="End date" value={end} min={start} onChange={(v) => changed(setEnd)(v ?? undefined)} width="100%" />
+              <DateInput label="Start date" labelTooltip="The day the ad can start to run. It cannot be in the past." value={start} min={dayOf(new Date())} onChange={(v) => changed(setStart)(v ?? undefined)} width="100%" />
+              <DateInput label="End date" labelTooltip="The day the ad stops running. It cannot be before the start date." value={end} min={start} onChange={(v) => changed(setEnd)(v ?? undefined)} width="100%" />
             </Grid>
             {typeof window === 'string' && start && end && <Text type="supporting" color="secondary">{window}</Text>}
             {body && <Text type="supporting" color="secondary">{budgetWords(budgetType, body.budget_amount)}, from {fmtDateTime(body.start_at)} to {fmtDateTime(body.end_at)}.</Text>}

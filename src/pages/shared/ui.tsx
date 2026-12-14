@@ -1,8 +1,9 @@
+import { CountUp } from '@/components/ui/CountUp';
 import type { ReactNode, ReactElement } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Card as AxCard } from '@astryxdesign/core/Card';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { EmptyState as AxEmptyState } from '@astryxdesign/core/EmptyState';
 import { isApiError } from '@/api/errors';
@@ -81,12 +82,12 @@ export function StatCard({ label, value, note, action, info, 'data-tour': tour }
   'data-tour'?: string;
 }): ReactElement {
   return (
-    <AxCard padding={5} data-tour={tour}>
+    <AxCard padding={5} elevation="low" data-tour={tour}>
       <VStack gap={1}>
         {info
           ? <HStack gap={1} vAlign="center"><Text type="label" color="secondary">{label}</Text><InfoTip text={info} label={`What "${label}" means`} /></HStack>
           : <Text type="label" color="secondary">{label}</Text>}
-        <Heading level={2} accessibilityLevel={3}>{value}</Heading>
+        <Heading level={2} accessibilityLevel={3}>{typeof value === 'number' ? <CountUp value={value} /> : value}</Heading>
         {note && <Text type="supporting" color="secondary">{note}</Text>}
         {action}
       </VStack>

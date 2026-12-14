@@ -1,9 +1,10 @@
-import type { ReactElement } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import { Blockquote } from '@astryxdesign/core/Blockquote';
-import { Collapsible } from '@astryxdesign/core/Collapsible';
-import { List, ListItem } from '@astryxdesign/core/List';
+import { Divider } from '@astryxdesign/core/Divider';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { Heading, Text } from '@/components/ui/Text';
+import { Button } from '@/components/ui/Button';
 import type { ContextEvidence, ContextRule, ValidationContext } from '@/api/validations';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { Alert } from '@/components/ui/Misc';
@@ -24,9 +25,41 @@ const APPLIES: Record<ValidationContext['exceptions'][number]['applicable'], [Ba
 function Source({ e }: { e: ContextEvidence }) {
   const where = `${NODE_TYPE[e.node_type]} ${e.clause_ref ?? e.node_key}${e.matches.length > 0 ? ' · found by the search of the checked text' : ''}`;
   return (
-    <VStack gap={1}>
+    <VStack gap={2}>
       <Text type="supporting" color="secondary">{where}</Text>
       <Blockquote>{e.excerpt}</Blockquote>
+    </VStack>
+  );
+}
+
+/** A small "Show … / Hide …" link and what it opens, under a rule or an exception. */
+function Toggle({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <VStack gap={3} hAlign="start">
+      <Button variant="link" size="sm" data-ai-more="sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {open ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+      </Button>
+      {open && <VStack gap={4} width="100%">{children}</VStack>}
+    </VStack>
+  );
+}
+
+/** One rule, exception or piece of text: its own block, set apart from the next by a line. */
+function Block({ children }: { children: ReactNode }) {
+  return <VStack gap={2} paddingBlock={4}>{children}</VStack>;
+}
+
+/** Blocks with a line between each, and none above the first. */
+function Blocks({ label, children }: { label: string; children: ReactNode[] }) {
+  return (
+    <VStack gap={0} aria-label={label} role="list">
+      {children.map((c, i) => (
+        <VStack key={i} gap={0} role="listitem">
+          {i > 0 && <Divider />}
+          {c}
+        </VStack>
+      ))}
     </VStack>
   );
 }
@@ -34,29 +67,20 @@ function Source({ e }: { e: ContextEvidence }) {
 function RuleRow({ item, title }: { item: RuleEvidence; title?: string }) {
   const { rule, required, sources } = item;
   return (
-    <ListItem align="start"
-      label={(
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Text type="body" weight="semibold">{`${rule.rule_id} v${rule.rule_version}${title ? ` · ${title}` : ''}`}</Text>
-          <Badge variant={required ? 'regulatory' : 'neutral'}>{required ? 'Required' : 'Optional'}</Badge>
-          <SeverityBadge severity={rule.severity} />
-          <Text type="supporting" color="secondary">{CHECKED_BY[rule.check_type]}</Text>
-        </HStack>
+    <Block>
+      <Text type="body" weight="semibold">{title ?? rule.rule_id}</Text>
+      <Text type="supporting" color="secondary">{`${rule.rule_id} · version ${rule.rule_version} · ${CHECKED_BY[rule.check_type]}`}</Text>
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Badge variant={required ? 'regulatory' : 'neutral'}>{required ? 'Required' : 'Optional'}</Badge>
+        <SeverityBadge severity={rule.severity} />
+      </HStack>
+      {rule.unresolved.length > 0 && (
+        <Text type="body" color="secondary">{`Could not be settled: ${rule.unresolved.join(', ')}. The rule was kept.`}</Text>
       )}
-      description={(
-        <VStack gap={2}>
-          {rule.unresolved.length > 0 && (
-            <Text type="body" color="secondary">{`Could not be settled: ${rule.unresolved.join(', ')}. The rule was kept.`}</Text>
-          )}
-          {sources.length > 0
-            ? (
-              <Collapsible trigger={`Source text (${sources.length})`} defaultIsOpen={false}>
-                <VStack gap={3}>{sources.map((e) => <Source key={e.node_key} e={e} />)}</VStack>
-              </Collapsible>
-            )
-            : <Text type="supporting" color="secondary">No source text was stored for this rule.</Text>}
-        </VStack>
-      )} />
+      {sources.length > 0
+        ? <Toggle label={`Source text (${sources.length})`}>{sources.map((e) => <Source key={e.node_key} e={e} />)}</Toggle>
+        : <Text type="supporting" color="secondary">No source text was stored for this rule.</Text>}
+    </Block>
   );
 }
 
@@ -73,14 +97,16 @@ export function PolicyEvidence({ context, ruleTitle }: {
   const rules = rulesWithEvidence(context);
   const other = unlinkedEvidence(context);
   return (
-    <VStack gap={4}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Text type="body">{`Policy rules version ${context.policy_bundle_version}, study snapshot version ${context.study_snapshot_version}`}</Text>
-        {context.is_synthetic && <Badge variant="waiting">Synthetic rules</Badge>}
-      </HStack>
-      <Text type="supporting" color="secondary">
-        These are the rules this run was checked against and the text behind them. They are evidence, not a result: the result above comes from the run&apos;s own checks.
-      </Text>
+    <VStack gap={6}>
+      <MetadataList>
+        <MetadataListItem label="Policy rules">
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <Text type="body">{`version ${context.policy_bundle_version}`}</Text>
+            {context.is_synthetic && <Badge variant="waiting">Synthetic rules</Badge>}
+          </HStack>
+        </MetadataListItem>
+        <MetadataListItem label="Study snapshot">{`version ${context.study_snapshot_version}`}</MetadataListItem>
+      </MetadataList>
 
       {context.missing_context.length > 0 && (
         <Alert tone="waiting" title="Some policy context was not found">
@@ -95,34 +121,30 @@ export function PolicyEvidence({ context, ruleTitle }: {
 
       {rules.length > 0
         ? (
-          <List hasDividers aria-label="Rules this run was checked against">
-            {rules.map((item) => (
-              <RuleRow key={`${item.rule.node_key}-${item.rule.rule_version}`} item={item} title={ruleTitle?.(item.rule.rule_id, item.rule.rule_version)} />
-            ))}
-          </List>
+          <VStack gap={2}>
+            <Heading level={3}>{`Rules checked (${rules.length})`}</Heading>
+            <Blocks label="Rules this run was checked against">
+              {rules.map((item) => (
+                <RuleRow key={`${item.rule.node_key}-${item.rule.rule_version}`} item={item} title={ruleTitle?.(item.rule.rule_id, item.rule.rule_version)} />
+              ))}
+            </Blocks>
+          </VStack>
         )
         : <Text type="body" color="secondary">No rules were selected for this run.</Text>}
 
       {context.exceptions.length > 0 && (
         <VStack gap={2}>
-          <Heading level={3}>Exceptions</Heading>
-          <List hasDividers aria-label="Exceptions to the rules">
+          <Heading level={3}>{`Exceptions (${context.exceptions.length})`}</Heading>
+          <Blocks label="Exceptions to the rules">
             {context.exceptions.map((x) => (
-              <ListItem key={`${x.for_rule_id}-${x.node_key}`} align="start"
-                label={(
-                  <HStack gap={2} vAlign="center" wrap="wrap">
-                    <Text type="body" weight="semibold">{`Exception to ${x.for_rule_id}`}</Text>
-                    <Badge variant={APPLIES[x.applicable][0]}>{APPLIES[x.applicable][1]}</Badge>
-                  </HStack>
-                )}
-                description={(
-                  <VStack gap={1}>
-                    {x.reasons.length > 0 && <Text type="body" color="secondary">{x.reasons.join('; ')}</Text>}
-                    <Blockquote>{x.excerpt}</Blockquote>
-                  </VStack>
-                )} />
+              <Block key={`${x.for_rule_id}-${x.node_key}`}>
+                <Text type="body" weight="semibold">{`Exception to ${x.for_rule_id}`}</Text>
+                <HStack gap={2}><Badge variant={APPLIES[x.applicable][0]}>{APPLIES[x.applicable][1]}</Badge></HStack>
+                {x.reasons.length > 0 && <Text type="body" color="secondary">{x.reasons.join('; ')}</Text>}
+                <Blockquote>{x.excerpt}</Blockquote>
+              </Block>
             ))}
-          </List>
+          </Blocks>
         </VStack>
       )}
 
@@ -135,8 +157,8 @@ export function PolicyEvidence({ context, ruleTitle }: {
 
       {other.length > 0 && (
         <VStack gap={2}>
-          <Heading level={3}>Other source text</Heading>
-          {other.map((e) => <Source key={e.node_key} e={e} />)}
+          <Heading level={3}>{`Other source text (${other.length})`}</Heading>
+          <Blocks label="Other source text">{other.map((e) => <Block key={e.node_key}><Source e={e} /></Block>)}</Blocks>
         </VStack>
       )}
     </VStack>

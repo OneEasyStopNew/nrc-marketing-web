@@ -3,13 +3,16 @@ import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Drawer as AxDrawer, DrawerHeader } from '@astryxdesign/core/Drawer';
 import { HStack, Layout, LayoutContent, LayoutFooter, VStack } from '@astryxdesign/core/Layout';
 import { Icon, type IconName } from './Icon';
+import { useMarkDrawerOpen } from './drawerOpen';
 
 const SIZES = { md: 480, lg: 560, xl: 820 };
 
 /**
  * Modal: an Astryx Dialog laid out the library's way (DialogHeader, content,
  * footer in a Layout). A regulatory dialog cannot be closed by Escape or the
- * backdrop.
+ * backdrop. Every pop-up has the same breathing space (Praneeth, 14 Dec 2026): 24px on all
+ * sides and 24px between the heading and the first field. Fields inside fill the pop-up's width,
+ * so no empty strip is left on the right; pick the size (480, 560, 820) that fits the content.
  */
 export function Modal({ open, onClose, title, subtitle, icon, regulatory, children, footer, size = 'md', readOnlyBody }: {
   open: boolean; onClose: () => void; title: ReactNode; subtitle?: ReactNode; icon?: IconName; regulatory?: boolean; children: ReactNode; footer?: ReactNode; size?: keyof typeof SIZES;
@@ -19,9 +22,9 @@ export function Modal({ open, onClose, title, subtitle, icon, regulatory, childr
   const close = (o: boolean) => { if (!o) onClose(); };
   return (
     <Dialog isOpen={open} onOpenChange={close} width={SIZES[size]} maxHeight="92dvh" purpose={regulatory ? 'required' : 'info'}>
-      <Layout
+      <Layout padding={6}
         header={<DialogHeader title={title} subtitle={subtitle} startContent={icon || regulatory ? <Icon name={icon ?? 'shield'} color={regulatory ? 'purple' : undefined} /> : undefined} onOpenChange={close} />}
-        content={<LayoutContent tabIndex={readOnlyBody ? 0 : undefined}>{children}</LayoutContent>}
+        content={<LayoutContent padding={6} tabIndex={readOnlyBody ? 0 : undefined}>{children}</LayoutContent>}
         footer={footer ? <LayoutFooter hasDivider><HStack gap={2} hAlign="end" vAlign="center" wrap="wrap">{footer}</HStack></LayoutFooter> : undefined}
       />
     </Dialog>
@@ -38,6 +41,7 @@ export function Drawer({ open, onClose, title, subtitle, badge, children, footer
   media?: ReactNode;
 }): ReactElement {
   const close = (o: boolean) => { if (!o) onClose(); };
+  useMarkDrawerOpen(open);
   return (
     <AxDrawer isOpen={open} onOpenChange={close} label={typeof title === 'string' ? title : 'Details'} width={width ?? DRAWER_WIDTH}>
       <Layout

@@ -10,7 +10,7 @@ export const USAGE_TERMS = {
 /** The usage page tour, in order. */
 export const USAGE_TOUR: TourStep[] = [
   { target: 'usage-balance', optional: true, title: 'Your balance', text: 'The money in the provider account, what is held for running generations and what can be spent now.' },
-  { target: 'usage-forecast', title: 'What the balance can make', text: 'Choose what each post has and the models. It shows the cost of one post and about how many the balance covers.' },
+  { target: 'usage-forecast', title: 'Cost calculator', text: 'Choose the models and how many you need. The cost, and whether it fits what can be spent, shows beside it.' },
   { target: 'usage-attempts', title: 'Every paid attempt', text: 'Each paid generation is listed with its estimate, bill and refund kept apart. Checking posts never costs anything.' },
   { target: 'usage-download', title: 'Download a statement', text: 'Save every attempt that matches your filters as a CSV file, not only the rows on screen.' },
   { target: 'usage-filters', title: 'Narrow the list', text: 'Pick dates, a model or a post ID. The totals and the table follow these filters.' },

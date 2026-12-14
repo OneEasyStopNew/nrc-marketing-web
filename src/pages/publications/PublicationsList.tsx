@@ -4,14 +4,14 @@ import { useQuery } from '@tanstack/react-query';
 import { VStack, HStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { channelAccountsApi } from '@/api/channelAccounts';
 import { publicationsApi, type PublicationSummary } from '@/api/publications';
 import * as S from '@/api/schemas.gen';
 import { Button } from '@/components/ui/Button';
 import { ListFilters } from '@/components/ui/ListFilters';
-import { Alert, EmptyState, ListPager, PageHeader } from '@/components/ui/Misc';
+import { Alert, EmptyState, ListArea, ListPager, PageHeader } from '@/components/ui/Misc';
 import { PlatformLogo } from '@/components/ui/PlatformLogo';
 import { Selector } from '@/components/ui/Selector';
 import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
@@ -52,6 +52,14 @@ export default function PublicationsList(): ReactElement {
     queryFn: ({ signal }) => publicationsApi.list({ ...query, before: at.before, limit: size }, signal),
     placeholderData: (previous) => previous,
   });
+  // The next page is read ahead, with the key it gets when opened: Next turns on only if it has rows.
+  const nextBefore = list.data?.next_before ?? undefined;
+  const ahead = useQuery({
+    queryKey: ['publish', tenant, 'all', query, size, nextBefore ?? null],
+    queryFn: ({ signal }) => publicationsApi.list({ ...query, before: nextBefore, limit: size }, signal),
+    enabled: !!nextBefore,
+  });
+  const hasMore = !!nextBefore && (ahead.data?.items.length ?? 0) > 0;
   const accounts = useQuery({
     queryKey: ['publish', tenant, 'accounts'],
     queryFn: ({ signal }) => channelAccountsApi.list({ limit: 100 }, signal),
@@ -74,21 +82,21 @@ export default function PublicationsList(): ReactElement {
 
   return (
     <VStack gap={8}>
-      <PageHeader title="Publications" description="Posts sent to your connected accounts or waiting to be sent, newest first."
+      <PageHeader title="Scheduled and published" description="Posts sent to your connected accounts or waiting to be sent, newest first."
         actions={sim ? <Button variant="secondary" icon="cal" href="/marketing/publications/planner" tip="The calendar and scheduling to several networks, with sample data">Planner (next release)</Button> : undefined} />
       {can('publication:manage') && <section aria-label="Publishing controls" data-tour="publishing-controls"><PublishingControls /></section>}
       {can('publication:manage') && <ReadyToPublish />}
       <VStack gap={4}>
         <ListFilters data-tour="publication-filters" search={null} active={active} onClear={active ? clearFilters : undefined}>
-          <Selector label="Status" width="100%" hasClear placeholder="Any status" value={query.state ?? null}
+          <Selector label="Status" labelTooltip="Show only the publications in one status. Clear it to see every status." width="100%" hasClear placeholder="Any status" value={query.state ?? null}
             options={S.PublicationState.options.map((s) => ({ value: s, label: publicationStatus({ state: s, state_code: null, simulated: false }).word }))}
             onChange={(v) => setFilter('state', v ?? null)} />
-          <Selector label="Account" width="100%" hasClear placeholder={accounts.isError ? 'Accounts could not be loaded' : 'Every account'}
+          <Selector label="Account" labelTooltip="Show only the publications sent to one connected account. Clear it to see every account." width="100%" hasClear placeholder={accounts.isError ? 'Accounts could not be loaded' : 'Every account'}
             value={query.channelAccountId ?? null}
             options={(accounts.data?.items ?? []).map((a) => ({ value: a.id, label: a.name }))}
             onChange={(v) => setFilter('account', v ?? null)} />
           {query.creativeId && (
-            <Selector label="Post" width="100%" hasClear value={query.creativeId}
+            <Selector label="Post" labelTooltip="You opened this list from one post, so it shows that post's publications. Clear it to see all." width="100%" hasClear value={query.creativeId}
               options={[{ value: query.creativeId, label: query.creativeId }]}
               onChange={(v) => setFilter('post', v ?? null)} />
           )}
@@ -102,12 +110,13 @@ export default function PublicationsList(): ReactElement {
           ) : !list.data ? (
             <Text type="supporting" color="secondary">Loading the publications.</Text>
           ) : rows.length ? (
-            <VStack gap={3}>
-              <Table<PublicationSummary> data={rows} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover />
-              <ListPager page={at.page} pageSize={size} shown={rows.length} hasMore={!!list.data.next_before} what="publications"
-                onPage={(n) => setAt((cur) => (n > cur.page ? olderPage(cur, list.data?.next_before) : newerPage(cur)))}
+            <ListArea pageSize={size} pager={(
+              <ListPager page={at.page} pageSize={size} shown={rows.length} hasMore={hasMore} what="publications"
+                onPage={(n) => setAt((cur) => (n > cur.page ? (hasMore ? olderPage(cur, list.data?.next_before) : cur) : newerPage(cur)))}
                 onPageSize={setSize} />
-            </VStack>
+            )}>
+              <Table<PublicationSummary> data={rows} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover />
+            </ListArea>
           ) : active ? (
             <EmptyState icon="search" title="No publications match" description="Change or clear the filters."
               action={<Button variant="secondary" onClick={clearFilters}>Clear filters</Button>} />

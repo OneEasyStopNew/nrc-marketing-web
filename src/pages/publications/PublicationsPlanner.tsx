@@ -1,15 +1,14 @@
 import { useUrlChoice } from '@/lib/urlState';
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, type ComponentProps, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useNow } from '@/lib/useNow';
 import { PLATFORM_NAME, PlatformLogo } from '@/components/ui/PlatformLogo';
-import { DateTimeInput, type ISODateTimeString } from '@astryxdesign/core/DateTimeInput';
+import { DateRangeInput, DateTimeInput, TextInput, Typeahead } from '@/components/ui/fields';
 import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Selector } from '@/components/ui/Selector';
 import { Table, pixel, proportional, useTableSortable, type TableColumn } from '@astryxdesign/core/Table';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Heading, Text } from '@/components/ui/Text';
 import { Divider } from '@astryxdesign/core/Divider';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
@@ -20,11 +19,9 @@ import { isStaleChange, pinMatchesRow, POST_CHANGED, PUBLICATION_SORTS, SocialCh
 import { DEFAULT_PAGE_SIZE, useUrlList, type SortEntry } from '@/lib/listState';
 import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
 import { Icon } from '@/components/ui/Icon';
-import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
-import { Typeahead, type SearchSource } from '@astryxdesign/core/Typeahead';
 import { PUB_DATE_KEYS, PUB_FILTER_KEYS, publicationQueryOf, VIEW_STATES } from './pubList';
 import { Button } from '@/components/ui/Button';
-import { Alert, EmptyState, ListPager, PageHeader, Tabs } from '@/components/ui/Misc';
+import { Alert, EmptyState, ListArea, ListPager, PageHeader, Tabs } from '@/components/ui/Misc';
 import { Drawer, Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
 import { InfoTip } from '@/components/ui/InfoTip';
@@ -36,7 +33,10 @@ import { InDevelopment, PublicationBadge, QueryState, publicationWord, useInDeve
 import { PublicationsCalendar } from './PublicationsCalendar';
 import { ChosenPost } from './ChosenPost';
 
-const PLANNER_CRUMBS = [{ label: 'Publications', to: '/marketing/publications' }, { label: 'Publishing planner' }];
+/** A local date and time, as the Astryx date-time field reads and writes it. */
+type ISODateTimeString = NonNullable<ComponentProps<typeof DateTimeInput>['value']>;
+
+const PLANNER_CRUMBS = [{ label: 'Scheduled and published', to: '/marketing/publications' }, { label: 'Publishing planner' }];
 
 const VIEWS = ['upcoming', 'calendar', 'attention', 'history'] as const;
 type View = (typeof VIEWS)[number];
@@ -113,15 +113,15 @@ export default function PublicationsPlanner(): ReactElement {
         ]} />
         {view !== 'calendar' && (
         <ListFilters data-tour="publication-filters" active={active} onClear={filtered ? clearFilters : undefined}
-          search={<TextInput label="Search posts" type="search" placeholder="Post, caption, study or account" value={search} onChange={setSearch} hasClear
+          search={<TextInput label="Search posts" labelTooltip="Type a post id, part of the caption, a study or an account to narrow the list." type="search" placeholder="Post, caption, study or account" value={search} onChange={setSearch} hasClear
             startIcon={<Icon name="search" />} />}>
-            <Selector label="Status" width="100%" hasClear placeholder="Any status" value={list.filters.state ?? null}
+            <Selector label="Status" labelTooltip="Show only the posts in one status. Clear it to see every status in this tab." width="100%" hasClear placeholder="Any status" value={list.filters.state ?? null}
               options={VIEW_STATES[listView].map((v) => ({ value: v, label: publicationWord(v) }))}
               onChange={(v) => setFilters({ state: v ?? undefined })} />
-          <Selector label="Network" width="100%" hasClear placeholder="Every network" value={list.filters.channel ?? null}
+          <Selector label="Network" labelTooltip="Show only the posts sent to one network. Clear it to see every network." width="100%" hasClear placeholder="Every network" value={list.filters.channel ?? null}
             options={SocialChannel.options.map((c) => ({ value: c, label: PLATFORM_NAME[c] }))}
             onChange={(v) => setFilters({ channel: v ?? undefined })} />
-            <DateRangeInput label="Publish date" width="100%" placeholder="Any date" presets={DATE_PRESETS}
+            <DateRangeInput label="Publish date" plain width="100%" placeholder="Any date" presets={DATE_PRESETS}
               value={rangeOf(list.filters.publish_from, list.filters.publish_to)}
               onChange={(r) => setFilters({ publish_from: r?.start, publish_to: r?.end })} />
         </ListFilters>
@@ -134,10 +134,11 @@ export default function PublicationsPlanner(): ReactElement {
               <QueryState query={pubs} what="publications">
                 {() => (rows.length && page
                   ? (
-                    <VStack gap={3}>
-                      <Table<Publication> data={rows} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
+                    <ListArea pageSize={page.page_size} pager={(
                       <ListPager page={page.page} pageSize={page.page_size} total={page.total} what="posts" onPage={setPage} onPageSize={list.setPageSize} />
-                    </VStack>
+                    )}>
+                      <Table<Publication> data={rows} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
+                    </ListArea>
                   )
                   : filtered
                     ? <EmptyState icon="search" title="No posts match" description="Change or clear the filters, or look in another tab."
@@ -351,8 +352,8 @@ function RescheduleDialog({ pub, onClose }: { pub: Publication; onClose: () => v
         <DateTimeInput label="New date and time" isRequired value={publishAt}
           min={new Date(now + 5 * 60_000).toISOString().slice(0, 16) as ISODateTimeString}
           status={error ? { type: 'error', message: error } : undefined}
-          onChange={(v) => { setPublishAt(v); setError(''); }} description="In the time zone you choose. Daylight-saving changes are handled by the time zone." />
-        <Selector label="Time zone" value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
+          onChange={(v) => { setPublishAt(v); setError(''); }} labelTooltip="The new time to send the post, on the clock of the time zone you choose. Daylight-saving changes are handled by the time zone." />
+        <Selector label="Time zone" plain value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
         <Text type="supporting" color="secondary">The same approved version is sent to the same accounts. Nothing is sent twice.</Text>
       </VStack>
     </Modal>
@@ -368,7 +369,7 @@ interface ApprovedItem { id: string; label: string; auxiliaryData: ApprovalReque
  * The approved versions, searched on the server as the person types (there can be thousands),
  * 20 at a time. A newer search cancels the one still on its way. Made once per dialog.
  */
-function approvedSource(): SearchSource<ApprovedItem> {
+function approvedSource(): NonNullable<ComponentProps<typeof Typeahead<ApprovedItem>>['searchSource']> {
   let inFlight: AbortController | null = null;
   const find = async (q: string): Promise<ApprovedItem[]> => {
     inFlight?.abort();
@@ -407,7 +408,7 @@ function ScheduleDialog({ initialAt, onClose }: { initialAt?: string; onClose: (
         </>
       )}>
       <VStack gap={4}>
-        <Typeahead<ApprovedItem> label="Approved post" isRequired value={chosenItem} placeholder="Search by id, caption or study"
+        <Typeahead<ApprovedItem> label="Approved post" labelTooltip="The approved post to schedule. Search by its id, caption or study, then pick it." isRequired value={chosenItem} placeholder="Search by id, caption or study"
           searchSource={source} hasEntriesOnFocus hasClear
           emptySearchText="No approved post matches. A reviewer must approve a post first."
           onChange={(v) => { setChosenItem(v); setProblem(''); }}

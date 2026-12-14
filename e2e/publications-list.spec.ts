@@ -30,7 +30,7 @@ async function pickStatus(page: Page, info: TestInfo, word: string) {
 
 test('the list shows every publication, newest first, and a blocked one says why', async ({ page }) => {
   await signInAt(page, LIST, 'publisher');
-  await expect(page.getByRole('heading', { level: 1, name: 'Publications' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Scheduled and published' })).toBeVisible();
   await expect(results(page).getByRole('link', { name: / post sim-cr-0005 · version \d+$/ })).toBeVisible();
   await expect(results(page).getByRole('link', { name: / post sim-cr-0003 · version \d+$/ }).first()).toBeVisible();
   await expect(results(page).getByText(EXPIRED_WORDS)).toBeVisible();
@@ -64,6 +64,6 @@ test('the planner opens from the list and leads back to it', async ({ page }) =>
   await expect(page).toHaveURL(/\/marketing\/publications\/planner$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Publishing planner' })).toBeVisible();
   await expect(seen(page, 'Next release · preview')).toBeVisible();
-  await page.getByRole('link', { name: 'Publications', exact: true }).first().click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Publications' })).toBeVisible();
+  await page.getByRole('link', { name: 'Scheduled and published', exact: true }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Scheduled and published' })).toBeVisible();
 });

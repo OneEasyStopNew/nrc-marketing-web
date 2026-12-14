@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { useSession } from '@/auth/AuthProvider';
 import { workspaceApi, type ActivityItem, type ActivityPage, type ActivityQuery, type ApprovalPage, type ApprovalQuery, type PinnedPublication, type Publication, type PublicationPage, type PublicationQuery, type DraftPage, type DraftQuery, type Member, type SocialAccount, type SocialSet } from '@/api/workspace';
@@ -21,6 +21,20 @@ export const useDraftSearch = (query: DraftQuery, enabled = true): UseQueryResul
     queryFn: ({ signal }) => workspaceApi.searchDrafts(query, signal),
     placeholderData: keepPreviousData,
     enabled,
+  });
+};
+/**
+ * The drafts last changed inside each span of days (YYYY-MM-DD, both ends included), one small
+ * search a span, read for its counts per check result. The search has no answer per week or day,
+ * so this asks once per span.
+ */
+export const useDraftSpans = (query: Omit<DraftQuery, 'updated_from' | 'updated_to'>, spans: { from: string; to: string }[]): UseQueryResult<DraftPage>[] => {
+  const t = useTenant();
+  return useQueries({
+    queries: spans.map((d) => {
+      const q: DraftQuery = { ...query, updated_from: d.from, updated_to: d.to, page: 1, page_size: 10 };
+      return { queryKey: ['ws', t, 'drafts', 'search', q], queryFn: ({ signal }: { signal: AbortSignal }) => workspaceApi.searchDrafts(q, signal) };
+    }),
   });
 };
 /** Recent activity, searched and one page at a time (POST /activity/search). */

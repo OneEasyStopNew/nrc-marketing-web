@@ -4,7 +4,7 @@ import { Center } from '@astryxdesign/core/Center';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Section } from '@astryxdesign/core/Section';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { assetDenied, isPlaceholderImage, shortHash, useAsset, type Asset } from '@/api/assets';
 import { isApiError } from '@/api/errors';

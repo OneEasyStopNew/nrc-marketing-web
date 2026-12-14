@@ -38303,7 +38303,8 @@
           "brief",
           "text",
           "image",
-          "image_text"
+          "image_text",
+          "video"
         ],
         "title": "ValidationInputKind"
       },

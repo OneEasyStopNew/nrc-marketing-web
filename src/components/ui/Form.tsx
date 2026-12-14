@@ -1,14 +1,13 @@
 import { useId, type ChangeEvent, type ReactNode, type Ref, type ReactElement } from 'react';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
-import { TextArea as AxTextArea } from '@astryxdesign/core/TextArea';
-import { TextInput as AxTextInput } from '@astryxdesign/core/TextInput';
+import { TextArea as AxTextArea, TextInput as AxTextInput } from './fields';
 import { charCount } from '@/lib/utils';
 
 /**
  * Text fields on Astryx (TextInput, TextArea). The props keep the earlier NRC
- * kit's shape (DOM-style onChange, `error`, `help`, `limit`) so the Create page
+ * kit's shape (DOM-style onChange, `error`, `info`, `limit`) so the Create page
  * did not change. New pages use the Astryx controls directly.
  *
  * `limit` is counted in Unicode code points, which is how the backend counts.
@@ -16,15 +15,23 @@ import { charCount } from '@/lib/utils';
  * used: the backend stays authoritative and the counter shows when it is passed.
  */
 
-export interface FieldProps {
+/**
+ * How the field explains itself (see ./fields): `help` is short text under the label, `info` is
+ * long help behind an (i), `plain` is no help because the label says it all. One is required.
+ */
+type FieldHelp =
+  | { info: string; help?: never; plain?: never }
+  | { help: string; info?: never; plain?: never }
+  | { plain: true; info?: never; help?: never };
+
+interface FieldBase {
   label: string;
-  help?: string;
   error?: string;
   required?: boolean;
-  info?: string;
 }
+export type FieldProps = FieldBase & FieldHelp;
 
-export interface InputProps extends FieldProps {
+export type InputProps = FieldProps & {
   value: string;
   onChange?: (e: ChangeEvent<HTMLInputElement>) => void;
   type?: 'text' | 'email' | 'search' | 'tel' | 'url' | 'password';
@@ -32,13 +39,13 @@ export interface InputProps extends FieldProps {
   disabled?: boolean;
   className?: string;
   ref?: Ref<HTMLInputElement>;
-}
+};
 
-export function Input({ label, help, error, required, info, value, onChange, type, placeholder, disabled, ref }: InputProps): ReactElement {
+export function Input({ label, error, required, info, help, value, onChange, type, placeholder, disabled, ref }: InputProps): ReactElement {
   return (
     <>
       <AxTextInput ref={ref} label={label} value={value} type={type} placeholder={placeholder}
-        description={help} labelTooltip={info} isRequired={required} isOptional={!required && undefined}
+        {...(info ? { labelTooltip: info } : help ? { description: help } : { plain: true as const })} isRequired={required} isOptional={!required && undefined}
         isDisabled={disabled} width="100%"
         status={error ? { type: 'error', message: error } : undefined} statusVariant="detached"
         onChange={(_v, e) => onChange?.(e)} />
@@ -46,7 +53,7 @@ export function Input({ label, help, error, required, info, value, onChange, typ
   );
 }
 
-export interface TextareaProps extends FieldProps {
+export type TextareaProps = FieldProps & {
   value: string;
   onChange?: (e: ChangeEvent<HTMLTextAreaElement>) => void;
   rows?: number;
@@ -58,16 +65,16 @@ export interface TextareaProps extends FieldProps {
   note?: string;
   className?: string;
   ref?: Ref<HTMLTextAreaElement>;
-}
+};
 
-export function Textarea({ label, help, error, required, info, value, onChange, rows, placeholder, disabled, limit, note, ref }: TextareaProps): ReactElement {
+export function Textarea({ label, error, required, info, help, value, onChange, rows, placeholder, disabled, limit, note, ref }: TextareaProps): ReactElement {
   const countId = `${useId()}-count`;
   const len = charCount(value);
   const over = limit !== undefined && len > limit;
   return (
     <VStack gap={1}>
       <AxTextArea ref={ref} label={label} value={value} rows={rows} placeholder={placeholder}
-        description={help} labelTooltip={info} isRequired={required} isDisabled={disabled} width="100%"
+        {...(info ? { labelTooltip: info } : help ? { description: help } : { plain: true as const })} isRequired={required} isDisabled={disabled} width="100%"
         status={error ? { type: 'error', message: error } : over ? { type: 'error' } : undefined} statusVariant="detached"
         aria-describedby={limit !== undefined ? countId : undefined}
         onChange={(_v, e) => onChange?.(e)} />

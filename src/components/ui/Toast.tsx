@@ -5,8 +5,8 @@ import { ApiError } from '@/api/errors';
 import { ToastCard } from './ToastCard';
 
 /**
- * Short confirmations and failures, shown as Astryx toasts in the page's coloured message box
- * (ToastCard: green done, blue information, yellow warning, red blocked). Blocked and
+ * Short confirmations and failures, shown as Astryx toasts in a neutral card
+ * (ToastCard: only the icon is coloured: green done, blue information, amber warning, red blocked). Blocked and
  * regulatory toasts stay until dismissed; the rest hide after a few seconds.
  * Toasts name codes, never participants or prompt text.
  */
@@ -37,7 +37,7 @@ export function ToastProvider({ children }: { children: ReactNode }): ReactEleme
       autoHideDuration: 6000,
       ...(action ? { uniqueID: `action:${title}` } : {}),
       body: title,
-      // The coloured box, as on the page (components/ui/ToastCard.tsx).
+      // The neutral card with a coloured icon (components/ui/ToastCard.tsx).
       renderContent: ({ dismiss }) => <ToastCard tone={tone} title={title} text={body} action={button} onClose={dismiss} />,
     });
   }, [ax]);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { lightTheme, openNav, seen, signInAt } from './helpers';
+import { lightTheme, seen, signInAt, navLink } from './helpers';
 
 /**
  * Read-only active policy viewer (NRC-20 demo slice), in simulation against
@@ -18,8 +18,8 @@ const ruleCard = (page: Page, id: string) => page.getByLabel(`Rule ${id}`, { exa
 
 test('a creator sees the policy version and each rule with its clause, severity and mandatory status', async ({ page }) => {
   await signInAt(page, '/marketing', 'creator');
-  await (await openNav(page)).getByRole('link', { name: 'Rules', exact: true }).click();
-  await expect(h1(page)).toHaveText('Rules');
+  await (await navLink(page, 'Rulebook')).click();
+  await expect(h1(page)).toHaveText('Rulebook');
 
   const bundle = page.getByLabel('Active policy', { exact: true });
   await expect(bundle).toContainText('Version 1');
@@ -112,7 +112,7 @@ test('the viewer is read-only: no edit, upload or activate controls', async ({ p
 
 test('no active policy shows "Policy setup required", never a clean result', async ({ page }) => {
   await signInAt(page, '/marketing/rules', 'creator-no-studies');
-  await expect(h1(page)).toHaveText('Rules');
+  await expect(h1(page)).toHaveText('Rulebook');
   await expect(seen(page, 'Policy setup required')).toBeVisible();
   await expect(seen(page, /no active policy/)).toBeVisible();
   await expect(seen(page, /no violations|passed/i)).toHaveCount(0);

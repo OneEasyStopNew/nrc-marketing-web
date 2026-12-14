@@ -1,13 +1,13 @@
 import { useState, type ReactElement } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { VStack } from '@astryxdesign/core/Layout';
-import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
+import { RadioList, RadioListItem } from '@/components/ui/fields';
 import { Thumbnail } from '@astryxdesign/core/Thumbnail';
 import { useSession } from '@/auth/AuthProvider';
 import { assetsApi } from '@/api/assets';
 import { creativesApi, newIdempotencyKey, type Creative, type Versioned } from '@/api/creatives';
 import { Button } from '@/components/ui/Button';
-import { Alert, EmptyState, ListPager } from '@/components/ui/Misc';
+import { Alert, EmptyState, ListArea, ListPager } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
 import { useCursorList } from '@/lib/useCursorList';
@@ -22,7 +22,8 @@ import { adjustmentsText, attachProblem, attachableUploads } from './uploadedIma
  * GET /media has no study filter, so each page of the library is filtered here.
  */
 
-const PAGE_SIZES = [50] as const;
+const PAGE_SIZES = [5, 10] as const;
+const DEFAULT_SIZE = 10;
 
 export function UseUploadedImage({ creative, etag, onAttached, disabled }: {
   creative: Creative;
@@ -50,7 +51,9 @@ function Picker({ creative, etag, onClose, onAttached }: { creative: Creative; e
   const [chosen, setChosen] = useState<string | null>(null);
   // One key per choice: a retry of the same choice resends it, a new choice gets a new one.
   const [key, setKey] = useState(newIdempotencyKey);
-  const media = useCursorList(['media', tenant, 'uploads-for', creative.study_id], (q, s) => assetsApi.media(q.cursor ?? null, q.limit, s), PAGE_SIZES[0]);
+  const media = useCursorList(['media', tenant, 'uploads-for', creative.study_id], (q, s) => assetsApi.media(q.cursor ?? null, q.limit, s), DEFAULT_SIZE,
+    // Next turns on only when the next page has an upload of this study to choose.
+    (m) => attachableUploads([m], creative.study_id).length > 0);
   const choices = attachableUploads(media.items, creative.study_id);
   const attach = useMutation({
     mutationFn: async (assetId: string) => {
@@ -76,10 +79,14 @@ function Picker({ creative, etag, onClose, onAttached }: { creative: Creative; e
       )}>
       <VStack gap={4}>
         {attach.isError && <Alert tone="blocked" title="The image was not used">{attachProblem(attach.error)}</Alert>}
+        <ListArea pageSize={media.limit} minHeight={Math.min(media.limit, 10) * 72}
+          pager={media.query.isSuccess && (media.page > 1 || media.hasMore)
+            ? <ListPager page={media.page} pageSize={media.limit} shown={media.items.length} hasMore={media.hasMore} sizes={PAGE_SIZES} what="library files" onPage={media.toPage} onPageSize={media.setLimit} />
+            : null}>
         <QueryState query={media.query} what="the uploaded images">
           {() => choices.length
             ? (
-              <RadioList label="Uploaded images of this study" isLabelHidden value={chosen ?? ''} onChange={choose}>
+              <RadioList label="Uploaded images of this study" labelTooltip="Choose the image to use for this post. Only images uploaded for this study are listed." value={chosen ?? ''} onChange={choose}>
                 {choices.map((m) => (
                   <RadioListItem key={m.asset_id} value={m.asset_id} label={mediaName(m)} description={`${m.width_px}×${m.height_px} px`}
                     endContent={<Thumbnail src={m.download_url ?? undefined} alt={`Uploaded file ${mediaName(m)}`} />} />
@@ -89,13 +96,11 @@ function Picker({ creative, etag, onClose, onAttached }: { creative: Creative; e
             : (
               <EmptyState kind="none" icon="img" title={media.page > 1 || media.hasMore ? 'None on this page' : 'No uploaded images for this study'}
                 description={media.hasMore
-                  ? 'The library is read 50 files at a time and none of these is an image uploaded for this study. Look at the next page.'
+                  ? `The library is read ${media.limit} files at a time and none of these is an image uploaded for this study. Look at the next page.`
                   : 'Upload one on the Media page, choosing this study, then come back.'} />
             )}
         </QueryState>
-        {media.query.isSuccess && (media.page > 1 || media.hasMore) && (
-          <ListPager page={media.page} pageSize={media.limit} shown={media.items.length} hasMore={media.hasMore} sizes={PAGE_SIZES} what="library files" onPage={media.toPage} onPageSize={media.setLimit} />
-        )}
+        </ListArea>
       </VStack>
     </Modal>
   );

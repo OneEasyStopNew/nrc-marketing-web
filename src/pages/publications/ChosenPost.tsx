@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { Card as AxCard } from '@astryxdesign/core/Card';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from '@/auth/AuthProvider';
 import { creativesApi } from '@/api/creatives';

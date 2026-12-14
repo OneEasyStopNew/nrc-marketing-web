@@ -1,5 +1,5 @@
 import { useId, type ReactElement } from 'react';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 
 /**
  * Full-screen loading ring: a solid round head with a tail that fades out

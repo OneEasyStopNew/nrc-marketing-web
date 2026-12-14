@@ -3,10 +3,10 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
-import { Text } from '@astryxdesign/core/Text';
+import { RadioList, RadioListItem } from '@/components/ui/fields';
+import { Text } from '@/components/ui/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import {
   adAccountsApi, type AdAccountFacts, type AdAccountHealthRead, type MetaAdsConnectionRead, type SocialSetAdAccountRead, type SocialSetRead,
@@ -23,6 +23,7 @@ import { Alert, EmptyState, SkeletonRows } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
 import { goToMeta, outcomeFromUrl, type ReturnedFromMeta } from '@/lib/metaReturn';
+import { dropTab, holdTab } from '@/lib/newTab';
 import { fmtDateTime } from '@/lib/utils';
 import type { AccountProblem } from '@/pages/accounts/accountRules';
 import { loginTarget } from '@/pages/accounts/accountRules';
@@ -87,7 +88,7 @@ function AdminAdAccount({ setId, primary }: { setId?: string; primary: boolean }
             <VStack gap={4}>
               {setId && !fromAddress && <Alert tone="waiting" title="Social set not found">{MISSING_SET}</Alert>}
               {items.length > 1 && (
-                <Select label="Social set" value={set.id} onChange={(e) => { const to = adsSetPath(e.target.value); if (to) void navigate(to); }}>
+                <Select label="Social set" info="The group of accounts whose ad account you want to see. Pick another set to switch." value={set.id} onChange={(e) => { const to = adsSetPath(e.target.value); if (to) void navigate(to); }}>
                   {items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </Select>
               )}
@@ -157,13 +158,14 @@ function SetAdAccount({ set, primary }: { set: SocialSetRead; primary: boolean }
     setProblem(null);
     const returnPath = adsSetPath(set.id);
     if (!returnPath) { setProblem({ message: 'This social set has an id Marketing cannot return to after the Meta login. Nothing was changed. Tell the team.' }); return; }
+    const tab = holdTab();
     try {
       const started = await start.mutateAsync(returnPath);
       keys.done('connect');
       const target = loginTarget(started.authorization_url, window.location.origin);
-      if (!target) { setProblem({ message: 'Marketing got a Meta login address it will not open. Nothing was changed. Try again; if it happens again, tell the team.' }); return; }
-      goToMeta(target);
-    } catch (e) { keys.settle('connect', e); setProblem(adAccountProblem(e, 'start')); }
+      if (!target) { dropTab(tab); setProblem({ message: 'Marketing got a Meta login address it will not open. Nothing was changed. Try again; if it happens again, tell the team.' }); return; }
+      goToMeta(target, tab, () => { void client.invalidateQueries({ queryKey: adAccountKey(context.tenant.tenant_id, set.id) }); });
+    } catch (e) { dropTab(tab); keys.settle('connect', e); setProblem(adAccountProblem(e, 'start')); }
   };
   const doCheck = async () => {
     setProblem(null);
@@ -199,7 +201,7 @@ function SetAdAccount({ set, primary }: { set: SocialSetRead; primary: boolean }
     if (isApiError(e) && e.status === 404) {
       return (
         <VStack gap={4}>
-          <HStack gap={2} vAlign="center"><Badge variant="neutral">Not connected</Badge><Text type="supporting" color="secondary">{set.name}</Text></HStack>
+          <HStack gap={2} vAlign="center"><StackItem size="static"><Badge variant="neutral">Not connected</Badge></StackItem><StackItem size="fill"><Text type="supporting" color="secondary">{set.name}</Text></StackItem></HStack>
           <Text type="body">No ad account is connected to {set.name}. Connect NRC's Meta ad account to see its status and check its health before ads go live.</Text>
           <Text type="supporting" color="secondary">The Meta login asks only for business_management, ads_read and ads_management. Nothing is created or spent.</Text>
           {problemBox}
@@ -369,7 +371,7 @@ function Picker({ connection, set, onClose }: { connection: MetaAdsConnectionRea
             Missing: {connection.missing_permissions.join(', ')}. The ad account can be connected, but Marketing cannot manage ads until you log in again and allow them.
           </Alert>
         )}
-        <RadioList label="Ad accounts Meta listed" value={picked} onChange={setPicked}>
+        <RadioList label="Ad accounts Meta listed" labelTooltip="The ad accounts your Meta login can manage. Pick the one this social set should use." value={picked} onChange={setPicked}>
           {connection.ad_accounts.map((f) => <RadioListItem key={f.ad_account_id} value={f.ad_account_id} label={f.name} description={facts(f)} />)}
         </RadioList>
         <Text type="supporting" color="secondary">Marketing keeps only the access Meta grants. Your Meta password is never seen.</Text>

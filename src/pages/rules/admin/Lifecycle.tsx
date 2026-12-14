@@ -1,6 +1,6 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useSession } from '@/auth/AuthProvider';
 import { isApiError } from '@/api/errors';
 import {
@@ -128,7 +128,7 @@ function ConfirmCommand({ bundle: b, command, onClose }: { bundle: PolicyBundleD
         <Text type="body">{spec.does(b)}</Text>
         {reasonNeeded && (
           <Textarea label="Reason" required rows={3} limit={1000} value={reason}
-            help="Kept in the history with your name."
+            info="Why you are making this change. It is kept in the history with your name."
             error={missing && !reason.trim() ? 'Give a reason.' : undefined}
             onChange={(e) => setReason(e.target.value)} />
         )}

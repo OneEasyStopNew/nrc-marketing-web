@@ -17,9 +17,9 @@ export function useAdControls(): UseQueryResult<AdControls> {
   return useQuery({ queryKey: ['ads', t, 'controls'], queryFn: ({ signal }) => adControlsApi.get(signal), staleTime: 15_000 });
 }
 
-export function useAdRuns(q: AdRunQuery): UseQueryResult<AdRunPage> {
+export function useAdRuns(q: AdRunQuery, enabled = true): UseQueryResult<AdRunPage> {
   const t = useTenant();
-  return useQuery({ queryKey: ['ads', t, 'runs', q], queryFn: ({ signal }) => adRunsApi.list(q, signal), placeholderData: (prev) => prev });
+  return useQuery({ queryKey: ['ads', t, 'runs', q], queryFn: ({ signal }) => adRunsApi.list(q, signal), placeholderData: (prev) => prev, enabled });
 }
 
 /**

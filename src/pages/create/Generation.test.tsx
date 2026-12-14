@@ -76,7 +76,8 @@ const props = (patch: Partial<Props> = {}): Props => ({
 const status = () => screen.getAllByRole('status').find((el) => !el.hasAttribute('data-astryx-live-region'))!;
 /** Visible text, outside the status region that repeats it for screen readers. */
 const shown = (text: string | RegExp) => {
-  const hits = screen.getAllByText(text).filter((el) => !status().contains(el));
+  // Astryx's screen-reader live region repeats a toast's words; it is not a second message on screen.
+  const hits = screen.getAllByText(text).filter((el) => !status().contains(el) && !el.closest('[data-astryx-live-region], [role="status"]'));
   expect(hits).toHaveLength(1);
   return hits[0];
 };

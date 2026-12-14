@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useSession } from '@/auth/AuthProvider';
 import { studyAdSettingsApi, type StudyAdSettings } from '@/api/adRuns';
 import { isApiError } from '@/api/errors';
@@ -51,7 +51,7 @@ export function StudyAdSettingsCard(): ReactElement {
               ? 'Each study needs a monthly ad spend cap before any of its posts can run as an ad. The IRB number is optional.'
               : 'Each study needs its IRB number and a monthly ad spend cap before any of its posts can run as an ad.'}
           </Text>
-          <Selector label="Study" width="100%" value={studyId ?? undefined} onChange={(v: string) => setStudyId(v)}
+          <Selector label="Study" plain width="100%" value={studyId ?? undefined} onChange={(v: string) => setStudyId(v)}
             options={context.studies.map((s) => ({ value: s.study_id, label: s.study_title }))} placeholder="Choose a study" />
           {studyId && (settings.isPending ? <SkeletonRows rows={2} />
             : settings.isSuccess || none
@@ -95,16 +95,17 @@ function SettingsForm({ studyId, current }: { studyId: string; current: StudyAdS
       <Grid columns={{ minWidth: 220 }} gap={4}>
         {irbOptional
           ? <Input label="IRB number (optional)" value={irb} onChange={(e) => setIrb(e.target.value)} placeholder="IRB-2026-0417"
-            help="Leave empty when the study has none. Ads never wait for it."
+            info="The ethics board approval number for this study. Leave it empty if the study has none yet. Ads never wait for it."
             error={!irbFine ? 'Use letters, numbers, spaces and . / _ - (2 to 64 characters).' : undefined} />
           : <Input label="IRB number" required value={irb} onChange={(e) => setIrb(e.target.value)} placeholder="IRB-2026-0417"
+            info="The ethics board approval number for this study."
             error={irb.trim() && !irbFine ? 'Use letters, numbers, spaces and . / _ - (2 to 64 characters).' : undefined} />}
         <Input label={`Monthly ad cap (${current?.currency ?? 'USD'})`} required value={cap} onChange={(e) => setCap(e.target.value)} placeholder="1500.00"
-          help="Counts the budgets of every ad of the study that can still spend, per calendar month (UTC)."
+          info="The most this study can spend on ads in one month, in US dollars. It counts the budgets of every ad of the study that can still spend, per calendar month (UTC)."
           error={cap.trim() && !capOk ? 'Enter 1.00 to 1,000,000.00.' : undefined} />
       </Grid>
       {applyField && <Input label="Apply page (optional)" type="url" value={apply} onChange={(e) => setApply(e.target.value)} placeholder="https://apply.example.org/studies/…"
-        help="The study's page on NRC's Apply to Study site. Ads send people there with a campaign code. Without it, ads promote the post without a link."
+        info="The study's page on NRC's Apply to Study site. Ads send people there with a campaign code. Without it, ads promote the post without a link."
         error={!applyOk(apply) ? 'Enter an https link.' : undefined} />}
       {!!error && <AdProblem error={error} />}
       <HStack gap={3} vAlign="center" wrap="wrap">

@@ -125,7 +125,7 @@ test('a publisher who cannot connect accounts can still read what each network s
   await page.getByRole('button', { name: 'What each network supports' }).click();
   const dialog = page.getByRole('dialog', { name: 'What each network supports' });
   await expect(dialog.getByRole('heading', { level: 3 }).first()).toBeVisible();
-  await expect(dialog.getByText('Marketing publishes').first()).toBeVisible();
+  // The networks' notes sit in tooltips since 14 Dec 2026; each network is a heading with its logo.
   await dialog.getByRole('button', { name: 'Close' }).first().click();
   await expect(dialog).toHaveCount(0);
 });

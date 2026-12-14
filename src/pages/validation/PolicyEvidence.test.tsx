@@ -17,7 +17,7 @@ const show = (context: ValidationContext): void => {
   render(<PolicyEvidence context={context} ruleTitle={(id) => titles[id]} />);
 };
 const ruleRow = (ruleId: string): HTMLElement => {
-  const row = screen.getAllByRole('listitem').find((li) => within(li).queryByText(new RegExp(`^${ruleId} v\\d`)));
+  const row = screen.getAllByRole('listitem').find((li) => within(li).queryByText(new RegExp(`^${ruleId} · version \\d`)));
   if (!row) throw new Error(`No row for ${ruleId}`);
   return row;
 };
@@ -33,14 +33,14 @@ describe('PolicyEvidence', () => {
 
   it('says how each rule is decided: by the model or by code', () => {
     show(sample());
-    expect(within(ruleRow('REC-01')).getByText('Checked by the model')).toBeTruthy();
-    expect(within(ruleRow('REC-08')).getByText('Checked by code')).toBeTruthy();
+    expect(within(ruleRow('REC-01')).getByText(/Checked by the model$/)).toBeTruthy();
+    expect(within(ruleRow('REC-08')).getByText(/Checked by code$/)).toBeTruthy();
   });
 
   it('shows the source text of a rule, exactly as stored, when its sources are opened', () => {
     show(sample());
     const row = ruleRow('REC-01');
-    fireEvent.click(within(row).getByRole('button', { name: /Source text \(2\)/ }));
+    fireEvent.click(within(row).getByRole('button', { name: /source text \(2\)/i }));
     expect(within(row).getByText(contextSample.evidence[0].excerpt)).toBeTruthy();
     expect(within(row).getByText(contextSample.evidence[1].excerpt)).toBeTruthy();
     expect(within(row).getByText(/^Clause FDA-1-ES/)).toBeTruthy();
@@ -50,7 +50,7 @@ describe('PolicyEvidence', () => {
     show(sample({ evidence: [] }));
     const row = ruleRow('REC-01');
     expect(within(row).getByText('No source text was stored for this rule.')).toBeTruthy();
-    expect(within(row).queryByRole('button', { name: /Source text/ })).toBeNull();
+    expect(within(row).queryByRole('button', { name: /source text/i })).toBeNull();
   });
 
   it('labels synthetic rules so they are never taken for the real rulebook', () => {

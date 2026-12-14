@@ -20,8 +20,8 @@ const dialog = (page: Page) => page.getByRole('dialog', { name: 'Upload media' }
 async function openUpload(page: Page, fileName: string, mimeType = 'image/png') {
   await signInAt(page, '/marketing/media', 'creator');
   await page.getByRole('button', { name: 'Upload', exact: true }).click();
-  // The file field follows the server's limits once they are read.
-  await expect(dialog(page).getByText('PNG or JPEG up to 20 MB, or MP4 up to 100 MB and 90 seconds.')).toBeVisible();
+  // The file field follows the server's limits once they are read (the limits sit in its tooltip since 14 Dec 2026).
+  await expect(dialog(page).locator('input[type=file]')).toHaveAttribute('accept', /image\/png/);
   await dialog(page).locator('input[type=file]').setInputFiles({ name: fileName, mimeType, buffer: Buffer.from('placeholder file bytes') });
   await dialog(page).getByRole('combobox', { name: /Study/ }).click();
   await page.getByRole('option', { name: /Study A/ }).click();
@@ -75,8 +75,8 @@ test('a file the server refuses says why and stays listed under uploads in progr
   await dialog(page).getByRole('radio', { name: 'No', exact: true }).check();
   await send(page);
 
-  await expect(dialog(page).getByText('The server refused the file')).toBeVisible({ timeout: 20_000 });
-  await expect(dialog(page).getByText(/The malware scan flagged this file/)).toBeVisible();
+  await expect(seen(page, 'The server refused the file').first()).toBeVisible({ timeout: 20_000 });
+  await expect(seen(page, /The malware scan flagged this file/).first()).toBeVisible();
   await dialog(page).getByRole('button', { name: 'Cancel' }).click();
 
   const inProgress = page.getByRole('region', { name: 'Uploads in progress' }).or(page.getByLabel('Uploads in progress'));

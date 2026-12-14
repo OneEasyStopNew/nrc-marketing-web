@@ -5,7 +5,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { creativesApi, textOf, type Creative } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
@@ -139,7 +139,7 @@ export function ChecksWorkspace(): ReactElement {
     })) as Partial<Record<TextKind, TextResult>>;
   const nextIsImage = !!creative && allDone && readyForImage(textResults, !!imageId || !!creative.asset_id);
 
-  const crumbs = [{ label: 'Validation', to: '/marketing/validation' }, { label: 'Results' }];
+  const crumbs = [{ label: 'Posts', to: '/marketing/validation' }, { label: 'Results' }];
   const draftLink = `/marketing/create/${encodeURIComponent(creativeId)}`;
   const header = (description?: string, status?: ReactNode) => (
     <PageHeader title="Validation results" crumbs={crumbs} description={description} status={status}

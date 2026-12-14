@@ -7,7 +7,8 @@ import { neutralTheme } from '@astryxdesign/theme-neutral';
  * and tooltips use the supporting text size in a narrower bubble (the "Fix in
  * place" Create post design, 3 Dec 2026), so short help reads as a small note. The selected menu item, tab and switch
  * are also bolder than the rest (3 Dec 2026). Toasts have no frame of their own: each shows only
- * its coloured message box (8 Dec 2026).
+ * its coloured message box (8 Dec 2026). Dropdown menus have a clear border (14 Dec 2026).
+ * The card shadow is half as strong (14 Dec 2026).
  */
 export const nrcTheme = defineTheme({
   name: 'nrc-connect',
@@ -18,6 +19,8 @@ export const nrcTheme = defineTheme({
     '--color-on-accent': ['#ffffff', '#0b0b24'],
     '--color-text-accent': ['#2246b0', '#a9beff'],
     '--color-icon-accent': ['#2246b0', '#a9beff'],
+    // The shadow under every card at half of Astryx's strength, so cards sit quietly on the page (14 Dec 2026).
+    '--shadow-low': '0px 1px 1px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.1)), 0px 2px 8px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.1))',
   },
   components: {
     tooltip: {
@@ -43,11 +46,19 @@ export const nrcTheme = defineTheme({
     thumbnail: {
       base: { width: '112px' },
     },
-    // Every toast shows only the page's coloured message box (components/ui/ToastCard.tsx): the
+    // Every toast shows only the neutral card of components/ui/ToastCard.tsx (14 Dec 2026): the
     // toast's own dark or red frame around it is taken away (agreed 8 Dec 2026).
     toast: {
       base: { padding: '0', backgroundColor: 'transparent', borderWidth: '0', boxShadow: 'none' },
       'type:error': { padding: '0', backgroundColor: 'transparent', borderWidth: '0', boxShadow: 'none' },
+    },
+    // Dropdown menus open over cards of the same colour, so each menu gets a thin stronger border and a
+    // clearer shadow to stand apart from the card behind it (Connect an account; agreed 14 Dec 2026).
+    'dropdown-menu': {
+      'presentation:popover': {
+        borderWidth: '1px', borderStyle: 'solid', borderColor: 'var(--color-border-emphasized)',
+        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.14)',
+      },
     },
     'segmented-control-item': {
       base: { fontWeight: 'var(--font-weight-normal)' },

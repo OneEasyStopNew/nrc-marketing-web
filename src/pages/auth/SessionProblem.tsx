@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { useAuth, type BlockedReason } from '@/auth/AuthProvider';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { HStack } from '@astryxdesign/core/Layout';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Misc';
