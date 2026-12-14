@@ -14,7 +14,7 @@ import { Composer, SAVING_MIN_MS, SCROLL_MS } from './Composer';
  * there until a study is chosen; it is not a toast, and no draft is created.
  */
 
-const h = vi.hoisted(() => ({ toast: vi.fn(), create: vi.fn(), state: { kind: 'unsaved' } }));
+const h = vi.hoisted(() => ({ toast: vi.fn(), create: vi.fn(), state: { kind: 'unsaved' }, videoOn: false }));
 
 vi.mock('@/auth/AuthProvider', () => ({
   useSession: () => ({
@@ -33,6 +33,11 @@ vi.mock('@/pages/validation/useValidation', () => ({
   // No run is read in these tests: nothing is flagged.
   useValidationRun: () => ({ data: undefined, isError: false, refetch: vi.fn() }),
 }));
+// Video generation (NRC-10) and the words on the image, switched on for the Media tests only.
+vi.mock('@/pages/shared/ui', async (orig) => {
+  const real = await orig<typeof import('@/pages/shared/ui')>();
+  return { ...real, useInDevelopment: (f: Parameters<typeof real.useInDevelopment>[0]) => (h.videoOn && (f === 'videoGeneration' || f === 'imageTextValidation') ? false : real.useInDevelopment(f)) };
+});
 vi.mock('@/components/UnsavedChangesPrompt', () => ({ UnsavedChangesPrompt: () => null }));
 // The two-column shell measures the window; the form inside it is what is tested.
 vi.mock('@/components/ui/Misc', async (orig) => ({
@@ -51,7 +56,7 @@ vi.mock('./useDraftEditor', () => ({
   }),
 }));
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); h.state = { kind: 'unsaved' }; });
+afterEach(() => { cleanup(); vi.clearAllMocks(); h.state = { kind: 'unsaved' }; h.videoOn = false; });
 
 const studyPicker = (studyId: string) => (error: string | undefined) => (
   <Select label="Study" required value={studyId} error={error} onChange={() => undefined}>
@@ -136,5 +141,29 @@ describe('The side panel on a new post', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('Media: Image or Video (NRC-10)', () => {
+  it('is not offered in a real build until PR #108 ships', () => {
+    show('st-a');
+    expect(screen.queryByRole('radiogroup', { name: 'Media' })).toBeNull();
+    expect(screen.getByRole('heading', { name: /Image/ })).toBeTruthy();
+  });
+
+  it('starts on Image with the text question; Video drops it and step 4 becomes Video', () => {
+    h.videoOn = true;
+    show('st-a');
+    expect(screen.getByRole('radiogroup', { name: 'Media' })).toBeTruthy();
+    expect(screen.getByRole('radiogroup', { name: 'Will the image show text?' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Video' }));
+
+    expect(screen.queryByRole('radiogroup', { name: 'Will the image show text?' })).toBeNull();
+    expect(screen.getByRole('heading', { name: /Video/ })).toBeTruthy();
+    expect(screen.getByText('The video is generated from the brief after the draft is created and the brief passes validation.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Image' }));
+    expect(screen.getByRole('radiogroup', { name: 'Will the image show text?' })).toBeTruthy();
   });
 });

@@ -64,6 +64,12 @@ export const IN_DEVELOPMENT = {
    */
   analytics: false,
   /**
+   * Export on Dashboards (NRC-46): one file of all three reports, built in the background, on
+   * Dinesh's API PR #114 (NRC-45, not merged): POST /analytics/exports, GET /{id}, GET /{id}/download
+   * (api/analyticsExports.ts). Set to false when #114 is in API main.
+   */
+  analyticsExport: true,
+  /**
    * The figures Dinesh's API PR #101 (NRC-45, not merged) adds to Dashboards: approved and
    * published counts and Meta engagement per network, day and post on Social posts, image checks
    * on Validation, and the cost per usable image on Image generation. The page reads #101's
@@ -112,6 +118,19 @@ export const IN_DEVELOPMENT = {
    * #94 is in API #133 (batch 3b), going to staging on 14 Dec.
    */
   studyAdmin: false,
+  /**
+   * "Check a video" in the video step and the video results (NRC-19 on Firoz's NRC-9, API PR #110,
+   * in API main since 14 Dec). An API without #110 refuses input_kind video (422). Set to false in
+   * the deploy that puts #110 on staging.
+   */
+  videoValidation: true,
+  /**
+   * Video generation in Create post (NRC-10 on Firoz's API PR #108, in API main since 12 Dec): step 3
+   * asks Image or Video, and for a video step 4 offers model, length, sound and shape from GET
+   * /video-models. An API without #108 has no /video-models and refuses kind video_generation. Set to
+   * false in the deploy that puts #108 on staging.
+   */
+  videoGeneration: true,
   /**
    * Approve and publish a checked client post (NRC-40 "Check an existing post", Dinesh's API #99):
    * GET /client-creatives/{id}/approval-manifest and /approvals, and creative_kind client_creative
