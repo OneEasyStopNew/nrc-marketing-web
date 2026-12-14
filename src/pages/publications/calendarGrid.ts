@@ -6,7 +6,7 @@ import { PublicationState } from '@/api/workspace';
  * wall time ("2026-11-12T09:00" in its time zone), so nothing is converted between zones.
  */
 
-export type CalendarMode = 'month' | 'week';
+export type CalendarMode = 'month' | 'week' | 'day';
 /** The four colours of the prototype. Status is always shown as a word as well. */
 export type Tone = 'scheduled' | 'published' | 'attention' | 'failed';
 
@@ -49,6 +49,7 @@ export const weekDays = (cursor: string): string[] => Array.from({ length: 7 }, 
 
 /** The previous or next month (its first day) or week. */
 export function stepCursor(mode: CalendarMode, cursor: string, n: number): string {
+  if (mode === 'day') return addDays(cursor, n);
   if (mode === 'week') return addDays(cursor, 7 * n);
   const [y, m] = parts(cursor);
   return iso(new Date(Date.UTC(y, m - 1 + n, 1)));
@@ -57,6 +58,7 @@ export function stepCursor(mode: CalendarMode, cursor: string, n: number): strin
 export function periodTitle(mode: CalendarMode, cursor: string): string {
   const [y, m] = parts(cursor);
   if (mode === 'month') return `${MONTHS[m - 1]} ${y}`;
+  if (mode === 'day') return `${longDay(cursor)}, ${y}`;
   const days = weekDays(cursor);
   const a = days[0];
   const b = days[6];

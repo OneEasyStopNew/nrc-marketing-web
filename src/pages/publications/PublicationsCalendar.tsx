@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactElement } from 'react';
 import { Card as AxCard } from '@astryxdesign/core/Card';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Popover } from '@astryxdesign/core/Popover';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Heading, Text } from '@/components/ui/Text';
-import { MultiSelector, TextInput } from '@/components/ui/fields';
+import { TextInput } from '@/components/ui/fields';
 import { isApiError } from '@/api/errors';
 import { isStaleChange, pinMatchesRow, POST_CHANGED, SocialChannel, workspaceApi, type PinnedPublication, type Publication } from '@/api/workspace';
 import { Badge } from '@/components/ui/Badge';
@@ -38,6 +38,25 @@ const localMinute = (ms: number) => { const d = new Date(ms); return d.getHours(
 const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 const titleOf = (p: Publication) => p.study_title;
 const postOf = (p: Publication) => `${p.creative_id} v${p.creative_version}`;
+
+/** The networks a post goes to, each once, in the order of its accounts. */
+const netsOf = (p: Publication): SocialChannel[] => [...new Set(p.channels.map((c) => c.channel))];
+const netWords = (p: Publication): string => netsOf(p).map((c) => PLATFORM_NAME[c]).join(', ');
+
+/**
+ * The logos of the networks a post goes to, leading its chip or block, so a day shows at a glance
+ * where its posts go (Praneeth, 15 Dec 2026). At most three, then "+n"; the names are in the
+ * post's own label for screen readers.
+ */
+function NetLogos({ pub }: { pub: Publication }): ReactElement {
+  const nets = netsOf(pub);
+  return (
+    <span className="pc-logos" aria-hidden="true">
+      {nets.slice(0, 3).map((c) => <span key={c} className="pc-logo"><PlatformLogo platform={c} size={16} decorative /></span>)}
+      {nets.length > 3 && <span className="pc-logo-more">+{nets.length - 3}</span>}
+    </span>
+  );
+}
 
 export interface PublicationsCalendarProps {
   search: string;
@@ -73,7 +92,7 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
   const refresh = useRefreshPublications();
   const [dropDay, setDropDay] = useState<string | null>(null);
 
-  const days = mode === 'month' ? monthCells(cursor) : weekDays(cursor);
+  const days = mode === 'month' ? monthCells(cursor) : mode === 'day' ? [cursor] : weekDays(cursor);
   const on = SocialChannel.options.filter((c) => !off.includes(c));
   const q = settled.trim();
   const common = { ...(q ? { q } : {}), ...(off.length ? { channel: on } : {}), state: VISIBLE_STATES, sort: 'publish_at' as const, direction: 'asc' as const };
@@ -95,6 +114,12 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
   }, [range.data, none]);
   const all = useMemo(() => [...byDay.values()].flat(), [byDay]);
 
+  /** A network mark: from All it shows that one alone; after that each click adds or takes out one. None left means All again. */
+  const pickNetwork = (c: SocialChannel) => {
+    const shown = off.length === 0 ? [] : SocialChannel.options.filter((x) => !off.includes(x));
+    const next = shown.includes(c) ? shown.filter((x) => x !== c) : [...shown, c];
+    setOff(next.length === 0 || next.length === SocialChannel.options.length ? [] : SocialChannel.options.filter((x) => !next.includes(x)));
+  };
   const select = (d: string) => { setSelected(d); setDayPage(1); };
   const goTo = (d: string) => { setCursor(d); select(d); };
   const past = (d: string) => d < today;
@@ -158,9 +183,11 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
     const min = minutesOf(p.publish_at!);
     return (
       <button key={p.publication_id} type="button" className="pc-chip" data-tone={toneOf(p.state)} data-dragging={dragId === p.publication_id || undefined}
-        title={`${fmtTime(min)} · ${titleOf(p)} · ${publicationWord(p.state)}`}
-        aria-label={`${fmtTime(min)} ${zoneLabel(p.timezone, p.publish_at!.slice(0, 10))}, ${titleOf(p)}, ${postOf(p)}, ${publicationWord(p.state)}`}
+        title={`${netWords(p)} · ${fmtTime(min)} · ${titleOf(p)} · ${publicationWord(p.state)}`}
+        aria-label={`${netWords(p)}, ${fmtTime(min)} ${zoneLabel(p.timezone, p.publish_at!.slice(0, 10))}, ${titleOf(p)}, ${postOf(p)}, ${publicationWord(p.state)}`}
         onClick={(e) => { e.stopPropagation(); openDetail(p, e.currentTarget); }} {...dragSource(p)}>
+        {/* The network's logo leads each post, so a day shows at a glance where its posts go (Praneeth, 15 Dec 2026). */}
+        <NetLogos pub={p} />
         <span className="pc-chip-time">{shortTime(min)}</span>
         <span className="pc-chip-name">{titleOf(p)}</span>
       </button>
@@ -171,23 +198,28 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
     <VStack gap={4}>
       <HStack gap={2} vAlign="end" wrap="wrap" data-tour="calendar-toolbar">
         <Button variant="secondary" onClick={() => goTo(today)}>Today</Button>
-        <Button variant="ghost" iconOnly icon="chev-left" aria-label={mode === 'month' ? 'Previous month' : 'Previous week'} onClick={() => setCursor(stepCursor(mode, cursor, -1))} />
-        <Button variant="ghost" iconOnly icon="chev-right" aria-label={mode === 'month' ? 'Next month' : 'Next week'} onClick={() => setCursor(stepCursor(mode, cursor, 1))} />
+        <Button variant="ghost" iconOnly icon="chev-left" aria-label={`Previous ${mode}`} onClick={() => setCursor(stepCursor(mode, cursor, -1))} />
+        <Button variant="ghost" iconOnly icon="chev-right" aria-label={`Next ${mode}`} onClick={() => setCursor(stepCursor(mode, cursor, 1))} />
         <span className="pc-period"><Heading level={2}>{periodTitle(mode, cursor)}</Heading></span>
-        {/* One dropdown for the networks, "Select all" first (Praneeth, 14 Dec 2026). */}
-        <VStack width={240} maxWidth="100%">
-          <MultiSelector label="Networks" labelTooltip="Choose which networks the calendar shows. Select all shows every network." width="100%"
-            hasSelectAll selectAllLabel="Select all" placeholder="No network chosen" value={on}
-            onChange={(v) => setOff(SocialChannel.options.filter((c) => !v.includes(c)))}
-            options={SocialChannel.options.map((c) => ({ value: c, label: PLATFORM_NAME[c], icon: <PlatformLogo platform={c} size={16} decorative /> }))} />
-        </VStack>
+        {/* The networks as round marks, "All" first (Praneeth, 15 Dec 2026): All shows every network; a mark shows that one, and more can be added. */}
+        <div className="pc-nets" role="group" aria-label="Networks" data-all={off.length === 0 || undefined}>
+          <button type="button" className="pc-net" aria-pressed={off.length === 0} title="Show every network" onClick={() => setOff([])}>All</button>
+          {SocialChannel.options.map((c) => (
+            <button key={c} type="button" className="pc-net" aria-pressed={off.length > 0 && !off.includes(c)} aria-label={PLATFORM_NAME[c]} title={PLATFORM_NAME[c]}
+              onClick={() => pickNetwork(c)}>
+              <PlatformLogo platform={c} size={16} decorative />
+            </button>
+          ))}
+        </div>
         <span className="pc-grow" />
         <VStack width={220} maxWidth="100%">
           <TextInput label="Search posts" labelTooltip="Type a post id, part of the caption, a study or an account to narrow the calendar." type="search" placeholder="Post, caption, study or account" value={search} onChange={setSearch} hasClear startIcon={<Icon name="search" />} />
         </VStack>
-        <SegmentedControl label="View" value={mode} onChange={(v) => setMode(v === 'week' ? 'week' : 'month')}>
-          <SegmentedControlItem value="month" label="Month" />
+        <SegmentedControl label="View" value={mode}
+          onChange={(v) => { const m: CalendarMode = v === 'day' ? 'day' : v === 'week' ? 'week' : 'month'; setMode(m); if (m !== 'month') setCursor(selected); }}>
+          <SegmentedControlItem value="day" label="Day" />
           <SegmentedControlItem value="week" label="Week" />
+          <SegmentedControlItem value="month" label="Month" />
         </SegmentedControl>
       </HStack>
 
@@ -235,7 +267,7 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
             <WeekGrid days={days} today={today} nowMin={nowMin} selected={selected} byDay={byDay} dropDay={dropDay}
               dragSource={dragSource} dropTarget={dropTarget} past={past}
               onBlock={(p, el) => openDetail(p, el)}
-              onSlot={(d, min) => { setDetail(null); select(d); if (past(d)) toast('Past days cannot get new posts', 'info'); else add(d, min); }} />
+              onSlot={(d, min) => { setDetail(null); select(d); if (past(d)) toast('Past days cannot get new posts', 'info'); else if (d === today && min <= nowMin) toast('Choose a time in the future', 'info'); else add(d, min); }} />
           )}
         </section>
 
@@ -330,12 +362,12 @@ function WeekGrid({ days, today, nowMin, selected, byDay, dropDay, past, dragSou
   const top = (min: number) => ((Math.min(Math.max(min, FIRST_HOUR * 60), LAST_HOUR * 60 - 30) - FIRST_HOUR * 60) / 60) * HOUR_PX;
 
   return (
-    <div className="pc-week">
+    <div className="pc-week" style={{ '--pc-cols': days.length } as CSSProperties}>
       <div className="pc-whead">
         <div className="pc-tz">Own zone</div>
         {days.map((d, i) => (
           <div key={d} className="pc-wd" data-today={d === today || undefined} data-selected={d === selected || undefined}>
-            <span>{WEEKDAY_SHORT[i]}</span><b>{Number(d.slice(8))}</b>
+            <span>{WEEKDAY_SHORT[days.length === 7 ? i : weekDays(d).indexOf(d)]}</span><b>{Number(d.slice(8))}</b>
           </div>
         ))}
       </div>
@@ -359,13 +391,16 @@ function WeekGrid({ days, today, nowMin, selected, byDay, dropDay, past, dragSou
                 const c = cols.get(p.publication_id) ?? { index: 0, of: 1 };
                 return (
                   <button key={p.publication_id} type="button" className="pc-block" data-tone={toneOf(p.state)}
-                    aria-label={`${fmtTime(min)} ${zoneLabel(p.timezone, d)}, ${titleOf(p)}, ${postOf(p)}, ${publicationWord(p.state)}`}
+                    title={`${netWords(p)} · ${fmtTime(min)} · ${titleOf(p)}`}
+                    aria-label={`${netWords(p)}, ${fmtTime(min)} ${zoneLabel(p.timezone, d)}, ${titleOf(p)}, ${postOf(p)}, ${publicationWord(p.state)}`}
                     style={{ top: top(min) + 1, height: 44, left: `calc(${(c.index / c.of) * 100}% + 2px)`, width: `calc(${100 / c.of}% - 4px)` }}
                     onClick={(e) => { e.stopPropagation(); onBlock(p, e.currentTarget); }} {...dragSource(p)}>
-                    <b>{titleOf(p)}</b><span>{fmtTime(min)}</span>
+                    <b><NetLogos pub={p} />{titleOf(p)}</b><span>{fmtTime(min)}</span>
                   </button>
                 );
               })}
+              {/* The hours of today that have already gone are dimmed: nothing can be scheduled there. */}
+              {d === today && nowMin > FIRST_HOUR * 60 && <div className="pc-gone" style={{ height: top(Math.min(nowMin, LAST_HOUR * 60 - 30)) }} aria-hidden="true" />}
               {d === today && nowMin >= FIRST_HOUR * 60 && nowMin < LAST_HOUR * 60 && (
                 <div className="pc-now" style={{ top: top(nowMin) }} aria-hidden="true" />
               )}
