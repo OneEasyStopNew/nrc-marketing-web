@@ -107,11 +107,12 @@ const irbText = (v: string | null | undefined): string | null =>
 /**
  * Approve is allowed when nothing blocks the manifest, every required adjudication has a reason
  * and every gap a person must look at has a note. `me` is the signed-in person: the API refuses
- * anyone who wrote the post (SELF_APPROVAL_NOT_ALLOWED), so say it first.
+ * anyone who wrote the post (SELF_APPROVAL_NOT_ALLOWED), so say it first; unless they act alone
+ * in one-person mode (acts_alone in /context, NRC-65), who may approve their own post.
  */
-export function approveGate(m: ApprovalManifestRead | undefined, answers: Answers, me?: string, notes: GapNotes = {}, ad: AdAnswer = NO_AD): { canApprove: boolean; why?: string } {
+export function approveGate(m: ApprovalManifestRead | undefined, answers: Answers, me?: string, notes: GapNotes = {}, ad: AdAnswer = NO_AD, actsAlone = false): { canApprove: boolean; why?: string } {
   if (!m) return { canApprove: false, why: 'The post is still loading.' };
-  if (me && m.manifest.creative.authors.includes(me)) return { canApprove: false, why: 'You made this post, so someone else must approve it.' };
+  if (me && !actsAlone && m.manifest.creative.authors.includes(me)) return { canApprove: false, why: 'You made this post, so someone else must approve it.' };
   if (m.blockers.length) return { canApprove: false, why: `${m.blockers[0].message} Resolve the blockers first.` };
   if (!m.approvable) return { canApprove: false, why: 'This version cannot be approved yet.' };
   const open = m.adjudications_required.filter((a) => !answers[answerKey(a)]?.reason.trim());

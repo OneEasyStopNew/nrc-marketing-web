@@ -816,6 +816,8 @@ export const PermissionPolicy = z.object({
   approver_roles: z.array(z.string()),
   separation_required: z.boolean(),
   validity_days: z.number().int(),
+  one_person_mode: z.boolean().optional(),
+  self_approved: z.boolean().optional(),
 });
 export type PermissionPolicy = z.infer<typeof PermissionPolicy>;
 
@@ -1612,6 +1614,8 @@ export const ContextRead = z.object({
   tenant_name: z.string(),
   roles: knownWords(Role),
   capabilities: knownWords(Capability),
+  one_person_mode: z.boolean(),
+  acts_alone: z.boolean(),
   studies: z.array(StudySnapshotRead),
   languages: z.array(Language),
   post_formats: z.array(PostFormatOption),
@@ -2288,6 +2292,8 @@ export const TenantMembershipRead = z.object({
   tenant_name: z.string(),
   roles: knownWords(Role),
   capabilities: knownWords(Capability),
+  one_person_mode: z.boolean(),
+  acts_alone: z.boolean(),
 });
 export type TenantMembershipRead = z.infer<typeof TenantMembershipRead>;
 

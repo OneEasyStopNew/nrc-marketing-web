@@ -18,6 +18,8 @@ import type { ActivityItem, ApprovalRequest, MediaAsset, Member, Publication, So
 export interface Grant {
   roles: Schemas['Role'][];
   capabilities: Capability[];
+  /** NRC-65: this tenant runs in one-person mode (an operator setting in the real API). */
+  one_person_mode?: boolean;
 }
 
 export interface DummyUser {

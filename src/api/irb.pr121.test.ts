@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import * as S from './schemas.gen';
 import { ApprovalSchema, HistorySchema, ManifestSchema } from './approvals';
 import { TextSetRead } from './textSets';
-import { ContextWireSchema } from './session';
+import { ContextWireSchema, MeWireSchema } from './session';
 import approvals from './__fixtures__/pr121.approvals.json';
 import d1 from './__fixtures__/pr121.d1.json';
 import nrc7 from './__fixtures__/pr121.nrc7.json';
@@ -19,7 +19,7 @@ interface Example { schema: string; body: unknown }
 const samples = (file: Record<string, unknown>): [string, Example][] =>
   Object.entries(file).filter((e): e is [string, Example] => typeof e[1] === 'object' && e[1] !== null && 'schema' in e[1]);
 /** Where the app reads a response through its own reader (defaults for older APIs), the test does too. */
-const APP_READERS: Record<string, z.ZodTypeAny> = { TextSetRead, ContextRead: ContextWireSchema, ApprovalManifestRead: ManifestSchema, ApprovalRead: ApprovalSchema, ApprovalHistory: HistorySchema };
+const APP_READERS: Record<string, z.ZodTypeAny> = { TextSetRead, ApprovalManifestRead: ManifestSchema, ApprovalRead: ApprovalSchema, ApprovalHistory: HistorySchema, MeRead: MeWireSchema, ContextRead: ContextWireSchema };
 /**
  * has_image comes with API #95 (NRC-14 text posts); #121's samples were written before it, so a
  * post format without it is given the answer #95 would send: a text post has no image.
