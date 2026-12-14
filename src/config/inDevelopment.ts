@@ -113,6 +113,12 @@ export const IN_DEVELOPMENT = {
    */
   studyAdmin: false,
   /**
+   * Approve and publish a checked client post (NRC-40 "Check an existing post", Dinesh's API #99):
+   * GET /client-creatives/{id}/approval-manifest and /approvals, and creative_kind client_creative
+   * on POST /approvals and POST /publications. #99 is in API #133 (batch 3b), going to staging on 14 Dec.
+   */
+  clientApproval: false,
+  /**
    * One post to several accounts (NRC-68): one approval for up to 10 accounts and one publish that
    * makes a publication per account (Dinesh's API PR #93). #93 is on staging (14 Dec), so real
    * builds now offer several accounts.

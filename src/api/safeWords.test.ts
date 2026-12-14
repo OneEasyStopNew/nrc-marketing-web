@@ -19,7 +19,7 @@ import channelAccounts from './__fixtures__/channelAccounts.nrc13.json';
  * #93 (publication_batches.json) and #117 (meta_formats.json).
  */
 
-const membership = (roles: string[], capabilities: string[]) => ({ tenant_id: 't1', tenant_name: 'NRC (sample)', roles, capabilities });
+const membership = (roles: string[], capabilities: string[]) => ({ tenant_id: 't1', tenant_name: 'NRC (sample)', roles, capabilities, one_person_mode: false, acts_alone: false });
 
 const formatOption = (channel: string, post_format: string) => ({
   channel, post_format, aspect_ratio: '1:1', width_px: 1080, height_px: 1080, link_fields: [], refused_fields: [], mime_type: 'image/png',

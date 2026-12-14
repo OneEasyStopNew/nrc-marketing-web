@@ -70,6 +70,16 @@ describe('runActions', () => {
     expect(runActions(paused, live, who('publisher-sub-7f3a', ['approval:decide'])).activate).toBe(false);
   });
 
+  // NRC-65/66: a login acting alone in one-person mode activates, resumes and approves its own.
+  it('a person acting alone activates, resumes and approves a budget on their own ad', () => {
+    const solo = { ...who('publisher-sub-7f3a', ['publication:manage', 'approval:decide']), actsAlone: true };
+    expect(runActions(paused, live, solo).activate).toBe(true);
+    expect(runActions({ ...paused, activated_at: '2026-12-15T13:55:42Z', pause_reason: 'MANUAL' as const }, live, solo).resume).toBe(true);
+    expect(runActions(active, live, solo).approveBudget).toBe(true);
+    expect(runActions(paused, { ...live, stopped: true }, solo).activate).toBe(false);
+    expect(runActions(paused, live, { ...who('publisher-sub-7f3a', ['publication:manage']), actsAlone: true }).activate).toBe(false);
+  });
+
   it('a run that ran before is resumed, not activated', () => {
     const was = { ...paused, activated_at: '2026-12-15T13:55:42Z', pause_reason: 'MANUAL' as const };
     expect(runActions(was, live, reviewer)).toMatchObject({ activate: false, resume: true });
