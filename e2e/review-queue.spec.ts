@@ -40,6 +40,9 @@ async function openFromQueue(page: Page, id: string) {
   await expect(page.getByRole('heading', { level: 1, name: 'Review post' })).toBeVisible();
   await page.getByRole('combobox', { name: /Channel account/ }).click();
   await page.getByRole('option').first().click();
+  // Several accounts may be chosen, so the picker stays open (a bottom sheet on phones): close it.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page).toHaveURL(/\?account=/);
 }
 
