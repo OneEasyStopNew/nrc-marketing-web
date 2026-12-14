@@ -5,8 +5,11 @@
  * stays in place. Set an entry to false when the feature is planned.
  */
 export const IN_DEVELOPMENT = {
-  /** Role dashboards and recent activity on Home: in no ticket. */
-  dashboards: true,
+  /**
+   * Role dashboards and recent activity on Home. Shown in real builds from 15 Dec 2026 (Praneeth:
+   * what is built on Home has to show on staging). Was hidden from 11 Nov as in no ticket.
+   */
+  dashboards: false,
   /** Team page, inviting people and changing roles: in no ticket. */
   team: true,
   /**
