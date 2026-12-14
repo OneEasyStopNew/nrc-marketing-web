@@ -105,6 +105,12 @@ export const IN_DEVELOPMENT = {
    */
   studySearch: true,
   /**
+   * One post to several accounts (NRC-68): one approval for up to 10 accounts and one publish that
+   * makes a publication per account (Dinesh's API PR #93). #93 is on staging (14 Dec), so real
+   * builds now offer several accounts.
+   */
+  multiAccount: false,
+  /**
    * The "Needs IRB" notice (NRC-66) on a check result and on the approval review page. Reads
    * irb_flag on a validation run and irb_needed / irb_flags on the approval manifest, from
    * Firoz's API #121 (NRC-67, open). Every field is optional, so today's API still loads.
