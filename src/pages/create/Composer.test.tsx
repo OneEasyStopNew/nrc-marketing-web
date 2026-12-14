@@ -145,9 +145,10 @@ describe('The side panel on a new post', () => {
 });
 
 describe('Media: Image or Video (NRC-10)', () => {
-  it('is offered in a real build now that PR #108 is on staging', () => {
+  it('is not offered in a real build while video generation stays hidden (until API #136)', () => {
     show('st-a');
-    expect(screen.getByRole('radiogroup', { name: 'Media' })).toBeTruthy();
+    expect(screen.queryByRole('radiogroup', { name: 'Media' })).toBeNull();
+    expect(screen.getByRole('heading', { name: /Image/ })).toBeTruthy();
   });
 
   it('starts on Image with the text question; Video drops it and step 4 becomes Video', () => {

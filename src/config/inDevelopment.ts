@@ -121,16 +121,18 @@ export const IN_DEVELOPMENT = {
   /**
    * "Check a video" in the video step and the video results (NRC-19 on Firoz's NRC-9, API PR #110,
    * in API main since 14 Dec). An API without #110 refuses input_kind video (422). Set to false in
-   * the deploy that puts #110 on staging. On staging since 14 Dec (API 6a83ae8), so shown.
+   * the deploy that puts #110 on staging. API #110 is on staging (14 Dec), but this stays hidden until
+   * the video rules bundle (API #136) is active and the Reels checks are posted (Prabhu, 15 Dec).
    */
-  videoValidation: false,
+  videoValidation: true,
   /**
    * Video generation in Create post (NRC-10 on Firoz's API PR #108, in API main since 12 Dec): step 3
    * asks Image or Video, and for a video step 4 offers model, length, sound and shape from GET
    * /video-models. An API without #108 has no /video-models and refuses kind video_generation. Set to
-   * false in the deploy that puts #108 on staging. On staging since 14 Dec (API 6a83ae8), so shown.
+   * false in the deploy that puts #108 on staging. API #108 is on staging (14 Dec), but this stays hidden
+   * until the video rules bundle (API #136) is active and the Reels checks are posted (Prabhu, 15 Dec).
    */
-  videoGeneration: false,
+  videoGeneration: true,
   /**
    * Approve and publish a checked client post (NRC-40 "Check an existing post", Dinesh's API #99):
    * GET /client-creatives/{id}/approval-manifest and /approvals, and creative_kind client_creative
