@@ -105,14 +105,13 @@ export const IN_DEVELOPMENT = {
    */
   studySearch: true,
   /**
-   * Adding, editing and importing studies (NRC-73) on Dinesh's API PR #94 (NRC-72, not merged):
+   * Adding, editing and importing studies (NRC-73) on Dinesh's API PR #94 (NRC-72):
    * POST /studies, /studies/{id}/snapshots, /studies/import and GET /studies/imports, admins only
-   * (membership:manage). With it live the Studies page is the admins' page, as NRC-73 says ("a
-   * creator or reviewer login does not see the Studies page"); everyone still picks studies on
-   * Create post. While true, real builds keep today's read-only Studies page for every member.
-   * Set to false when #94 is in API main and on staging.
+   * (membership:manage). Live: the Studies page is the admins' page, as NRC-73 says ("a creator or
+   * reviewer login does not see the Studies page"); everyone still picks studies on Create post.
+   * #94 is in API #133 (batch 3b), going to staging on 14 Dec.
    */
-  studyAdmin: true,
+  studyAdmin: false,
   /**
    * One post to several accounts (NRC-68): one approval for up to 10 accounts and one publish that
    * makes a publication per account (Dinesh's API PR #93). #93 is on staging (14 Dec), so real
