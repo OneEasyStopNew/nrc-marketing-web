@@ -58,3 +58,9 @@ export const AUTHORIZATION: Record<AuthorizationStatus, { tone: Tone; word: stri
 export const authorizationBlocks = (s: AuthorizationStatus): boolean => s === 'MISSING' || s === 'EXPIRED';
 
 export const IDENTIFIABLE_WORD: Record<IdentifiablePerson, string> = { yes: 'Yes', no: 'No', unknown: 'Not sure' };
+
+/** A video's length as m:ss ("1:30"), from VideoInfo.duration_ms. */
+export const videoLength = (ms: number): string => {
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};

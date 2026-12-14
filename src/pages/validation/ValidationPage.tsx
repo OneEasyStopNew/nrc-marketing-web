@@ -32,7 +32,8 @@ import { InDevelopment, QueryState, ReviewBadge, StatCard, ValidationBadge, relT
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Icon } from '@/components/ui/Icon';
 import { Drawer } from '@/components/ui/Overlay';
-import { EvidenceText, FindingsList, KIND_WORD, regionWords, RunSummary, useSelectedFinding, Verdict } from './parts';
+import { EvidenceText, FindingsList, KIND_WORD, RunSummary, useSelectedFinding, Verdict } from './parts';
+import { RegionImage, RegionList, regionMarks } from './RegionImage';
 import { VerdictLine } from './ResultParts';
 import { DraftCheckBody, type DraftCheck } from './DraftCheck';
 import { DRAFT_DATE_KEYS, DRAFT_FILTER_KEYS, draftQueryOf, latestRunId, tabCount, TAB_STATES, VALIDATION_FILTER_IDS, VALIDATION_FILTERS, type ValidationFilter } from './draftList';
@@ -41,6 +42,8 @@ import { rowOpens } from './rowOpens';
 import { evidencePanel } from './evidence';
 import { PolicyEvidence } from './PolicyEvidence';
 import { ChecksWorkspace } from './ChecksPage';
+import { IrbNotice } from '@/pages/shared/IrbNotice';
+import { irbReasons, needsIrb } from '@/pages/shared/irb';
 import { TERMS } from '@/config/help';
 import { useStartValidation, useValidationContext, useValidationRun } from './useValidation';
 
@@ -255,6 +258,7 @@ function Workspace() {
   const { context } = useSession();
   const { can } = useAuth();
   const run = useValidationRun(runId);
+  const irbOn = !useInDevelopment('needsIrb');
   // Its own cache entry: the draft page must never open its editor from a copy
   // taken while this run was still in progress.
   const draft = useQuery({
@@ -310,7 +314,7 @@ function Workspace() {
 
   return (
     <VStack gap={6}>
-      <PageHeader title="Validation results" crumbs={crumbs} status={<VerdictLine run={r} stale={stale} />}
+      <PageHeader title="Validation results" crumbs={crumbs} status={<VerdictLine run={r} stale={stale} irb={irbOn && needsIrb(r.irb_flag)} />}
         actions={(
           <>
             <Button variant="secondary" href={draftLink}>{REVISE_LABEL[r.input_kind]}</Button>
@@ -358,6 +362,8 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
   const checkedText = checked.data ? checkedTextOf(checked.data, r.input_kind) : null;
   // The exact picture an image run checked, and the rules its findings cite.
   const image = useAsset(r.input_kind === 'image' ? r.asset_id : null);
+  // The areas the findings point to, drawn as numbered boxes over the checked image and listed under it.
+  const marks = regionMarks(r.findings);
   const policy = useActivePolicy();
   const active = context.active_policy;
   const policyName = active?.version === r.policy_bundle_version ? active.name : undefined;
@@ -368,6 +374,9 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
   const evidence = evidencePanel(evidenceQuery);
 
   const [selected, setSelected] = useSelectedFinding();
+  // "Needs IRB" (NRC-66, API #121): a notice under the result, never part of it.
+  const irbOn = !useInDevelopment('needsIrb');
+  const irb = irbOn && finished && needsIrb(r.irb_flag) ? irbReasons(r.irb_flag) : null;
 
   // A finished run with no findings has nothing for the side column: the summary takes the full width.
   const noFindings = finished && r.findings.length === 0;
@@ -389,6 +398,7 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
           {/* The result banner sits at the top of the main column, not across the whole page: the same for the brief,
               the caption and the image, whatever the result. While the run is going the placeholders say so instead. */}
           {finished && <Verdict run={r} stale={stale} />}
+          {irb && <IrbNotice lines={irb} />}
           <Card data-tour="result-summary">
             <CardHead title="Summary" icon="shield" regulatory info={TERMS.validation.summary.meaning} />
             {/* While the run is going, placeholders stand where its summary will be. */}
@@ -408,8 +418,11 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
                     {image.data?.download_url && (
                       <ImageFrame ratio={image.data.width_px / image.data.height_px} fit="contain"
                         preview={{ src: image.data.download_url, alt: `The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}` }}>
-                        <img src={image.data.download_url}
-                          alt={`The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}`} />
+                        {marks.length
+                          ? <RegionImage src={image.data.download_url} widthPx={image.data.width_px} heightPx={image.data.height_px} marks={marks}
+                              alt={`The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}`} />
+                          : <img src={image.data.download_url}
+                              alt={`The visual that was checked${isPlaceholderImage(image.data) ? ' (a placeholder, not generated)' : ''}`} />}
                       </ImageFrame>
                     )}
                     {image.data && (
@@ -418,11 +431,7 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
                         {isPlaceholderImage(image.data) && ' · placeholder picture from the staging service, not a generated image'}
                       </Text>
                     )}
-                    {r.findings.filter((f) => f.image_region).map((f, i) => (
-                      <Text key={i} type="body" wordBreak="break-word">
-                        <Text type="body" weight="semibold">{f.rule_id}</Text> points to this {f.region_source === 'model_estimate' ? 'approximate area (estimated by the model)' : 'area'}: {regionWords(f.image_region!)}
-                      </Text>
-                    ))}
+                    <RegionList marks={marks} />
                   </VStack>
                 )
                 : checked.isError

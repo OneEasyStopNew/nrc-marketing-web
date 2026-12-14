@@ -6,8 +6,11 @@ export interface NavItem {
   name: string;
   href: string;
   icon: IconName;
-  /** Shown only when the server grants this capability in the current tenant. */
-  capability: Capability;
+  /**
+   * Shown only when the server grants this capability in the current tenant. A list means any one
+   * of them is enough (Ads and Connected accounts: a publisher reads them, an admin connects).
+   */
+  capability: Capability | readonly Capability[];
   /** One line on what the section is for (rail tooltip, home page). */
   hint: string;
   /** Validation is the one regulatory item: violet icon. */
@@ -31,8 +34,8 @@ export const NAV: NavItem[] = [
   { name: 'Rules', href: '/marketing/rules', icon: 'doc', capability: 'creative:read', hint: 'The active policy rules every post is checked against' },
   { name: 'Approvals', href: '/marketing/approvals', icon: 'check', capability: 'approval:decide', hint: 'Posts waiting for a reviewer decision' },
   { name: 'Publications', href: '/marketing/publications', icon: 'send', capability: 'publication:manage', hint: 'What was scheduled or published, and where' },
-  { name: 'Ads', href: '/marketing/ads', icon: 'mega', capability: 'publication:manage', hint: 'Run approved Facebook posts as Meta ads, and see what they spend' },
-  { name: 'Connected accounts', href: '/marketing/integrations', icon: 'globe', capability: 'publication:manage', hint: 'Social accounts Marketing may post to' },
+  { name: 'Ads', href: '/marketing/ads', icon: 'mega', capability: ['publication:manage', 'membership:manage'], hint: 'Run approved Facebook posts as Meta ads, and see what they spend' },
+  { name: 'Connected accounts', href: '/marketing/integrations', icon: 'globe', capability: ['publication:manage', 'membership:manage'], hint: 'Social accounts Marketing may post to' },
   { name: 'Social sets', href: '/marketing/social-sets', icon: 'sets', capability: 'membership:manage', hint: 'Group accounts by brand or region, and choose who may use each group' },
   { name: 'Dashboards', href: '/marketing/insights', icon: 'chart', capability: 'analytics:read', hint: 'Image generation, validation and social posts' },
   { name: 'Usage and balance', href: '/marketing/usage', icon: 'dollar', capability: 'creative:read', hint: 'What AI generation cost and what the balance can still make', inDevelopment: 'usage' },
@@ -44,8 +47,13 @@ export const NAV: NavItem[] = [
  * real build (the 7 Dec 2026 demo). The simulation lists every built section. Hiding is not
  * authorization; every route checks the capability too.
  */
+/** May this person open the section? Used by the menu and by the route guard (App.tsx). */
+export function mayOpen(item: NavItem, can: (c: Capability) => boolean): boolean {
+  return typeof item.capability === 'string' ? can(item.capability) : item.capability.some(can);
+}
+
 export function menuItems(can: (c: Capability) => boolean, simulation: boolean): NavItem[] {
-  return NAV.filter((i) => can(i.capability) && !(i.inDevelopment && inDevelopmentNow(i.inDevelopment, simulation)));
+  return NAV.filter((i) => mayOpen(i, can) && !(i.inDevelopment && inDevelopmentNow(i.inDevelopment, simulation)));
 }
 
 export const HOME_ITEM = { name: 'Home', href: '/marketing', icon: 'home' as IconName };

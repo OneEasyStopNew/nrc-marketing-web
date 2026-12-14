@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MediaItem } from '@/api/assets';
-import { AUTHORIZATION, authorizationBlocks, mediaDraftHref, mediaName, mediaSource, UPLOAD_STATE } from './mediaLabels';
+import { AUTHORIZATION, authorizationBlocks, mediaDraftHref, mediaName, mediaSource, UPLOAD_STATE, videoLength } from './mediaLabels';
 
 describe('upload and release words', () => {
   it('blocks approval only for a missing or expired release', () => {
@@ -78,5 +78,13 @@ describe('mediaSource', () => {
 
   it('says so when a file is not attached to a draft', () => {
     expect(mediaSource(item({ creative_id: null, creative_version: null }))).toBe('Not attached to a draft');
+  });
+});
+
+describe('videoLength', () => {
+  it('says a video length as minutes and seconds', () => {
+    expect(videoLength(12_500)).toBe('0:13');
+    expect(videoLength(90_000)).toBe('1:30');
+    expect(videoLength(3_000)).toBe('0:03');
   });
 });

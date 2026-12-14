@@ -6,7 +6,7 @@ import type { DummyUser, MockTextKind, MockAsset, MockCreative, MockData, MockJo
 import { sumMoney } from '@/api/usage';
 import type { Schemas } from '@/api/schemas.gen';
 import type { ValidationContext, ValidationRun as ValidationRunRead } from '@/api/validations';
-import { evaluate } from './validator';
+import { anyIrbNeeded, evaluate, simIrbFlag } from './validator';
 import { loadMockData, MOCK_DATA_PATH } from './load';
 import { mockServer, saveWorkspaces, workspaceFor } from './server';
 import { APPROVAL_SORTS, DRAFT_SORTS, PUBLICATION_SORTS, type ActivityQuery, type PublicationQuery, type PublicationSort, type PublicationView, type ApprovalCheck, type ApprovalQuery, type ApprovalSort, type DraftQuery, type DraftSummary, type Member, type Publication, type PublicationRequest } from '@/api/workspace';
@@ -444,6 +444,16 @@ const ROUTES: Record<string, Handler> = {
     return json(200, { ok: true });
   },
 
+  'POST /__sim/next-image-regions': () => {
+    mockServer.nextImageRegions = true;
+    return json(200, { ok: true });
+  },
+
+  'POST /__sim/hide-channel-accounts': (req) => {
+    mockServer.hideChannelAccounts = (req.body as { on?: unknown } | undefined)?.on === true;
+    return json(200, { ok: true });
+  },
+
   'POST /__sim/fail-next-validation': (req) => {
     const mode = (req.body as { mode?: string } | undefined)?.mode;
     mockServer.nextValidationFailure = mode === 'extraction' ? 'extraction' : 'timeout';
@@ -631,7 +641,7 @@ const ROUTES: Record<string, Handler> = {
       if (!c || version == null) return [];
       const { download_url, download_url_expires_at } = assetRead(a);
       return [{
-        asset_id: a.asset_id, creative_id: a.creative_id, creative_version: version, origin: a.origin, mime_type: a.mime_type,
+        asset_id: a.asset_id, creative_id: a.creative_id, creative_version: version, origin: a.origin, mime_type: a.mime_type, kind: 'image' as const, video: null,
         width_px: a.width_px, height_px: a.height_px, size_bytes: a.size_bytes, created_at: a.created_at,
         created_by: c.created_by, created_by_name: displayName(req, c.created_by), download_url, download_url_expires_at,
       }];
@@ -641,11 +651,15 @@ const ROUTES: Record<string, Handler> = {
       return {
         asset_id: a.asset_id, creative_id: null, creative_version: null, origin: a.origin, study_id: a.study_id, name: a.name, authorization: a.authorization,
         mime_type: a.mime_type, width_px: a.width_px, height_px: a.height_px, size_bytes: a.size_bytes, created_at: a.created_at,
+        // As the API's media inspection reports a video (VideoInfo); the simulation has no real file to read.
+        kind: a.mime_type.startsWith('video/') ? 'video' as const : 'image' as const,
+        video: a.mime_type.startsWith('video/') ? { duration_ms: 24_000, frame_rate: 30, container: 'mp4', video_codec: 'h264', audio_codec: 'aac', has_audio: true, inspector: 'simulation', inspector_version: '1' } : null,
         created_by: u.created_by, created_by_name: displayName(req, u.created_by),
         download_url: placeholderImage(a.width_px, a.height_px, u.name, 'Simulation upload'), download_url_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
       };
     });
-    const items = [...generated, ...uploaded].filter((m) => !archivedAssets.has(`${req.tenantId}:${m.asset_id}`))
+    const kind = req.query.get('kind');
+    const items = [...generated, ...uploaded].filter((m) => !archivedAssets.has(`${req.tenantId}:${m.asset_id}`) && (!kind || m.kind === kind))
       .sort((x, y) => y.created_at.localeCompare(x.created_at));
     const cursor = req.query.get('cursor');
     const limit = Math.max(1, Math.min(50, Number(req.query.get('limit') ?? 20)));
@@ -1053,6 +1067,7 @@ const ROUTES: Record<string, Handler> = {
     const bad = listQueryProblem(body, APPROVAL_SORTS);
     if (bad) return fieldsProblem([bad]);
     syncReviewQueue(req);
+    queueSeededApprovals(req);
     const q = body as ApprovalQuery;
     const checkOf = (a: MockWorkspace['approvals'][number]): ApprovalCheck => (a.validation.is_current ? a.validation.outcome : 'STALE');
     const rows = ws(req).approvals.map((a) => ({ ...a, is_own: a.submitted_by === req.user.user_id, post_for_ad: a.post_for_ad ?? false }));
@@ -1194,7 +1209,10 @@ const ROUTES: Record<string, Handler> = {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
     const rec = publicationRecord(req, req.params.id);
-    return rec ? json(200, settlePublication(req, rec)) : problem(404, 'NOT_FOUND', 'Publication not found or not visible to you.');
+    if (rec) return json(200, settlePublication(req, rec));
+    // The planner's sample posts answer as a PublicationRead too, so a move or cancel can read the version first.
+    const sample = ws(req).publications.find((p) => p.publication_id === req.params.id);
+    return sample ? json(200, sampleAsRead(sample, sampleVersion(req, sample))) : problem(404, 'NOT_FOUND', 'Publication not found or not visible to you.');
   },
 
   'POST /publications/:id/retry': (req) => {
@@ -1269,7 +1287,8 @@ const ROUTES: Record<string, Handler> = {
 
   'GET /accounts': (req) => {
     const denied = needCap(req, 'creative:read');
-    return denied ?? json(200, ws(req).accounts);
+    // X accounts (NRC-71) are only in /channel-accounts: this older proposed list has no X.
+    return denied ?? json(200, ws(req).accounts.filter((a) => (a.channel as string) !== 'x'));
   },
 
   'GET /publications': (req) => {
@@ -1363,12 +1382,17 @@ const ROUTES: Record<string, Handler> = {
     if (denied) return denied;
     const pub = ws(req).publications.find((p) => p.publication_id === req.params.id);
     if (!pub) return problem(404, 'NOT_FOUND', 'This publication does not exist.');
+    // As the API: the version seen (If-Match) and an Idempotency-Key, answered as a PublicationRead.
+    const stale = versionProblem(req, sampleAsRead(pub, sampleVersion(req, pub)));
+    if (stale) return stale;
     if (pub.state !== 'SCHEDULED' && pub.state !== 'QUEUED') return problem(409, 'NOT_CANCELLABLE', 'Only a post that has not been sent can be cancelled.');
     pub.state = 'CANCELLED';
     pub.state_reason = 'Cancelled before sending.';
     pub.channels.forEach((c) => { c.state = 'CANCELLED'; });
+    const version = raiseSampleVersion(req, pub);
     logActivity(req, 'cancelled', pub.publication_id, '/marketing/publications/planner');
-    return json(200, pub);
+    saveWorkspaces();
+    return json(200, { ...sampleAsRead(pub, version), state: 'CANCELLED', cancelled_at: new Date().toISOString() });
   },
 
   'POST /publications/:id/reschedule': (req) => {
@@ -1378,15 +1402,22 @@ const ROUTES: Record<string, Handler> = {
     if (denied) return denied;
     const pub = ws(req).publications.find((p) => p.publication_id === req.params.id);
     if (!pub) return problem(404, 'NOT_FOUND', 'This publication does not exist.');
+    const stale = versionProblem(req, sampleAsRead(pub, sampleVersion(req, pub)));
+    if (stale) return stale;
     if (pub.state !== 'SCHEDULED') return problem(409, 'NOT_RESCHEDULABLE', 'Only a scheduled post that has not been sent can be moved.');
-    const b = req.body as { publish_at?: string; timezone?: string };
-    if (!b.publish_at) return fieldsProblem([{ loc: ['body', 'publish_at'], msg: 'Choose a date and time.', type: 'missing' }]);
-    if (Date.parse(b.publish_at) < Date.now() - 60_000) return fieldsProblem([{ loc: ['body', 'publish_at'], msg: 'Choose a time in the future.', type: 'value_error' }]);
-    pub.publish_at = b.publish_at;
+    // The contract's PublicationReschedule (extra fields refused), answered as a PublicationRead.
+    const b = (req.body ?? {}) as Partial<Schemas['PublicationReschedule']> & Record<string, unknown>;
+    const extra = Object.keys(b).find((k) => !['publish_now', 'scheduled_local_time', 'timezone'].includes(k));
+    if (extra) return fieldsProblem([{ loc: ['body', extra], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' }]);
+    const local = b.scheduled_local_time;
+    if (!local) return fieldsProblem([{ loc: ['body', 'scheduled_local_time'], msg: 'Choose a date and time.', type: 'missing' }]);
+    if (Date.parse(local) < Date.now() - 60_000) return fieldsProblem([{ loc: ['body', 'scheduled_local_time'], msg: 'Choose a time in the future.', type: 'value_error' }]);
+    pub.publish_at = local.slice(0, 16);
     pub.timezone = b.timezone ?? pub.timezone;
+    const version = raiseSampleVersion(req, pub);
     logActivity(req, 'rescheduled', pub.publication_id, '/marketing/publications/planner');
     saveWorkspaces();
-    return json(200, pub);
+    return json(200, sampleAsRead(pub, version));
   },
 
   'GET /members': (req) => {
@@ -1599,7 +1630,7 @@ function readRun(run: MockValidationRun, c: MockCreative): ValidationRunRead {
   if (elapsed < RUNNING_MS) {
     return {
       ...run.final, state: elapsed < QUEUED_MS ? 'QUEUED' : 'RUNNING', outcome: null, is_current,
-      evaluated_at: null, gates: [], rule_results: [], findings: [], coverage_gaps: [],
+      evaluated_at: null, gates: [], rule_results: [], findings: [], coverage_gaps: [], irb_flag: null,
     };
   }
   // A visibly fake replacement for findings with a span and advice, so "Use the suggested wording" can be tried (NRC-22; real wording comes from NRC-11).
@@ -1623,6 +1654,8 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
   mockServer.nextValidationFailure = null;
   const lowOcr = inputKind === 'image' && mockServer.nextImageLowOcr;
   if (lowOcr) mockServer.nextImageLowOcr = false;
+  const regions = inputKind === 'image' && mockServer.nextImageRegions;
+  if (regions) mockServer.nextImageRegions = false;
   const id = `sim-run-${crypto.randomUUID().slice(0, 8)}`;
   const result = failure
     ? {
@@ -1635,6 +1668,7 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
         }],
       }
     : lowOcr ? IMAGE_LOW_OCR_RESULT
+    : regions ? IMAGE_REGIONS_RESULT
     : inputKind === 'image' ? IMAGE_RESULT
       // A few words on an image are never "too short to assess": only the phrase rules apply to them.
       : evaluate(text, inputKind === 'image_text' ? req.data.VALIDATION_RULES.filter((r) => r.check.kind === 'phrases') : req.data.VALIDATION_RULES);
@@ -1646,6 +1680,8 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
       evaluated_at: null, input_hash: `sim-${text.length}`, asset_id: inputKind === 'image' ? assetId : null,
       study_snapshot_version: c.study_snapshot_version, policy_bundle_version: req.data.POLICY_BUNDLE_VERSION,
       ...result,
+      // "Needs IRB" (NRC-66, API #121): checked on finished text runs only, as #121 does for brief and caption.
+      irb_flag: failure || inputKind === 'image' ? null : simIrbFlag(text),
     },
   };
   mockServer.runs(req.data.VALIDATION_RUNS).set(id, run);
@@ -1728,6 +1764,7 @@ function readTextSet(req: MockRequest, set: MockTextSet, c: MockCreative) {
     gates: running ? [] : gates,
     fields,
     not_provided: set.not_provided,
+    irb_needed: anyIrbNeeded(fields.map((f) => f.irb_flag)),
     suggestions: {
       state: running ? 'RUNNING' : 'SUCCEEDED',
       result: running ? null : items.length ? 'READY' : 'NOT_NEEDED',
@@ -2087,6 +2124,7 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
   if (!asset) block('IMAGE_MISSING', 'This post has no image yet.', 'image');
   const word = { brief: 'brief', text: 'caption', image: 'image' } as const;
   const validation_runs: ReviewManifest['manifest']['validation_runs'] = [];
+  const irbFlags: NonNullable<ReviewManifest['irb_flags']> = [];
   for (const kind of ['brief', 'text', 'image'] as const) {
     if ((kind === 'text' && !c.caption) || (kind === 'image' && !asset)) continue;
     const mine = runsFor(req, c).find((r) => r.final.input_kind === kind && r.final.creative_version === c.version);
@@ -2094,6 +2132,7 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
     const run = readRun(mine, c);
     validation_runs.push({ input_kind: kind, validation_run_id: run.validation_run_id, outcome: run.outcome, input_hash: run.input_hash, policy_bundle_version: run.policy_bundle_version ?? req.data.POLICY_BUNDLE_VERSION });
     const id = run.validation_run_id;
+    irbFlags.push({ input_kind: kind, validation_run_id: id, irb_flag: run.irb_flag ?? null });
     const gaps = reviewableGaps(run);
     if (run.state !== 'SUCCEEDED' || !run.outcome) block('VALIDATION_INCOMPLETE', `The ${word[kind]} check is still running.`, kind, id);
     else if (run.outcome === 'FAIL') block('VALIDATION_FAILED', `The ${word[kind]} failed its validation. The creator must fix it and check the new version.`, kind, id);
@@ -2119,6 +2158,8 @@ function reviewManifest(req: MockRequest, c: MockCreative, accountId: string | n
   return {
     creative_id: c.id, creative_version: c.version, manifest, manifest_sha256: fakeHash(sim.hash_prefix, JSON.stringify(manifest)),
     approvable: !blockers.length, blockers, adjudications_required: adjudications, gap_acknowledgements_required: gapsRequired, latest_sequence: reviewDecisions(req, c).length,
+    // Outside the manifest and its hash, as in API #121: the notice never makes an approval stale.
+    irb_needed: anyIrbNeeded(irbFlags.map((f) => f.irb_flag)), irb_flags: irbFlags,
   };
 }
 
@@ -2211,6 +2252,28 @@ function publicationOf(req: MockRequest, a: ApprovalRead, o: { id: string; at: s
     dispatch_at: o.dispatch_at, provider_post_id: null, permalink_url: null, simulated: false, published_at: null, unknown_since: null,
     created_by: req.user.user_id, created_at: o.at, updated_at: o.at, cancelled_at: null, residual_risk: null,
     attempts: [newAttempt(1, 'create', o.state, o.dispatch_at, o.at)],
+  };
+}
+
+/** A sample post's version: 2 until it is first moved or cancelled, then one more each time. */
+const sampleVersion = (req: MockRequest, p: MockWorkspace['publications'][number]): number => ws(req).publication_versions?.[p.publication_id] ?? 2;
+const raiseSampleVersion = (req: MockRequest, p: MockWorkspace['publications'][number]): number => {
+  const w = ws(req);
+  const next = sampleVersion(req, p) + 1;
+  w.publication_versions = { ...w.publication_versions, [p.publication_id]: next };
+  return next;
+};
+
+/** A sample-data publication answered in the contract's PublicationRead shape (reschedule's answer). */
+function sampleAsRead(p: MockWorkspace['publications'][number], version: number): PublicationRead {
+  const local = p.publish_at ? (p.publish_at.length === 16 ? `${p.publish_at}:00` : p.publish_at) : null;
+  const first = p.channels[0];
+  return {
+    publication_id: p.publication_id, creative_id: p.creative_id, creative_version: p.creative_version, approval_id: `sim-approval-${p.publication_id}`, approval_manifest_hash: '0'.repeat(64),
+    channel_account_id: first?.account_id ?? '', channel: first?.channel === 'instagram' ? 'instagram' : 'facebook', content_type: 'text', asset_id: null, asset_ids: [],
+    state: 'SCHEDULED', state_code: null, state_message: null, version, publish_now: false, scheduled_local_time: local, timezone: p.timezone,
+    dispatch_at: local ? new Date(local).toISOString() : p.created_at, provider_post_id: null, permalink_url: null, simulated: true, published_at: null, unknown_since: null,
+    created_by: p.created_by, created_at: p.created_at, updated_at: new Date().toISOString(), cancelled_at: null, residual_risk: null, attempts: [],
   };
 }
 
@@ -2496,6 +2559,34 @@ const IMAGE_LOW_OCR_RESULT: typeof IMAGE_RESULT = {
   coverage_gaps: [{ rule_id: null, code: 'LOW_OCR_CONFIDENCE', reason: '2 words on the image were read below the minimum OCR confidence (simulation). Look at the image to confirm what they say.' }],
 };
 
+/**
+ * The image check pointing to two areas of the picture (9 Dec 2026), as the real image validator
+ * (NRC-8) sends them: image_region as fractions of the image from its top-left corner, with
+ * region_source. One area read by OCR (exact), one estimated by the vision model (approximate).
+ */
+const IMAGE_REGIONS_RESULT: typeof IMAGE_RESULT = {
+  outcome: 'NEEDS_REVIEW',
+  gates: [{ gate: 'media', outcome: 'NEEDS_REVIEW' }],
+  rule_results: [{ rule_id: 'SIM-IMG-1', rule_version: 1, mandatory: false, result: 'FAIL', reason: null }],
+  findings: [
+    {
+      rule_id: 'SIM-IMG-1', rule_version: 1, severity: 'minor', needs_human_decision: true,
+      explanation: 'Words on the image put emphasis on payment (simulation finding).',
+      source: { source_id: 'SIM-SOURCE', clause: 'Sim 4.2 (simulation)', excerpt: '[Placeholder clause text]' },
+      text_span: null, image_region: { x: 0.08, y: 0.06, width: 0.42, height: 0.12 }, region_source: 'ocr',
+      offending_excerpt: 'Paid study', suggested_correction: 'Use the approved compensation wording from the study facts.',
+    },
+    {
+      rule_id: 'SIM-IMG-1', rule_version: 1, severity: 'minor', needs_human_decision: true,
+      explanation: 'A shape in the picture may look like a medical device (simulation finding).',
+      source: { source_id: 'SIM-SOURCE', clause: 'Sim 4.2 (simulation)', excerpt: '[Placeholder clause text]' },
+      text_span: null, image_region: { x: 0.55, y: 0.5, width: 0.3, height: 0.32 }, region_source: 'model_estimate',
+      offending_excerpt: null, suggested_correction: null,
+    },
+  ],
+  coverage_gaps: [],
+};
+
 /** The asset with a short-lived link: a labelled placeholder picture, clearly not a real generated image. */
 function assetRead(a: MockAsset) {
   const { tenant_id: _tenant, ...asset } = a;
@@ -2621,6 +2712,35 @@ function queueDecision(req: MockRequest, c: MockCreative, approval: ApprovalRead
   entry.reason = approval.reason;
   entry.post_for_ad = approval.decision === 'APPROVE' && approval.post_for_ad;
   logActivity(req, entry.state === 'APPROVED' ? 'approved' : entry.state === 'REJECTED' ? 'rejected' : 'requested changes on', `${c.id} v${approval.creative_version}`, `/marketing/approvals/post/${encodeURIComponent(c.id)}`);
+}
+
+/**
+ * The posts PUBLISH_SIM approves are approved in the queue too, as in the real API, where both read
+ * one store: Schedule a post (planner) lists them, and their Publish page can send them. Added once,
+ * quietly (no activity entry), only while the approval still holds.
+ */
+function queueSeededApprovals(req: MockRequest) {
+  const queue = ws(req).approvals;
+  let changed = false;
+  for (const seed of req.data.PUBLISH_SIM?.approvals ?? []) {
+    const c = [...store(req).values()].find((x) => x.id === seed.creative_id && x.tenant_id === req.tenantId);
+    if (!c) continue;
+    const effective = reviewEffective(req, c);
+    const approval = reviewDecisions(req, c).find((d) => d.approval.approval_id === effective.approval_id)?.approval;
+    if (effective.state !== 'APPROVED' || !effective.fresh || !approval) continue;
+    if (queue.some((a) => a.approval_id === approval.approval_id)) continue;
+    const study = (req.data.STUDIES[c.tenant_id] ?? []).find((st) => st.study_id === c.study_id);
+    queue.unshift({
+      approval_id: approval.approval_id, creative_id: c.id, creative_version: approval.creative_version,
+      study_title: study?.study_title ?? c.study_id, caption: c.caption ?? '', prompt: c.current_prompt,
+      channel_label: `${c.channel === 'instagram' ? 'Instagram' : 'Facebook'} · Feed image`,
+      submitted_by: c.created_by, submitted_at: approval.created_at, due_at: null, state: 'APPROVED',
+      validation: { outcome: 'PASS', is_current: true, run_id: readyForReview(req, c) ?? '', open_findings: 0 },
+      decided_by: approval.approver_sub, decided_at: approval.created_at, reason: approval.reason,
+    });
+    changed = true;
+  }
+  if (changed) saveWorkspaces();
 }
 
 function logActivity(req: MockRequest, action: string, target: string, href: string | null) {
