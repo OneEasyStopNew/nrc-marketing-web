@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react';
+import { useRef, useState, type ReactElement } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
@@ -13,7 +13,7 @@ import { Modal } from '@/components/ui/Overlay';
 import { useUrlFilters } from '@/lib/urlState';
 import { fmtDateTime } from '@/lib/utils';
 import { pollDelay } from '@/pages/validation/useValidation';
-import { buttonText, coverText, failureText, sizeText } from './exportRules';
+import { attemptFor, buttonText, coverText, exportFingerprint, failureText, sizeText, startSettled, type ExportAttempt } from './exportRules';
 
 const KEYS = ['export'] as const;
 const FORMATS: { id: ExportFormat; label: string }[] = [{ id: 'csv', label: 'CSV' }, { id: 'json', label: 'JSON' }];
@@ -27,7 +27,7 @@ const reason = (e: unknown, fallback: string): string => (isApiError(e) && e.mes
  * or a tab change picks up the same export: the API has no list of exports to find it again.
  */
 export function AnalyticsExport({ query }: { query: AnalyticsQuery }): ReactElement {
-  const { context } = useSession();
+  const { context, me } = useSession();
   const qc = useQueryClient();
   const [{ export: exportId }, setUrl] = useUrlFilters(KEYS);
   const [open, setOpen] = useState(false);
@@ -35,6 +35,8 @@ export function AnalyticsExport({ query }: { query: AnalyticsQuery }): ReactElem
   const [starting, setStarting] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // The key of an export attempt that has no answer yet: a retry of the same request sends it again.
+  const attempt = useRef<ExportAttempt | null>(null);
 
   const key = ['analytics-export', context.tenant.tenant_id, exportId] as const;
   const ex = useQuery({
@@ -47,15 +49,19 @@ export function AnalyticsExport({ query }: { query: AnalyticsQuery }): ReactElem
   const current = exportId ? ex.data : undefined;
   const studyTitle = (id: string) => context.studies.find((s) => s.study_id === id)?.study_title;
 
-  const forget = () => { setUrl({ export: undefined }); setProblem(null); };
+  const forget = () => { attempt.current = null; setUrl({ export: undefined }); setProblem(null); };
   const start = async () => {
     setStarting(true);
     setProblem(null);
+    const sent = attemptFor(attempt.current, exportFingerprint(context.tenant.tenant_id, me.user_id, query, format), newExportKey);
+    attempt.current = sent;
     try {
-      const made = await analyticsExportsApi.start(query, format, newExportKey());
+      const made = await analyticsExportsApi.start(query, format, sent.key);
+      attempt.current = null;
       qc.setQueryData(['analytics-export', context.tenant.tenant_id, made.export_id], made);
       setUrl({ export: made.export_id });
     } catch (e) {
+      if (startSettled(e)) attempt.current = null;
       setProblem(reason(e, 'The export could not be started. Try again.'));
     } finally {
       setStarting(false);

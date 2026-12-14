@@ -1,4 +1,6 @@
-import type { AnalyticsExportRead } from '@/api/analyticsExports';
+import type { AnalyticsExportRead, ExportFormat } from '@/api/analyticsExports';
+import type { AnalyticsQuery } from '@/api/analytics';
+import { isApiError } from '@/api/errors';
 
 /** Why a build failed, in plain words (API #114 failure_code); a code this web does not know is shown as itself. */
 export function failureText(code: string | null): string {
@@ -31,4 +33,31 @@ export function buttonText(e: AnalyticsExportRead | undefined): string {
   if (e.state === 'queued' || e.state === 'running') return 'Export: preparing';
   if (e.state === 'ready') return 'Export: ready';
   return 'Export';
+}
+
+/** The idempotency key of one export attempt, with the request it was made for. */
+export interface ExportAttempt { fingerprint: string; key: string }
+
+/** What makes two export requests the same: who asks, for which tenant, the filters and the format. */
+export function exportFingerprint(tenantId: string, userSub: string, q: AnalyticsQuery, format: ExportFormat): string {
+  return JSON.stringify([tenantId, userSub, q.from_date, q.to_date, q.time_zone, q.study_id ?? null, format]);
+}
+
+/**
+ * The attempt to send. An unresolved attempt with the same request keeps its key, so a retry after
+ * a lost response replays the first export (API #114) instead of queuing a second one. A changed
+ * request, or no unresolved attempt, gets a new key.
+ */
+export function attemptFor(unresolved: ExportAttempt | null, fingerprint: string, newKey: () => string): ExportAttempt {
+  return unresolved?.fingerprint === fingerprint ? unresolved : { fingerprint, key: newKey() };
+}
+
+/**
+ * Whether a failed start settles the attempt, so the next export gets a new key: the API refused
+ * it (a 4xx: nothing was queued). A lost response, a network failure, a timeout, a 5xx or an answer
+ * the app could not read leaves it open: the server may have queued the export, so the retry must
+ * carry the same key. Success needs no check: the caller clears the attempt then.
+ */
+export function startSettled(error: unknown): boolean {
+  return isApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 408;
 }

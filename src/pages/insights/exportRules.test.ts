@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AnalyticsExportRead } from '@/api/analyticsExports';
 import samples from '@/api/__fixtures__/analyticsExports.pr114.json';
-import { buttonText, coverText, failureText, sizeText } from './exportRules';
+import { ApiError } from '@/api/errors';
+import { attemptFor, buttonText, coverText, exportFingerprint, failureText, sizeText, startSettled } from './exportRules';
 
 const at = (k: 'create' | 'running' | 'ready' | 'failed') => AnalyticsExportRead.parse(samples[k].body);
 
@@ -31,5 +32,35 @@ describe('export wording', () => {
     expect(buttonText(at('running'))).toBe('Export: preparing');
     expect(buttonText(at('ready'))).toBe('Export: ready');
     expect(buttonText(at('failed'))).toBe('Export');
+  });
+});
+
+describe('the key of an export attempt', () => {
+  const q = { from_date: '2026-11-01', to_date: '2026-11-30', time_zone: 'Asia/Kolkata' };
+  const fp = (over: Partial<typeof q> & { study_id?: string } = {}, tenant = 't1', user = 'u1', format: 'csv' | 'json' = 'csv') =>
+    exportFingerprint(tenant, user, { ...q, ...over }, format);
+  let n = 0;
+  const fresh = () => `key-${++n}`;
+
+  it('keeps the key of an unresolved attempt with the same tenant, user, filters and format', () => {
+    const first = attemptFor(null, fp(), fresh);
+    expect(attemptFor(first, fp(), fresh)).toBe(first);
+  });
+
+  it('gives a new key when the tenant, user, a filter or the format changes', () => {
+    const first = attemptFor(null, fp(), fresh);
+    for (const other of [fp({}, 't2'), fp({}, 't1', 'u2'), fp({ from_date: '2026-10-01' }), fp({ time_zone: 'UTC' }), fp({ study_id: 's1' }), fp({}, 't1', 'u1', 'json')]) {
+      expect(attemptFor(first, other, fresh).key).not.toBe(first.key);
+    }
+  });
+
+  it('settles on a 4xx refusal, and stays open for a lost response, 5xx or unreadable answer', () => {
+    expect(startSettled(new ApiError(429))).toBe(true);
+    expect(startSettled(new ApiError(422))).toBe(true);
+    expect(startSettled(new ApiError(0))).toBe(false);
+    expect(startSettled(new ApiError(408))).toBe(false);
+    expect(startSettled(new ApiError(503))).toBe(false);
+    expect(startSettled(new ApiError(202, { code: 'CONTRACT_MISMATCH' }))).toBe(false);
+    expect(startSettled(new Error('boom'))).toBe(false);
   });
 });

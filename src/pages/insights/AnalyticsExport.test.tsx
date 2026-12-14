@@ -18,7 +18,7 @@ import { AnalyticsExport } from './AnalyticsExport';
 const BASE = 'http://api.test/v1/marketing';
 const ID = samples.create.body.export_id;
 vi.mock('@/auth/AuthProvider', () => ({
-  useSession: () => ({ context: { tenant: { tenant_id: 'tenant-1' }, studies: [] } }),
+  useSession: () => ({ me: { user_id: 'user-1' }, context: { tenant: { tenant_id: 'tenant-1' }, studies: [] } }),
 }));
 
 // jsdom has no modal dialog; Astryx opens its Modal with showModal.
@@ -121,5 +121,89 @@ describe('Export on Dashboards (API #114)', () => {
     open(await screen.findByRole('button', { name: 'Export: ready' }).then(() => 'Export: ready'));
     fireEvent.click(await within(dialog()).findByRole('button', { name: 'Download' }));
     expect(await within(dialog()).findByText(samples.expired.body.message)).toBeTruthy();
+  });
+
+  // Vishnu, PR #37 review of #45: a lost response must not queue a second export on Try again.
+  describe('one key for an unresolved attempt (API #114 replays a key it has seen)', () => {
+    const jobs = new Map<string, Body>();
+    let loseNext = false;
+    const jobBody = (n: number): Body => ({ ...(samples.create.body as Body), export_id: `${ID.slice(0, -1)}${n.toString(16)}` });
+    beforeEach(() => {
+      jobs.clear();
+      loseNext = false;
+      server.use(
+        mock.post(`${BASE}/analytics/exports`, async ({ request }) => {
+          const key = request.headers.get('Idempotency-Key') ?? '';
+          posts.push({ body: await request.json() as Body, key });
+          // Same key: the export made the first time, not another one.
+          if (!jobs.has(key)) jobs.set(key, jobBody(jobs.size));
+          if (loseNext) { loseNext = false; return HttpResponse.error(); }
+          return HttpResponse.json(jobs.get(key), { status: 202 });
+        }),
+      );
+      current = samples.running.body;
+    });
+    const start = () => fireEvent.click(within(dialog()).getByRole('button', { name: 'Start export' }));
+
+    it('sends the same key when the first response is lost, and the retry returns the original export id', async () => {
+      loseNext = true;
+      show();
+      open();
+      start();
+      expect(await within(dialog()).findByText('Cannot reach NRC Marketing. Check your connection and try again.')).toBeTruthy();
+      expect(address).toBe('');
+      expect(jobs.size).toBe(1);
+      const original = jobs.values().next().value!.export_id;
+
+      start();
+      await waitFor(() => expect(address).toBe(`?export=${String(original)}`));
+      expect(posts).toHaveLength(2);
+      expect(posts[1].key).toBe(posts[0].key);
+      expect(jobs.size).toBe(1);
+    });
+
+    it('keeps the key through a server error, and sends a new one for a changed format', async () => {
+      server.use(mock.post(`${BASE}/analytics/exports`, async ({ request }) => {
+        posts.push({ body: await request.json() as Body, key: request.headers.get('Idempotency-Key') });
+        return HttpResponse.json({ code: 'INTERNAL', message: 'Something failed.' }, { status: 503 });
+      }));
+      show();
+      open();
+      start();
+      expect(await within(dialog()).findByText('Something failed.')).toBeTruthy();
+      start();
+      await waitFor(() => expect(posts).toHaveLength(2));
+      expect(posts[1].key).toBe(posts[0].key);
+
+      fireEvent.click(within(dialog()).getByText('JSON'));
+      start();
+      await waitFor(() => expect(posts).toHaveLength(3));
+      expect(posts[2].body.format).toBe('json');
+      expect(posts[2].key).not.toBe(posts[0].key);
+    });
+
+    it('sends a new key after the API refused the first one, and for a new export after a finished one', async () => {
+      current = samples.ready.body;
+      started = { status: 429, body: samples.limit.body };
+      server.use(mock.post(`${BASE}/analytics/exports`, async ({ request }) => {
+        posts.push({ body: await request.json() as Body, key: request.headers.get('Idempotency-Key') });
+        return HttpResponse.json(started.body as Body, { status: started.status });
+      }));
+      show();
+      open();
+      start();
+      expect(await within(dialog()).findByText(samples.limit.body.message)).toBeTruthy();
+      started = { status: 202, body: samples.create.body };
+      start();
+      await waitFor(() => expect(address).toBe(`?export=${ID}`));
+      expect(posts[1].key).not.toBe(posts[0].key);
+
+      // The export is made; "New export" starts another on purpose, with its own key.
+      fireEvent.click(await within(dialog()).findByRole('button', { name: 'New export' }));
+      await waitFor(() => expect(address).toBe(''));
+      start();
+      await waitFor(() => expect(posts).toHaveLength(3));
+      expect(posts[2].key).not.toBe(posts[1].key);
+    });
   });
 });
