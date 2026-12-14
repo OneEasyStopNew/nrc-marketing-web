@@ -26,6 +26,10 @@ export const mockServer = {
   nextValidationFailure: null as null | 'timeout' | 'extraction',
   /** The next image check reads some words with low OCR confidence: NEEDS_REVIEW with one gap a reviewer acknowledges. */
   nextImageLowOcr: false,
+  /** The next image check points to two areas of the picture (one read by OCR, one a model estimate), for the boxes over the image. */
+  nextImageRegions: false,
+  /** NRC-58: GET /channel-accounts lists no account while this is on, so the empty Channel account dropdown can be seen. */
+  hideChannelAccounts: false,
   /** Set by the simulation tools: how the next image requests are answered, one entry per request. */
   nextImageLinks: [] as ('expired' | 'unavailable' | 'other-organisation')[],
   /** Create requests already handled: `${tenant}:${Idempotency-Key}` â†’ payload and the draft it made. */
@@ -127,8 +131,25 @@ export function workspaceFor(tenantId: string, seed: Record<string, MockWorkspac
 }
 export function saveWorkspaces(): void {
   if (!workspaces) return;
-  try { sessionStorage.setItem(WORKSPACE_KEY, JSON.stringify(workspaces)); } catch { /* storage blocked */ }
+  const text = JSON.stringify(workspaces);
+  try { sessionStorage.setItem(WORKSPACE_KEY, text); } catch { /* storage blocked */ }
+  workspaceTabs?.postMessage(text);
 }
+
+/**
+ * The other tabs of this browser see a change made here, as two people would on one server, so
+ * two tabs can show a post going stale under the other (PR #34). Simulation, development only;
+ * the message is this module's own JSON, read only by this module.
+ */
+const workspaceTabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(WORKSPACE_KEY);
+workspaceTabs?.addEventListener('message', (e: MessageEvent<string>) => {
+  try {
+    workspaces = JSON.parse(e.data) as Record<string, MockWorkspace>;
+    sessionStorage.setItem(WORKSPACE_KEY, e.data);
+  } catch { /* keep this tab's copy */ }
+});
+// Under Node (unit tests) an open channel would keep the run alive.
+(workspaceTabs as { unref?: () => void } | null)?.unref?.();
 
 let workspaces: Record<string, MockWorkspace> | null = null;
 let creatives: Map<string, MockCreative> | null = null;

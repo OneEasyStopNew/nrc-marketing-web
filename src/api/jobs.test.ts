@@ -190,6 +190,13 @@ describe('jobsApi', () => {
     expect(jobProgress(job).step).toBe(1);
   });
 
+  it('keeps a job of a kind this build does not know (video_generation, NRC-10)', async () => {
+    configureHttp({ fetch: fakeFetch(() => json(200, jobBody({ kind: 'video_generation' }))) });
+    const job = await jobsApi.get(JOB_ID);
+    expect(job.kind).toBe('video_generation');
+    expect(job.state).toBe(jobBody().state);
+  });
+
   it('refuses a job body whose id is not a UUID', async () => {
     configureHttp({ fetch: fakeFetch(() => json(200, jobBody({ job_id: '../admin' }))) });
     await expect(jobsApi.get(JOB_ID)).rejects.toMatchObject({ kind: 'contract' });
