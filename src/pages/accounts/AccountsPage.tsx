@@ -27,7 +27,7 @@ import { PlatformLogo, platformName } from '@/components/ui/PlatformLogo';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
 import { ProblemText } from '@/pages/publications/publishParts';
-import { AccountBadge, QueryState, accountWord } from '@/pages/shared/ui';
+import { AccountBadge, QueryState, accountWord, useInDevelopment } from '@/pages/shared/ui';
 import {
   LOGIN_NAME, accountProblem, failedMessage, loginTarget, pickedSelections, returnedMessage, type AccountProblem, type LoginNetwork,
 } from './accountRules';
@@ -53,6 +53,7 @@ const CONNECT_OPTIONS: { network: LoginNetwork; label: string }[] = [
   { network: 'tiktok', label: 'TikTok account' },
   { network: 'linkedin', label: 'LinkedIn Page' },
   { network: 'youtube', label: 'YouTube channel' },
+  { network: 'x', label: 'X account' },
 ];
 
 type Returned = { kind: 'meta'; value: ReturnedFromMeta } | { kind: 'network'; value: ReturnedFromNetwork };
@@ -106,6 +107,9 @@ export default function AccountsPage(): ReactElement {
     toast(n === 1 ? '1 account connected' : `${n} accounts connected`, 'done', 'It shows in the list below with its status.');
   };
 
+  // X (NRC-71) waits for API PR #97: hidden in real builds until then (config/inDevelopment.ts xConnect).
+  const xHidden = useInDevelopment('xConnect');
+  const options = CONNECT_OPTIONS.filter((o) => o.network !== 'x' || !xHidden);
   const [problem, setProblem] = useState<{ network: LoginNetwork; problem: AccountProblem } | null>(null);
   const [showNetworks, setShowNetworks] = useState(false);
   const attempt = useRef<Partial<Record<LoginNetwork, string>>>({});
@@ -125,7 +129,7 @@ export default function AccountsPage(): ReactElement {
       // A full-page navigation, as the networks require. The address is used here and not kept.
       window.location.assign(target);
     } catch (e) {
-      setProblem({ network, problem: accountProblem(e) });
+      setProblem({ network, problem: accountProblem(e, network) });
       if (!keepKey(e)) attempt.current[network] = undefined;
     }
   };
@@ -139,8 +143,8 @@ export default function AccountsPage(): ReactElement {
             <Button variant="secondary" icon="globe" data-tour="network-capabilities" tip="What each network's API allows, and what Marketing publishes there"
               onClick={() => setShowNetworks(true)}>What each network supports</Button>
             {manage && (
-              <DropdownMenu alignment="end" menuWidth={280}
-                items={CONNECT_OPTIONS.map((o) => ({ label: o.label, description: `Log in to ${LOGIN_NAME[o.network]}`, onClick: () => void connect(o.network) }))}
+              <DropdownMenu alignment="end" menuWidth={280} menuMaxHeight={360}
+                items={options.map((o) => ({ label: o.label, description: `Log in to ${LOGIN_NAME[o.network]}`, onClick: () => void connect(o.network) }))}
                 renderTrigger={(t) => (
                   <Button {...t} variant="primary" icon="plus" data-tour="connect-account" loading={start.isPending}
                     tip="Pick the network, log in to it, then choose which accounts to connect">Connect an account</Button>
@@ -157,13 +161,13 @@ export default function AccountsPage(): ReactElement {
       )}
 
       {returned?.kind === 'meta' && <MetaReturned returned={returned.value} manage={manage} onDone={() => setReturned(null)} onBound={bound} />}
-      {returned?.kind === 'network' && <NetworkReturned returned={returned.value} manage={manage} onDone={() => setReturned(null)} onBound={bound} />}
+      {returned?.kind === 'network' && !(returned.value.network === 'x' && xHidden) && <NetworkReturned returned={returned.value} manage={manage} onDone={() => setReturned(null)} onBound={bound} />}
 
       <VStack gap={4}>
         <QueryState query={list} what="connected accounts">
           {() => items.length ? (
             <Grid columns={{ minWidth: 340, repeat: 'fill' }} gap={4} data-tour="accounts-list">
-              {items.map((a) => <AccountCard key={a.id} account={a} manage={manage} onChanged={reload} />)}
+              {items.map((a) => <AccountCard key={a.id} account={a} manage={manage} onChanged={reload} xHidden={xHidden} />)}
             </Grid>
           ) : (
             <EmptyState icon="globe" title="No accounts connected"
@@ -282,7 +286,7 @@ function Candidate({ candidate: c, on, onChange }: { candidate: ConnectCandidate
   );
 }
 
-/** Coming back from a Threads, TikTok, LinkedIn or Google login. */
+/** Coming back from a Threads, TikTok, LinkedIn, Google or X login. */
 function NetworkReturned({ returned, manage, onDone, onBound }: ReturnProps & { returned: ReturnedFromNetwork }): ReactElement | null {
   const network = returned.network;
   const who = LOGIN_NAME[network];
@@ -350,6 +354,20 @@ function planFor(c: NetworkConnection, picked: ReadonlySet<string>, toggle: (id:
             <MetadataListItem label="Notes">{notesOf(p.username, p.already_connected, p.can_publish, p.missing_permissions, 'Threads') || 'Can publish'}</MetadataListItem>
           </MetadataList>
         ) : <Alert tone="blocked" title="No profile returned">Threads did not return a profile for this login. Nothing can be connected. Start again with Connect an account.</Alert>,
+      };
+    }
+    case 'x': {
+      const p = c.read.profile;
+      return {
+        title: 'Connect this X account?', subtitle: 'X returned this account for your login. Nothing is connected until you confirm.',
+        action: 'Connect this account', payload: p && !p.already_connected ? p.x_user_id : null,
+        send: (key) => networkAccountsApi.confirmX(id, p!.x_user_id, key),
+        body: p ? (
+          <MetadataList columns={1}>
+            <MetadataListItem label="Account">{p.name ?? p.username}</MetadataListItem>
+            <MetadataListItem label="Notes">{notesOf(p.username, p.already_connected, p.can_publish, p.missing_permissions, 'X') || 'Can publish'}</MetadataListItem>
+          </MetadataList>
+        ) : <Alert tone="blocked" title="No account returned">X did not return an account for this login. Nothing can be connected. Start again with Connect an account.</Alert>,
       };
     }
     case 'tiktok': {
@@ -448,7 +466,14 @@ function NetworkChooser({ connection, onClose, onBound }: { connection: NetworkC
 
 /* ---------- One account ---------- */
 
-function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccountRead & Partial<Pick<ListedAccount, 'connection_state'>>; manage: boolean; onChanged: () => void }): ReactElement {
+/** An X account waits for NRC's X app to get X API access (NRC-71), not for an app review. */
+const X_WAITING = 'Waiting for platform access';
+const stateWord = (a: Pick<ChannelAccountRead, 'channel' | 'state'>): string => (a.channel === 'x' && a.state === 'PENDING_APP_REVIEW' ? X_WAITING : accountWord(a.state));
+function StateBadge({ account: a }: { account: Pick<ChannelAccountRead, 'channel' | 'state'> }): ReactElement {
+  return a.channel === 'x' && a.state === 'PENDING_APP_REVIEW' ? <Badge variant="waiting">{X_WAITING}</Badge> : <AccountBadge value={a.state} />;
+}
+
+function AccountCard({ account: a, manage, onChanged, xHidden }: { account: ChannelAccountRead & Partial<Pick<ListedAccount, 'connection_state'>>; manage: boolean; onChanged: () => void; xHidden: boolean }): ReactElement {
   const { toast } = useToast();
   const network: Network | null = isNetwork(a.channel) ? a.channel : null;
   const who = LOGIN_NAME[network ?? 'meta'];
@@ -461,6 +486,8 @@ function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccoun
   const keyFor = (action: string): string => (keys.current[action] ??= newConnectKey());
   const settle = (action: string, e: unknown) => { if (!keepKey(e)) keys.current[action] = null; };
   const ref = network ? { id: a.id, channel: network } : null;
+  // Before API PR #97 there is no X check or reconnect address; the shared disconnect works.
+  const ownActions = !(a.channel === 'x' && xHidden);
 
   const check = useMutation({
     mutationFn: async (): Promise<CheckedAccount> => (ref ? networkAccountsApi.check(ref, keyFor('check')) : { account: await channelAccountsApi.check(a.id, keyFor('check')) }),
@@ -474,9 +501,9 @@ function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccoun
       const r = await check.mutateAsync();
       keys.current.check = null;
       if (r.tiktok) setTikTok(r.tiktok);
-      toast(`${r.account.name} checked with ${who}`, 'done', `Status: ${accountWord(r.account.state)}.`);
+      toast(`${r.account.name} checked with ${who}`, 'done', `Status: ${stateWord(r.account)}.`);
       onChanged();
-    } catch (e) { settle('check', e); setProblem(accountProblem(e)); }
+    } catch (e) { settle('check', e); setProblem(accountProblem(e, network ?? 'meta')); }
   };
   const doReconnect = async () => {
     setProblem(null);
@@ -486,7 +513,7 @@ function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccoun
       keys.current.reconnect = null;
       if (!target) { setProblem(BAD_ADDRESS(who)); return; }
       window.location.assign(target);
-    } catch (e) { settle('reconnect', e); setProblem(accountProblem(e)); }
+    } catch (e) { settle('reconnect', e); setProblem(accountProblem(e, network ?? 'meta')); }
   };
   const doDisconnect = async () => {
     setProblem(null);
@@ -512,7 +539,7 @@ function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccoun
           </VStack>
         </StackItem>
       </HStack>
-      <HStack gap={2} vAlign="center"><AccountBadge value={a.state} /><Text type="supporting" color="secondary">{publishWord(a, platform)}</Text></HStack>
+      <HStack gap={2} vAlign="center"><StateBadge account={a} /><Text type="supporting" color="secondary">{publishWord(a, platform)}</Text></HStack>
       {a.state_reason && <Text type="supporting" color={a.can_publish ? 'secondary' : undefined}>{a.state_reason}</Text>}
       {problem && <Alert tone="blocked" title="Nothing was changed"><ProblemText message={problem.message} reference={problem.reference} /></Alert>}
       <MetadataList columns={2}>
@@ -525,9 +552,9 @@ function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccoun
       {tiktok && <TikTokOptions options={tiktok} />}
       <HStack gap={2} vAlign="center" wrap="wrap">
         <Button size="sm" variant="secondary" data-tour="account-capabilities" onClick={() => setShowCaps(true)} aria-label={`What ${a.name} can publish`}>What it can publish</Button>
-        {manage && !gone && <Button size="sm" variant="secondary" data-tour="account-check" loading={check.isPending} onClick={() => void doCheck()} aria-label={`Check ${a.name} with ${who}`}
+        {manage && !gone && ownActions && <Button size="sm" variant="secondary" data-tour="account-check" loading={check.isPending} onClick={() => void doCheck()} aria-label={`Check ${a.name} with ${who}`}
           tip={`Ask ${who} for the account's current access and permissions`}>Check</Button>}
-        {manage && <Button size="sm" variant="secondary" data-tour="account-reconnect" loading={reconnect.isPending} onClick={() => void doReconnect()} aria-label={`Reconnect ${a.name}`}
+        {manage && ownActions && <Button size="sm" variant="secondary" data-tour="account-reconnect" loading={reconnect.isPending} onClick={() => void doReconnect()} aria-label={`Reconnect ${a.name}`}
           tip={`Log in to ${who} again to refresh this account's access`}>Reconnect</Button>}
         {manage && !gone && <Button size="sm" variant="ghost" data-tour="account-disconnect" onClick={() => setConfirm(true)} aria-label={`Disconnect ${a.name}`}
           tip="Stop Marketing publishing to this account. You confirm first.">Disconnect</Button>}
