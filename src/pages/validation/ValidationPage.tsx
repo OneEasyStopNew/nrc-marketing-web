@@ -42,6 +42,8 @@ import { rowOpens } from './rowOpens';
 import { evidencePanel } from './evidence';
 import { PolicyEvidence } from './PolicyEvidence';
 import { ChecksWorkspace } from './ChecksPage';
+import { IrbNotice } from '@/pages/shared/IrbNotice';
+import { irbReasons, needsIrb } from '@/pages/shared/irb';
 import { TERMS } from '@/config/help';
 import { useStartValidation, useValidationContext, useValidationRun } from './useValidation';
 
@@ -256,6 +258,7 @@ function Workspace() {
   const { context } = useSession();
   const { can } = useAuth();
   const run = useValidationRun(runId);
+  const irbOn = !useInDevelopment('needsIrb');
   // Its own cache entry: the draft page must never open its editor from a copy
   // taken while this run was still in progress.
   const draft = useQuery({
@@ -311,7 +314,7 @@ function Workspace() {
 
   return (
     <VStack gap={6}>
-      <PageHeader title="Validation results" crumbs={crumbs} status={<VerdictLine run={r} stale={stale} />}
+      <PageHeader title="Validation results" crumbs={crumbs} status={<VerdictLine run={r} stale={stale} irb={irbOn && needsIrb(r.irb_flag)} />}
         actions={(
           <>
             <Button variant="secondary" href={draftLink}>{REVISE_LABEL[r.input_kind]}</Button>
@@ -371,6 +374,9 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
   const evidence = evidencePanel(evidenceQuery);
 
   const [selected, setSelected] = useSelectedFinding();
+  // "Needs IRB" (NRC-66, API #121): a notice under the result, never part of it.
+  const irbOn = !useInDevelopment('needsIrb');
+  const irb = irbOn && finished && needsIrb(r.irb_flag) ? irbReasons(r.irb_flag) : null;
 
   // A finished run with no findings has nothing for the side column: the summary takes the full width.
   const noFindings = finished && r.findings.length === 0;
@@ -392,6 +398,7 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
           {/* The result banner sits at the top of the main column, not across the whole page: the same for the brief,
               the caption and the image, whatever the result. While the run is going the placeholders say so instead. */}
           {finished && <Verdict run={r} stale={stale} />}
+          {irb && <IrbNotice lines={irb} />}
           <Card data-tour="result-summary">
             <CardHead title="Summary" icon="shield" regulatory info={TERMS.validation.summary.meaning} />
             {/* While the run is going, placeholders stand where its summary will be. */}

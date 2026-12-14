@@ -4,7 +4,8 @@ import * as S from './schemas.gen';
 import type { Network } from '@/lib/networkReturn';
 
 /**
- * Connecting Threads, TikTok, LinkedIn and YouTube accounts (NRC-34 to NRC-37, in API main). The
+ * Connecting Threads, TikTok, LinkedIn and YouTube accounts (NRC-34 to NRC-37, in API main) and X
+ * accounts (NRC-71, API PR #97; behind config/inDevelopment.ts xConnect until it merges). The
  * same browser flow as Meta (channelAccounts.ts): start, send the browser to `authorization_url`,
  * the network returns to the API, which redirects to
  * `{web app}{return_path}?<network>_connection=<id>&<network>_connect=<outcome>`; then read the
@@ -21,6 +22,7 @@ export type ThreadsConnectionRead = S.ThreadsConnectionRead;
 export type TikTokConnectionRead = S.TikTokConnectionRead;
 export type LinkedInConnectionRead = S.LinkedInConnectionRead;
 export type YouTubeConnectionRead = S.YouTubeConnectionRead;
+export type XConnectionRead = S.XConnectionRead;
 export type TikTokCreatorOptions = S.TikTokCreatorOptions;
 export type LinkedInAccountRead = S.LinkedInAccountRead;
 
@@ -29,7 +31,8 @@ export type NetworkConnection =
   | { network: 'threads'; read: S.ThreadsConnectionRead }
   | { network: 'tiktok'; read: S.TikTokConnectionRead }
   | { network: 'linkedin'; read: S.LinkedInConnectionRead }
-  | { network: 'youtube'; read: S.YouTubeConnectionRead };
+  | { network: 'youtube'; read: S.YouTubeConnectionRead }
+  | { network: 'x'; read: S.XConnectionRead };
 
 /** A checked account; TikTok also says what its post screen may offer. */
 export interface CheckedAccount { account: S.ChannelAccountRead; tiktok?: S.TikTokCreatorOptions }
@@ -45,11 +48,11 @@ const accountPath = (network: Network, accountId: string): string =>
   `/integrations/${network}/${network === 'youtube' ? 'channels' : 'accounts'}/${idOf(accountId)}`;
 
 const STARTED: Record<Network, typeof S.ThreadsConnectStarted> = {
-  threads: S.ThreadsConnectStarted, tiktok: S.TikTokConnectStarted, linkedin: S.LinkedInConnectStarted, youtube: S.YouTubeConnectStarted,
+  threads: S.ThreadsConnectStarted, tiktok: S.TikTokConnectStarted, linkedin: S.LinkedInConnectStarted, youtube: S.YouTubeConnectStarted, x: S.XConnectStarted,
 };
 
 export const isNetwork = (channel: string): channel is Network =>
-  channel === 'threads' || channel === 'tiktok' || channel === 'linkedin' || channel === 'youtube';
+  channel === 'threads' || channel === 'tiktok' || channel === 'linkedin' || channel === 'youtube' || channel === 'x';
 
 export const networkAccountsApi = {
   /** Starts a login to connect an account (201). Send the browser to `authorization_url`. */
@@ -64,6 +67,7 @@ export const networkAccountsApi = {
       case 'tiktok': return { network, read: await http.get(path, S.TikTokConnectionRead, { signal }) };
       case 'linkedin': return { network, read: await http.get(path, S.LinkedInConnectionRead, { signal }) };
       case 'youtube': return { network, read: await http.get(path, S.YouTubeConnectionRead, { signal }) };
+      case 'x': return { network, read: await http.get(path, S.XConnectionRead, { signal }) };
     }
   },
 
@@ -71,6 +75,11 @@ export const networkAccountsApi = {
   confirmThreads: async (connectionId: string, threadsUserId: string, idempotencyKey: string): Promise<S.ChannelAccountRead[]> =>
     [(await requestWithMeta('POST', `/integrations/threads/connections/${idOf(connectionId)}/confirm`, S.ChannelAccountRead,
       { body: { threads_user_id: threadsUserId }, idempotencyKey })).data],
+
+  /** Binds the X account the login returned, once the person confirmed it. The API refuses any other account. */
+  confirmX: async (connectionId: string, xUserId: string, idempotencyKey: string): Promise<S.ChannelAccountRead[]> =>
+    [(await requestWithMeta('POST', `/integrations/x/connections/${idOf(connectionId)}/confirm`, S.ChannelAccountRead,
+      { body: { x_user_id: xUserId }, idempotencyKey })).data],
 
   /** Connects the TikTok account the login found, once the person confirmed it. */
   confirmTikTok: async (connectionId: string, idempotencyKey: string): Promise<S.ChannelAccountRead[]> =>

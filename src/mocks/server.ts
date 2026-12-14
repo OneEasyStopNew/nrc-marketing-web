@@ -42,6 +42,8 @@ export const mockServer = {
   seededApprovals: new Set<string>(),
   /** Publications (NRC-14) by tenant, newest first; each keeps the Idempotency-Key and payload that made it so a retry replays it. */
   publications: new Map<string, { key: string | null; payload: string | null; pub: PublicationRead }[]>(),
+  /** Publication batches (NRC-68, API PR #93) by `${tenant}:${batch_id}`; each keeps its Idempotency-Key and payload so a retry replays it. */
+  batches: new Map<string, { key: string; payload: string; batch_id: string; creative_id: string; creative_version: number; approval_id: string; created_by: string; created_at: string; accounts: string[] }>(),
   /** The tenant's publishing pause by tenant. */
   publishingPause: new Map<string, Pick<PublishingControlsRead, 'tenant_paused' | 'reason' | 'changed_by' | 'changed_at'>>(),
 
@@ -131,8 +133,25 @@ export function workspaceFor(tenantId: string, seed: Record<string, MockWorkspac
 }
 export function saveWorkspaces(): void {
   if (!workspaces) return;
-  try { sessionStorage.setItem(WORKSPACE_KEY, JSON.stringify(workspaces)); } catch { /* storage blocked */ }
+  const text = JSON.stringify(workspaces);
+  try { sessionStorage.setItem(WORKSPACE_KEY, text); } catch { /* storage blocked */ }
+  workspaceTabs?.postMessage(text);
 }
+
+/**
+ * The other tabs of this browser see a change made here, as two people would on one server, so
+ * two tabs can show a post going stale under the other (PR #34). Simulation, development only;
+ * the message is this module's own JSON, read only by this module.
+ */
+const workspaceTabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(WORKSPACE_KEY);
+workspaceTabs?.addEventListener('message', (e: MessageEvent<string>) => {
+  try {
+    workspaces = JSON.parse(e.data) as Record<string, MockWorkspace>;
+    sessionStorage.setItem(WORKSPACE_KEY, e.data);
+  } catch { /* keep this tab's copy */ }
+});
+// Under Node (unit tests) an open channel would keep the run alive.
+(workspaceTabs as { unref?: () => void } | null)?.unref?.();
 
 let workspaces: Record<string, MockWorkspace> | null = null;
 let creatives: Map<string, MockCreative> | null = null;

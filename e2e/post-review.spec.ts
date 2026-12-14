@@ -30,6 +30,9 @@ test('the reviewer picks an account, sees the blockers, and sends the post back 
 
   await page.getByRole('combobox', { name: /Channel account/ }).click();
   await page.getByRole('option').first().click();
+  // Several accounts may be chosen, so the picker stays open (a bottom sheet on phones): close it.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page).toHaveURL(/\?account=/);
   // The account is set, so that blocker goes; the checks this version has not had yet stay.
   await expect(seen(page, /has no validation yet/).first()).toBeVisible();
@@ -77,6 +80,9 @@ async function unclearDraftUnderReview(page: Page, caption: string) {
   if (await org.count()) await org.click();
   await page.getByRole('combobox', { name: /Channel account/ }).click();
   await page.getByRole('option').first().click();
+  // Several accounts may be chosen, so the picker stays open (a bottom sheet on phones): close it.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   return id;
 }
 

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { connectWith, lightTheme, seen, signInAgain, signInAt } from './helpers';
 
 /**
- * Connecting Threads, TikTok, LinkedIn and YouTube accounts (NRC-34 to NRC-37), in simulation.
+ * Connecting Threads, TikTok, LinkedIn, YouTube and X accounts (NRC-34 to NRC-37, NRC-71), in simulation.
  * "Connect an account" lists every network; each sends the browser to a pretend login that
  * returns straight to this page. Threads and TikTok ask to confirm the one account found;
  * LinkedIn offers Pages to tick; YouTube offers channels to pick one. Simulation tokens live in
@@ -31,6 +31,22 @@ test('Threads: log in, confirm the profile shown, and it appears in the list', a
   await expect(seen(page, '1 account connected')).toBeVisible();
   await expect(page.getByLabel('Sim Threads A, Threads')).toBeVisible();
   await expect(dialog).toHaveCount(0);
+});
+
+test('X: confirm the account shown; it is listed as waiting for platform access (NRC-71)', async ({ page }) => {
+  // Needs NETWORK_SIM.x in the local src/mocks/data.ts (git-ignored).
+  await signInAt(page, PAGE, 'admin');
+  await connectWith(page, 'X account');
+  await signInAgain(page, 'admin');
+  const dialog = page.getByRole('dialog', { name: 'Connect this X account?' });
+  await expect(dialog.getByText('Sim X A')).toBeVisible();
+  await expect(dialog.getByText(/@sim_x_a/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Connect this account' }).click();
+  await expect(seen(page, '1 account connected')).toBeVisible();
+  const card = page.getByLabel('Sim X A, X');
+  await expect(card.getByText('Waiting for platform access', { exact: true })).toBeVisible();
+  await expect(card.getByText('Cannot publish')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Check Sim X A with X' })).toBeVisible();
 });
 
 test('TikTok: the account found says how it can post before it is connected', async ({ page }) => {
@@ -112,4 +128,15 @@ test('a publisher who cannot connect accounts can still read what each network s
   await expect(dialog.getByText('Marketing publishes').first()).toBeVisible();
   await dialog.getByRole('button', { name: 'Close' }).first().click();
   await expect(dialog).toHaveCount(0);
+});
+
+test('each network says whether publishing works there, and X waits for approval (NRC-31)', async ({ page }) => {
+  await signInAt(page, PAGE, 'publisher');
+  await page.getByRole('button', { name: 'What each network supports' }).click();
+  const dialog = page.getByRole('dialog', { name: 'What each network supports' });
+  await expect(dialog.getByRole('heading', { level: 3, name: 'X' })).toBeVisible();
+  await expect(dialog.getByText('Waiting for platform approval', { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/X developer access and the app's OAuth 2\.0 credentials are not set up yet/)).toBeVisible();
+  await expect(dialog.getByText('Publishing works', { exact: true })).toHaveCount(2);
+  await expect(dialog.getByText('Not built yet', { exact: true }).first()).toBeVisible();
 });

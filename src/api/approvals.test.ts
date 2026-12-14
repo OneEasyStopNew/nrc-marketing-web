@@ -5,6 +5,7 @@ import * as S from './schemas.gen';
 import { approvalsApi, newApprovalKey } from './approvals';
 import approvals from './__fixtures__/approvals.nrc12.json';
 import accounts from './__fixtures__/channelAccounts.nrc13.json';
+import batches from './__fixtures__/publicationBatches.pr93.json';
 
 /**
  * The review calls of NRC-12 (in API main), checked against the backend's own
@@ -45,6 +46,16 @@ describe('approvalsApi.manifest', () => {
     const m = await approvalsApi.manifest(CREATIVE);
     expect(calls[0].url).toBe(`https://api.test/v1/marketing/creatives/${CREATIVE}/approval-manifest`);
     expect(m.blockers[0].code).toBe('PLACEMENT_MISSING');
+  });
+
+  it('opens the several-account manifests of API #93, named approval-manifest-v2', async () => {
+    for (const k of ['manifest_two_accounts', 'manifest_blocked_channel_rules', 'manifest_blocked_facebook_draft_to_instagram'] as const) {
+      expect(batches[k].body.manifest.manifest_schema).toBe('approval-manifest-v2');
+      reply(200, batches[k].body);
+      const m = await approvalsApi.manifest(CREATIVE, { channelAccountId: ACCOUNT });
+      expect(m.manifest_sha256, k).toBe(batches[k].body.manifest_sha256);
+      expect(m.gap_acknowledgements_required, k).toEqual([]);
+    }
   });
 
   it('reads every manifest sample', () => {

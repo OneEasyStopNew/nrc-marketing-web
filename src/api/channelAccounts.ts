@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { ApiError } from './errors';
 import { http, requestWithMeta } from './http';
 import * as S from './schemas.gen';
@@ -11,7 +12,19 @@ import * as S from './schemas.gen';
  */
 
 export type ChannelAccountRead = S.ChannelAccountRead;
-export type ChannelAccountPage = S.ChannelAccountPage;
+/**
+ * NRC-31 (API PR #87, in API main 4d1d0c9): every account also says its connection state and
+ * whether it can publish now. Read as optional so a server before that deploy reads as null.
+ */
+export const ConnectionState = z.enum(['ready', 'connected', 'test_only', 'waiting_for_platform_approval', 'scope_missing', 'expired', 'revoked', 'disconnected']);
+export type ConnectionState = z.infer<typeof ConnectionState>;
+const ListedAccount = S.ChannelAccountRead.extend({
+  connection_state: ConnectionState.nullable().catch(null).default(null),
+  publishing_available: z.boolean().nullable().default(null),
+});
+const AccountPage = S.ChannelAccountPage.extend({ items: z.array(ListedAccount) });
+export type ListedAccount = z.infer<typeof ListedAccount>;
+export type ChannelAccountPage = z.infer<typeof AccountPage>;
 export type AccountCapabilityRead = S.AccountCapabilityRead;
 export type MetaConnectStarted = S.MetaConnectStarted;
 export type MetaConnectionRead = S.MetaConnectionRead;
@@ -31,8 +44,8 @@ const account = (id: string, action: string): string => `/channel-accounts/${idO
 
 export const channelAccountsApi = {
   /** Facebook accounts first, then Instagram, by name. Disconnected accounts are included. Cursor paged: pass `next_cursor` as `cursor`. */
-  list: (opts: { cursor?: string; limit?: number } = {}, signal?: AbortSignal): Promise<S.ChannelAccountPage> =>
-    http.get('/channel-accounts', S.ChannelAccountPage, { query: { cursor: opts.cursor, limit: opts.limit }, signal }),
+  list: (opts: { cursor?: string; limit?: number } = {}, signal?: AbortSignal): Promise<ChannelAccountPage> =>
+    http.get('/channel-accounts', AccountPage, { query: { cursor: opts.cursor, limit: opts.limit }, signal }),
 
   /** What the app can publish to this account now, and why. */
   capabilities: async (accountId: string, signal?: AbortSignal): Promise<S.AccountCapabilityRead> =>

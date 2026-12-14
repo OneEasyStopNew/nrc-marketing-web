@@ -1,3 +1,5 @@
+import { SIMULATION_BUILD } from '@/config/env';
+import { menuItems } from '@/config/nav';
 import { reviewHref } from '@/pages/approvals/queueList';
 import { useState, type ReactNode, type ReactElement } from 'react';
 import { countOf } from '@/lib/utils';
@@ -20,7 +22,7 @@ import { ListPager } from '@/components/ui/Misc';
 import { rowsOnPage, TEN_A_PAGE } from '@/lib/tenAPage';
 import { activityQuery, type ActivityChoice } from './activityList';
 import { useAuth, useSession } from '@/auth/AuthProvider';
-import type { ActivityItem, ApprovalRequest, DraftSummary, Publication, SocialAccount } from '@/api/workspace';
+import type { ActivityItem, ApprovalQuery, ApprovalRequest, DraftSummary, Publication, SocialAccount } from '@/api/workspace';
 import { Button } from '@/components/ui/Button';
 import { TERMS } from '@/config/help';
 import { EmptyState, PageHeader } from '@/components/ui/Misc';
@@ -28,11 +30,12 @@ import { ROLE_LABELS } from '@/components/layout/AppLayout';
 import type { BundleState } from '@/api/policyAdmin';
 import { RULEBOOKS_PATH, rulebookHref } from '@/pages/rules/admin/paths';
 import { useCanReadRulebooks, useRulebookPage } from '@/pages/rules/admin/useRulebooks';
+import { MetaPolicyAlerts } from '@/pages/policyAlerts/MetaPolicyAlerts';
 import {
   useAccounts, useActivitySearch, useApprovalSearch, useDraftSearch, useMembers, usePublicationSearch,
 } from './shared/queries';
 import {
-  AccountBadge, InDevelopment, PublicationBadge, QueryState, ReviewBadge, SectionTitle, StatCard, ValidationBadge, useInDevelopment,
+  AccountBadge, PublicationBadge, QueryState, ReviewBadge, SectionTitle, StatCard, ValidationBadge, useInDevelopment,
 } from './shared/ui';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -76,12 +79,12 @@ export default function Home(): ReactElement {
           description={`${roles.map((r) => ROLE_LABELS[r]).join(', ') || 'No role'} in ${context.tenant.name}.`} />
       </section>
 
-      {/* The role dashboards and the activity feed are in no ticket yet (config/inDevelopment.ts). */}
-      {dashboardsInDev && roles.length > 0 && (
-        <VStack data-tour="in-development">
-          <InDevelopment feature="Your dashboard" description="An overview of your work and recent activity is being built and will be available soon. Use the menu to open each section." />
-        </VStack>
-      )}
+      {/* Meta's rejections and the weekly rules review, for the logins that manage rules (NRC-70). */}
+      <MetaPolicyAlerts />
+
+      {/* The role dashboards and the activity feed are in no ticket yet (config/inDevelopment.ts),
+          so Home opens on the sections this login may use instead of a placeholder (NRC-57). */}
+      {dashboardsInDev && roles.length > 0 && <StartHere />}
 
       {roles.length === 0 && (
         <EmptyState kind="locked" title="Nothing to open yet"
@@ -99,6 +102,32 @@ export default function Home(): ReactElement {
         </>
       )}
     </VStack>
+  );
+}
+
+/**
+ * The sections this login may open, with what each is for (NRC-57). The same list as the side
+ * menu, so a role never sees a link it cannot use.
+ */
+function StartHere(): ReactElement {
+  const { can, mode } = useAuth();
+  const items = menuItems(can, SIMULATION_BUILD && mode === 'simulation');
+  return (
+    <section aria-label="Start here" data-tour="start-here">
+      <VStack gap={4}>
+        <SectionTitle title="Start here" description="Open a section to begin. Each one shows only what your role may do." />
+        <Tiles>
+          {items.map((i) => (
+            <Card key={i.href} padding={5}>
+              <VStack gap={1}>
+                <Link href={i.href}>{i.name}</Link>
+                <Text type="supporting" color="secondary">{i.hint}</Text>
+              </VStack>
+            </Card>
+          ))}
+        </Tiles>
+      </VStack>
+    </section>
   );
 }
 
@@ -183,11 +212,18 @@ const draftColumns: TableColumn<DraftSummary>[] = [
 
 /* ---------- Reviewer ---------- */
 
+/** Posts waiting for this reviewer. The API refuses approving your own post, so they are left out;
+ * unless the person acts alone in one-person mode (acts_alone in /context, NRC-65). */
+export function waitingForMe(actsAlone: boolean): Pick<ApprovalQuery, 'state' | 'exclude_own'> {
+  return actsAlone ? { state: ['PENDING'] } : { state: ['PENDING'], exclude_own: true };
+}
+
 function ReviewerDashboard() {
   const { now, weekAgo } = useOpenedAt();
+  const { context } = useSession();
   // Small questions to the server instead of the whole queue: each answer is one page and a total.
   const base = { sort: 'due_at', direction: 'asc', ...FIRST } as const;
-  const forMe = useApprovalSearch({ ...base, state: ['PENDING'], exclude_own: true });
+  const forMe = useApprovalSearch({ ...base, ...waitingForMe(context.acts_alone) });
   const overdue = useApprovalSearch({ ...base, state: ['PENDING'], due_before: now });
   const all = useApprovalSearch(base);
   const decided = useApprovalSearch({ ...base, state: ['APPROVED', 'CHANGES_REQUESTED', 'REJECTED'], decided_from: weekAgo });

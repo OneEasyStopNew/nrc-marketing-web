@@ -1,4 +1,4 @@
-import { PLATFORM_NAME } from '@/components/ui/PlatformLogo';
+import { platformName } from '@/components/ui/PlatformLogo';
 import { reviewHref } from '@/pages/approvals/queueList';
 import { useRef, useState, type ReactElement } from 'react';
 import { useParams } from 'react-router-dom';
@@ -85,7 +85,8 @@ function Detail(): ReactElement {
 
   const act = actionsFor(p);
   // Meta ads (NRC-52): a post live on a Facebook Page can run as an ad. The Ads page checks the rest.
-  const runAsAdButton = can('publication:manage') && p.state === 'PUBLISHED' && p.channel === 'facebook'
+  // Not a text post (API #95): whether Meta ads take one is not confirmed yet, so it is not offered.
+  const runAsAdButton = can('publication:manage') && p.state === 'PUBLISHED' && p.channel === 'facebook' && p.content_type !== 'text'
     ? <Button variant="secondary" icon="mega" href={runAsAdHref(p.publication_id)} tip="Use this Facebook post as a Meta ad. You set the audience and budget; it starts paused until a second person activates it.">Run as ad</Button>
     : null;
   const blocked = publicationBlocked(p);
@@ -180,7 +181,7 @@ function Detail(): ReactElement {
           <MetadataList>
             <MetadataListItem label="Status">{status.word}</MetadataListItem>
             <MetadataListItem label="Post"><Link href={can('approval:decide') ? reviewHref(p.creative_id) : `/marketing/publications/publish/${encodeURIComponent(p.creative_id)}`}>{`Version ${p.creative_version}`}</Link></MetadataListItem>
-            <MetadataListItem label="Channel">{PLATFORM_NAME[p.channel]}</MetadataListItem>
+            <MetadataListItem label="Channel">{platformName(p.channel)}</MetadataListItem>
             <MetadataListItem label="Kind of post">{p.content_type === 'image' ? 'Image post' : p.content_type === 'text' ? 'Text post' : p.content_type}</MetadataListItem>
             <MetadataListItem label="When">{wall(p)}</MetadataListItem>
             <MetadataListItem label="Made">{`${fmtDateTime(p.created_at)} by ${p.created_by}`}</MetadataListItem>
