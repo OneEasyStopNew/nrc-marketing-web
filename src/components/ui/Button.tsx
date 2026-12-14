@@ -32,6 +32,9 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   tip?: string;
   /** Renders a link styled as a button (in-app paths go through React Router). */
   href?: string;
+  /** With href: open in a new tab ("_blank") for addresses outside Marketing. */
+  target?: string;
+  rel?: string;
   ref?: Ref<HTMLButtonElement>;
 }
 
