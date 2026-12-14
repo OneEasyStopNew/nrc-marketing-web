@@ -184,6 +184,17 @@ export const IN_DEVELOPMENT = {
    * ships API #90 with this web build.
    */
   optionalIrb: true,
+  /**
+   * Recent activity on Home: POST /activity/search. The staging API answers 404 (seen 15 Dec 2026),
+   * so real builds leave the section out. Set to false when the endpoint is live.
+   */
+  homeActivity: true,
+  /**
+   * "Accounts to fix" on Home's Publishing section: GET /accounts. The staging API answers 404
+   * (seen 15 Dec 2026); Connected accounts itself reads another endpoint and is live. Set to false
+   * when Home reads an endpoint the API has.
+   */
+  homeAccounts: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;

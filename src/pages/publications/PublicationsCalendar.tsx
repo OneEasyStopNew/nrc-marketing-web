@@ -1,3 +1,4 @@
+import { shortId } from './publishRules';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactElement } from 'react';
 import { Card as AxCard } from '@astryxdesign/core/Card';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
@@ -37,7 +38,8 @@ const localDay = (ms: number) => { const d = new Date(ms); return `${d.getFullYe
 const localMinute = (ms: number) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); };
 const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 const titleOf = (p: Publication) => p.study_title;
-const postOf = (p: Publication) => `${p.creative_id} v${p.creative_version}`;
+// The study is the post's name (titleOf); this second line is its version and a short code, never the long id.
+const postOf = (p: Publication) => `Version ${p.creative_version} · ${shortId(p.creative_id)}`;
 
 /** The networks a post goes to, each once, in the order of its accounts. */
 const netsOf = (p: Publication): SocialChannel[] => [...new Set(p.channels.map((c) => c.channel))];

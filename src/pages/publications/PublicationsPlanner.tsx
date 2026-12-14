@@ -1,3 +1,5 @@
+import { shortId } from './publishRules';
+import { postName } from '@/pages/shared/postLabel';
 import { useUrlChoice } from '@/lib/urlState';
 import { useEffect, useMemo, useState, type ComponentProps, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -166,7 +168,7 @@ function publicationColumns(onOpen: (p: Publication) => void): TableColumn<Publi
       key: 'caption', header: 'Post', width: proportional(3, { minWidth: 220 }), sortable: { sortKey: 'creative_id' },
       renderCell: (p) => (
         <VStack gap={0.5} hAlign="start">
-          <Link onClick={() => onOpen(p)}>{p.creative_id} · version {p.creative_version}</Link>
+          <Link onClick={() => onOpen(p)}>{postName(p.study_title, p.creative_id, p.creative_version)}</Link>
           <Text type="supporting" color="secondary" maxLines={1}>{p.caption}</Text>
         </VStack>
       ),
@@ -201,7 +203,9 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
   /** The hand-off for accounts with no publishing API: the exact caption and what to post where. */
   const downloadHandoff = () => {
     const text = [
-      `Post ${pub.creative_id}, approved version ${pub.creative_version}`,
+      `${postName(pub.study_title, pub.creative_id, pub.creative_version)} (approved)`,
+      // The hand-off is a record, so it keeps the full id on its own line for support.
+      `Post id: ${pub.creative_id}`,
       `When: ${wallTime(pub)}`,
       '',
       ...manual.map((c) => `${PLATFORM_NAME[c.channel]} · ${c.account_name} · ${c.format}`),
@@ -215,7 +219,7 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
   };
 
   return (
-    <Drawer open onClose={onClose} title={`${pub.creative_id} · version ${pub.creative_version}`} subtitle={pub.study_title} badge={<PublicationBadge value={pub.state} />}
+    <Drawer open onClose={onClose} title={postName(pub.study_title, pub.creative_id, pub.creative_version)} subtitle={`Post ${shortId(pub.creative_id)}`} badge={<PublicationBadge value={pub.state} />}
       footer={cancellable ? (
         <HStack gap={2} wrap="wrap">
           {cancellable && pub.state === 'SCHEDULED' && <Button variant="secondary" icon="cal" tip="Move this post to another date and time" onClick={() => setMoving(true)}>Reschedule</Button>}
@@ -376,7 +380,7 @@ function approvedSource(): NonNullable<ComponentProps<typeof Typeahead<ApprovedI
     const ctrl = new AbortController();
     inFlight = ctrl;
     const page = await workspaceApi.searchApprovals({ state: ['APPROVED'], ...(q.trim() ? { q: q.trim() } : {}), sort: 'submitted_at', direction: 'desc', page: 1, page_size: DEFAULT_PAGE_SIZE }, ctrl.signal);
-    return page.items.map((a) => ({ id: `${a.creative_id}|${a.creative_version}`, label: `${a.creative_id} · version ${a.creative_version}`, auxiliaryData: a }));
+    return page.items.map((a) => ({ id: `${a.creative_id}|${a.creative_version}`, label: `${postName(a.study_title, a.creative_id, a.creative_version)} · ${shortId(a.creative_id)}`, auxiliaryData: a }));
   };
   return { search: (q: string) => find(q), bootstrap: () => find(''), cancel: () => inFlight?.abort() };
 }

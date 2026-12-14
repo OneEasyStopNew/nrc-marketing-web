@@ -1,3 +1,4 @@
+import { postName } from '@/pages/shared/postLabel';
 import { useMemo, type ReactElement } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { DateRangeInput, TextInput } from '@/components/ui/fields';
@@ -124,7 +125,7 @@ const queueColumns: TableColumn<ApprovalRequest>[] = [
     key: 'caption', header: 'Post', width: proportional(3, { minWidth: 220 }), sortable: { sortKey: 'creative_id' },
     renderCell: (a) => (
       <VStack gap={0.5}>
-        <Link href={reviewHref(a.creative_id)}>{a.creative_id} · version {a.creative_version}</Link>
+        <Link href={reviewHref(a.creative_id)}>{postName(a.study_title, a.creative_id, a.creative_version)}</Link>
         <Text type="supporting" color="secondary" maxLines={2}>{a.caption}</Text>
       </VStack>
     ),

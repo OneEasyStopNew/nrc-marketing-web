@@ -488,8 +488,9 @@ function GroupMembers({ group }: { group: AccessGroupDetail }): ReactElement {
             <HStack key={m.user_sub} gap={3} vAlign="center">
               <StackItem size="fill">
                 <VStack gap={0.5}>
-                  <Text type="body" weight="semibold">{m.display_name ?? m.user_sub}</Text>
-                  <Text type="supporting" color="secondary">{m.user_sub}</Text>
+                  {/* The API sends no name for some people (display_name is null): the id then shows once, with a line saying why. */}
+                  <Text type="body" weight="semibold" wordBreak="break-word">{m.display_name ?? m.user_sub}</Text>
+                  <Text type="supporting" color="secondary" wordBreak="break-word">{m.display_name ? m.user_sub : 'No name on record for this user id'}</Text>
                 </VStack>
               </StackItem>
               <Button variant="ghost" size="sm" aria-label={`Take ${m.display_name ?? m.user_sub} out of this group`}
