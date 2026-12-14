@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import * as S from './schemas.gen';
 import { ApprovalSchema, HistorySchema, ManifestSchema } from './approvals';
 import { TextSetRead } from './textSets';
+import { ContextWireSchema } from './session';
 import approvals from './__fixtures__/pr121.approvals.json';
 import d1 from './__fixtures__/pr121.d1.json';
 import nrc7 from './__fixtures__/pr121.nrc7.json';
@@ -18,7 +19,15 @@ interface Example { schema: string; body: unknown }
 const samples = (file: Record<string, unknown>): [string, Example][] =>
   Object.entries(file).filter((e): e is [string, Example] => typeof e[1] === 'object' && e[1] !== null && 'schema' in e[1]);
 /** Where the app reads a response through its own reader (defaults for older APIs), the test does too. */
-const APP_READERS: Record<string, z.ZodTypeAny> = { TextSetRead, ApprovalManifestRead: ManifestSchema, ApprovalRead: ApprovalSchema, ApprovalHistory: HistorySchema };
+const APP_READERS: Record<string, z.ZodTypeAny> = { TextSetRead, ContextRead: ContextWireSchema, ApprovalManifestRead: ManifestSchema, ApprovalRead: ApprovalSchema, ApprovalHistory: HistorySchema };
+/**
+ * has_image comes with API #95 (NRC-14 text posts); #121's samples were written before it, so a
+ * post format without it is given the answer #95 would send: a text post has no image.
+ */
+const withHasImage = (body: unknown): unknown => {
+  const b = body as { post_formats?: { post_format: string; has_image?: boolean }[] };
+  return Array.isArray(b?.post_formats) ? { ...b, post_formats: b.post_formats.map((f) => ({ has_image: f.post_format !== 'text', ...f })) } : body;
+};
 const schemaOf = (name: string): z.ZodTypeAny | undefined => (S as unknown as Record<string, z.ZodTypeAny>)[name];
 
 describe('API #121 examples (NRC-67)', () => {
@@ -28,7 +37,7 @@ describe('API #121 examples (NRC-67)', () => {
       const read = samples(data).filter(([, e]) => schemaOf(e.schema));
       for (const [key, e] of read) {
         const schema = APP_READERS[e.schema] ?? schemaOf(e.schema)!;
-        const r = schema.safeParse(e.body);
+        const r = schema.safeParse(e.schema === 'PlatformCapabilities' ? withHasImage(e.body) : e.body);
         expect(r.success, `${file}.${key} (${e.schema}): ${r.success ? '' : JSON.stringify(r.error.issues.slice(0, 2))}`).toBe(true);
       }
     });
