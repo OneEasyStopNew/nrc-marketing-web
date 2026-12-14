@@ -30,6 +30,7 @@ import { ROLE_LABELS } from '@/components/layout/AppLayout';
 import type { BundleState } from '@/api/policyAdmin';
 import { RULEBOOKS_PATH, rulebookHref } from '@/pages/rules/admin/paths';
 import { useCanReadRulebooks, useRulebookPage } from '@/pages/rules/admin/useRulebooks';
+import { MetaPolicyAlerts } from '@/pages/policyAlerts/MetaPolicyAlerts';
 import {
   useAccounts, useActivitySearch, useApprovalSearch, useDraftSearch, useMembers, usePublicationSearch,
 } from './shared/queries';
@@ -77,6 +78,9 @@ export default function Home(): ReactElement {
         <PageHeader title={`Welcome, ${first}`}
           description={`${roles.map((r) => ROLE_LABELS[r]).join(', ') || 'No role'} in ${context.tenant.name}.`} />
       </section>
+
+      {/* Meta's rejections and the weekly rules review, for the logins that manage rules (NRC-70). */}
+      <MetaPolicyAlerts />
 
       {/* The role dashboards and the activity feed are in no ticket yet (config/inDevelopment.ts),
           so Home opens on the sections this login may use instead of a placeholder (NRC-57). */}
