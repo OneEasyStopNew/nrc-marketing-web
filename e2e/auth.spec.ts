@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { lightTheme, navOf, openNav, seen, settle, signInAt } from './helpers';
+import { lightTheme, navOf, openNav, seen, settle, signInAt, navLink } from './helpers';
 
 /**
  * OR-102 acceptance in simulation mode. Each test notes the criterion it covers.
@@ -20,7 +20,6 @@ test.afterEach(() => {
 
 const h1 = (page: Page) => page.getByRole('heading', { level: 1 });
 /** Sections the user can open: the side navigation shows only what the server's capabilities allow. */
-const homeItem = (page: Page, name: string) => navOf(page).getByRole('link', { name, exact: true });
 
 async function openOrgMenu(page: Page) {
   await openNav(page);
@@ -53,18 +52,18 @@ test('one organisation opens straight in, with capabilities from the server', as
   await signInAt(page, '/marketing', 'creator');
   await expect(h1(page)).toHaveText(/^Welcome, /);
   await openNav(page);
-  await expect(homeItem(page, 'Create post')).toBeVisible();
-  await expect(homeItem(page, 'Validation')).toBeVisible();
-  await expect(homeItem(page, 'Approvals')).toHaveCount(0);
+  await expect(navOf(page).getByRole('button', { name: 'Create post', exact: true })).toBeVisible();
+  await expect(await navLink(page, 'Posts')).toBeVisible();
+  await expect(await navLink(page, 'Needs approval')).toHaveCount(0);
   // NRC-20: creators read the active policy (creative:read), read-only.
-  await expect(homeItem(page, 'Rules')).toBeVisible();
+  await expect(await navLink(page, 'Rulebook')).toBeVisible();
 });
 
 test('a route outside the role shows the reason and never the page', async ({ page }) => {
   // AC: role change and 403 hide/disable the action with a useful reason.
   await signInAt(page, '/marketing/approvals', 'creator');
   await expect(seen(page, 'Not available with your role')).toBeVisible();
-  await expect(seen(page, /does not include Approvals/)).toBeVisible();
+  await expect(seen(page, /does not include Needs approval/)).toBeVisible();
 });
 
 test('two organisations: explicit choice, and switching re-scopes the capabilities', async ({ page }) => {
@@ -75,15 +74,15 @@ test('two organisations: explicit choice, and switching re-scopes the capabiliti
   await page.locator('li button', { hasText: 'NRC (simulation)' }).click();
   await settle(page);
   await openNav(page);
-  await expect(homeItem(page, 'Approvals')).toBeVisible();
+  await expect(await navLink(page, 'Needs approval')).toBeVisible();
 
   await openOrgMenu(page);
   await page.getByRole('menuitemradio', { name: 'Partner company (simulation)' }).click();
   await settle(page);
   await openNav(page);
   await expect(page.getByRole('button', { name: /^Organisation: Partner company \(simulation\)/ })).toBeVisible();
-  await expect(homeItem(page, 'Validation')).toBeVisible();
-  await expect(homeItem(page, 'Approvals')).toHaveCount(0);
+  await expect(await navLink(page, 'Posts')).toBeVisible();
+  await expect(await navLink(page, 'Needs approval')).toHaveCount(0);
 });
 
 test('an expired access token is refreshed once and the request succeeds', async ({ page }) => {
@@ -107,7 +106,7 @@ test('a session ended on the server signs out cleanly and returns to the same pa
   await signInAt(page, '/marketing/validation', 'reviewer');
   await page.locator('li button', { hasText: 'NRC (simulation)' }).click();
   await settle(page);
-  await expect(h1(page)).toHaveText('Validation');
+  await expect(h1(page)).toHaveText('Posts');
 
   await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('menuitem', { name: 'End session' }).click();
@@ -122,7 +121,7 @@ test('a session ended on the server signs out cleanly and returns to the same pa
   await page.waitForURL((u) => !u.pathname.startsWith('/auth/callback'));
   await settle(page);
   // The remembered organisation reopens directly.
-  await expect(h1(page)).toHaveText('Validation');
+  await expect(h1(page)).toHaveText('Posts');
 });
 
 test('sign out leaves nothing behind; going back does not show the app', async ({ page }) => {
@@ -175,7 +174,7 @@ test('keyboard: skip link first, then the menu; focus moves to the page on navig
   await page.keyboard.press('Enter');
   await expect(page.getByRole('main')).toBeFocused();
 
-  await (await openNav(page)).getByRole('link', { name: 'Rules' }).click();
-  await expect(h1(page)).toHaveText('Rules');
+  await (await navLink(page, 'Rulebook')).click();
+  await expect(h1(page)).toHaveText('Rulebook');
   await expect(page.getByRole('main')).toBeFocused();
 });

@@ -19,6 +19,8 @@ describe('the Publications calendar grid (3 Dec 2026 prototype)', () => {
     expect(stepCursor('month', '2026-12-17', 1)).toBe('2027-01-01');
     expect(stepCursor('month', '2026-12-17', -1)).toBe('2026-11-01');
     expect(stepCursor('week', '2026-12-03', 1)).toBe('2026-12-10');
+    expect(stepCursor('day', '2026-12-31', 1)).toBe('2027-01-01');
+    expect(stepCursor('day', '2026-12-01', -1)).toBe('2026-11-30');
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
   });
 
@@ -26,6 +28,7 @@ describe('the Publications calendar grid (3 Dec 2026 prototype)', () => {
     expect(periodTitle('month', '2026-12-03')).toBe('December 2026');
     expect(periodTitle('week', '2026-12-03')).toBe('Nov 29 – Dec 5, 2026');
     expect(periodTitle('week', '2026-12-09')).toBe('Dec 6 – 12, 2026');
+    expect(periodTitle('day', '2026-12-03')).toBe('Thursday, Dec 3, 2026');
     expect(longDay('2026-12-03')).toBe('Thursday, Dec 3');
   });
 

@@ -4,7 +4,7 @@ import type { Me } from '@/api/session';
 import { Button } from '@/components/ui/Button';
 import { Alert, List, ListItem } from '@/components/ui/Misc';
 import { VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { Icon } from '@/components/ui/Icon';
 import { AuthFrame } from './AuthFrame';
 

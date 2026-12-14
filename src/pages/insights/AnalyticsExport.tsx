@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactElement } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useSession } from '@/auth/AuthProvider';
 import type { AnalyticsQuery } from '@/api/analytics';
 import { analyticsExportsApi, isBuilding, newExportKey, type AnalyticsExportRead, type ExportFormat } from '@/api/analyticsExports';

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { lightTheme, simTools, navOf, openNav, seen, settle, signInAt } from './helpers';
+import { lightTheme, simTools, openNav, seen, settle, signInAt, navLink } from './helpers';
 
 /**
  * NRC-17 acceptance in simulation mode (fixtures from the local src/mocks/data.ts).
@@ -22,7 +22,7 @@ const status = (page: Page) => page.getByRole('status').filter({ hasText: /Saved
 /** Leaves the composer through the side menu (the drafts list is in development, so drafts open by link). */
 async function goToValidation(page: Page) {
   await openNav(page);
-  await navOf(page).getByRole('link', { name: 'Validation' }).click();
+  await (await navLink(page, 'Posts')).click();
 }
 
 test('opening and leaving an untouched composer creates no draft', async ({ page }) => {

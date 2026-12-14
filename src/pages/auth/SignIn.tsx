@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Alert, List, ListItem } from '@/components/ui/Misc';
 import { Card } from '@astryxdesign/core/Card';
 import { VStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { Icon } from '@/components/ui/Icon';
 import { AuthFrame } from './AuthFrame';
 

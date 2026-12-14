@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
+import { RadioList, RadioListItem } from '@/components/ui/fields';
 import { useSession } from '@/auth/AuthProvider';
 import { assetsApi } from '@/api/assets';
 import type { Creative } from '@/api/creatives';
@@ -57,7 +57,7 @@ function Picker({ creative, onClose }: { creative: Creative; onClose: () => void
         <QueryState query={media.query} what="the uploaded videos">
           {() => choices.length
             ? (
-              <RadioList label="Uploaded videos of this study" isLabelHidden value={chosen ?? ''} onChange={setChosen}>
+              <RadioList label="Uploaded videos of this study" labelTooltip="Videos uploaded on the Media page for this study. Pick one to check." value={chosen ?? ''} onChange={setChosen}>
                 {choices.map((m) => (
                   <RadioListItem key={m.asset_id} value={m.asset_id} label={mediaName(m)}
                     description={m.video ? `${videoLength(m.video.duration_ms)} · ${m.video.has_audio ? 'with sound' : 'no sound'}` : 'Video'} />

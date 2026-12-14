@@ -3,7 +3,7 @@ import { ChannelLabel } from '@/components/ui/PlatformLogo';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Link as AxLink } from '@astryxdesign/core/Link';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';

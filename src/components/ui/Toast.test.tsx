@@ -6,8 +6,8 @@ import { ToastProvider, useToast, type ToastKind } from './Toast';
 import { useEffect } from 'react';
 
 /**
- * Every toast is the page's coloured message box (agreed 8 Dec 2026): green when something is
- * done, blue for information, yellow for a warning, red when something is blocked. No dark frame.
+ * Every toast is a neutral card whose icon alone is coloured (agreed 14 Dec 2026): green when
+ * something is done, blue for information, amber for a warning, red when something is blocked.
  */
 afterEach(cleanup);
 
@@ -20,7 +20,7 @@ const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 50
 describe('toasts', () => {
   it.each<[ToastKind, string]>([
     ['done', 'success'], ['info', 'info'], ['waiting', 'warning'], ['blocked', 'error'],
-  ])('a %s toast is the %s coloured box with its title and text', async (kind, status) => {
+  ])('a %s toast is a neutral card marked %s, with its title and text', async (kind, status) => {
     mount();
     act(() => api.toast('Version 3 approved', kind, 'A publisher can now schedule it.'));
     await settle();

@@ -3,7 +3,7 @@ import { Navigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useSession } from '@/auth/AuthProvider';
 import { useAsset } from '@/api/assets';

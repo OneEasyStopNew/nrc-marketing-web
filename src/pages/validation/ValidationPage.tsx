@@ -20,19 +20,18 @@ import { useToast } from '@/components/ui/Toast';
 import { Grid } from '@astryxdesign/core/Grid';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Table, pixel, proportional, useTableSortable, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { DRAFT_SORTS, DraftValidation, ReviewState, type DraftSort, type DraftSummary } from '@/api/workspace';
-import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
+import { DateRangeInput, TextInput } from '@/components/ui/fields';
 import { Selector } from '@/components/ui/Selector';
 import { useUrlList, type SortEntry } from '@/lib/listState';
-import { ListPager, Tabs } from '@/components/ui/Misc';
+import { ListArea, ListPager, Tabs } from '@/components/ui/Misc';
 import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
 import { useDraftSearch } from '@/pages/shared/queries';
 import { InDevelopment, QueryState, ReviewBadge, StatCard, ValidationBadge, relTime, reviewWord, useInDevelopment, useSimTools, validationWord } from '@/pages/shared/ui';
-import { TextInput } from '@astryxdesign/core/TextInput';
 import { Icon } from '@/components/ui/Icon';
 import { Drawer } from '@/components/ui/Overlay';
-import { EvidenceText, FindingsList, KIND_WORD, RunSummary, useSelectedFinding, Verdict } from './parts';
+import { EvidenceText, FindingsList, KIND_WORD, RunChecks, RunSummary, useSelectedFinding, VerdictWarnings } from './parts';
 import { RegionImage, RegionList, regionMarks } from './RegionImage';
 import { VideoResult } from './VideoResult';
 import { VerdictLine } from './ResultParts';
@@ -102,7 +101,7 @@ function Start() {
   if (draftListInDev) {
     return (
       <VStack gap={6}>
-        <section aria-label="Validation" data-tour="validation-header"><PageHeader title="Validation" description="Automated checks of a brief against the approved study facts and the policy rules, with the evidence for each finding." /></section>
+        <section aria-label="Validation" data-tour="validation-header"><PageHeader title="Posts" description="Every draft and its check against the study facts and the policy rules. Open one to carry on where you left it." /></section>
         <InDevelopment feature="Drafts overview" description="A list of every draft with its latest check is being built and will be available soon. To validate, open a draft in Create post and choose Validate; its results open here." />
       </VStack>
     );
@@ -111,7 +110,7 @@ function Start() {
   const checkOptions = TAB_STATES[tab].length ? TAB_STATES[tab] : DraftValidation.options;
   return (
     <VStack gap={6}>
-      <section aria-label="Validation" data-tour="validation-header"><PageHeader title="Validation" description="Automated checks of a brief against the approved study facts and the policy rules, with the evidence for each finding." /></section>
+      <section aria-label="Validation" data-tour="validation-header"><PageHeader title="Posts" description="Every draft and its check against the study facts and the policy rules. Open one to carry on where you left it." /></section>
       <Grid columns={{ minWidth: 180, repeat: 'fill' }} gap={4} data-tour="validation-summary">
         <StatCard label="Passed" value={n('PASS')} icon="check" tone="done" />
         <StatCard label="Failed" value={n('FAIL')} icon="x" tone="blocked" />
@@ -124,36 +123,35 @@ function Start() {
           tabs={VALIDATION_FILTERS.map((f) => ({ id: f.id, label: f.label, count: tabCount(page?.counts, f.id) }))} />
         <VStack gap={6}>
         <ListFilters data-tour="validation-filters" active={active} onClear={filtered ? clearFilters : undefined}
-          search={<TextInput label="Search briefs" type="search" placeholder="Brief, study or person" value={search} onChange={setSearch} hasClear
+          search={<TextInput label="Search briefs" labelTooltip="Find a brief by its name, study or person. Type a few letters." type="search" placeholder="Brief, study or person" value={search} onChange={setSearch} hasClear
             startIcon={<Icon name="search" />} />}>
           {checkOptions.length > 1 && (
-            <Selector label="Check result" width="100%" hasClear placeholder="Any result" value={list.filters.check ?? null}
+            <Selector label="Check result" plain width="100%" hasClear placeholder="Any result" value={list.filters.check ?? null}
               options={checkOptions.map((v) => ({ value: v, label: validationWord(v) }))}
               onChange={(v) => setFilters({ check: v ?? undefined })} />
           )}
-          <Selector label="Review" width="100%" hasClear placeholder="Any review" value={list.filters.review ?? null}
+          <Selector label="Review" plain width="100%" hasClear placeholder="Any review" value={list.filters.review ?? null}
             options={ReviewState.options.map((v) => ({ value: v, label: reviewWord(v) }))}
             onChange={(v) => setFilters({ review: v ?? undefined })} />
           {context.studies.length > 1 && (
-            <Selector label="Study" width="100%" hasClear placeholder="Every study" value={list.filters.study ?? null}
+            <Selector label="Study" plain width="100%" hasClear placeholder="Every study" value={list.filters.study ?? null}
               options={context.studies.map((st) => ({ value: st.study_id, label: st.study_title }))}
               onChange={(v) => setFilters({ study: v ?? undefined })} />
           )}
-          <DateRangeInput label="Updated" width="100%" placeholder="Any date" presets={DATE_PRESETS}
+          <DateRangeInput label="Updated" plain width="100%" placeholder="Any date" presets={DATE_PRESETS}
             value={rangeOf(list.filters.updated_from, list.filters.updated_to)}
             onChange={(r) => setFilters({ updated_from: r?.start, updated_to: r?.end })} />
-          <DateRangeInput label="Created" width="100%" placeholder="Any date" presets={DATE_PRESETS}
+          <DateRangeInput label="Created" plain width="100%" placeholder="Any date" presets={DATE_PRESETS}
             value={rangeOf(list.filters.created_from, list.filters.created_to)}
             onChange={(r) => setFilters({ created_from: r?.start, created_to: r?.end })} />
         </ListFilters>
         <QueryState query={drafts} what="your drafts">
           {() => rows.length && page
             ? (
-              <VStack gap={3}>
+              <ListArea pageSize={page.page_size} pager={<ListPager page={page.page} pageSize={page.page_size} total={page.total} what="drafts"
+                onPage={setPage} onPageSize={list.setPageSize} />}>
                 <Table<DraftSummary> data-tour="validation-table" data={rows} columns={columns} idKey="id" hasHover plugins={plugins} />
-                <ListPager page={page.page} pageSize={page.page_size} total={page.total} what="drafts"
-                  onPage={setPage} onPageSize={list.setPageSize} />
-              </VStack>
+              </ListArea>
             )
             : filtered
               ? <EmptyState icon="search" title="No drafts match" description="Change or clear the filters, or look in another tab."
@@ -281,7 +279,7 @@ function Workspace() {
   const study = creative && context.studies.find((s) => s.study_id === creative.study_id);
   const canValidate = can('validation:run') && study?.recruitment_status === 'recruiting';
 
-  const crumbs = [{ label: 'Validation', to: '/marketing/validation' }, { label: 'Results' }];
+  const crumbs = [{ label: 'Posts', to: '/marketing/validation' }, { label: 'Results' }];
   const draftLink = `/marketing/create/${encodeURIComponent(creativeId)}`;
 
   if (run.isError || draft.isError) {
@@ -384,6 +382,8 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
 
   // A finished run with no findings has nothing for the side column: the summary takes the full width.
   const noFindings = finished && r.findings.length === 0;
+  // Every check passed on the current version: the summary and checks sit side by side.
+  const passed = noFindings && !stale && r.outcome === 'PASS';
 
   const simulate = async (mode: 'timeout' | 'extraction') => {
     await http.post('/__sim/fail-next-validation', z.unknown(), { mode });
@@ -399,18 +399,10 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
       {(() => {
       const main = (
         <VStack gap={6}>
-          {/* The result banner sits at the top of the main column, not across the whole page: the same for the brief,
-              the caption and the image, whatever the result. While the run is going the placeholders say so instead. */}
-          {finished && <Verdict run={r} stale={stale} />}
+          {/* The result itself is the line under the page title; only what needs explaining (could not finish, out of date,
+              a required check not assessed) comes up as a toast, so nothing repeats the header or covers Findings. */}
+          {finished && <VerdictWarnings run={r} stale={stale} />}
           {irb && <IrbNotice lines={irb} />}
-          <Card data-tour="result-summary">
-            <CardHead title="Summary" icon="shield" regulatory info={TERMS.validation.summary.meaning} />
-            {/* While the run is going, placeholders stand where its summary will be. */}
-            <CardBody>
-              {finished ? <RunSummary run={r} currentVersion={creative.version} stale={stale} policyName={policyName} /> : <SkeletonRows rows={5} />}
-              {noFindings && <FindingsList findings={r.findings} selected={selected} onSelect={setSelected} canShowInText={checkedText != null} ruleOf={ruleLookup(policy.data)} />}
-            </CardBody>
-          </Card>
           <Card data-tour="checked-item">
             <CardHead title={`Checked ${KIND_WORD[r.input_kind]}`} />
             <CardBody>
@@ -447,6 +439,32 @@ export function RunBody({ run: r, creative, canValidate, oneScroll = false }: {
                     : <EvidenceText text={checkedText} findings={r.findings} selected={selected} />}
             </CardBody>
           </Card>
+          {/* Passed: the summary and the checks side by side; otherwise one under the other, as the
+              findings take the side column (14 Dec 2026). */}
+          {passed ? (
+            <Grid columns={{ minWidth: 320, repeat: 'fit' }} gap={6}>
+              <Card data-tour="result-summary">
+                <CardHead title="Summary" icon="shield" regulatory info={TERMS.validation.summary.meaning} />
+                <CardBody>
+                  <RunSummary run={r} currentVersion={creative.version} stale={stale} policyName={policyName} withChecks={false} />
+                  <FindingsList findings={r.findings} selected={selected} onSelect={setSelected} canShowInText={checkedText != null} ruleOf={ruleLookup(policy.data)} />
+                </CardBody>
+              </Card>
+              <Card>
+                <CardHead title="Checks" icon="check" info={TERMS.validation.areas.meaning} />
+                <CardBody><RunChecks run={r} stale={stale} /></CardBody>
+              </Card>
+            </Grid>
+          ) : (
+            <Card data-tour="result-summary">
+              <CardHead title="Summary" icon="shield" regulatory info={TERMS.validation.summary.meaning} />
+              {/* While the run is going, placeholders stand where its summary will be. */}
+              <CardBody>
+                {finished ? <RunSummary run={r} currentVersion={creative.version} stale={stale} policyName={policyName} /> : <SkeletonRows rows={5} />}
+                {noFindings && <FindingsList findings={r.findings} selected={selected} onSelect={setSelected} canShowInText={checkedText != null} ruleOf={ruleLookup(policy.data)} />}
+              </CardBody>
+            </Card>
+          )}
           {r.coverage_gaps.length > 0 && r.state !== 'FAILED' && (
             <Card>
               <CardHead title="Not assessed" icon="info" info={TERMS.validation.notAssessed.meaning} />

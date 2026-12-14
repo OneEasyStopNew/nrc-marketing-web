@@ -48,6 +48,21 @@ export default tseslint.config(
     },
   },
   {
+    // Every input has a tooltip beside its label and no help text under it (14 Dec 2026).
+    // Fields come from src/components/ui (fields.tsx, Selector, Form, Select), where the
+    // tooltip is a required prop; the bare Astryx fields are refused everywhere else.
+    files: ['src/**/*.tsx'],
+    ignores: ['src/components/ui/fields.tsx', 'src/components/ui/Selector.tsx', 'src/**/*.test.tsx'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{
+          regex: '^@astryxdesign/core/(TextInput|TextArea|Selector|MultiSelector|DateInput|DateRangeInput|DateTimeInput|TimeInput|NumberInput|FileInput|RadioList|Switch|Typeahead|Tokenizer|ComplexSelector)$',
+          message: 'Use the field from @/components/ui/fields (or ui/Selector, ui/Form, ui/Select): every input needs a label tooltip.',
+        }],
+      }],
+    },
+  },
+  {
     // Node-side files: build config, scripts and browser tests.
     files: ['*.{js,mjs,ts}', 'scripts/**', 'e2e/**'],
     languageOptions: { globals: { ...globals.node } },

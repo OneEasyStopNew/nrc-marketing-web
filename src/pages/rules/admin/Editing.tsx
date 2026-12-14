@@ -3,8 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList';
 import { Grid } from '@astryxdesign/core/Grid';
 import { VStack } from '@astryxdesign/core/Layout';
-import { Switch } from '@astryxdesign/core/Switch';
-import { Text } from '@astryxdesign/core/Text';
+import { Switch } from '@/components/ui/fields';
+import { Text } from '@/components/ui/Text';
 import { fieldMessagesOf, isApiError } from '@/api/errors';
 import { newBundleKey, policyAdminApi, type PolicyBundleDetail, type PolicyRuleRecord } from '@/api/policyAdmin';
 import type { Schemas } from '@/api/schemas.gen';
@@ -36,6 +36,7 @@ type WordingKind = Schemas['WordingKind'];
 const RULE_ID = /^[A-Z][A-Z0-9-]{1,39}$/;
 const INPUTS: { value: InputKind; label: string }[] = [
   { value: 'brief', label: 'Brief' }, { value: 'text', label: 'Caption' }, { value: 'image', label: 'Image' },
+  { value: 'video', label: 'Video' },
 ];
 
 interface RuleFields {
@@ -92,25 +93,25 @@ export function RuleForm({ bundle, rule, onClose }: { bundle: PolicyBundleDetail
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} onClick={submit}>{isNew ? 'Add rule' : 'Save'}</Button></>}>
       <VStack gap={4}>
         {!isNew && <Text type="body" color="secondary">Saving sends the rule back to "Not reviewed".</Text>}
-        {isNew && <Input label="Rule ID" required value={f.rule_id} error={errors.rule_id} help="It never changes. Example: REC-09." onChange={(e) => set('rule_id', e.target.value)} />}
-        <Input label="Title" required value={f.title} error={errors.title} onChange={(e) => set('title', e.target.value)} />
-        <Textarea label="What the post must do" required rows={3} limit={1000} value={f.requirement} error={errors.requirement} onChange={(e) => set('requirement', e.target.value)} />
+        {isNew && <Input label="Rule ID" required value={f.rule_id} error={errors.rule_id} info="The rule's own ID. It never changes once saved. Example: REC-09." onChange={(e) => set('rule_id', e.target.value)} />}
+        <Input label="Title" plain required value={f.title} error={errors.title} onChange={(e) => set('title', e.target.value)} />
+        <Textarea label="What the post must do" plain required rows={3} limit={1000} value={f.requirement} error={errors.requirement} onChange={(e) => set('requirement', e.target.value)} />
         {isNew && (
           <Textarea label="The rule as it reads in the policy" required rows={4} value={f.text} error={errors.text}
-            help="Copied exactly from the source document. Validation searches this text." onChange={(e) => set('text', e.target.value)} />
+            info="Copy the rule exactly from the source document. Validation searches this text." onChange={(e) => set('text', e.target.value)} />
         )}
         <Grid columns={{ minWidth: 200 }} gap={4}>
-          <Select label="Checked under" value={f.gate} onChange={(e) => set('gate', e.target.value as Gate)}>
+          <Select label="Checked under" info="The step of the post check where this rule is applied." value={f.gate} onChange={(e) => set('gate', e.target.value as Gate)}>
             {(Object.keys(GATE_LABEL) as Gate[]).map((g) => <option key={g} value={g}>{GATE_LABEL[g]}</option>)}
           </Select>
-          <Select label="Severity" value={f.severity} onChange={(e) => set('severity', e.target.value as Severity)}>
+          <Select label="Severity" plain value={f.severity} onChange={(e) => set('severity', e.target.value as Severity)}>
             <option value="critical">Critical</option><option value="major">Major</option><option value="minor">Minor</option>
           </Select>
-          <Select label="How it is checked" value={f.check_type} onChange={(e) => set('check_type', e.target.value as CheckType)}>
+          <Select label="How it is checked" info="By exact rules looks for set words or values. By meaning (AI) reads the post and judges it." value={f.check_type} onChange={(e) => set('check_type', e.target.value as CheckType)}>
             <option value="deterministic">By exact rules</option><option value="semantic">By meaning (AI)</option>
           </Select>
         </Grid>
-        <Switch label="Mandatory" value={f.mandatory} onChange={(v) => set('mandatory', v)} description="A post cannot pass while a mandatory rule fails or cannot be checked." />
+        <Switch label="Mandatory" value={f.mandatory} onChange={(v) => set('mandatory', v)} labelTooltip="Switch on if a post cannot pass while this rule fails or cannot be checked." />
         {isNew && (
           <CheckboxList label="Checks" isRequired value={f.input_kinds} onChange={(v) => set('input_kinds', v as InputKind[])}
             status={errors.input_kinds ? { type: 'error', message: errors.input_kinds } : undefined}>
@@ -137,10 +138,10 @@ export function WordingForm({ bundle, rule, onClose }: { bundle: PolicyBundleDet
     <Modal open onClose={onClose} title={`Add wording to ${rule.rule_id}`}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} onClick={submit}>Add wording</Button></>}>
       <VStack gap={4}>
-        <Select label="Kind" value={kind} onChange={(e) => setKind(e.target.value as WordingKind)}>
+        <Select label="Kind" plain value={kind} onChange={(e) => setKind(e.target.value as WordingKind)}>
           {(Object.keys(WORDING_KIND_WORD) as WordingKind[]).map((k) => <option key={k} value={k}>{WORDING_KIND_WORD[k]}</option>)}
         </Select>
-        <Textarea label="Wording" required rows={3} value={text} help="Kept exactly as typed, spaces included."
+        <Textarea label="Wording" required rows={3} value={text} info="The wording to add. It is kept exactly as typed, spaces included."
           error={missing && !text.trim() ? 'Type the wording.' : fieldMessagesOf(save.error).text} onChange={(e) => setText(e.target.value)} />
         {save.error && !fieldMessagesOf(save.error).text && <SaveFailure error={save.error} />}
       </VStack>

@@ -72,7 +72,8 @@ describe('isFiltered and inputsLabel', () => {
 
   it('labels inputs and keeps unknown ones as sent', () => {
     expect(inputsLabel(['brief', 'text', 'image'])).toBe('Brief, Caption and text, Image');
-    expect(inputsLabel(['video'])).toBe('video');
+    expect(inputsLabel(['video'])).toBe('Video');
+    expect(inputsLabel(['hologram'])).toBe('hologram');
   });
 
   // Regression (PR #4, JS-13): a plain lookup returned inherited members such as Object's constructor.

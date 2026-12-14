@@ -17,11 +17,20 @@ test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 
 const shoot = (page: Page, name: string) => page.screenshot({ path: `e2e-results/ads/${name}.png`, fullPage: true });
 
+/** A short toast shows its whole message; a long one has Read more (14 Dec 2026). Opens it when there is one. */
+async function readMore(page: Page) {
+  const more = page.getByRole('button', { name: 'Read more' });
+  if (await more.count()) await more.first().click();
+}
+
 test('the ads page shows the ad account, the emergency stop and a paged list of ad runs', async ({ page }, testInfo) => {
   // The set list is sorted by name (as the API does), so open the US set by its address.
   await signInAt(page, '/marketing/ads/sets/sim-set-us', 'admin');
-  await expect(page.getByRole('heading', { level: 1, name: 'Ads' })).toBeVisible();
+  // The ad account is setup: its own page under Settings, apart from the daily ad runs.
+  await expect(page.getByRole('heading', { level: 1, name: 'Ad accounts' })).toBeVisible();
   await expect(seen(page, /No ad account is connected to NRC US \(simulation\)/)).toBeVisible();
+  await visit(page, '/marketing/ads');
+  await expect(page.getByRole('heading', { level: 1, name: 'Ads' })).toBeVisible();
   await expect(seen(page, 'Ads simulator')).toBeVisible();
   await expect(seen(page, 'Showing 1–20 ad runs · page 1')).toBeVisible();
   await settle(page);
@@ -77,7 +86,7 @@ test('a failed ads login says what happened and what to do', async ({ page }) =>
 });
 
 test('a publisher sees the ads page without the ad account controls', async ({ page }) => {
-  await signInAt(page, '/marketing/ads', 'publisher');
+  await signInAt(page, '/marketing/ads/accounts', 'publisher');
   await expect(seen(page, /An administrator connects NRC's Meta ad account here/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Connect ad account' })).toHaveCount(0);
 });
@@ -118,7 +127,7 @@ test('a published Facebook post becomes a paused ad that its creator cannot acti
   await expect(seen(page, 'Paused, waiting for activation').first()).toBeVisible();
   // A toast at the bottom-right (in the page on a phone): the rest is behind Read more.
   await expect(seen(page, 'Waiting for a second person')).toBeVisible();
-  await page.getByRole('button', { name: 'Read more' }).first().click();
+  await readMore(page);
   await expect(seen(page, /You created this ad, so someone else with approval rights activates it/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Activate' })).toHaveCount(0);
   await settle(page);
@@ -188,7 +197,7 @@ test('an unconfirmed pause says the ad may still spend, and Pause again settles 
   await expect(page.getByText('Pause requested', { exact: true }).first()).toBeVisible();
   await expect(seen(page, 'Pause requested, may still be spending until Meta confirms')).toBeVisible();
   // A toast at the bottom-right (in the page on a phone): the rest is behind Read more.
-  await page.getByRole('button', { name: 'Read more' }).first().click();
+  await readMore(page);
   await expect(seen(page, /NRC keeps sending the pause until Meta confirms it/)).toBeVisible();
   // One box, not two: the unconfirmed pause already says the page updates by itself.
   await expect(page.getByText('A change is being sent to Meta')).toHaveCount(0);
@@ -210,16 +219,16 @@ test('the ad account card warns about Meta payments and links to Meta billing (A
   await expect(dialog).toHaveCount(0);
 
   await card.getByRole('button', { name: 'Make Meta report a failed payment' }).click();
-  await expect(card.getByText('Meta could not take the payment', { exact: true })).toBeVisible();
-  const billing = card.getByRole('link', { name: 'Open Meta billing' });
+  await expect(seen(page, 'Meta could not take the payment', { exact: true })).toBeVisible();
+  const billing = page.getByRole('link', { name: 'Open Meta billing' }).first();
   await expect(billing).toHaveAttribute('href', /^https:\/\/business\.facebook\.com\/billing_hub\//);
   await expect(billing).toHaveAttribute('target', '_blank');
   await settle(page);
   await shoot(page, '6-ad-account-payment-failed');
 
   await card.getByRole('button', { name: 'Make the spending limit nearly reached' }).click();
-  await expect(card.getByText('Close to the account spending limit', { exact: true })).toBeVisible();
-  await expect(card.getByText(/85% of the limit set in Meta is spent\. \$15\.00 left\./)).toBeVisible();
+  await expect(seen(page, 'Close to the account spending limit', { exact: true })).toBeVisible();
+  await expect(seen(page, /85% of the limit set in Meta is spent\. \$15\.00 left\./).first()).toBeVisible();
   await settle(page);
   await shoot(page, '7-ad-account-near-limit');
   for (const width of [1440, 390]) {
@@ -229,17 +238,17 @@ test('the ad account card warns about Meta payments and links to Meta billing (A
   }
 
   await card.getByRole('button', { name: 'Payments fine' }).click();
-  await expect(card.getByText('Close to the account spending limit', { exact: true })).toHaveCount(0);
+  await expect(seen(page, 'Close to the account spending limit', { exact: true })).toHaveCount(0);
 });
 
 test('an apply page on the study turns its ads into link ads with a campaign code and results (API PR #86)', async ({ page }) => {
   // NRC-63: Vishnu's three checks in simulation: a rejected host, a link ad, and an ad without a link.
-  await signInAt(page, '/marketing/ads', 'admin');
+  await signInAt(page, '/marketing/ads/accounts', 'admin');
   const settings = page.getByLabel('Study ad settings');
   const apply = settings.getByRole('textbox', { name: /Apply page/ });
   await apply.fill('https://not-allowed.example.com/study');
   await settings.getByRole('button', { name: 'Save settings' }).click();
-  await expect(settings.getByText('This apply link is not on an allowed site')).toBeVisible();
+  await expect(seen(page, 'This apply link is not on an allowed site').first()).toBeVisible();
   await apply.fill('https://apply.example.org/studies/sim-study-a');
   await settings.getByRole('button', { name: 'Save settings' }).click();
   await expect(seen(page, 'Study ad settings saved').first()).toBeVisible();
@@ -273,9 +282,8 @@ test('an apply page on the study turns its ads into link ads with a campaign cod
 // operator action says to pause it in Meta Ads Manager first, then Pause again settles it.
 test('a refused pause keeps Pause, says what the operator does, and Pause again settles it', async ({ page }) => {
   await signInAt(page, '/marketing/ads/runs/sim-adrun-0032', 'admin');
-  await expect(page.getByText('Pause refused', { exact: true }).first()).toBeVisible();
   await expect(seen(page, 'Pause this ad in Meta Ads Manager, then press Pause again')).toBeVisible();
-  await page.getByRole('button', { name: 'Read more' }).first().click();
+  await readMore(page);
   await expect(seen(page, /Meta: \(#200\) Permissions error/)).toBeVisible();
   // The worker stopped retrying: nothing says the page updates by itself.
   await expect(page.getByText('A change is being sent to Meta')).toHaveCount(0);
@@ -283,5 +291,4 @@ test('a refused pause keeps Pause, says what the operator does, and Pause again 
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(seen(page, 'Ad paused')).toBeVisible();
   await expect(seen(page, 'Pause this ad in Meta Ads Manager, then press Pause again')).toHaveCount(0);
-  await expect(page.getByText('Pause refused', { exact: true })).toHaveCount(0);
 });

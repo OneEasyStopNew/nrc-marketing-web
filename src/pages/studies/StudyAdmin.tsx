@@ -1,11 +1,11 @@
 import { useRef, useState, type ReactElement } from 'react';
+import { InfoTip } from '@/components/ui/InfoTip';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DateInput } from '@astryxdesign/core/DateInput';
-import { FileInput } from '@astryxdesign/core/FileInput';
+import { DateInput, FileInput } from '@/components/ui/fields';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { isApiError, fieldMessagesOf } from '@/api/errors';
 import {
@@ -137,50 +137,52 @@ function FormBody({ title, studyId, start, version, onClose, onSaved }: {
             <Input label="Study reference" value={form.externalRef} error={errors.externalRef}
               help="The key an import matches on. Leave empty and one is given." onChange={(e) => set('externalRef', e.target.value)} />
           )}
-          <Input label="Title" required value={form.title} error={errors.title} onChange={(e) => set('title', e.target.value)} />
+          <Input label="Title" plain required value={form.title} error={errors.title} onChange={(e) => set('title', e.target.value)} />
           <Grid columns={{ minWidth: 220, repeat: 'fill' }} gap={4}>
-            <Input label="Protocol number" value={form.protocolNumber} error={errors.protocolNumber} onChange={(e) => set('protocolNumber', e.target.value)} />
-            <Input label="Sponsor" value={form.sponsor} error={errors.sponsor} onChange={(e) => set('sponsor', e.target.value)} />
+            <Input label="Protocol number" plain value={form.protocolNumber} error={errors.protocolNumber} onChange={(e) => set('protocolNumber', e.target.value)} />
+            <Input label="Sponsor" plain value={form.sponsor} error={errors.sponsor} onChange={(e) => set('sponsor', e.target.value)} />
           </Grid>
-          <Input label="Condition" required value={form.condition} error={errors.condition} onChange={(e) => set('condition', e.target.value)} />
+          <Input label="Condition" plain required value={form.condition} error={errors.condition} onChange={(e) => set('condition', e.target.value)} />
         </Section>
 
         <Section title="Who can join">
-          <Textarea label="Eligibility summary" required rows={4} limit={LIMITS.eligibility} value={form.eligibility} error={errors.eligibility}
+          <Textarea label="Eligibility summary" plain required rows={4} limit={LIMITS.eligibility} value={form.eligibility} error={errors.eligibility}
             onChange={(e) => set('eligibility', e.target.value)} />
           <Grid columns={{ minWidth: 160, repeat: 'fill' }} gap={4}>
-            <Input label="Minimum age" value={form.minAge} error={errors.minAge} onChange={(e) => set('minAge', e.target.value)} />
-            <Input label="Maximum age" value={form.maxAge} error={errors.maxAge} onChange={(e) => set('maxAge', e.target.value)} />
+            <Input label="Minimum age" plain value={form.minAge} error={errors.minAge} onChange={(e) => set('minAge', e.target.value)} />
+            <Input label="Maximum age" plain value={form.maxAge} error={errors.maxAge} onChange={(e) => set('maxAge', e.target.value)} />
           </Grid>
           <Textarea label="Sites" required rows={3} help={`One site per line, up to ${LIMITS.sites}.`} value={form.sites} error={errors.sites}
             onChange={(e) => set('sites', e.target.value)} />
         </Section>
 
         <Section title="Recruitment">
-          <Selector label="Recruitment status" width="100%" value={form.recruitmentStatus}
+          <Selector label="Recruitment status" plain width="100%" value={form.recruitmentStatus}
             options={[{ value: 'recruiting', label: 'Recruiting' }, { value: 'closed', label: 'Closed' }]}
             onChange={(v) => set('recruitmentStatus', v === 'closed' ? 'closed' : 'recruiting')} />
           <Grid columns={{ minWidth: 200, repeat: 'fill' }} gap={4}>
-            <DateInput label="Recruitment starts" width="100%" hasClear value={asDay(form.startsOn)} onChange={(v) => set('startsOn', v ?? '')} />
-            <DateInput label="Recruitment ends" width="100%" hasClear value={asDay(form.endsOn)} min={asDay(form.startsOn)} onChange={(v) => set('endsOn', v ?? '')}
+            <DateInput label="Recruitment starts" plain width="100%" hasClear value={asDay(form.startsOn)} onChange={(v) => set('startsOn', v ?? '')} />
+            <DateInput label="Recruitment ends" plain width="100%" hasClear value={asDay(form.endsOn)} min={asDay(form.startsOn)} onChange={(v) => set('endsOn', v ?? '')}
               status={errors.endsOn ? { type: 'error', message: errors.endsOn } : undefined} />
           </Grid>
-          <Input label="Compensation statement" value={form.compensation} error={errors.compensation} onChange={(e) => set('compensation', e.target.value)} />
-          <Input label="Contact page" type="url" placeholder="https://" value={form.contactUrl} error={errors.contactUrl} onChange={(e) => set('contactUrl', e.target.value)} />
+          <Input label="Compensation statement" plain value={form.compensation} error={errors.compensation} onChange={(e) => set('compensation', e.target.value)} />
+          <Input label="Contact page" plain type="url" placeholder="https://" value={form.contactUrl} error={errors.contactUrl} onChange={(e) => set('contactUrl', e.target.value)} />
         </Section>
 
         <WordingRows title="Approved claims" what="claim" rows={form.claims} errors={errors} max={LIMITS.claims}
+          info="A claim is a statement about the study that is approved for use in posts. It is not a money or insurance claim. A post may say only what is listed here."
           description="Posts may say only these claims. At least one."
           onChange={(rows) => { setForm((f) => ({ ...f, claims: rows })); setErrors((e) => withoutRows(e, 'claims')); }} />
         <WordingRows title="Required disclosures" what="disclosure" rows={form.disclosures} errors={errors} max={LIMITS.disclosures}
+          info="A disclosure is wording that every post about this study must include. A post without it is not allowed to go out."
           description="Text every post must carry. None is allowed."
           onChange={(rows) => { setForm((f) => ({ ...f, disclosures: rows })); setErrors((e) => withoutRows(e, 'disclosures')); }} />
 
         <Section title="Approval">
           <Grid columns={{ minWidth: 220, repeat: 'fill' }} gap={4}>
-            <Input label="Approved by" required type="email" help="E-mail address or record id" value={form.approvedBy} error={errors.approvedBy}
+            <Input label="Approved by" required type="email" plain placeholder="E-mail or record id" value={form.approvedBy} error={errors.approvedBy}
               onChange={(e) => set('approvedBy', e.target.value)} />
-            <DateInput label="Approved on" isRequired width="100%" value={asDay(form.approvedOn)} max={todayOf()} onChange={(v) => set('approvedOn', v ?? '')}
+            <DateInput label="Approved on" plain isRequired width="100%" value={asDay(form.approvedOn)} max={todayOf()} onChange={(v) => set('approvedOn', v ?? '')}
               status={errors.approvedOn ? { type: 'error', message: errors.approvedOn } : undefined} />
           </Grid>
         </Section>
@@ -215,22 +217,25 @@ function Section({ title, children }: { title: string; children: ReactElement | 
   );
 }
 
-function WordingRows({ title, what, description, rows, errors, max, onChange }: {
-  title: string; what: 'claim' | 'disclosure'; description: string; rows: WordingRow[]; errors: FormErrors; max: number; onChange: (rows: WordingRow[]) => void;
+function WordingRows({ title, what, info, description, rows, errors, max, onChange }: {
+  title: string; what: 'claim' | 'disclosure'; info: string; description: string; rows: WordingRow[]; errors: FormErrors; max: number; onChange: (rows: WordingRow[]) => void;
 }): ReactElement {
   const field = what === 'claim' ? 'claims' : 'disclosures';
   const word = what === 'claim' ? 'Claim' : 'Disclosure';
   return (
     <VStack gap={4}>
       <VStack gap={1}>
-        <Heading level={3}>{title}</Heading>
+        <HStack gap={1} vAlign="center">
+          <Heading level={3}>{title}</Heading>
+          <InfoTip text={info} label={`About ${title.toLowerCase()}`} />
+        </HStack>
         <Text type="supporting" color="secondary">{description}</Text>
       </VStack>
       {errors[field] && <Alert tone="blocked">{errors[field]}</Alert>}
       {rows.map((r, i) => (
         <HStack key={r.key} gap={2} vAlign="end">
           <StackItem size="fill">
-            <Textarea label={`${word} ${i + 1}`} rows={2} value={r.text} error={errors[`${field}.${i}`]}
+            <Textarea label={`${word} ${i + 1}`} plain rows={2} value={r.text} error={errors[`${field}.${i}`]}
               onChange={(e) => onChange(rows.map((x) => (x.key === r.key ? { ...x, text: e.target.value } : x)))} />
           </StackItem>
           <Button variant="ghost" icon="trash" iconOnly aria-label={`Remove ${word.toLowerCase()} ${i + 1}`}
@@ -319,12 +324,12 @@ export function ImportDrawer({ onClose }: { onClose: () => void }): ReactElement
         </Text>
         <FileInput label="CSV file" mode="dropzone" accept=".csv,text/csv" isRequired isDisabled={run.isPending}
           value={file} onChange={(f) => choose(Array.isArray(f) ? f[0] ?? null : f)}
-          description={`Study facts only, no patient data. Needs ${IMPORT_COLUMNS.required.join(', ')}.`}
+          labelTooltip={`Study facts only, no patient data. Needs ${IMPORT_COLUMNS.required.join(', ')}.`}
           status={errors.file ? { type: 'error', message: errors.file } : undefined} statusVariant="detached" />
         <Grid columns={{ minWidth: 220, repeat: 'fill' }} gap={4}>
-          <Input label="Approved by" required type="email" help="E-mail address or record id" value={approvedBy} error={errors.approvedBy}
+          <Input label="Approved by" required type="email" plain placeholder="E-mail or record id" value={approvedBy} error={errors.approvedBy}
             onChange={(e) => { setApprovedBy(e.target.value); setErrors((x) => ({ ...x, approvedBy: undefined })); setReport(null); }} />
-          <DateInput label="Approved on" isRequired width="100%" value={asDay(approvedOn)} max={todayOf()}
+          <DateInput label="Approved on" plain isRequired width="100%" value={asDay(approvedOn)} max={todayOf()}
             onChange={(v) => { setApprovedOn(v ?? ''); setErrors((x) => ({ ...x, approvedOn: undefined })); setReport(null); }}
             status={errors.approvedOn ? { type: 'error', message: errors.approvedOn } : undefined} />
         </Grid>
@@ -401,7 +406,7 @@ function ImportReport({ report }: { report: StudyImportReport }): ReactElement {
       <Text type="supporting" color="secondary">
         {`${report.created} new, ${report.new_version} new versions, ${report.unchanged} unchanged, ${report.refused} refused${drafts > 0 ? `, ${drafts} internal drafts` : ''}.`}
       </Text>
-      <Selector label="Show" width="100%" hasClear placeholder="All rows" value={only}
+      <Selector label="Show" plain width="100%" hasClear placeholder="All rows" value={only}
         options={(Object.keys(IMPORT_RESULT) as StudyImportRow['result'][]).map((k) => ({ value: k, label: IMPORT_RESULT[k].word }))}
         onChange={(v) => { setOnly((Object.keys(IMPORT_RESULT) as StudyImportRow['result'][]).find((k) => k === v) ?? null); setPage(1); }} />
       {rows.length

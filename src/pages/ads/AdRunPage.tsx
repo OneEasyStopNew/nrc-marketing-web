@@ -4,7 +4,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { adRunsApi, type AdControls, type AdRun, type AdRunEvent, type AdRunResults } from '@/api/adRuns';
 import { isApiError } from '@/api/errors';
@@ -255,6 +255,7 @@ function BudgetDialog({ run: r, onClose }: { run: AdRun; onClose: () => void }):
       <VStack gap={3}>
         <Input label={r.budget_type === 'DAILY' ? `New budget a day (${r.currency})` : `New total budget (${r.currency})`} required value={typed}
           placeholder="0.00" onChange={(e) => setTyped(e.target.value)}
+          info={`The new budget for this ad, in ${r.currency}. It waits for a second person and is checked against the study's monthly ad cap.`}
           error={typed.trim() && cents == null ? 'Enter an amount like 25 or 25.50.' : undefined} />
         {!!error && <AdProblem error={error} />}
       </VStack>

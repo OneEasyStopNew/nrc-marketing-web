@@ -23,7 +23,7 @@ const choose = async (page: Page, box: string, option: string) => {
 
 test('the balance, what is reserved and what can be spent are shown apart', async ({ page }) => {
   await signInAt(page, '/marketing/usage', 'admin');
-  await expect(page.getByRole('heading', { level: 1, name: 'Usage and balance' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Billing and usage' })).toBeVisible();
   await expect(seen(page, 'Balance now')).toBeVisible();
   await expect(seen(page, '$18.40').first()).toBeVisible();
   await expect(seen(page, 'Reserved', { exact: true }).first()).toBeVisible();
@@ -35,13 +35,12 @@ test('the balance, what is reserved and what can be spent are shown apart', asyn
 
 test('the forecast prices a plan against what can be spent, with retries counted', async ({ page }) => {
   await signInAt(page, '/marketing/usage', 'admin');
-  await page.getByRole('button', { name: 'Check the plan' }).click();
-  const result = page.getByLabel('Forecast result');
+  const result = page.getByLabel('Cost calculator');
   // 10 usable images of model A at $0.02 to $0.04 an attempt, plus one retry in two: $0.30 to $0.60, within $17.36.
   await expect(result.getByText('Fits', { exact: true })).toBeVisible();
   await expect(result.getByText('$0.30 to $0.60').first()).toBeVisible();
   await expect(result.getByText('289 to 578 images')).toBeVisible();
-  await expect(result.getByText('"This model alone" counts are alternatives.', { exact: false })).toBeVisible();
+  await expect(result.getByText('This plan costs')).toBeVisible();
 });
 
 test('an old balance shows no forecast count, and its billing alert is open', async ({ page }) => {
@@ -49,19 +48,20 @@ test('an old balance shows no forecast count, and its billing alert is open', as
   await page.locator('li button', { hasText: 'Partner company (simulation)' }).click();
   await expect(seen(page, 'This balance is not current')).toBeVisible();
   await expect(seen(page, 'Last known balance')).toBeVisible();
-  await page.getByRole('button', { name: 'Check the plan' }).click();
-  const result = page.getByLabel('Forecast result');
+  const result = page.getByLabel('Cost calculator');
   await expect(result.getByText('Not known', { exact: true }).first()).toBeVisible();
   await expect(result.getByText('The console balance is too old to plan against.', { exact: false }).first()).toBeVisible();
   await expect(result.getByText(/^\d+ images$/)).toHaveCount(0);
   // The billing alerts list it as open, with the low balance ($2.10 is under $5.00); filtering to cleared ones hides them.
+  await expect(seen(page, 'No attempts').first()).toBeVisible();
+  // Billing alerts are their own page in the side menu.
+  await page.getByRole('link', { name: 'Billing alerts' }).click();
   await expect(seen(page, 'Billing alerts · 2 open')).toBeVisible();
   const alertRows = page.getByRole('table').filter({ hasText: 'Opened' });
   await expect(alertRows.getByText('Balance figure is old', { exact: true })).toBeVisible();
   await expect(alertRows.getByText('Low balance', { exact: true })).toBeVisible();
   await choose(page, 'State', 'Cleared');
   await expect(seen(page, 'No alerts match')).toBeVisible();
-  await expect(seen(page, 'No attempts').first()).toBeVisible();
 });
 
 test('an administrator sets the monthly cap and what is left follows it', async ({ page }) => {
@@ -90,7 +90,7 @@ test('every attempt keeps its estimate, bill and refund apart, and the statement
   await expect(totals).toContainText('11');
   await expect(totals).toContainText('$2.12'); // confirmed only
   await expect(totals).toContainText('$0.06'); // refunded
-  await expect(totals).toContainText('1 attempt: not in the billed total');
+  await expect(totals).toContainText('Billing unknown for 1 attempt: not in the billed total');
   await expect(seen(page, 'Reserved, not billed yet').first()).toBeVisible();
   await expect(seen(page, 'Billing unknown').first()).toBeVisible();
 

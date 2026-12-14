@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Blockquote } from '@astryxdesign/core/Blockquote';
 import { VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useSession } from '@/auth/AuthProvider';
 import { bundleRulesKey, bundleRulesProblem, policyBundleRulesApi, ruleOf, type BundleRule } from '@/api/policyBundleRules';

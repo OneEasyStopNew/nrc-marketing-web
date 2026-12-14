@@ -16,5 +16,4 @@ export const DASHBOARDS_TOUR: TourStep[] = [
   { target: 'dashboard-tabs', title: 'Three views', text: 'Switch between image generation, validation and social posts.' },
   { target: 'dashboard-figures', optional: true, title: 'The main figures', text: 'One tile for each key number. A figure the system does not have says why it is not available and is never shown as 0.' },
   { target: 'dashboard-chart', optional: true, title: 'A chart you can read two ways', text: 'Bars show the size at a glance. Switch to Table to read exact values and notes.' },
-  { target: 'dashboard-meanings', optional: true, title: 'What the words mean', text: 'Short definitions of the terms used on this tab. Read them before comparing numbers.' },
 ];

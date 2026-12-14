@@ -1,12 +1,11 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
+import { DateRangeInput, TextInput } from '@/components/ui/fields';
 import { VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Heading, Text } from '@/components/ui/Text';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useAuth, useSession } from '@/auth/AuthProvider';
@@ -186,15 +185,15 @@ function SearchedStudies({ open }: { open: (id: string) => void }): ReactElement
   return (
     <VStack gap={4}>
       <ListFilters data-tour="study-filters" active={active} onClear={filtered ? clear : undefined}
-        search={<TextInput label="Search studies" type="search" placeholder="Study name or reference" value={search} onChange={setSearch} hasClear
+        search={<TextInput label="Search studies" plain type="search" placeholder="Study name or reference" value={search} onChange={setSearch} hasClear
           startIcon={<Icon name="search" />} />}>
-        <Selector label="Availability" width="100%" hasClear placeholder="Any availability" value={availability ?? null}
+        <Selector label="Availability" plain width="100%" hasClear placeholder="Any availability" value={availability ?? null}
           options={StudyAvailability.options.map((a) => ({ value: a, label: AVAILABILITY[a].word }))}
           onChange={(v) => choose({ availability: StudyAvailability.safeParse(v).data })} />
         <DateRangeInput label="Facts approved" labelTooltip="The day the study's latest facts were approved, in UTC. Both days are included." width="100%" placeholder="Any date" presets={DATE_PRESETS}
           value={rangeOf(f.from, f.to)}
           onChange={(r) => choose({ from: r?.start, to: r?.end })} />
-        <Selector label="Order" width="100%" value={order}
+        <Selector label="Order" plain width="100%" value={order}
           options={STUDY_ORDERS.map((o) => ({ value: o.value, label: o.label }))}
           onChange={(v) => choose({ order: v && v !== 'title-asc' ? STUDY_ORDERS.find((o) => o.value === v)?.value : undefined })} />
       </ListFilters>

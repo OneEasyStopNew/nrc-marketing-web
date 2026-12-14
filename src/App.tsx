@@ -98,7 +98,7 @@ export default function App(): ReactElement {
           <Route path="/signed-out" element={<Navigate to={HOME_PATH} replace />} />
           <Route path="/accounts" element={<AccountsReturn />} />
           <Route path={HOME_PATH} element={<Home />} />
-          {NAV.map((item) => <Route key={item.href} path={`${item.href}/*`} element={<Guarded item={item} />} />)}
+          {NAV.filter((item) => item.route !== false).map((item) => <Route key={item.href} path={`${item.href}/*`} element={<Guarded item={item} />} />)}
           {SIMULATION_BUILD && mode === 'simulation' && <Route path="/marketing/__sim/crash" element={<SimCrash />} />}
           <Route path="*" element={<NotFound />} />
         </Routes>

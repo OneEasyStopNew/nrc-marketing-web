@@ -1,4 +1,5 @@
 import { ACCOUNTS_TERMS, ACCOUNTS_TOUR } from './accounts';
+import { ADS_TOUR } from './ads';
 import { APPROVALS_TERMS, APPROVALS_TOUR } from './approvals';
 import { CREATE_TERMS, CREATE_TOUR } from './create';
 import { DASHBOARDS_TERMS, DASHBOARDS_TOUR } from './dashboards';
@@ -6,6 +7,8 @@ import { HOME_TERMS, HOME_TOUR } from './home';
 import { MEDIA_TERMS, MEDIA_TOUR } from './media';
 import { PLANNER_TOUR, PUBLICATIONS_TERMS, PUBLICATIONS_TOUR } from './publications';
 import { RULES_TERMS, RULES_TOUR } from './rules';
+import { SOCIAL_SETS_TOUR } from './socialSets';
+import { STUDIES_TOUR } from './studies';
 import { TEAM_TERMS, TEAM_TOUR } from './team';
 import type { Role, TourStep } from './types';
 import { USAGE_TERMS, USAGE_TOUR } from './usage';
@@ -44,6 +47,9 @@ export const TOURS: Record<string, TourStep[]> = {
   '/marketing/insights': DASHBOARDS_TOUR,
   '/marketing/usage': USAGE_TOUR,
   '/marketing/team': TEAM_TOUR,
+  '/marketing/studies': STUDIES_TOUR,
+  '/marketing/social-sets': SOCIAL_SETS_TOUR,
+  '/marketing/ads': ADS_TOUR,
 };
 
 /** The last step of every tour: where to start it again. */

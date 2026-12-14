@@ -38,12 +38,13 @@ const PAGE = POLICY_PAGE_MAX;
  * (the cursor; undefined for the newest), with one status or any. While the
  * next page loads, this one stays on screen.
  */
-export function useRulebookPage(state: BundleState | null, before: number | undefined): UseQueryResult<PolicyBundlePage> {
+export function useRulebookPage(state: BundleState | null, before: number | undefined, enabled = true): UseQueryResult<PolicyBundlePage> {
   const t = useTenant();
   return useQuery({
     queryKey: [...rulebookKeys.list(t, state), before ?? 'newest'],
     queryFn: ({ signal }) => policyAdminApi.bundles({ state: state ?? undefined, before_version: before, limit: PAGE }, signal),
     placeholderData: keepPreviousData,
+    enabled,
   });
 }
 
@@ -85,12 +86,13 @@ export function useRulebookHistory(id: string): UseQueryResult<PolicyAuditEntry[
 /* ---------- Policy source files ---------- */
 
 /** One page of policy files, newest first: those older than `before` (undefined: the newest). */
-export function usePolicySourcePage(before: string | undefined): UseQueryResult<PolicySourcePage> {
+export function usePolicySourcePage(before: string | undefined, enabled = true): UseQueryResult<PolicySourcePage> {
   const t = useTenant();
   return useQuery({
     queryKey: [...rulebookKeys.all(t), 'sources', before ?? 'newest'],
     queryFn: ({ signal }) => policyAdminApi.sources({ before, limit: POLICY_PAGE_MAX }, signal),
     placeholderData: keepPreviousData,
+    enabled,
   });
 }
 

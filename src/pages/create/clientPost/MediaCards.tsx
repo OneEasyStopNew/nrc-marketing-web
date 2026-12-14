@@ -1,9 +1,9 @@
 import { useRef, useState, type ReactElement } from 'react';
 import { ImageFrame, videoFrameRatio } from '@/components/media/ImageFrame';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { FileInput } from '@astryxdesign/core/FileInput';
+import { FileInput } from '@/components/ui/fields';
 import { VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { useAsset } from '@/api/assets';
 import {
@@ -148,9 +148,8 @@ function ReplaceDialog({ versioned, media, name, saving, onSave, onClose }: {
         <Text type="body" color="secondary">
           The new file becomes version {creative.version + 1}, which is checked at once. Version {creative.version} and its file stay as they were.
         </Text>
-        <FileInput label="New file" mode="dropzone" accept={media.kind === 'video' ? 'video/*' : 'image/*'} isRequired isDisabled={busy}
+        <FileInput label="New file" labelTooltip={`${media.kind === 'video' ? 'A video' : 'An image'}, the same kind as the file it replaces.`} mode="dropzone" accept={media.kind === 'video' ? 'video/*' : 'image/*'} isRequired isDisabled={busy}
           value={file} onChange={(f) => { setFile(Array.isArray(f) ? f[0] ?? null : f); setErrors((x) => ({ ...x, file: undefined })); setProblem(null); }}
-          description={`${media.kind === 'video' ? 'A video' : 'An image'}, the same kind as the file it replaces.`}
           status={status} statusVariant="detached" />
         <ReleaseQuestions value={release} disabled={busy} errors={errors}
           onChange={(next) => { setRelease(next); setErrors((x) => ({ ...x, person: undefined, ref: undefined, ends: undefined })); }} />
@@ -223,8 +222,8 @@ function RegenerateDialog({ versioned, media, name, onClose }: {
                   This asks {est.provider} to make a new picture. It costs at most ${est.estimate_max_usd} and is charged to this organisation.
                   The current version stays as it is.
                 </Text>
-                <Textarea label="What should change" rows={4} value={prompt} limit={REGENERATION_PROMPT_MAX} required
-                  help="Describe the change, for example: remove the text across the top." onChange={(e) => setPrompt(e.target.value)} />
+                <Textarea label="What should change" info="Describe the change, for example: remove the text across the top." rows={4} value={prompt} limit={REGENERATION_PROMPT_MAX} required
+                  onChange={(e) => setPrompt(e.target.value)} />
                 <CheckboxInput label={`I accept a cost of up to $${est.estimate_max_usd}`} value={agreed} onChange={setAgreed} />
               </VStack>
             )}

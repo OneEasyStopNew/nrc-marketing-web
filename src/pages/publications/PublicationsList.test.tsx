@@ -103,6 +103,8 @@ describe('PublicationsList', () => {
   it('steps to the older page with next_before, and back to the newest', async () => {
     show();
     await screen.findByRole('link', { name: 'Image post post-1 · version 3' });
+    // Next turns on once the next page has been read ahead and has rows.
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: /next page/i }).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: /next page/i }));
     await screen.findByRole('link', { name: 'Image post post-3 · version 3' });
     expect(asked.at(-1)?.searchParams.get('before')).toBe('2026-12-04T10:00:00Z');
@@ -140,12 +142,14 @@ describe('PublicationsList', () => {
   it('a new filter starts again at the newest page, never asking with the old page cursor', async () => {
     show();
     await screen.findByRole('link', { name: 'Image post post-1 · version 3' });
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: /next page/i }).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: /next page/i }));
     await screen.findByRole('link', { name: 'Image post post-3 · version 3' });
     fireEvent.click(screen.getByRole('link', { name: 'Only failed' }));
     await waitFor(() => expect(asked.some((u) => u.searchParams.get('state') === 'FAILED')).toBe(true));
-    // The failed filter is asked for from its newest page only.
-    expect(asked.filter((u) => u.searchParams.get('state') === 'FAILED').map((u) => u.searchParams.get('before'))).toEqual([null]);
+    // The failed filter's page is asked for from its newest page, never with the old page's cursor. The only
+    // later ask is the read-ahead of its own next page (this mock hands the same next cursor to every filter).
+    expect(asked.filter((u) => u.searchParams.get('state') === 'FAILED').map((u) => u.searchParams.get('before'))[0]).toBeNull();
   });
 
   it('shows the pause control only to people who manage publishing', async () => {

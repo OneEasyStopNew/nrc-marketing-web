@@ -630,11 +630,16 @@ const ROUTES: Record<string, Handler> = {
     const job = mockServer.jobs().get(req.params.id);
     if (job?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'This job does not exist or is not available to you.');
     const read = readJob(job);
-    // The finished picture becomes the draft's image. A video does not: posts are image formats until the API says how a clip joins one.
+    // The finished picture becomes the draft's image once, when the job ends (a video does not: posts are image formats until the API says how a clip joins one). One image per post (NRC-18):
+    // an uploaded image picked after that replaces it, and later reads of the job never put it back.
     const c = store(req).get(job.creative_id);
-    if (read.state === 'SUCCEEDED' && job.kind !== 'video_generation' && c && c.asset_id !== job.asset.asset_id && c.version === job.creative_version) {
-      c.asset_id = job.asset.asset_id;
-      mockServer.saveCreatives();
+    if (read.state === 'SUCCEEDED' && job.kind !== 'video_generation' && !job.applied) {
+      job.applied = true;
+      mockServer.saveJobs();
+      if (c?.version === job.creative_version) {
+        c.asset_id = job.asset.asset_id;
+        mockServer.saveCreatives();
+      }
     }
     return json(200, read);
   },

@@ -5,7 +5,7 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { List, ListItem } from '@astryxdesign/core/List';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { Thumbnail } from '@astryxdesign/core/Thumbnail';
 import { useSession } from '@/auth/AuthProvider';
 import { approvalsApi } from '@/api/approvals';

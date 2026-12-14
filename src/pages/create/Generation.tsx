@@ -7,7 +7,7 @@ import { Card as AxCard } from '@astryxdesign/core/Card';
 import { Center } from '@astryxdesign/core/Center';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Step, Stepper, type StepStatus } from '@astryxdesign/core/Stepper';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { isPlaceholderImage, type Asset } from '@/api/assets';

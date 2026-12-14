@@ -11,14 +11,13 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
-import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
 import { Selector } from '@/components/ui/Selector';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { DateRangeInput, TextInput } from '@/components/ui/fields';
 import { Icon } from '@/components/ui/Icon';
 import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
-import { ListPager } from '@/components/ui/Misc';
+import { ListArea, ListPager } from '@/components/ui/Misc';
 import { rowsOnPage, TEN_A_PAGE } from '@/lib/tenAPage';
 import { activityQuery, type ActivityChoice } from './activityList';
 import { useAuth, useSession } from '@/auth/AuthProvider';
@@ -26,13 +25,14 @@ import type { ActivityItem, ApprovalQuery, ApprovalRequest, DraftSummary, Public
 import { Button } from '@/components/ui/Button';
 import { TERMS } from '@/config/help';
 import { EmptyState, PageHeader } from '@/components/ui/Misc';
-import { ROLE_LABELS } from '@/components/layout/AppLayout';
+import { RolesLine, roleNames } from '@/components/layout/AppLayout';
+import { ColumnsCard, CurvesCard, RingsCard, StateChart, StripCard } from '@/components/charts/Charts';
 import type { BundleState } from '@/api/policyAdmin';
 import { RULEBOOKS_PATH, rulebookHref } from '@/pages/rules/admin/paths';
 import { useCanReadRulebooks, useRulebookPage } from '@/pages/rules/admin/useRulebooks';
 import { MetaPolicyAlerts } from '@/pages/policyAlerts/MetaPolicyAlerts';
 import {
-  useAccounts, useActivitySearch, useApprovalSearch, useDraftSearch, useMembers, usePublicationSearch,
+  useAccounts, useActivitySearch, useApprovalSearch, useDraftSpans, useDraftSearch, useMembers, usePublicationSearch,
 } from './shared/queries';
 import {
   AccountBadge, PublicationBadge, QueryState, ReviewBadge, SectionTitle, StatCard, ValidationBadge, useInDevelopment,
@@ -51,6 +51,18 @@ function useOpenedAt(): { now: string; today: string; weekAgo: string } {
 }
 /** The first page of a list, newest or soonest first: enough for a short preview and its total. */
 const FIRST = { page: 1, page_size: 20 } as const;
+/** The last `n` weeks up to today, oldest first: each week's first and last day (YYYY-MM-DD) and a label such as "From 8 Dec". */
+function lastWeeks(n: number): { from: string; to: string; label: string }[] {
+  const pad = (v: number): string => String(v).padStart(2, '0');
+  const iso = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return Array.from({ length: n }, (_, i) => {
+    const to = new Date();
+    to.setDate(to.getDate() - (n - 1 - i) * 7);
+    const from = new Date(to);
+    from.setDate(from.getDate() - 6);
+    return { from: iso(from), to: iso(to), label: from.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) };
+  });
+}
 /** A number once it has loaded; a dash until then (never a made-up zero). */
 const loaded = (n: number | undefined): number | string => n ?? '—';
 /** A whole-list answer for QueryState, from a search that sends a page. */
@@ -73,10 +85,10 @@ export default function Home(): ReactElement {
   const first = me.display_name.split(' ')[0];
 
   return (
-    <VStack gap={10}>
+    <VStack gap={10} data-rise="">
       <section aria-label="Welcome" data-tour="welcome">
         <PageHeader title={`Welcome, ${first}`}
-          description={`${roles.map((r) => ROLE_LABELS[r]).join(', ') || 'No role'} in ${context.tenant.name}.`} />
+          description={<RolesLine roles={roleNames(roles)} after={`in ${context.tenant.name}`} />} />
       </section>
 
       {/* Meta's rejections and the weekly rules review, for the logins that manage rules (NRC-70). */}
@@ -159,6 +171,13 @@ function CreatorDashboard() {
   const changes = useDraftSearch({ ...mine, review: ['CHANGES_REQUESTED'] });
   const waiting = useDraftSearch({ ...mine, review: ['PENDING'] });
   const c = drafts.data?.counts;
+  // The last 8 weeks, oldest first, for the curves: the drafts last changed in each week, by check result.
+  const [weeks] = useState(() => lastWeeks(8));
+  const perWeek = useDraftSpans(mine, weeks);
+  const weekRows = perWeek.every((q) => q.data) ? weeks.map((w, i) => {
+    const n = perWeek[i].data!.counts;
+    return { name: w.label, PASS: n.PASS ?? 0, FAIL: n.FAIL ?? 0, NEEDS_REVIEW: n.NEEDS_REVIEW ?? 0, RUNNING: n.RUNNING ?? 0, OPEN: (n.NOT_RUN ?? 0) + (n.STALE ?? 0) };
+  }) : undefined;
   // Failed checks, plus changes requested on a draft whose check did not fail (so none is counted twice).
   const needFixes = c && changes.data ? (c.FAIL ?? 0) + changes.data.total - (changes.data.counts.FAIL ?? 0) : undefined;
   return (
@@ -175,6 +194,15 @@ function CreatorDashboard() {
                 info={TERMS.home.notValidated.meaning} />
               <StatCard label="Waiting for review" value={loaded(waiting.data?.total)} note="Submitted to a reviewer" />
             </Tiles>
+            <CurvesCard title="Your drafts by check result" empty="No drafts yet."
+              info="Your drafts by the week each was last changed, over the last 8 weeks, split by the result of its last check. Each point is the week starting on that date. The number beside each result counts all your drafts."
+              days={weekRows} curves={[
+                { key: 'PASS', label: 'Passed', total: c?.PASS ?? 0 },
+                { key: 'FAIL', label: 'Failed', total: c?.FAIL ?? 0 },
+                { key: 'NEEDS_REVIEW', label: 'Needs review', total: c?.NEEDS_REVIEW ?? 0 },
+                { key: 'RUNNING', label: 'Checking now', total: c?.RUNNING ?? 0 },
+                { key: 'OPEN', label: 'Not checked or out of date', total: (c?.NOT_RUN ?? 0) + (c?.STALE ?? 0) },
+              ]} />
             <Panel title="Continue where you left off">
               {rows.length
                 ? (
@@ -241,6 +269,13 @@ function ReviewerDashboard() {
                 info={TERMS.home.outOfDate.meaning} />
               <StatCard label="Decided this week" value={loaded(decided.data?.total)} />
             </Tiles>
+            <StateChart title="Posts by review state" info="Every post sent for review, by where its review stands." empty="No post was sent for review yet." items={[
+              { label: 'Waiting', value: all.data?.counts.PENDING, tone: 'waiting' },
+              { label: 'Approved', value: all.data?.counts.APPROVED, tone: 'good' },
+              { label: 'Changes requested', value: all.data?.counts.CHANGES_REQUESTED, tone: 'main' },
+              { label: 'Rejected', value: all.data?.counts.REJECTED, tone: 'bad' },
+              { label: 'Out of date', value: all.data?.counts.STALE, tone: 'quiet' },
+            ]} />
             <Panel title="Next to review">
               {rows.length
                 ? (
@@ -301,6 +336,12 @@ function PolicyDashboard() {
               <StatCard label="Ready to activate" value={count('READY')} note="Approved and built, not in use yet" />
               <StatCard label="Drafts" value={count('DRAFT')} note="Being written" />
             </Tiles>
+            <ColumnsCard title="Rulebook versions by state" info="The newest rulebook versions, by where each one stands." empty="No rulebook versions yet." items={[
+              { label: 'Active', value: count('ACTIVE') },
+              { label: 'Ready to activate', value: count('READY') },
+              { label: 'Waiting for review', value: count('REVIEW') },
+              { label: 'Drafts', value: count('DRAFT') },
+            ]} />
             <Panel title="Waiting for someone">
               {waiting.length ? (
                 <List hasDividers>
@@ -345,6 +386,11 @@ function PublisherDashboard() {
                 <StatCard label="Accounts to fix" value={accounts.isSuccess ? accountsNeedingWork.length : '—'} note="Expired or missing permission"
                   info={TERMS.home.accountsToFix.meaning} />
               </Tiles>
+              <StripCard title="Posts by state" unit="posts" info="Scheduled posts, posts that need attention, and posts published in the last 7 days." items={[
+                { label: 'Scheduled', value: upcoming.data?.total, todo: 'posts are scheduled', note: 'Waiting for their time to publish', href: '/marketing/publications/planner', linkLabel: 'Open scheduled posts' },
+                { label: 'Need attention', value: upcoming.data?.counts.attention, todo: 'posts need attention', note: 'Check each one and confirm its result', href: '/marketing/publications/planner?view=attention', linkLabel: 'Open them' },
+                { label: 'Published, last 7 days', value: published.data?.total, todo: 'posts were published in the last 7 days', note: 'Nothing to do', href: '/marketing/publications', linkLabel: 'Open published posts' },
+              ]} />
               <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={3}>
                 <Panel title="Coming up">
                   {soon.length
@@ -428,6 +474,18 @@ function AdminOverview() {
         <StatCard label="Waiting for review" value={loaded(approvals.data?.total)} />
         <StatCard label="Scheduled posts" value={loaded(pubs.data?.total)} />
       </Tiles>
+      <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={3}>
+        <StateChart title="Team members" info="People in this organisation, by whether they can sign in yet." items={[
+          { label: 'Active', value: members.data?.filter((m) => m.status === 'ACTIVE').length, tone: 'good' },
+          { label: 'Invited', value: members.data?.filter((m) => m.status === 'INVITED').length, tone: 'waiting' },
+          { label: 'Suspended', value: members.data?.filter((m) => m.status === 'SUSPENDED').length, tone: 'bad' },
+        ]} />
+        <RingsCard title="Work in progress" unit="in progress" info="Posts being written, waiting for a reviewer, and scheduled to publish. Each ring fills by its share of all three." items={[
+          { label: 'Drafts', note: 'Being written', value: drafts.data?.total, href: '/marketing/validation?show=all', linkLabel: 'Open drafts' },
+          { label: 'Waiting for review', note: 'With a reviewer', value: approvals.data?.total, href: '/marketing/approvals', linkLabel: 'Open approvals' },
+          { label: 'Scheduled posts', note: 'Ready to publish', value: pubs.data?.total, href: '/marketing/publications', linkLabel: 'Open scheduled posts' },
+        ]} />
+      </Grid>
       {members.data && members.data.some((m) => !m.mfa && m.status === 'ACTIVE') && (
         <Text type="supporting" color="secondary">Some active members have not set up two-step sign-in.</Text>
       )}
@@ -457,11 +515,11 @@ function RecentActivity() {
       <Card padding={6}>
         <VStack gap={4}>
           <ListFilters data-tour="activity-filters" active={active} onClear={filtered ? clearFilters : undefined}
-            search={<TextInput label="Search activity" type="search" placeholder="Person, action or item" value={search} onChange={setSearch} hasClear
+            search={<TextInput label="Search activity" type="search" placeholder="Person, action or item" labelTooltip="Search the activity by the person, the action or the item that changed." value={search} onChange={setSearch} hasClear
               startIcon={<Icon name="search" />} />}>
-            <DateRangeInput label="When" width="100%" placeholder="Any date" presets={DATE_PRESETS}
+            <DateRangeInput label="When" plain width="100%" placeholder="Any date" presets={DATE_PRESETS}
               value={rangeOf(choice.from, choice.to)} onChange={(r) => choose({ from: r?.start, to: r?.end })} />
-            <Selector label="Order" width="100%" value={choice.order}
+            <Selector label="Order" plain width="100%" value={choice.order}
               options={[{ value: 'newest', label: 'Newest first' }, { value: 'oldest', label: 'Oldest first' }]}
               onChange={(v) => choose({ order: v === 'oldest' ? 'oldest' : 'newest' })} />
           </ListFilters>
@@ -475,11 +533,11 @@ function RecentActivity() {
                   : <EmptyState icon="clock" title="No activity yet" />;
               }
               return (
-                <VStack gap={3}>
+                <ListArea pageSize={TEN_A_PAGE}
+                  pager={<ListPager page={page} pageSize={TEN_A_PAGE} total={data.total} sizes={[TEN_A_PAGE]} what="changes"
+                    onPage={setPage} onPageSize={() => setPage(1)} />}>
                   <ActivityList items={rows} />
-                  <ListPager page={page} pageSize={TEN_A_PAGE} total={data.total} sizes={[TEN_A_PAGE]} what="changes"
-                    onPage={setPage} onPageSize={() => setPage(1)} />
-                </VStack>
+                </ListArea>
               );
             }}
           </QueryState>

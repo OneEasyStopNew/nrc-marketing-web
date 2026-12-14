@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { Card as AxCard } from '@astryxdesign/core/Card';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import type { MarketingContext } from '@/api/session';
 import { tourStepsFor, type TourStep } from '@/config/help';
 import { titleFor } from '@/config/nav';

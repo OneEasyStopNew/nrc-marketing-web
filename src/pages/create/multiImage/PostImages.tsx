@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import type { ApprovalManifestRead } from '@/api/approvals';
 import { GeneratedImagePreview } from '@/components/media/GeneratedImagePreview';
 import { imageAltForBrief } from '@/components/media/imageAlt';

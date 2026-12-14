@@ -1,11 +1,13 @@
+import { RevealGroup, RevealImage } from '@/components/media/RevealImage';
 import { useUrlChoice } from '@/lib/urlState';
 import { useMemo, useState, type ReactElement } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { ImageFrame, videoFrameRatio } from '@/components/media/ImageFrame';
 import { AspectRatio } from '@astryxdesign/core/AspectRatio';
 import { Center } from '@astryxdesign/core/Center';
 import { ClickableCard } from '@astryxdesign/core/ClickableCard';
-import { FileInput } from '@astryxdesign/core/FileInput';
+import { FileInput, TextInput } from '@/components/ui/fields';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
@@ -13,11 +15,10 @@ import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
 import { Section } from '@astryxdesign/core/Section';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Text } from '@/components/ui/Text';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { useAuth, useSession } from '@/auth/AuthProvider';
-import { MEDIA_PAGE_SIZES, useMediaPage, type MediaItem } from '@/api/assets';
+import { MEDIA_PAGE_SIZES, assetKeys, assetsApi, useMediaPage, type MediaItem } from '@/api/assets';
 import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { isApiError } from '@/api/errors';
 import { clientFileProblem, mediaFileProblem, uploadLimitWords, type Upload } from '@/api/uploads';
@@ -27,8 +28,8 @@ import { Button } from '@/components/ui/Button';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { TERMS } from '@/config/help';
 import { Card, CardHead } from '@/components/ui/Card';
-import { Icon } from '@/components/ui/Icon';
-import { Alert, EmptyState, ListPager, PageHeader } from '@/components/ui/Misc';
+import { Icon, selectedIcon } from '@/components/ui/Icon';
+import { Alert, EmptyState, ListArea, ListPager, PageHeader } from '@/components/ui/Misc';
 import { DRAWER_WIDTH, Drawer, Modal } from '@/components/ui/Overlay';
 import { Select } from '@/components/ui/Select';
 import { useToast } from '@/components/ui/Toast';
@@ -56,6 +57,7 @@ const author = (m: MediaItem): string => m.created_by_name ?? m.created_by;
 export default function MediaPage(): ReactElement {
   const mediaVideoInDev = useInDevelopment('mediaVideo');
   const { can } = useAuth();
+  const { context } = useSession();
   // GET /media pages with a cursor and sends no total: the cursors of the pages seen so far, the first is null.
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const [limit, setLimit] = useState<number>(DEFAULT_PAGE_SIZE);
@@ -70,8 +72,16 @@ export default function MediaPage(): ReactElement {
 
   const all = useMemo(() => media.data?.items ?? [], [media.data]);
   const next = media.data?.next_cursor ?? null;
+  // The API can send a next cursor on its last page: read the next page ahead (same key as when it is
+  // opened) and turn Next on only when it has files, so Next never opens an empty page.
+  const ahead = useQuery({
+    queryKey: [...assetKeys.mediaLibrary(context.tenant.tenant_id), next, limit, kind],
+    queryFn: ({ signal }) => assetsApi.media(next, limit, signal, kind === 'all' ? undefined : kind),
+    enabled: next !== null,
+  });
+  const hasMore = next !== null && (ahead.data?.items.length ?? 0) > 0;
   const toPage = (n: number) => {
-    if (n > cursors.length) { if (next) setCursors([...cursors, next]); }
+    if (n > cursors.length) { if (hasMore && next) setCursors([...cursors, next]); }
     else setCursors(cursors.slice(0, Math.max(1, n)));
   };
   const rows = useMemo(() => {
@@ -88,7 +98,7 @@ export default function MediaPage(): ReactElement {
       <UploadsInProgress />
 
       <VStack gap={4}>
-        <HStack gap={3} vAlign="center" wrap="wrap" data-tour="media-filters">
+        <HStack gap={3} vAlign="end" wrap="wrap" data-tour="media-filters">
           <SegmentedControl label="Type" value={kind} onChange={(v) => setKind(v as Kind)}>
             <SegmentedControlItem value="all" label="All" />
             <SegmentedControlItem value="image" label="Images" />
@@ -96,14 +106,19 @@ export default function MediaPage(): ReactElement {
           </SegmentedControl>
           <StackItem size="fill">{null}</StackItem>
           <VStack width={300} maxWidth="100%">
-            <TextInput label="Search this page" isLabelHidden type="search" placeholder="Search this page by draft, file or person" value={search} onChange={setSearch} hasClear
+            <TextInput label="Search this page" labelTooltip="Find a file on this page by draft, file name or person. Type a few letters." type="search" placeholder="Search this page by draft, file or person" value={search} onChange={setSearch} hasClear
               startIcon={<Icon name="search" />} />
           </VStack>
           <SegmentedControl label="Layout" value={layout} onChange={(v) => setLayout(v as Layout)}>
-            <SegmentedControlItem value="grid" label="Grid" />
-            <SegmentedControlItem value="table" label="Table" />
+            <SegmentedControlItem value="grid" label="Grid" icon={layout === 'grid' ? selectedIcon('columns') : <Icon name="columns" />} />
+            <SegmentedControlItem value="table" label="Table" icon={layout === 'table' ? selectedIcon('menu') : <Icon name="menu" />} />
           </SegmentedControl>
         </HStack>
+        <ListArea pageSize={limit} minHeight={layout === 'grid' ? 640 : undefined}
+          pager={!(kind === 'video' && mediaVideoInDev) && media.isSuccess
+            ? <ListPager page={cursors.length} pageSize={limit} shown={all.length} hasMore={hasMore} sizes={MEDIA_PAGE_SIZES} what="files"
+                onPage={toPage} onPageSize={(n) => { setLimit(n); setCursors([null]); }} />
+            : null}>
         {kind === 'video' && mediaVideoInDev
           ? <InDevelopment feature="Video" description="Videos in the media library are being built and will be available soon. Images are ready now." />
           : (
@@ -113,16 +128,13 @@ export default function MediaPage(): ReactElement {
             : layout === 'grid'
               ? (
                 <Grid columns={{ minWidth: 220, repeat: 'fill' }} gap={4} data-tour="media-files">
-                  {rows.map((m) => <MediaTile key={m.asset_id} m={m} onOpen={() => setOpenId(m.asset_id)} />)}
+                  <RevealGroup resetKey={rows.map((m) => m.asset_id).join()}>{rows.map((m, i) => <MediaTile key={m.asset_id} m={m} index={i} onOpen={() => setOpenId(m.asset_id)} />)}</RevealGroup>
                 </Grid>
               )
               : <Table<MediaItem> data={rows} data-tour="media-files" columns={mediaColumns((m) => setOpenId(m.asset_id))} idKey="asset_id" density="balanced" dividers="rows" hasHover />}
         </QueryState>
           )}
-        {!(kind === 'video' && mediaVideoInDev) && media.isSuccess && (
-          <ListPager page={cursors.length} pageSize={limit} shown={all.length} hasMore={!!next} sizes={MEDIA_PAGE_SIZES} what="files"
-            onPage={toPage} onPageSize={(n) => { setLimit(n); setCursors([null]); }} />
-        )}
+        </ListArea>
       </VStack>
 
       {open && <MediaDrawer m={open} onClose={() => setOpenId(null)} />}
@@ -131,8 +143,11 @@ export default function MediaPage(): ReactElement {
   );
 }
 
+/** The first rows of the grid load at once; lower ones load as they come near the screen. */
+const EAGER_TILES = 10;
+
 /** One file in the grid: the Astryx card-grid tile (picture, then name, person and date). */
-function MediaTile({ m, onOpen }: { m: MediaItem; onOpen: () => void }) {
+function MediaTile({ m, index, onOpen }: { m: MediaItem; index: number; onOpen: () => void }) {
   const release = m.authorization ? AUTHORIZATION[m.authorization.status] : null;
   return (
     <ClickableCard label={`${mediaName(m)}. Open details`} onClick={onOpen} padding={0}>
@@ -141,7 +156,7 @@ function MediaTile({ m, onOpen }: { m: MediaItem; onOpen: () => void }) {
           // A frame per tile would load every video on the page; the player is in the details.
           ? <Center axis="both" height="100%"><Icon name="play" size={24} color="secondary" /></Center>
           : m.download_url
-          ? <img src={m.download_url} alt="" />
+          ? <RevealImage src={m.download_url} alt="" index={index} eager={index < EAGER_TILES} />
           : <Center axis="both" height="100%"><Icon name="img" size={24} color="secondary" /></Center>}
       </AspectRatio>
       <Section variant="transparent" padding={4}>
@@ -348,12 +363,11 @@ function UploadDialog({ onClose }: { onClose: () => void }) {
       <VStack gap={5}>
         {limits.isError && <Alert tone="blocked" title="Upload is not available">The upload limits could not be read. Close this and try again.</Alert>}
         {/* Any video passes the picker, so an iPhone MOV gets the MP4 export advice from clientFileProblem instead of being dropped. */}
-        <FileInput label="File" mode="dropzone" accept={lim ? [...lim.image_types, ...(withVideo ? ['video/*'] : [])].join(',') : undefined} isRequired isDisabled={running}
+        <FileInput label="File" labelTooltip={lim ? uploadLimitWords(lim, withVideo) : 'Reading what this environment accepts…'} mode="dropzone" accept={lim ? [...lim.image_types, ...(withVideo ? ['video/*'] : [])].join(',') : undefined} isRequired isDisabled={running}
           value={file} onChange={(f) => { setFile(Array.isArray(f) ? f[0] ?? null : f); clear('file'); setRefused(null); }}
-          description={lim ? uploadLimitWords(lim, withVideo) : 'Reading what this environment accepts…'}
           status={status('file')} statusVariant="detached" />
-        <Select label="Study" required value={studyId} disabled={running} onChange={(ev) => { setStudyId(ev.target.value); clear('study'); }}
-          help="Decides who can see and use the file." error={errors.study || undefined}>
+        <Select label="Study" info="Decides who can see and use the file. Pick the study it belongs to." required value={studyId} disabled={running} onChange={(ev) => { setStudyId(ev.target.value); clear('study'); }}
+          error={errors.study || undefined}>
           <option value="" disabled>Choose a study</option>
           {studies.map((s) => <option key={s.study_id} value={s.study_id}>{s.study_title}</option>)}
         </Select>

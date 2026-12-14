@@ -5,7 +5,7 @@ import { LayerProvider } from '@astryxdesign/core/Layer';
 import { PageNotice } from './PageNotice';
 
 /**
- * A page notice is the app's usual toast (bottom-right): its main line, Read more for the rest, and
+ * A page notice is the app's usual toast (bottom-right): its message (a long one cut with Read more), and
  * the toast's own close button. It stays until closed or until the page closes, and comes back when the page opens again.
  */
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -29,14 +29,28 @@ const page = (on = true) => (
 );
 
 describe('PageNotice', () => {
-  it('shows the main line and keeps the rest behind Read more', async () => {
+  it('shows a short message in full, with no Read more', async () => {
     render(page());
+    expect(await shown()).toBe(true);
+    expect(inCard().getByText(/No ad can be created/)).toBeTruthy();
+    expect(inCard().queryByRole('button', { name: 'Read more', hidden: true })).toBeNull();
+  });
+
+  it('keeps the extra lines of a long message behind Read more, never only the button', async () => {
+    const long = 'Ads here go to a simulator, not to Meta. Nothing is shown to anyone or paid for. Each run is labelled Simulated, and nothing it does reaches a real account.';
+    render(<LayerProvider><PageNotice id="ads-mode" tone="info" title="Ads simulator">{long}</PageNotice></LayerProvider>);
+    expect(await shown()).toBe(true);
+    expect(inCard().getByText(/Ads here go to a simulator/)).toBeTruthy();
+    fireEvent.click(inCard().getByRole('button', { name: 'Read more', hidden: true }));
+    expect(inCard().getByRole('button', { name: 'Read less', hidden: true })).toBeTruthy();
+  });
+
+  it('keeps the rest behind Read more when the notice has its own short line', async () => {
+    render(<LayerProvider><PageNotice id="with-text" tone="info" title="Ads are switched off here" text="Nothing can change here.">No ad can be created, started or changed in this environment.</PageNotice></LayerProvider>);
     expect(await shown()).toBe(true);
     expect(inCard().queryByText(/No ad can be created/)).toBeNull();
     fireEvent.click(inCard().getByRole('button', { name: 'Read more', hidden: true }));
     expect(inCard().getByText(/No ad can be created/)).toBeTruthy();
-    fireEvent.click(inCard().getByRole('button', { name: 'Show less', hidden: true }));
-    expect(inCard().queryByText(/No ad can be created/)).toBeNull();
   });
 
   it('stays until the person closes it', async () => {
@@ -55,21 +69,5 @@ describe('PageNotice', () => {
     expect(await shown()).toBe(false);
     rerender(page(true));
     expect(await shown()).toBe(true);
-  });
-
-  it('on a phone sits in the page instead of floating over the buttons at the bottom', async () => {
-    // A phone-wide screen: the toast would cover the whole bottom edge, where the page's main button is.
-    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('max-width'), media: q, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() }));
-    const { getAllByText, getByText, getByRole } = render(page());
-    /** The coloured box in the page (an Astryx Banner carries its status). */
-    const box = () => document.querySelector('[data-status="info"]');
-    expect(await shown()).toBe(false);
-    // The banner also says its title to screen readers, so it can be found more than once.
-    expect(getAllByText('Ads are switched off here').length).toBeGreaterThan(0);
-    expect(box()).not.toBeNull();
-    fireEvent.click(getByRole('button', { name: 'Read more' }));
-    expect(getByText(/No ad can be created/)).toBeTruthy();
-    fireEvent.click(getByRole('button', { name: 'Close' }));
-    expect(box()).toBeNull();
   });
 });

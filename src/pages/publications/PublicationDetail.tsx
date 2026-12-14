@@ -1,16 +1,14 @@
-import { platformName } from '@/components/ui/PlatformLogo';
+import { PlatformName } from '@/components/ui/PlatformLogo';
 import { reviewHref } from '@/pages/approvals/queueList';
-import { useRef, useState, type ReactElement } from 'react';
+import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { DateTimeInput, type ISODateTimeString } from '@astryxdesign/core/DateTimeInput';
+import { DateTimeInput, RadioList, RadioListItem, TextInput } from '@/components/ui/fields';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Heading, Text } from '@/components/ui/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { isApiError } from '@/api/errors';
 import { newPublicationKey, publicationsApi, type PublicationAttemptRead, type PublicationRead } from '@/api/publications';
@@ -29,6 +27,9 @@ import { PublicationBadge, ProblemText, PublishingControls } from './publishPart
 import {
   TIMEZONES, actionsFor, buildReschedule, defaultZone, publicationBlocked, publicationStatus, publishProblem, reconcileProblem, scheduleProblem, type When,
 } from './publishRules';
+
+/** A local date and time, as the Astryx date-time field reads and writes it. */
+type ISODateTimeString = NonNullable<ComponentProps<typeof DateTimeInput>['value']>;
 
 /**
  * One publication and its attempts (NRC-14, NRC-49): where it stands, why it was blocked or
@@ -75,7 +76,7 @@ function Detail(): ReactElement {
     const gone = query.isError && isApiError(query.error) && query.error.kind === 'not_found';
     return (
       <VStack gap={8}>
-        <PageHeader title="Publication" crumbs={[{ label: 'Publications', to: '/marketing/publications' }, { label: publicationId, mono: true }]} />
+        <PageHeader title="Publication" crumbs={[{ label: 'Scheduled and published', to: '/marketing/publications' }, { label: publicationId, mono: true }]} />
         {gone
           ? <EmptyState icon="search" title="Publication not found" description="It does not exist, or it is not available to you in this organisation." />
           : <QueryState query={query} what="the publication">{() => null}</QueryState>}
@@ -143,7 +144,7 @@ function Detail(): ReactElement {
 
   return (
     <VStack gap={6}>
-      <PageHeader title="Publication" crumbs={[{ label: 'Publications', to: '/marketing/publications' }, { label: p.publication_id, mono: true }]}
+      <PageHeader title="Publication" crumbs={[{ label: 'Scheduled and published', to: '/marketing/publications' }, { label: p.publication_id, mono: true }]}
         badge={<PublicationBadge p={p} />}
         description={`Version ${p.creative_version} of the post, sent to one Facebook Page.`}
         actions={<>{retryButton}{reconcileButton}{rescheduleButton}{cancelButton}{runAsAdButton}</>} />
@@ -181,7 +182,7 @@ function Detail(): ReactElement {
           <MetadataList>
             <MetadataListItem label="Status">{status.word}</MetadataListItem>
             <MetadataListItem label="Post"><Link href={can('approval:decide') ? reviewHref(p.creative_id) : `/marketing/publications/publish/${encodeURIComponent(p.creative_id)}`}>{`Version ${p.creative_version}`}</Link></MetadataListItem>
-            <MetadataListItem label="Channel">{platformName(p.channel)}</MetadataListItem>
+            <MetadataListItem label="Channel"><PlatformName platform={p.channel} /></MetadataListItem>
             <MetadataListItem label="Kind of post">{p.content_type === 'image' ? 'Image post' : p.content_type === 'text' ? 'Text post' : p.content_type}</MetadataListItem>
             <MetadataListItem label="When">{wall(p)}</MetadataListItem>
             <MetadataListItem label="Made">{`${fmtDateTime(p.created_at)} by ${p.created_by}`}</MetadataListItem>
@@ -287,7 +288,7 @@ function RescheduleDialog({ p, problem, onClose, onSubmit }: {
         </>
       )}>
       <VStack gap={4}>
-        <RadioList label="Send" value={when} onChange={(v) => { setWhen(v as 'now' | 'later'); setBad(null); }} orientation="horizontal">
+        <RadioList label="Send" plain value={when} onChange={(v) => { setWhen(v as 'now' | 'later'); setBad(null); }} orientation="horizontal">
           <RadioListItem value="now" label="Now" />
           <RadioListItem value="later" label="At a set time" />
         </RadioList>
@@ -295,8 +296,8 @@ function RescheduleDialog({ p, problem, onClose, onSubmit }: {
           <Grid columns={{ minWidth: 200 }} gap={4}>
             <DateTimeInput label="New date and time" isRequired value={localTime as ISODateTimeString}
               status={bad ? { type: 'error', message: bad } : undefined} onChange={(v) => { setLocalTime(v ?? ''); setBad(null); }}
-              description="The time on the clock in the time zone you choose." />
-            <Selector label="Time zone" value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
+              labelTooltip="The new time to send the post, on the clock of the time zone you choose." />
+            <Selector label="Time zone" labelTooltip="The time zone the date and time above are in. Daylight-saving changes are handled for you." value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
           </Grid>
         )}
         {problem && <Alert tone="blocked" title="It was not moved"><ProblemText {...problem} /></Alert>}
@@ -344,15 +345,15 @@ function ReconcileDialog({ p, problem, onClose, onSubmit }: {
         <Text type="body">
           {`Meta may already show this post${p.provider_post_id ? '' : ', and no Meta id is on record'}. Settle it here; it is never sent again by itself.`}
         </Text>
-        <RadioList label="How was the outcome found?" value={how} onChange={(v) => { setHow(v as keyof typeof HOW); setBad({}); }}>
+        <RadioList label="How was the outcome found?" labelTooltip="Say how you found out whether the post went out on the Page." value={how} onChange={(v) => { setHow(v as keyof typeof HOW); setBad({}); }}>
           {(Object.keys(HOW) as (keyof typeof HOW)[]).map((k) => <RadioListItem key={k} value={k} label={HOW[k]} />)}
         </RadioList>
         {how === 'confirmed_published' && (
-          <TextInput label="Post id on the Page" isRequired value={postId} width="100%" description="It is checked with Meta before it counts."
+          <TextInput label="Post id on the Page" isRequired value={postId} width="100%" labelTooltip="The id of the post on the Facebook Page. It is checked with Meta before it counts."
             status={bad.postId ? { type: 'error', message: bad.postId } : undefined} onChange={(v) => { setPostId(v); setBad((x) => ({ ...x, postId: undefined })); }} />
         )}
         {person && (
-          <TextInput label="What you checked" isRequired value={note} width="100%" description="Kept with the attempt, with your name."
+          <TextInput label="What you checked" isRequired value={note} width="100%" labelTooltip="What you looked at to find the outcome. It is kept with the attempt, with your name."
             status={bad.note ? { type: 'error', message: bad.note } : undefined} onChange={(v) => { setNote(v); setBad((x) => ({ ...x, note: undefined })); }} />
         )}
         {how === 'confirmed_not_published' && <Text type="supporting" color="secondary">The attempt ends as failed, and the post can then be retried.</Text>}

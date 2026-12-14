@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode, type ReactElement } from 'react';
 import { exhaustive } from '@/lib/exhaustive';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { Blockquote } from '@astryxdesign/core/Blockquote';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { List, ListItem } from '@astryxdesign/core/List';
@@ -90,7 +90,7 @@ export function GateChecks({ run, stale, children }: { run: ValidationRun; stale
   const done = !isInProgress(run.state);
   const gateOutcome = (g: Gate) => run.gates.find((x) => x.gate === g)?.outcome;
   return (
-    <List hasDividers density="compact" aria-label="Checks by area">
+    <List hasDividers aria-label="Checks by area">
       {GATES.map((g) => (
         <ListItem key={g} label={GATE_LABEL[g]}
           endContent={!done ? <Badge>Waiting</Badge> : stale ? <Badge variant="waiting">Out of date</Badge> : <GateBadge outcome={gateOutcome(g)} />} />
@@ -107,8 +107,10 @@ export function GateChecks({ run, stale, children }: { run: ValidationRun; stale
  * show "Not assessed", never green; approval and publishing are separate
  * steps the validator does not decide.
  */
-export function RunSummary({ run, currentVersion, stale, policyName }: {
+export function RunSummary({ run, currentVersion, stale, policyName, withChecks = true }: {
   run: ValidationRun;
+  /** The Checks list under the summary; off when the page shows it in its own card beside it. */
+  withChecks?: boolean;
   currentVersion: number | undefined;
   stale: boolean;
   /** Name of the tenant's active policy, shown when the run used that version. */
@@ -137,17 +139,31 @@ export function RunSummary({ run, currentVersion, stale, policyName }: {
         <Pair k="Evaluated">{run.evaluated_at ? fmtDateTime(run.evaluated_at) : <Text type="body" color="secondary">Not yet</Text>}</Pair>
       </MetadataList>
 
-      <VStack gap={2}>
-        <HStack gap={1} vAlign="center">
-          <Heading level={3}>Checks</Heading>
-          <InfoTip text={TERMS.validation.areas.meaning} label={`What "${TERMS.validation.areas.term}" means`} />
-        </HStack>
-        <GateChecks run={run} stale={stale}>
-          <ListItem label="Human approval" endContent={<Badge>Separate step</Badge>} />
-          <ListItem label="Ready to publish" endContent={<Badge>Not decided here</Badge>} />
-        </GateChecks>
-        <Text type="supporting" color="secondary">Validation is an automated check, not an approval. A reviewer approves separately.</Text>
-      </VStack>
+      {withChecks && (
+        <VStack gap={2}>
+          <HStack gap={1} vAlign="center">
+            <Heading level={3}>Checks</Heading>
+            <InfoTip text={TERMS.validation.areas.meaning} label={`What "${TERMS.validation.areas.term}" means`} />
+          </HStack>
+          <RunChecks run={run} stale={stale} />
+        </VStack>
+      )}
+    </VStack>
+  );
+}
+
+/**
+ * The result of each area, then the two steps validation does not decide. Normal row spacing,
+ * so each check and its result read as one line (14 Dec 2026).
+ */
+export function RunChecks({ run, stale }: { run: ValidationRun; stale: boolean }): ReactElement {
+  return (
+    <VStack gap={3}>
+      <GateChecks run={run} stale={stale}>
+        <ListItem label="Human approval" endContent={<Badge>Separate step</Badge>} />
+        <ListItem label="Ready to publish" endContent={<Badge>Not decided here</Badge>} />
+      </GateChecks>
+      <Text type="supporting" color="secondary">Validation is an automated check, not an approval. A reviewer approves separately.</Text>
     </VStack>
   );
 }
@@ -296,7 +312,7 @@ export function FindingsList({ findings, selected, onSelect, canShowInText, rule
   return (
     <VStack gap={3}>
       <>
-        <Select label="Show" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
+        <Select label="Show" plain value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
           <option value="all">All findings ({findings.length})</option>
           <option value="blocking">Critical and major ({count((f) => f.severity !== 'minor')})</option>
           <option value="minor">Minor ({count((f) => f.severity === 'minor')})</option>

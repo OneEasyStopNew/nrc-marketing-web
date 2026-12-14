@@ -195,7 +195,7 @@ describe('useValidationReport', () => {
     expect(fileNames).toEqual([
       validationReportFileName({
         creative: { id: CREATIVE_ID, version: VERSION, studySnapshotVersion: 2 },
-        run: ValidationRunRead.parse(runBody()),
+        run: { ...ValidationRunRead.parse(runBody()), input_kind: 'text' },
       }),
     ]);
     expect(h.toast).toHaveBeenCalledOnce();

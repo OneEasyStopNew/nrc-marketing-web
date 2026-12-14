@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { Badge } from '@/components/ui/Badge';
 import { Alert } from '@/components/ui/Misc';
 

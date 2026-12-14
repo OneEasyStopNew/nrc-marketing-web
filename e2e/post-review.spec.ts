@@ -159,16 +159,16 @@ async function approveForAdAgainst(page: Page, mode: 'before-81' | 'drops-ad', c
 
 test('an API from before #81 refuses Post for ad: the reviewer sees nothing was recorded, not an approval', async ({ page }) => {
   await approveForAdAgainst(page, 'before-81', 'Thinking about joining a study? The study team can explain each step.');
-  await expect(page.getByText('The decision was not recorded')).toBeVisible();
-  await expect(page.getByText(/does not take "Post for ad" yet, so nothing was recorded/)).toBeVisible();
+  await expect(seen(page, 'The decision was not recorded')).toBeVisible();
+  await expect(seen(page, /does not take "Post for ad" yet, so nothing was recorded/)).toBeVisible();
   await expect(seen(page, 'Version 1 approved')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Decision history' }).getByText(/^Post for ad: yes/)).toHaveCount(0);
 });
 
 test('an API that drops the ad answer: the page says the ad choice was not kept instead of a plain success', async ({ page }) => {
   await approveForAdAgainst(page, 'drops-ad', 'Wondering what a research study involves? Ask the study team about each visit.');
-  await expect(page.getByText('Approved, but the ad choice was not kept')).toBeVisible();
-  await expect(page.getByText(/Do not run this post as an ad/)).toBeVisible();
+  await expect(seen(page, 'Approved, but the ad choice was not kept')).toBeVisible();
+  await expect(seen(page, /Do not run this post as an ad/).first()).toBeVisible();
   await expect(seen(page, 'Version 1 approved')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Decision history' }).getByText(/^Post for ad: yes/)).toHaveCount(0);
 });

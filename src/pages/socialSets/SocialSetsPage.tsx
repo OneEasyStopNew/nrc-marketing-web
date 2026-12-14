@@ -4,8 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Heading, Text } from '@/components/ui/Text';
+import { TextInput } from '@/components/ui/fields';
+import { InfoTip } from '@/components/ui/InfoTip';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useSession } from '@/auth/AuthProvider';
@@ -16,9 +17,9 @@ import {
 } from '@/api/socialAccess';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Alert, EmptyState, ListPager, PageHeader, Tabs } from '@/components/ui/Misc';
+import { Alert, EmptyState, ListArea, ListPager, PageHeader, Tabs } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
-import { platformName } from '@/components/ui/PlatformLogo';
+import { PlatformName, platformName } from '@/components/ui/PlatformLogo';
 import { Selector } from '@/components/ui/Selector';
 import { useToast } from '@/components/ui/Toast';
 import { ProblemText } from '@/pages/publications/publishParts';
@@ -65,27 +66,25 @@ export default function SocialSetsPage(): ReactElement {
           { id: 'history', label: 'History' },
         ]} />
         {tab === 'history' ? <HistoryTab /> : tab === 'sets' ? (
-          <>
+          <ListArea pageSize={sets.limit} pager={sets.query.isSuccess ? (
+            <ListPager page={sets.page} pageSize={sets.limit} shown={sets.items.length} hasMore={sets.hasMore} sizes={PAGE_SIZES} what="social sets" onPage={sets.toPage} onPageSize={sets.setLimit} />
+          ) : null}>
             <QueryState query={sets.query} what="the social sets">
               {() => sets.items.length
                 ? <Table<SocialSetRead> data-tour="social-sets-list" data={sets.items} columns={setColumns(setOpenSet)} idKey="id" density="balanced" dividers="rows" hasHover />
                 : <EmptyState icon="globe" title="No social sets yet" description="Make one with New social set, then put connected accounts in it. Nobody can publish to an account that is in no set." />}
             </QueryState>
-            {sets.query.isSuccess && (
-              <ListPager page={sets.page} pageSize={sets.limit} shown={sets.items.length} hasMore={sets.hasMore} sizes={PAGE_SIZES} what="social sets" onPage={sets.toPage} onPageSize={sets.setLimit} />
-            )}
-          </>
+          </ListArea>
         ) : (
-          <>
+          <ListArea pageSize={groups.limit} pager={groups.query.isSuccess ? (
+            <ListPager page={groups.page} pageSize={groups.limit} shown={groups.items.length} hasMore={groups.hasMore} sizes={PAGE_SIZES} what="access groups" onPage={groups.toPage} onPageSize={groups.setLimit} />
+          ) : null}>
             <QueryState query={groups.query} what="the access groups">
               {() => groups.items.length
                 ? <Table<AccessGroupRead> data-tour="access-groups-list" data={groups.items} columns={groupColumns(setOpenGroup)} idKey="id" density="balanced" dividers="rows" hasHover />
                 : <EmptyState icon="users" title="No access groups yet" description="Make one with New access group, add people to it, and give it view or publish on some sets." />}
             </QueryState>
-            {groups.query.isSuccess && (
-              <ListPager page={groups.page} pageSize={groups.limit} shown={groups.items.length} hasMore={groups.hasMore} sizes={PAGE_SIZES} what="access groups" onPage={groups.toPage} onPageSize={groups.setLimit} />
-            )}
-          </>
+          </ListArea>
         )}
       </VStack>
       {openSet && <SetDialog set={openSet === 'new' ? null : openSet} onClose={() => setOpenSet(null)} onCreated={() => sets.restart()} />}
@@ -140,11 +139,14 @@ function HistoryTab(): ReactElement {
   ];
   const change = (next: EventFilter) => { setFilter(next); events.restart(); };
   return (
+    <ListArea pageSize={events.limit} pager={events.query.isSuccess ? (
+      <ListPager page={events.page} pageSize={events.limit} shown={events.items.length} hasMore={events.hasMore} sizes={PAGE_SIZES} what="entries" onPage={events.toPage} onPageSize={events.setLimit} />
+    ) : null}>
     <VStack gap={4} data-tour="social-history">
       <HStack gap={3} wrap="wrap" vAlign="end">
-        <Selector label="Social set" width={240} value={filter.social_set_id ?? null} hasClear placeholder="Every set"
+        <Selector label="Social set" labelTooltip="Show only the history of one social set. Clear it to see every set." width={240} value={filter.social_set_id ?? null} hasClear placeholder="Every set"
           onChange={(v) => change({ ...filter, social_set_id: v ?? undefined })} options={(sets.data?.items ?? []).map((x) => ({ value: x.id, label: x.name }))} />
-        <Selector label="Access group" width={240} value={filter.group_id ?? null} hasClear placeholder="Every group"
+        <Selector label="Access group" labelTooltip="Show only the history of one access group. Clear it to see every group." width={240} value={filter.group_id ?? null} hasClear placeholder="Every group"
           onChange={(v) => change({ ...filter, group_id: v ?? undefined })} options={(groups.data?.items ?? []).map((x) => ({ value: x.id, label: x.name }))} />
       </HStack>
       <QueryState query={events.query} what="the history">
@@ -152,10 +154,8 @@ function HistoryTab(): ReactElement {
           ? <Table<AccessEventRead> data-tour="social-history-list" data={events.items} columns={columns} idKey="id" density="balanced" dividers="rows" />
           : <EmptyState kind="none" icon="clock" title="Nothing recorded" description="Changes to sets, groups and accounts show here, newest first." />}
       </QueryState>
-      {events.query.isSuccess && (
-        <ListPager page={events.page} pageSize={events.limit} shown={events.items.length} hasMore={events.hasMore} sizes={PAGE_SIZES} what="entries" onPage={events.toPage} onPageSize={events.setLimit} />
-      )}
     </VStack>
+    </ListArea>
   );
 }
 
@@ -199,14 +199,27 @@ function groupColumns(onOpen: (g: AccessGroupRead) => void): TableColumn<AccessG
   ];
 }
 
+/** A section heading with one short line under it and the longer explanation in an info tooltip. */
+function SectionHead({ title, line, info }: { title: string; line: string; info: string }): ReactElement {
+  return (
+    <VStack gap={1}>
+      <HStack gap={2} vAlign="center">
+        <Heading level={3}>{title}</Heading>
+        <InfoTip text={info} label={`About ${title}`} />
+      </HStack>
+      <Text type="supporting" color="secondary">{line}</Text>
+    </VStack>
+  );
+}
+
 /** The name and description form both dialogs share. */
 function NameFields({ name, description, errors, onName, onDescription }: {
   name: string; description: string; errors: NameErrors; onName: (v: string) => void; onDescription: (v: string) => void;
 }): ReactElement {
   return (
     <VStack gap={4}>
-      <TextInput label="Name" value={name} onChange={onName} isRequired status={errors.name ? { type: 'error', message: errors.name } : undefined} statusVariant="detached" />
-      <TextInput label="Description" value={description} onChange={onDescription} placeholder="Optional"
+      <TextInput label="Name" width="100%" labelTooltip="The name people see for this. Keep it short, for example a brand or a region." value={name} onChange={onName} isRequired status={errors.name ? { type: 'error', message: errors.name } : undefined} statusVariant="detached" />
+      <TextInput label="Description" width="100%" labelTooltip="A short note on what this is for. You can leave it empty." value={description} onChange={onDescription} placeholder="Optional"
         status={errors.description ? { type: 'error', message: errors.description } : undefined} statusVariant="detached" />
     </VStack>
   );
@@ -265,7 +278,7 @@ function SetDialog({ set, onClose, onCreated }: { set: SocialSetRead | null; onC
     }
   };
   return (
-    <Modal open onClose={onClose} size={set ? 'xl' : 'md'} title={set ? set.name : 'New social set'}
+    <Modal open onClose={onClose} size="md" title={set ? set.name : 'New social set'}
       subtitle={set ? 'A brand or region group of connected accounts' : undefined}
       footer={(
         <>
@@ -329,15 +342,19 @@ function SetAccounts({ set }: { set: SocialSetRead }): ReactElement {
 
   return (
     <VStack gap={4} data-tour="set-accounts">
-      <Heading level={3}>Accounts in this set</Heading>
+      <SectionHead title="Accounts in this set" line="The accounts people can publish to through this set."
+        info="An account is in one set only. Adding an account here moves it out of its current set. Taking it out keeps it connected, but nobody can publish to it until it is in a set." />
       <ProblemAlert problem={problem} title="The accounts did not change" />
-      <HStack gap={2} vAlign="end" wrap="wrap">
+      <HStack gap={2} vAlign="end">
         <StackItem size="fill">
           <Selector label="Add an account" width="100%" value={pick} hasClear placeholder="Pick a connected account" onChange={(v) => setPick(v ?? null)} options={options}
-            description="An account is in one set only. Adding it here moves it out of its current set." />
+            labelTooltip="The connected account to put in this set. An account is in one set only, so adding it here moves it out of its current set." />
         </StackItem>
         <Button variant="secondary" icon="plus" disabled={!pick} loading={add.isPending} onClick={() => void doAdd()}>Add</Button>
       </HStack>
+      <ListArea minHeight={inSet.page > 1 || inSet.hasMore ? 400 : undefined} pager={inSet.query.isSuccess && (inSet.page > 1 || inSet.hasMore) ? (
+        <ListPager page={inSet.page} pageSize={inSet.limit} shown={inSet.items.length} hasMore={inSet.hasMore} sizes={PAGE_SIZES} what="accounts" onPage={inSet.toPage} onPageSize={inSet.setLimit} />
+      ) : null}>
       <QueryState query={inSet.query} what="the accounts in this set">
         {() => inSet.items.length ? (
           <VStack gap={2}>
@@ -346,7 +363,7 @@ function SetAccounts({ set }: { set: SocialSetRead }): ReactElement {
                 <StackItem size="fill">
                   <VStack gap={0.5}>
                     <Text type="body" weight="semibold">{a.name}</Text>
-                    <Text type="supporting" color="secondary">{platformName(a.channel)}</Text>
+                    <PlatformName platform={a.channel} supporting />
                   </VStack>
                 </StackItem>
                 <Button variant="ghost" size="sm" aria-label={`Take ${a.name} out of this set`} onClick={() => setRemoving(a)}>Take out</Button>
@@ -355,9 +372,7 @@ function SetAccounts({ set }: { set: SocialSetRead }): ReactElement {
           </VStack>
         ) : <EmptyState kind="none" icon="globe" title="No accounts in this set" description="Nobody can publish through this set until it holds an account." />}
       </QueryState>
-      {inSet.query.isSuccess && (inSet.page > 1 || inSet.hasMore) && (
-        <ListPager page={inSet.page} pageSize={inSet.limit} shown={inSet.items.length} hasMore={inSet.hasMore} sizes={PAGE_SIZES} what="accounts" onPage={inSet.toPage} onPageSize={inSet.setLimit} />
-      )}
+      </ListArea>
       <AlertDialog isOpen={!!removing} onOpenChange={(o) => { if (!o) setRemoving(null); }} title={`Take ${removing?.name ?? 'this account'} out of ${set.name}?`}
         description="The account stays connected and keeps its history. Nobody can publish to it until it is in a set again. Posts already scheduled to it are checked again before they are sent."
         actionLabel="Take out" isActionLoading={remove.isPending} onAction={() => void doRemove()} />
@@ -386,7 +401,7 @@ function GroupDialog({ group, onClose, onCreated }: { group: AccessGroupRead | n
     }
   };
   return (
-    <Modal open onClose={onClose} size={group ? 'xl' : 'md'} title={group ? group.name : 'New access group'}
+    <Modal open onClose={onClose} size={group ? 'lg' : 'md'} title={group ? group.name : 'New access group'}
       subtitle={group ? 'People with view or publish on some social sets' : undefined}
       footer={(
         <>
@@ -456,13 +471,14 @@ function GroupMembers({ group }: { group: AccessGroupDetail }): ReactElement {
   };
   return (
     <VStack gap={4} data-tour="group-members">
-      <Heading level={3}>People</Heading>
+      <SectionHead title="People" line="The people in this group."
+        info="People in a group get the view or publish permission the group has on each set. Being in a group never adds a role. Add someone by their sign-in user id." />
       <ProblemAlert problem={problem} title="The people did not change" />
-      <HStack gap={2} vAlign="end" wrap="wrap">
+      <HStack gap={2} vAlign="end">
         <StackItem size="fill">
           {/* The API has no list of the organisation's members yet, so the person is added by their sign-in id. */}
-          <TextInput label="Add a person by their user id" value={userSub} onChange={setUserSub} placeholder="Their sign-in user id"
-            description="An active member of this organisation. Being in a group never adds a role." />
+          <TextInput label="Add a person by their user id" width="100%" value={userSub} onChange={setUserSub} placeholder="Their sign-in user id"
+            labelTooltip="The sign-in user id of an active member of this organisation. Being in a group never adds a role." />
         </StackItem>
         <Button variant="secondary" icon="plus" disabled={!userSub.trim()} loading={add.isPending} onClick={() => void doAdd()}>Add</Button>
       </HStack>
@@ -521,26 +537,27 @@ function GroupGrants({ group }: { group: AccessGroupDetail }): ReactElement {
 
   return (
     <VStack gap={4} data-tour="group-grants">
-      <Heading level={3}>Social sets this group may use</Heading>
+      <SectionHead title="Social sets this group may use" line="The sets this group can view or publish to."
+        info="View lets the people in the group see a set. Publish lets them publish to its accounts. Posts already scheduled are checked again right before sending." />
       <ProblemAlert problem={problem} title="The sets did not change" />
-      <HStack gap={2} vAlign="end" wrap="wrap">
+      <HStack gap={2} vAlign="end">
         <StackItem size="fill">
-          <Selector label="Give a set" width="100%" value={pick} hasClear placeholder="Pick a social set" onChange={(v) => setPick(v ?? null)} options={options} />
+          <Selector label="Give a set" labelTooltip="The social set this group may use. Pick the set, then the permission, then Give." width="100%" value={pick} hasClear placeholder="Pick a social set" onChange={(v) => setPick(v ?? null)} options={options} />
         </StackItem>
-        <Selector label="Permission" width={160} value={permission} onChange={(v) => setPermission(v === 'publish' ? 'publish' : 'view')} options={permissionOptions} />
+        <Selector label="Permission" labelTooltip="View lets the people in the group see the set. Publish lets them publish to it." width={160} value={permission} onChange={(v) => setPermission(v === 'publish' ? 'publish' : 'view')} options={permissionOptions} />
         <Button variant="secondary" icon="plus" disabled={!pick} loading={grant.isPending} onClick={() => pick && void doGrant(pick, permission)}>Give</Button>
       </HStack>
       {group.grants.length ? (
         <VStack gap={2}>
           {group.grants.map((g) => (
-            <HStack key={g.social_set_id} gap={3} vAlign="center" wrap="wrap">
+            <HStack key={g.social_set_id} gap={3} vAlign="end" wrap="wrap">
               <StackItem size="fill">
                 <HStack gap={2} vAlign="center">
                   <Text type="body" weight="semibold">{g.social_set_name}</Text>
                   <Badge variant={g.permission === 'publish' ? 'brand' : 'neutral'}>{PERMISSION_LABEL[g.permission]}</Badge>
                 </HStack>
               </StackItem>
-              <Selector label={`Permission on ${g.social_set_name}`} isLabelHidden width={160} value={g.permission}
+              <Selector label="Permission" labelTooltip={`What this group may do on ${g.social_set_name}. View lets people see it, publish lets them publish to it.`} width={160} value={g.permission}
                 onChange={(v) => { const p: SetPermission = v === 'publish' ? 'publish' : 'view'; if (p !== g.permission) void doGrant(g.social_set_id, p); }} options={permissionOptions} />
               <Button variant="ghost" size="sm" aria-label={`Take ${g.social_set_name} away from this group`} onClick={() => void doRevoke(g.social_set_id, g.social_set_name)}>Take away</Button>
             </HStack>

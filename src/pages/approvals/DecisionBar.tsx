@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Text } from '@/components/ui/Text';
+import { TextInput } from '@/components/ui/fields';
 import { ToggleButton, ToggleButtonGroup } from '@astryxdesign/core/ToggleButton';
 import type { Decision } from '@/api/workspace';
 import { Button } from '@/components/ui/Button';
@@ -91,7 +91,7 @@ export function DecisionBar({ version, canApprove, approveBlockedWhy, blocked, b
       </HStack>
       <HStack gap={3} vAlign="end" wrap="wrap">
         <StackItem size="fill">
-          <TextInput label="Reason for the creator" placeholder="Say what needs to change" value={reason}
+          <TextInput label="Reason for the creator" labelTooltip="Tell the creator why, and what to change. Needed for Reject and Request changes, optional for Approve." placeholder="Say what needs to change" value={reason}
             onChange={(v) => { setReason(v); setErrors((e) => ({ ...e, reason: undefined })); }}
             isDisabled={blocked} isOptional={decision === 'APPROVE'} isRequired={decision !== null && decision !== 'APPROVE'}
             status={errors.reason ? { type: 'error', message: errors.reason } : undefined} width="100%" />

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactElement } from 'react';
 import { AspectRatio } from '@astryxdesign/core/AspectRatio';
-import { FileInput } from '@astryxdesign/core/FileInput';
+import { FileInput } from '@/components/ui/fields';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Lightbox } from '@astryxdesign/core/Lightbox';
 import { Overlay } from '@astryxdesign/core/Overlay';
 import { frameWidth } from '@/components/media/ImageFrame';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { Thumbnail } from '@astryxdesign/core/Thumbnail';
 import { MAX_IMAGES } from '@/api/clientCreatives';
 import { isUploadMoving, type Upload } from '@/api/uploads';
@@ -133,9 +133,8 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
 
       {files.length === 0 ? (
         // Several files are let through even for one file, so planAdd keeps the first and says why.
-        <FileInput label="Images or video" isLabelHidden mode="dropzone" isMultiple accept="image/*,video/*" value={[]} maxSize={PICKER_MAX_BYTES}
+        <FileInput label="Images or video" labelTooltip={single ? 'Add one image or one video of the post.' : `Add up to ${MAX_IMAGES} images, or one video, of the post.`} mode="dropzone" isMultiple accept="image/*,video/*" value={[]} maxSize={PICKER_MAX_BYTES}
           isDisabled={disabled} placeholder={single ? 'Choose a file or drop it here' : 'Choose files or drop them here'}
-          description={single ? 'One image or one video' : `Up to ${MAX_IMAGES} images, or one video`}
           status={status} statusVariant="detached" onChange={pick} />
       ) : single ? (
         // One file: shown large in the middle; pointing at it (or tabbing to it) shows Preview and Replace.
@@ -194,7 +193,7 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
             );
           })}
           {(room || hasVideo) && (
-            <FileInput label={hasVideo ? 'Replace video' : 'Add images'} isLabelHidden mode="dropzone" isMultiple={!hasVideo} accept="image/*,video/*"
+            <FileInput label={hasVideo ? 'Replace video' : 'Add images'} labelTooltip={hasVideo ? 'Choose a new video to take the place of the current one.' : 'Add more images to this post, in the order you want them posted.'} mode="dropzone" isMultiple={!hasVideo} accept="image/*,video/*"
               value={hasVideo ? null : []} maxSize={PICKER_MAX_BYTES} width={112} isDisabled={disabled}
               placeholder={hasVideo ? 'Replace video' : 'Add'} onChange={pick} />
           )}

@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { HStack } from '@astryxdesign/core/Layout';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import type { BundleState, PolicyAuditEntry, PolicyIssue, PolicyNode, PolicyWording } from '@/api/policyAdmin';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 

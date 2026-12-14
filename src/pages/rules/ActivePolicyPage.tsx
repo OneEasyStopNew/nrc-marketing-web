@@ -6,8 +6,8 @@ import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Selector } from '@/components/ui/Selector';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Heading, Text } from '@/components/ui/Text';
+import { TextInput } from '@/components/ui/fields';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useActivePolicy, type ActiveRule, type PolicyBundle } from '@/api/policy';
 import { Badge } from '@/components/ui/Badge';
@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { InfoTip } from '@/components/ui/InfoTip';
-import { EmptyState, ListPager, PageHeader, SkeletonRows } from '@/components/ui/Misc';
+import { EmptyState, ListArea, ListPager, PageHeader, SkeletonRows } from '@/components/ui/Misc';
 import { TERMS } from '@/config/help';
 import { DEFAULT_PAGE_SIZE, pageOf, readPage, readPageSize } from '@/lib/listState';
 import { fmtDateTime, stagingLabel } from '@/lib/utils';
@@ -54,7 +54,7 @@ export default function ActivePolicyPage(): ReactElement {
     <VStack gap={8}>
       <section aria-label="About this page" data-tour="rules-intro">
         <PageHeader
-          title="Rules"
+          title="Rulebook"
           description="The active policy that every brief, caption and image is checked against. Read-only."
           actions={rulebooks ? <Button variant="secondary" href={RULEBOOKS_PATH} data-tour="rulebooks-link" tip="Open every version of the rulebook, including drafts and history">Rulebooks</Button> : undefined}
         />
@@ -185,11 +185,11 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
           title="Rules in this policy"
           description="A failed mandatory rule fails validation. A failed optional rule needs a person to decide."
         />
-        <HStack gap={3} vAlign="center" wrap="wrap" data-tour="rule-filters">
+        <HStack gap={3} vAlign="start" wrap="wrap" data-tour="rule-filters">
           <StackItem size="fill">
             <TextInput
               label="Search rules"
-              isLabelHidden
+              plain
               type="search"
               placeholder="Search by ID, wording or clause"
               value={filter.search}
@@ -200,7 +200,7 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
           </StackItem>
           <Selector
             label="Severity"
-            isLabelHidden
+            labelTooltip={TERMS.rules.severity.meaning}
             value={filter.severity}
             onChange={(v) => set('severity', isSeverityFilter(v) ? v : 'any')}
             options={[
@@ -210,10 +210,9 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
               { value: 'minor', label: 'Minor' },
             ]}
           />
-          <InfoTip text={TERMS.rules.severity.meaning} label={`What "${TERMS.rules.severity.term}" means`} />
           <Selector
             label="Mandatory"
-            isLabelHidden
+            labelTooltip={TERMS.rules.mandatory.meaning}
             value={filter.mandatory}
             onChange={(v) => set('mandatory', isMandatoryFilter(v) ? v : 'any')}
             options={[
@@ -222,7 +221,6 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
               { value: 'optional', label: 'Optional only' },
             ]}
           />
-          <InfoTip text={TERMS.rules.mandatory.meaning} label={`What "${TERMS.rules.mandatory.term}" means`} />
           <Text type="supporting" color="secondary">
             <span role="status">
               Showing {rows.length} of {p.rules.length} rules
@@ -230,15 +228,17 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
           </Text>
         </HStack>
         {rows.length ? (
-          <VStack gap={4}>
-            {shown.items.map((r, i) => (
-              <RuleCard key={r.rule_id} rule={r} first={i === 0} onOpen={() => setOpenRule(r.rule_id)} />
-            ))}
-            {rows.length > pageSize && (
+          <ListArea pageSize={pageSize}
+            pager={rows.length > pageSize ? (
               <ListPager page={shown.page} pageSize={pageSize} total={rows.length} what="rules"
                 onPage={(n) => setPaging(n, pageSize)} onPageSize={(n) => setPaging(1, n)} />
-            )}
-          </VStack>
+            ) : null}>
+            <VStack gap={4}>
+              {shown.items.map((r, i) => (
+                <RuleCard key={r.rule_id} rule={r} first={i === 0} onOpen={() => setOpenRule(r.rule_id)} />
+              ))}
+            </VStack>
+          </ListArea>
         ) : (
           <EmptyState
             icon="doc"

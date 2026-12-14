@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import type { ClientCreative, VersionedCreative } from '@/api/clientCreatives';
 import type * as S from '@/api/schemas.gen';
 import { GeneratedImagePreview } from '@/components/media/GeneratedImagePreview';

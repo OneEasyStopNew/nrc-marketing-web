@@ -3,7 +3,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useSession } from '@/auth/AuthProvider';
 import { useAsset } from '@/api/assets';
 import type { Creative, GenerationEligibility } from '@/api/creatives';
@@ -13,6 +13,7 @@ import { ImageFrame, videoFrameRatio } from '@/components/media/ImageFrame';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { InfoTip } from '@/components/ui/InfoTip';
 import { Alert, SkeletonRows } from '@/components/ui/Misc';
 import { Selector } from '@/components/ui/Selector';
 import {
@@ -94,30 +95,30 @@ export function VideoGenerationStep({ creative, editing, canGenerate, eligibilit
   return (
     <VStack gap={4}>
       <Grid columns={{ minWidth: 200 }} gap={4}>
-        <Selector label="Video model" width="100%" isDisabled={locked}
+        <Selector label="Video model" labelTooltip="The model that makes the clip. Each one has its own lengths, shapes, resolution and sound." width="100%" isDisabled={locked}
           value={model.model}
           options={list.items.map((m) => ({ value: m.model, label: `${m.label}${m.is_default ? ' · default' : ''}` }))}
           onChange={(id) => id && change({ model: id })}
           status={fieldError('model')} statusVariant="detached" />
-        <Selector label="Length" width="100%" isDisabled={locked}
+        <Selector label="Length" labelTooltip="How long the clip runs. The lengths offered are the ones this model makes." width="100%" isDisabled={locked}
           value={String(v.seconds)}
           options={lengthsFor(model).map((s) => ({ value: String(s), label: `${s} seconds` }))}
           onChange={(s) => s && change({ seconds: Number(s) })}
           status={fieldError('length')} statusVariant="detached" />
         {/* A list with one choice is the model's own: shown, and locked. */}
-        <Selector label="Shape" width="100%" isDisabled={locked || shapes.length < 2}
+        <Selector label="Shape" labelTooltip="The clip's shape. A model with one shape shows it locked." width="100%" isDisabled={locked || shapes.length < 2}
           value={v.shape}
           options={shapes.map((s) => ({ value: s, label: shapeLabel(s) }))}
           onChange={(s) => s && change({ shape: s })}
           status={fieldError('shape')} statusVariant="detached" />
         {/* No resolution is sent: each model makes one, so choosing a resolution chooses a model that makes it. */}
-        <Selector label="Resolution" width="100%" isDisabled={locked || resolutions.length < 2}
+        <Selector label="Resolution" labelTooltip="Each model makes one resolution, so choosing a resolution chooses the model that makes it." width="100%" isDisabled={locked || resolutions.length < 2}
           value={model.resolution}
           options={resolutions.map((r) => ({ value: r, label: r }))}
           onChange={(r) => { const m = r ? modelForResolution(r, model, list.items) : undefined; if (m) change({ model: m.model }); }} />
         {/* Sound is one more input of the clip: a model without sound shows Silent, locked. */}
         <VStack gap={2}>
-          <Text type="label">Sound</Text>
+          <HStack gap={1} vAlign="center"><Text type="label">Sound</Text><InfoTip label="About Sound" text="Whether the clip has sound. A model without sound makes silent clips." /></HStack>
           <SegmentedControl label="Sound" layout="fill" value={v.sound ? 'on' : 'off'} onChange={(s) => change({ sound: s === 'on' })}
             isDisabled={locked || !offersSound(model)} disabledMessage={offersSound(model) ? undefined : 'This model makes silent videos.'}>
             <SegmentedControlItem value="on" label="On" icon={<Icon name="sound" />} />

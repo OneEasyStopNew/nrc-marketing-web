@@ -154,9 +154,9 @@ test('the results show the rules the run was checked against, with their source 
   const rules = page.getByRole('list', { name: 'Rules this run was checked against' }).getByRole('listitem');
   await expect(rules).toHaveCount(3);
   // Required rules first, then the optional one.
-  await expect(rules.nth(0)).toContainText('SIM-COMPLETE-1 v1');
+  await expect(rules.nth(0)).toContainText('SIM-COMPLETE-1 · version 1');
   await expect(rules.nth(0)).toContainText('Required');
-  await expect(rules.nth(2)).toContainText('SIM-POLICY-4 v1');
+  await expect(rules.nth(2)).toContainText('SIM-POLICY-4 · version 1');
   await expect(rules.nth(2)).toContainText('Optional');
   await expect(seen(page, 'Synthetic rules')).toBeVisible();
   // The simulation searches by words only: said as a gap, never as a pass.

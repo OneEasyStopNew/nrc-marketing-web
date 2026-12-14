@@ -59,7 +59,7 @@ vi.mock('./useDraftEditor', () => ({
 afterEach(() => { cleanup(); vi.clearAllMocks(); h.state = { kind: 'unsaved' }; h.videoOn = false; });
 
 const studyPicker = (studyId: string) => (error: string | undefined) => (
-  <Select label="Study" required value={studyId} error={error} onChange={() => undefined}>
+  <Select label="Study" info="The study this post is about." required value={studyId} error={error} onChange={() => undefined}>
     <option value="" disabled>Choose a study</option>
     <option value="st-a">Study A (test)</option>
   </Select>
@@ -145,10 +145,9 @@ describe('The side panel on a new post', () => {
 });
 
 describe('Media: Image or Video (NRC-10)', () => {
-  it('is not offered in a real build until PR #108 ships', () => {
+  it('is offered in a real build now that PR #108 is on staging', () => {
     show('st-a');
-    expect(screen.queryByRole('radiogroup', { name: 'Media' })).toBeNull();
-    expect(screen.getByRole('heading', { name: /Image/ })).toBeTruthy();
+    expect(screen.getByRole('radiogroup', { name: 'Media' })).toBeTruthy();
   });
 
   it('starts on Image with the text question; Video drops it and step 4 becomes Video', () => {

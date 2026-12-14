@@ -64,6 +64,23 @@ withData('fake: use an uploaded image on an Instagram post', () => {
     expect((await call('GET', `/assets/${a.asset_id}`)).status).toBe(200);
   });
 
+  it('keeps one image per post: a finished generation never puts its picture back over an upload (NRC-18)', async () => {
+    const c = await draft(studyId, 'instagram');
+    const jobId = `sim-job-${crypto.randomUUID().slice(0, 8)}`;
+    // A generation that finished long ago for this version.
+    mockServer.jobs().set(jobId, {
+      job_id: jobId, tenant_id: 'sim-nrc', creative_id: c.id, creative_version: c.version, started_ms: Date.now() - 60_000,
+      asset: { asset_id: `sim-gen-${jobId}` } as Parameters<ReturnType<typeof mockServer.jobs>['set']>[1]['asset'],
+    });
+    await call('GET', `/jobs/${jobId}`);
+    expect((await call('GET', `/creatives/${c.id}`)).body).toMatchObject({ asset_id: `sim-gen-${jobId}` });
+
+    const upload = await readyUpload(studyId);
+    const a = S.AttachedMedia.parse((await call('POST', `/creatives/${c.id}/media`, { asset_id: upload }, { 'If-Match': `"${c.version}"`, 'Idempotency-Key': key() })).body);
+    await call('GET', `/jobs/${jobId}`);
+    expect((await call('GET', `/creatives/${c.id}`)).body).toMatchObject({ version: c.version, asset_id: a.asset_id });
+  });
+
   it('answers a retry with the same key with the same copy', async () => {
     const c = await draft(studyId, 'instagram');
     const upload = await readyUpload(studyId);

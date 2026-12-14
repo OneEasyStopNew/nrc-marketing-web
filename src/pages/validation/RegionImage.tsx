@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { List, ListItem } from '@astryxdesign/core/List';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import type { Finding } from '@/api/validations';
 import { regionWords } from './parts';
 
