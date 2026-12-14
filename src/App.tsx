@@ -4,7 +4,7 @@ import { lazy, Suspense, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthProvider';
 import { HOME_PATH } from '@/auth/returnTo';
-import { NAV, capabilityOf, type NavItem } from '@/config/nav';
+import { NAV, mayOpen, type NavItem } from '@/config/nav';
 import { useIsSimulation } from '@/pages/shared/ui';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { PageErrorBoundary } from '@/components/ErrorBoundary';
@@ -53,7 +53,7 @@ const PAGES: Record<string, React.ComponentType> = {
 function Guarded({ item }: { item: NavItem }) {
   const { can } = useAuth();
   const simulation = useIsSimulation();
-  if (!can(capabilityOf(item, simulation))) return <NoPermission section={item.name} />;
+  if (!mayOpen(item, can, simulation)) return <NoPermission section={item.name} />;
   const Page = PAGES[item.href];
   return Page ? <Page /> : <Section item={item} />;
 }
