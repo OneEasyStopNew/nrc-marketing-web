@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactElement } from 'react';
 import { Icon as AxIcon, type IconType } from '@astryxdesign/core/Icon';
 import {
+  ArrowUpCircleIcon, ChartPieIcon, ComputerDesktopIcon, MoonIcon, SunIcon, ViewColumnsIcon,
   ArrowDownTrayIcon, ArrowPathIcon, ArrowRightStartOnRectangleIcon, ArrowUpTrayIcon, ArrowsUpDownIcon, AdjustmentsHorizontalIcon,
   Bars3Icon, BellIcon, CalendarIcon, ChartBarIcon, ChatBubbleLeftIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon,
   ClockIcon, CodeBracketIcon, Cog6ToothIcon, CurrencyDollarIcon, DocumentDuplicateIcon, DocumentTextIcon, EllipsisHorizontalCircleIcon, EllipsisHorizontalIcon, EnvelopeIcon, MinusCircleIcon,
@@ -10,10 +11,12 @@ import {
 } from '@heroicons/react/24/outline';
 import {
   ChartBarIcon as ChartBarSolid, CheckIcon as CheckSolid, CurrencyDollarIcon as CurrencyDollarSolid, DocumentTextIcon as DocumentTextSolid,
-  GlobeAltIcon as GlobeAltSolid, HomeIcon as HomeSolid, MegaphoneIcon as MegaphoneSolid, PaperAirplaneIcon as PaperAirplaneSolid, PencilIcon as PencilSolid, PhotoIcon as PhotoSolid,
+  GlobeAltIcon as GlobeAltSolid, BellIcon as BellSolid, HomeIcon as HomeSolid, MegaphoneIcon as MegaphoneSolid, PaperAirplaneIcon as PaperAirplaneSolid, PencilIcon as PencilSolid, PhotoIcon as PhotoSolid,
   RectangleGroupIcon as RectangleGroupSolid,
   ClipboardDocumentListIcon as ClipboardDocumentListSolid,
-  ShieldCheckIcon as ShieldCheckSolid, UsersIcon as UsersSolid,
+  ShieldCheckIcon as ShieldCheckSolid, UsersIcon as UsersSolid, Cog6ToothIcon as CogSolid,
+  ViewColumnsIcon as ViewColumnsSolid, ChartPieIcon as ChartPieSolid, Bars3Icon as Bars3Solid, SunIcon as SunSolid, MoonIcon as MoonSolid,
+  ComputerDesktopIcon as ComputerDesktopSolid, ArrowUpCircleIcon as ArrowUpCircleSolid,
 } from '@heroicons/react/24/solid';
 
 /**
@@ -30,6 +33,8 @@ const ICONS = {
   sort: ArrowsUpDownIcon, refresh: ArrowPathIcon, globe: GlobeAltIcon, key: KeyIcon, sliders: AdjustmentsHorizontalIcon, wand: SparklesIcon,
   doc: DocumentTextIcon, menu: Bars3Icon, star: StarIcon, link: LinkIcon, logout: ArrowRightStartOnRectangleIcon, stop: StopIcon,
   study: ClipboardDocumentListIcon, write: PencilSquareIcon, sets: RectangleGroupIcon,
+  // Inside switches: layout, theme and the two kinds of balance entry (14 Dec 2026).
+  columns: ViewColumnsIcon, pie: ChartPieIcon, 'up-circle': ArrowUpCircleIcon, sun: SunIcon, moon: MoonIcon, screen: ComputerDesktopIcon,
   'check-circle': CheckCircleIcon, 'x-circle': XCircleIcon, 'alert-circle': ExclamationCircleIcon,
   // Not assessed, and a check that is running (the results page marks each state with a round icon).
   'minus-circle': MinusCircleIcon, 'dots-circle': EllipsisHorizontalCircleIcon,
@@ -40,8 +45,9 @@ export type IconName = keyof typeof ICONS;
 /** Filled versions of the menu icons: the item you are on shows filled, the others outline (Astryx SideNav guidance). */
 const FILLED: Partial<Record<IconName, IconType>> = {
   home: HomeSolid, edit: PencilSolid, shield: ShieldCheckSolid, img: PhotoSolid, doc: DocumentTextSolid, check: CheckSolid,
-  send: PaperAirplaneSolid, mega: MegaphoneSolid, globe: GlobeAltSolid, chart: ChartBarSolid, dollar: CurrencyDollarSolid, users: UsersSolid,
-  sets: RectangleGroupSolid, study: ClipboardDocumentListSolid,
+  send: PaperAirplaneSolid, mega: MegaphoneSolid, globe: GlobeAltSolid, chart: ChartBarSolid, dollar: CurrencyDollarSolid, users: UsersSolid, gear: CogSolid,
+  sets: RectangleGroupSolid, study: ClipboardDocumentListSolid, bell: BellSolid,
+  columns: ViewColumnsSolid, pie: ChartPieSolid, menu: Bars3Solid, 'up-circle': ArrowUpCircleSolid, sun: SunSolid, moon: MoonSolid, screen: ComputerDesktopSolid,
 };
 export type IconColor = ComponentProps<typeof AxIcon>['color'];
 

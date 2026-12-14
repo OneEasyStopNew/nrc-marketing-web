@@ -1,16 +1,15 @@
 import { postLabel } from '../shared/postLabel';
 import { platformName } from '@/components/ui/PlatformLogo';
 import { reviewHref } from '@/pages/approvals/queueList';
-import { useRef, useState, type ReactElement } from 'react';
+import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DateTimeInput, type ISODateTimeString } from '@astryxdesign/core/DateTimeInput';
+import { DateTimeInput, RadioList, RadioListItem } from '@/components/ui/fields';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { approvalsApi, type ApprovalRead, type ChannelAccountRead, type CreativeKind } from '@/api/approvals';
 import { channelCapabilitiesApi } from '@/api/channelCapabilities';
@@ -34,6 +33,9 @@ import {
   BLOCKED_EXPIRED, TIMEZONES, approvedAccounts, buildBatch, buildCreate, contentTypeOf, defaultZone, kindOfPost, publicationBlocked, publishCheckWord, publishProblem, publishableApproval, refusalWord, scheduleProblem,
   type PublishProblem, type When,
 } from './publishRules';
+
+/** A local date and time, as the Astryx date-time field reads and writes it. */
+type ISODateTimeString = NonNullable<ComponentProps<typeof DateTimeInput>['value']>;
 
 /**
  * Publish one approved post (NRC-14, NRC-49), opened by its creative id like the review page,
@@ -113,7 +115,7 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
   });
   const checkWord = check.data ? publishCheckWord(check.data) : null;
 
-  const crumbs = [{ label: 'Publications', to: '/marketing/publications' }, { label: postLabel(creativeId) }];
+  const crumbs = [{ label: 'Scheduled and published', to: '/marketing/publications' }, { label: postLabel(creativeId) }];
   const h = history.data;
   if (!h) {
     const gone = history.isError && isApiError(history.error) && history.error.kind === 'not_found';
@@ -232,7 +234,7 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
 
             {!batch.data && !(several && !multi) && <section aria-label="When"><Card>
               <Heading level={3}>When</Heading>
-              <RadioList label="Send" value={when} onChange={(v) => { setWhen(v as 'now' | 'later'); setWhenProblem(null); }} orientation="horizontal">
+              <RadioList label="Send" plain value={when} onChange={(v) => { setWhen(v as 'now' | 'later'); setWhenProblem(null); }} orientation="horizontal">
                 <RadioListItem value="now" label="Now" />
                 <RadioListItem value="later" label="At a set time" />
               </RadioList>
@@ -241,8 +243,8 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
                   <DateTimeInput label="Date and time" isRequired value={localTime as ISODateTimeString}
                     status={whenProblem ? { type: 'error', message: whenProblem } : undefined}
                     onChange={(v) => { setLocalTime(v ?? ''); setWhenProblem(null); }}
-                    description="The time on the clock in the time zone you choose. Daylight-saving changes are handled by the time zone." />
-                  <Selector label="Time zone" value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
+                    labelTooltip="When the post is sent, on the clock of the time zone you choose. Daylight-saving changes are handled by the time zone." />
+                  <Selector label="Time zone" plain value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
                 </Grid>
               )}
               {checkWord && <Alert tone="blocked" title="Blocked">{checkWord}</Alert>}
@@ -274,8 +276,7 @@ function Refused({ refusals, nameOf, left, busy, onSendRest }: {
   refusals: BatchRefusal[]; nameOf: (id: string) => string; left: string[]; busy: boolean; onSendRest: () => void;
 }): ReactElement {
   return (
-    <section aria-label="Accounts that cannot take this post">
-      <Alert tone="blocked" title="Nothing was published"
+    <Alert tone="blocked" title="Nothing was published"
         action={left.length > 0 ? <Button size="sm" variant="secondary" loading={busy} onClick={onSendRest}>Send without these accounts</Button> : undefined}>
         <VStack gap={2}>
           {refusals.map((r) => (
@@ -287,7 +288,6 @@ function Refused({ refusals, nameOf, left, busy, onSendRest }: {
           {left.length === 0 && <Text type="supporting" color="secondary">No account is left to send to. Get an approval that covers the accounts you need.</Text>}
         </VStack>
       </Alert>
-    </section>
   );
 }
 

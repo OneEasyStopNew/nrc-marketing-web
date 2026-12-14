@@ -2,7 +2,7 @@ import type { ReactNode, Ref, ReactElement } from 'react';
 import { Card as AxCard } from '@astryxdesign/core/Card';
 import { Divider } from '@astryxdesign/core/Divider';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
-import { Heading } from '@astryxdesign/core/Text';
+import { Heading } from '@/components/ui/Text';
 import { Icon, type IconName } from './Icon';
 import { InfoTip } from './InfoTip';
 
@@ -25,7 +25,7 @@ export interface CardProps {
 
 export function Card({ children, ref, 'aria-label': ariaLabel, 'data-tour': tour }: CardProps): ReactElement {
   return (
-    <AxCard ref={ref} data-card="" data-tour={tour} aria-label={ariaLabel} padding={6}>
+    <AxCard ref={ref} data-card="" data-tour={tour} aria-label={ariaLabel} padding={6} elevation="low">
       <VStack gap={4}>{children}</VStack>
     </AxCard>
   );

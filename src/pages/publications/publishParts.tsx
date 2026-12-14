@@ -1,8 +1,8 @@
 import { useRef, useState, type ReactElement } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Text } from '@/components/ui/Text';
+import { TextInput } from '@/components/ui/fields';
 import { useSession } from '@/auth/AuthProvider';
 import { newPublicationKey, publicationsApi, type PublicationSummary } from '@/api/publications';
 import { Badge } from '@/components/ui/Badge';
@@ -111,7 +111,7 @@ export function PublishingControls(): ReactElement {
         )}>
         <VStack gap={4}>
           <Text type="body">While paused, nothing due is sent to Meta. Nothing is cancelled, and posts already sent are not affected.</Text>
-          <TextInput label="Why are you pausing publishing?" isRequired value={reason} width="100%" description="3 to 500 characters. Your team sees it."
+          <TextInput label="Why are you pausing publishing?" isRequired value={reason} width="100%" labelTooltip="The reason publishing is paused, 3 to 500 characters. Your team sees it."
             status={problem ? { type: 'error', message: problem.reference ? `${problem.message} Reference ${problem.reference}.` : problem.message } : undefined}
             onChange={(v) => { setReason(v); setProblem(null); }} />
         </VStack>

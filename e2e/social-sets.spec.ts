@@ -27,7 +27,7 @@ async function choose(page: Page, box: string | RegExp, option?: RegExp) {
 async function makeSet(page: Page, name: string) {
   await page.getByRole('button', { name: 'New social set' }).click();
   const dialog = page.getByRole('dialog', { name: 'New social set' });
-  await dialog.getByLabel('Name').fill(name);
+  await dialog.getByRole('textbox', { name: /^Name/ }).fill(name);
   await dialog.getByRole('button', { name: 'Make the set' }).click();
   await expect(seen(page, `${name} made`)).toBeVisible();
 }
@@ -41,7 +41,7 @@ test('an administrator sees the sets, makes one, and a name already used is refu
   await expect(page.getByRole('button', { name: `Open ${name}` })).toBeVisible();
   await page.getByRole('button', { name: 'New social set' }).click();
   const dialog = page.getByRole('dialog', { name: 'New social set' });
-  await dialog.getByLabel('Name').fill(name.toUpperCase());
+  await dialog.getByRole('textbox', { name: /^Name/ }).fill(name.toUpperCase());
   await dialog.getByRole('button', { name: 'Make the set' }).click();
   await expect(dialog.getByText(/is already used\. Choose another name\./).first()).toBeVisible();
 });
@@ -71,14 +71,14 @@ test('an access group gets a person and publish on a set', async ({ page }) => {
   const name = unique('Team');
   await page.getByRole('button', { name: 'New access group' }).click();
   const create = page.getByRole('dialog', { name: 'New access group' });
-  await create.getByLabel('Name').fill(name);
+  await create.getByRole('textbox', { name: /^Name/ }).fill(name);
   await create.getByRole('button', { name: 'Make the group' }).click();
   await page.getByRole('button', { name: `Open ${name}` }).click();
   const dialog = page.getByRole('dialog', { name });
-  await dialog.getByLabel('Add a person by their user id').fill('sim-publisher');
+  await dialog.getByRole('textbox', { name: /^Add a person by their user id/ }).fill('sim-publisher');
   await dialog.getByRole('button', { name: 'Add', exact: true }).first().click();
   await expect(dialog.getByText('Sim Publisher', { exact: true })).toBeVisible();
-  await dialog.getByLabel('Add a person by their user id').fill('nobody-here');
+  await dialog.getByRole('textbox', { name: /^Add a person by their user id/ }).fill('nobody-here');
   await dialog.getByRole('button', { name: 'Add', exact: true }).first().click();
   await expect(dialog.getByText('No active member of this tenant has that id.').first()).toBeVisible();
   await choose(page, 'Give a set', /NRC US \(simulation\)/);

@@ -7,7 +7,7 @@ import { Stack } from '@astryxdesign/core/Stack';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { exhaustive } from '@/lib/exhaustive';
 import { ChannelLabel } from '@/components/ui/PlatformLogo';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Card as AxCard } from '@astryxdesign/core/Card';

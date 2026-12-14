@@ -102,14 +102,15 @@ describe('Video step (NRC-10)', () => {
   it('shows a refused input next to the inputs', async () => {
     show({ problem: { field: 'sound', message: 'This model cannot add sound. Turn sound off, or choose a model with sound.' } });
     await generate();
-    expect(screen.getByText('This model cannot add sound. Turn sound off, or choose a model with sound.')).toBeTruthy();
+    expect(screen.getAllByText('This model cannot add sound. Turn sound off, or choose a model with sound.').length).toBeGreaterThan(0);
   });
 
   it('follows a running video job and shows what it was started with', async () => {
     const job = { job_id: 'j', kind: 'video_generation', state: 'WAITING_PROVIDER', duration_seconds: 7, audio: false, aspect_ratio: '9:16', result_asset_id: null } as Job;
     show({ job });
     await generate();
-    expect(screen.getByText('The video is being generated')).toBeTruthy();
+    // A toast on this branch, also read out by the live region: found at least once.
+    expect(screen.getAllByText('The video is being generated').length).toBeGreaterThan(0);
     expect(screen.getByText('Silent')).toBeTruthy();
   });
 });

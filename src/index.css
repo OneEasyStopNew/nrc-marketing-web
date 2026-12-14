@@ -229,6 +229,8 @@ body { margin: 0; background: var(--color-background-body); color: var(--color-t
 [data-ai-chip][aria-pressed='true'] { background: var(--color-success-muted); border-color: var(--color-success); color: var(--color-on-success-muted); }
 /* "Read more" / "Show less": an underlined text link right after the "…", not a padded button (agreed 3 Dec 2026). */
 [data-ai-more] { height: auto; min-height: 0; padding: 0; font-size: var(--text-body-size); text-decoration: underline; text-underline-offset: 2px; }
+/* Next to supporting text (a role list, a table cell's note) it takes that smaller size (14 Dec 2026). */
+[data-ai-more='sm'] { font-size: var(--text-supporting-size); }
 [data-ai-spark] { display: inline-flex; }
 [data-ai-spark='busy'] { animation: ai-sparkle 1.2s ease-in-out infinite; }
 [data-ai-wait] { border: 1px dashed var(--color-border-emphasized); border-radius: 6px; }
@@ -328,3 +330,43 @@ body { margin: 0; background: var(--color-background-body); color: var(--color-t
   .pc-whead, .pc-wbody { min-width: 720px; }
   .pc-period { min-width: 0; }
 }
+
+/* A further exception (agreed 14 Dec 2026): pictures in a grid (the media library) are never an
+   empty box that pops in. data-reveal is a picture's place (components/media/RevealImage.tsx):
+   'loading' is a tint with a soft moving shine; 'in' sharpens the decoded picture in (600ms) while
+   the shine fades; 'done' is the plain picture; 'failed' keeps the tint with a short note.
+   Colours are theme tokens, so both themes work; with reduced motion it is a plain 150ms fade. */
+[data-reveal] { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; isolation: isolate; background: var(--color-background-muted); }
+[data-reveal] img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+[data-reveal]::after {
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; transition: opacity .35s ease-out;
+  background: linear-gradient(110deg, transparent 32%, color-mix(in srgb, var(--color-background-surface) 70%, transparent) 50%, transparent 68%) 0 0 / 220% 100%;
+}
+[data-reveal='loading']::after { opacity: 1; animation: reveal-shine 1.5s linear infinite; }
+[data-reveal='in'] img { animation: reveal-blur-in .6s cubic-bezier(.2, .7, .2, 1) both; }
+[data-reveal='done'] img { opacity: 1; }
+[data-reveal-note] { position: absolute; inset: 0; }
+@keyframes reveal-shine { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@keyframes reveal-blur-in { from { opacity: 0; filter: blur(14px); transform: scale(1.06); } to { opacity: 1; filter: none; transform: none; } }
+@keyframes reveal-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal]::after { display: none; }
+  [data-reveal='in'] img { animation: reveal-fade .15s linear both; }
+}
+
+/* A further exception (agreed 14 Dec 2026): the menu group you are inside (AppLayout) is bold with
+   its filled icon, so it is clear where you are, but it has no selected fill: only the page row
+   below it is filled. Astryx's selected state would fill both rows the same way. */
+[data-nav-group='current'], [data-nav-group='current'] span { font-weight: var(--font-weight-semibold); color: var(--color-text-primary); }
+
+/* A further exception (agreed 14 Dec 2026): the Home page settles in. Each section under
+   data-rise (pages/Home.tsx) fades in while sliding up 10px, one a little after the other, once,
+   when the page opens. The charts grow and the numbers count up in their own components
+   (components/charts/Charts.tsx, components/ui/CountUp.tsx). With reduced motion nothing moves. */
+[data-rise] > * { animation: rise-in .45s cubic-bezier(.2, .7, .2, 1) both; }
+[data-rise] > *:nth-child(2) { animation-delay: .06s; }
+[data-rise] > *:nth-child(3) { animation-delay: .12s; }
+[data-rise] > *:nth-child(4) { animation-delay: .18s; }
+[data-rise] > *:nth-child(n+5) { animation-delay: .24s; }
+@keyframes rise-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { [data-rise] > * { animation: none; } }

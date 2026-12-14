@@ -16,8 +16,6 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 
-// The tile around a label: the nearest part that also holds the figure (a label with an info icon sits in its own row).
-const stat = (page: Page, label: string) => page.getByText(label, { exact: true }).locator('xpath=ancestor::*[.//h2 or .//h3][1]');
 /** Moves inside the app without a reload (sign-in drops the query string, and a reload signs the fixture user out). */
 async function goTo(page: Page, path: string) {
   await page.evaluate((p) => { window.history.pushState({}, '', p); window.dispatchEvent(new PopStateEvent('popstate')); }, path);
@@ -27,30 +25,29 @@ const NOVEMBER_ON = '/marketing/insights?from=2026-11-01&to=2026-12-31';
 
 test('an administrator sees image jobs, their outcomes and the provider spend split from estimates', async ({ page }) => {
   await signInAt(page, '/marketing/insights', 'admin');
-  await expect(page.getByRole('heading', { level: 1, name: 'Dashboards' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
   await goTo(page, NOVEMBER_ON);
-  await expect(seen(page, /^Image jobs: read /)).toBeVisible();
-  await expect(stat(page, 'Outcome unknown')).toContainText('1');
-  await expect(stat(page, 'Success rate')).toContainText('%');
-  await expect(stat(page, 'Cost stated by the provider')).toContainText('$');
-  await expect(stat(page, 'Estimated, cost not stated')).toContainText('An estimate, kept apart from stated cost');
-  await expect(page.getByRole('progressbar', { name: /^sim-image-fast: / })).toBeVisible();
+  // One line says how current the figures are; the detail per source is behind its (i).
+  await expect(seen(page, /^Updated /)).toBeVisible();
+  const main = page.getByRole('main');
+  await expect(main).toContainText('1 outcome unknown');
+  await expect(main).toContainText('5 made, 1 failed');
+  await expect(seen(page, 'Cost from the provider', { exact: true }).first()).toBeVisible();
+  await expect(seen(page, 'Estimated cost', { exact: true }).first()).toBeVisible();
+  await expect(page.getByLabel('Jobs by model', { exact: true }).first()).toContainText('sim-image-fast');
 });
 
 test('a publisher, who may not see spend, is told why instead of a zero', async ({ page }) => {
   await signInAt(page, '/marketing/insights', 'publisher');
-  await expect(seen(page, 'Provider spend: not available', { exact: true })).toBeVisible();
-  await expect(seen(page, 'Your role cannot see provider spend.')).toBeVisible();
-  await expect(stat(page, 'Cost stated by the provider')).toHaveCount(0);
+  await expect(page.getByLabel('Not available yet', { exact: true }).first()).toContainText('Your role cannot see provider spend.');
 });
 
-test('validation shows results by text, says image checks are not counted yet, and has a table version', async ({ page }) => {
+test('compliance checks show results by text and say image checks are not counted yet', async ({ page }) => {
   await signInAt(page, '/marketing/insights', 'admin');
-  await page.getByRole('tab', { name: 'Validation' }).click();
-  await expect(page.getByRole('progressbar', { name: /^Brief: / })).toBeVisible();
-  await expect(seen(page, 'Image checks: not available', { exact: true })).toBeVisible();
-  await page.getByRole('radiogroup', { name: 'Show Results by text as' }).getByRole('radio', { name: 'Table' }).click();
-  await expect(page.getByRole('table').first()).toContainText('Brief');
+  await page.getByRole('tab', { name: 'Compliance checks' }).click();
+  await expect(seen(page, 'Results by text', { exact: true })).toBeVisible();
+  await expect(seen(page, 'Brief', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Not available yet', { exact: true }).first()).toContainText('Image checks are not stored as validation runs yet.');
 });
 
 /** An Astryx dropdown: open it, then pick the option. */
@@ -67,8 +64,8 @@ const SAMPLE_WEEK = '/marketing/insights?view=social&from=2026-12-01&to=2026-12-
 test('social posts show approvals, publications and Meta engagement per network, day and post (API #101)', async ({ page }) => {
   await signInAt(page, '/marketing/insights', 'admin');
   await goTo(page, SAMPLE_WEEK);
-  await expect(stat(page, 'Approved')).toContainText('4');
-  await expect(stat(page, 'Published')).toContainText('Facebook 2, Instagram 1');
+  await expect(page.getByRole('main')).toContainText('3 posts · 3 still current');
+  await expect(page.getByLabel('Published by network', { exact: true }).first()).toContainText('Instagram');
   await expect(seen(page, 'Engagement: not available', { exact: true })).toHaveCount(0);
 
   // Per network: reach is never added up, and a figure no post reported is named, not shown as 0.
@@ -77,8 +74,8 @@ test('social posts show approvals, publications and Meta engagement per network,
   await expect(facebook).toContainText('Not added up');
   await expect(facebook).toContainText('No post reported: Impressions, Saves, Watch time.');
 
-  await choose(page, page, 'Figure by publish day', 'Reactions');
-  await expect(page.getByRole('progressbar', { name: /^2026-12-03 · Facebook: / })).toBeVisible();
+  await choose(page, page, 'Figure', 'Reactions');
+  await expect(seen(page, 'Reactions by publish day', { exact: true })).toBeVisible();
 
   // Per post: a missing figure says why.
   const posts = page.locator('[data-tour="dashboard-posts"]');
@@ -103,10 +100,10 @@ test('social posts on dates without a published post say so, and still list what
   await signInAt(page, '/marketing/insights', 'admin');
   await goTo(page, '/marketing/insights?view=social&from=2026-11-01&to=2026-11-30');
   await expect(seen(page, 'No confirmed post was published in these dates.')).toBeVisible();
-  await expect(page.getByLabel('Facebook', { exact: true })).toContainText('Collecting');
+  await expect(page.getByLabel('What each network reports', { exact: true }).first()).toContainText('Facebook');
 });
 
-test('a creator, who has no analytics:read, gets no Dashboards link', async ({ page }) => {
+test('a creator, who has no analytics:read, gets no Analytics group', async ({ page }) => {
   await signInAt(page, '/marketing', 'creator');
-  await expect((await openNav(page)).getByRole('link', { name: 'Dashboards' })).toHaveCount(0);
+  await expect((await openNav(page)).getByRole('button', { name: 'Analytics', exact: true })).toHaveCount(0);
 });

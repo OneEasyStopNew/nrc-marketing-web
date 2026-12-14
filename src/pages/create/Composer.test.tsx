@@ -59,7 +59,7 @@ vi.mock('./useDraftEditor', () => ({
 afterEach(() => { cleanup(); vi.clearAllMocks(); h.state = { kind: 'unsaved' }; h.videoOn = false; });
 
 const studyPicker = (studyId: string) => (error: string | undefined) => (
-  <Select label="Study" required value={studyId} error={error} onChange={() => undefined}>
+  <Select label="Study" info="The study this post is about." required value={studyId} error={error} onChange={() => undefined}>
     <option value="" disabled>Choose a study</option>
     <option value="st-a">Study A (test)</option>
   </Select>

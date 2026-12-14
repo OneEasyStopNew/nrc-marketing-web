@@ -8,7 +8,7 @@ import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Step, Stepper } from '@astryxdesign/core/Stepper';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import type { PolicyAuditEntry, PolicyBundleDetail } from '@/api/policyAdmin';
 import { Badge } from '@/components/ui/Badge';
 import { Card, CardHead } from '@/components/ui/Card';
@@ -41,7 +41,7 @@ export default function RulebookPage(): ReactElement {
   return (
     <VStack gap={6}>
       <PageHeader
-        crumbs={[{ label: 'Rules', to: '/marketing/rules' }, { label: 'Rulebooks', to: RULEBOOKS_PATH }, { label: title }]}
+        crumbs={[{ label: 'Rulebook', to: '/marketing/rules' }, { label: 'Rulebooks', to: RULEBOOKS_PATH }, { label: title }]}
         title={title}
         badge={b && (
           <HStack gap={3} vAlign="center">

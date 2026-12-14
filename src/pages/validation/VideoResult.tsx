@@ -1,7 +1,7 @@
 import { useRef, type ReactElement } from 'react';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { useAsset } from '@/api/assets';
 import type { ValidationRun } from '@/api/validations';
 import { ImageFrame, videoFrameRatio } from '@/components/media/ImageFrame';

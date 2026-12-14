@@ -3,7 +3,6 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { Layout, LayoutContent, LayoutPanel } from '@astryxdesign/core/Layout';
 import { Avatar as AxAvatar } from '@astryxdesign/core/Avatar';
 import { Badge as AxBadge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
 import { BreadcrumbItem, Breadcrumbs as AxBreadcrumbs } from '@astryxdesign/core/Breadcrumbs';
 import { Center } from '@astryxdesign/core/Center';
 import { EmptyState as AxEmptyState } from '@astryxdesign/core/EmptyState';
@@ -15,9 +14,10 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Skeleton as AxSkeleton } from '@astryxdesign/core/Skeleton';
 import { Spinner as AxSpinner } from '@astryxdesign/core/Spinner';
 import { Tab as AxTab, TabList } from '@astryxdesign/core/TabList';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { Icon, selectedIcon, type IconName } from './Icon';
 import { InfoTip } from './InfoTip';
+import { PageNotice } from './PageNotice';
 import { trackScrollEdges } from './scrollFade';
 import { listHref } from '@/lib/urlState';
 import { PAGE_SIZES } from '@/lib/listState';
@@ -53,11 +53,11 @@ export function Tabs<T extends string>({ tabs, value, onChange, 'data-tour': tou
   );
 }
 
-/** Segmented control for a view switch. */
-export function Seg<T extends string>({ options, value, onChange, label = 'View', 'data-tour': tour }: { options: { id: T; label: string }[]; value: T; onChange: (v: T) => void; className?: string; label?: string; 'data-tour'?: string }): ReactElement {
+/** Segmented control for a view switch. The chosen option shows its icon filled, in the brand blue (14 Dec 2026). */
+export function Seg<T extends string>({ options, value, onChange, label = 'View', 'data-tour': tour }: { options: { id: T; label: string; icon?: IconName }[]; value: T; onChange: (v: T) => void; className?: string; label?: string; 'data-tour'?: string }): ReactElement {
   return (
     <SegmentedControl label={label} value={value} onChange={(v) => onChange(v as T)} data-tour={tour}>
-      {options.map((o) => <SegmentedControlItem key={o.id} value={o.id} label={o.label} />)}
+      {options.map((o) => <SegmentedControlItem key={o.id} value={o.id} label={o.label} icon={o.icon ? (o.id === value ? selectedIcon(o.icon) : <Icon name={o.icon} />) : undefined} />)}
     </SegmentedControl>
   );
 }
@@ -106,7 +106,10 @@ export function ListPager({ page, pageSize, total, shown, hasMore, sizes = PAGE_
   return (
     <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap" data-tour="list-pager">
       <Text type="supporting" color="secondary" hasTabularNumbers>
-        {counted ? `Showing ${n(first)}–${n(last)} of ${n(total)} ${what}` : `Showing ${n(first)}–${n(last)} ${what} · page ${n(page)}`}
+        {counted
+        ? `Showing ${n(first)}–${n(last)} of ${n(total)} ${what}`
+        // Next is greyed out on the last page; the words say why (14 Dec 2026).
+        : `Showing ${n(first)}–${n(last)} ${what} · page ${n(page)}${hasMore ? '' : ' · last page'}`}
       </Text>
       {counted
         ? <Pagination page={page} onChange={onPage} totalItems={total} pageSize={pageSize}
@@ -117,6 +120,34 @@ export function ListPager({ page, pageSize, total, shown, hasMore, sizes = PAGE_
             pageSizeOptions={[...sizes]} onPageSizeChange={onPageSize}
             variant="none" label={`Pages of ${what}`} />}
     </HStack>
+  );
+}
+
+/** Height of one table row and of the header row, for the list area's fixed height. */
+const ROW_PX = 52;
+const HEAD_PX = 44;
+
+/**
+ * A list and its page control (agreed 14 Dec 2026). The area keeps one height, a full page of up
+ * to 10 rows, so the page control sits at the same place at the bottom whether the page holds 3
+ * rows or 10; with more rows than that the control follows the last row. Without a page control
+ * (an empty list) the area takes only the room it needs.
+ */
+export function ListArea({ children, pager, pageSize = 10, minHeight }: {
+  children: ReactNode;
+  /** The `ListPager`; null when there is nothing to page. */
+  pager: ReactNode;
+  /** Rows a page holds: sets the fixed height (up to 10 rows). */
+  pageSize?: number;
+  /** A height of its own, for lists that are not table rows (a grid of cards). */
+  minHeight?: number;
+}): ReactElement {
+  const height = minHeight ?? HEAD_PX + Math.min(pageSize, 10) * ROW_PX;
+  return (
+    <VStack gap={4} minHeight={pager ? height : undefined}>
+      <StackItem size="fill">{children}</StackItem>
+      {pager}
+    </VStack>
   );
 }
 
@@ -171,27 +202,17 @@ export function SkeletonRows({ rows = 3 }: { rows?: number; className?: string }
 /* ---------- Alert ---------- */
 
 export type Tone = 'info' | 'done' | 'waiting' | 'blocked' | 'regulatory';
-const TONE_STATUS: Record<Tone, 'info' | 'success' | 'warning' | 'error'> = {
-  info: 'info', done: 'success', waiting: 'warning', blocked: 'error', regulatory: 'info',
-};
 
 /**
- * An inline message that stays until the condition clears (Astryx Banner).
- * Blocked messages are announced (role="alert").
+ * A message about the page: since 14 Dec 2026 a toast (PageNotice), never a box in the page,
+ * for every role. The title is the bold line, `children` the line under it, `action` the button.
+ * `data-tour` marks the toast itself, so a page guide or a browser test can still find it.
  */
-export function Alert({ tone = 'info', icon, title, children, action, 'data-tour': tour }: { tone?: Tone; icon?: IconName; title?: ReactNode; children?: ReactNode; action?: ReactNode; className?: string; 'data-tour'?: string }): ReactElement {
-  return (
-    <div role={tone === 'blocked' ? 'alert' : undefined} data-tour={tour}>
-      <Banner
-        status={TONE_STATUS[tone]}
-        title={title ?? children}
-        description={title ? children : undefined}
-        icon={icon ? <Icon name={icon} /> : undefined}
-        endContent={action}
-        collapsible={false}
-      />
-    </div>
-  );
+export function Alert({ tone = 'info', title, children, action, 'data-tour': tour }: { tone?: Tone; icon?: IconName; title?: ReactNode; children?: ReactNode; action?: ReactNode; className?: string; 'data-tour'?: string }): ReactElement | null {
+  const t = tone === 'regulatory' ? 'info' : tone;
+  return title
+    ? <PageNotice tone={t} title={title} text={children} action={action} tour={tour} />
+    : <PageNotice tone={t} title={children} action={action} tour={tour} />;
 }
 
 /* ---------- Progress ---------- */

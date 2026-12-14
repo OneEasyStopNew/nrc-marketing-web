@@ -68,11 +68,12 @@ const isOff = (el: HTMLElement) => (el as HTMLButtonElement).disabled || el.getA
 const type = (name: RegExp, value: string) => fireEvent.change(box(name), { target: { value } });
 
 describe('Run a post as an ad: ages', () => {
-  it('starts the oldest age at 64 and says why 65 is never sent', async () => {
+  it('starts the oldest age at 64, with the reason for 65 in its tooltip and no help text under the label', async () => {
     show();
     expect((await screen.findByRole<HTMLInputElement>('textbox', { name: /Oldest age/ })).value).toBe('64');
     expect(box(/Youngest age/).value).toBe('18');
-    expect(screen.getByText('Up to 64. Meta reads 65 as 65 and over, so an ad never sends it.')).toBeTruthy();
+    // The reason is the text of the (i) tooltip beside the label, not grey help text under it.
+    expect(screen.getByText(/Meta reads 65 as 65 and over/).closest('label')).toBeNull();
   });
 
   it('refuses 65 in either box', async () => {
@@ -98,7 +99,8 @@ describe('Run a post as an ad: ages', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use ages 30 to 50' }));
     expect(box(/Youngest age/).value).toBe('30');
     expect(box(/Oldest age/).value).toBe('50');
-    expect(screen.queryByText(/The ages must be within the study's range/)).toBeNull();
+    // The refusal toast closes once the ages are fixed (14 Dec 2026).
+    await waitFor(() => expect(screen.queryByText(/The ages must be within the study's range/)).toBeNull());
 
     fireEvent.click(screen.getByRole('button', { name: /Create paused ad/ }));
     await waitFor(() => expect(sent).toHaveLength(2));

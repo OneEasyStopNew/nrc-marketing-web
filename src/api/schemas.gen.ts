@@ -594,7 +594,7 @@ export const AdStopCreate = z.object({
 });
 export type AdStopCreate = z.infer<typeof AdStopCreate>;
 
-export const ValidationInputKind = z.enum(["brief", "text", "image", "image_text"]);
+export const ValidationInputKind = z.enum(["brief", "text", "image", "image_text", "video"]);
 export type ValidationInputKind = z.infer<typeof ValidationInputKind>;
 
 export const RuleResultValue = z.enum(["PASS", "FAIL", "NOT_APPLICABLE", "UNABLE_TO_ASSESS", "NEEDS_REVIEW"]);

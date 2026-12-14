@@ -3,16 +3,13 @@ import { platformName } from '@/components/ui/PlatformLogo';
 import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DateInput } from '@astryxdesign/core/DateInput';
+import { DateInput, MultiSelector, TextArea, TextInput } from '@/components/ui/fields';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Link } from '@astryxdesign/core/Link';
-import { MultiSelector } from '@astryxdesign/core/MultiSelector';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Heading, Text } from '@/components/ui/Text';
 import { z } from 'zod';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { http } from '@/api/http';
@@ -63,7 +60,7 @@ export default function PostReview({ kind = 'creative' }: { kind?: CreativeKind 
 const DECISION_WORD: Record<S.ApprovalDecision, [string, 'done' | 'blocked']> = {
   APPROVE: ['Approved', 'done'], REJECT: ['Rejected', 'blocked'], REQUEST_CHANGES: ['Changes requested', 'blocked'],
 };
-const KIND_WORD = { brief: 'Brief', text: 'Caption', image_text: 'Text on the image', image: 'Image' } as const;
+const KIND_WORD = { brief: 'Brief', text: 'Caption', image_text: 'Text on the image', image: 'Image', video: 'Video' } as const;
 /** An account blocker that means the account can't take this kind of post at all (#93, #100). */
 const NOT_AVAILABLE: readonly S.BlockerCode[] = ['ACCOUNT_FORMAT_NOT_SUPPORTED', 'MEDIA_ITEMS_NOT_SUPPORTED'];
 const accountLabel = (a: ChannelAccountRead): string =>
@@ -163,7 +160,7 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
     const gone = manifest.isError && isApiError(manifest.error) && (manifest.error.kind === 'not_found' || manifest.error.kind === 'forbidden');
     return (
       <VStack gap={8}>
-        <PageHeader title="Review post" crumbs={[{ label: 'Approvals', to: '/marketing/approvals' }, { label: postLabel(creativeId) }]} />
+        <PageHeader title="Review post" crumbs={[{ label: 'Needs approval', to: '/marketing/approvals' }, { label: postLabel(creativeId) }]} />
         {gone
           ? <EmptyState icon="search" title="Post not found" description="It does not exist, or it is not available to you in this organisation." />
           : <QueryState query={manifest} what="the post">{() => null}</QueryState>}
@@ -225,7 +222,7 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
   return (
     <VStack gap={6}>
       <PageHeader title="Review post"
-        crumbs={[{ label: 'Approvals', to: '/marketing/approvals' }, { label: postLabel(creativeId, m.creative_version) }]}
+        crumbs={[{ label: 'Needs approval', to: '/marketing/approvals' }, { label: postLabel(creativeId, m.creative_version) }]}
         badge={status && <Badge variant={status.tone}>{status.word}</Badge>}
         actions={<Button variant="secondary" href={listHref('/marketing/approvals')}>Back to the queue</Button>}
         description="You are deciding on exactly what is shown here. Any later edit makes the decision out of date." />
@@ -253,12 +250,12 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
         <Card>
           <Heading level={3}>Where it goes</Heading>
           {multi ? (
-            <MultiSelector label="Channel accounts" width="100%" placeholder="Choose the accounts this post goes to" hasClear
+            <MultiSelector label="Channel accounts" plain width="100%" placeholder="Choose the accounts this post goes to" hasClear
               triggerDisplay="badges" hasSearch={accountOptions.length > 15} presentation="adaptive"
               value={accountIds} isDisabled={accounts.isPending} options={accountOptions}
               onChange={(v) => pick(v)} />
           ) : (
-            <Selector label="Channel account" width="100%" placeholder="Choose the account this post goes to" hasClear
+            <Selector label="Channel account" plain width="100%" placeholder="Choose the account this post goes to" hasClear
               value={accountIds[0] ?? null} isDisabled={accounts.isPending} options={accountOptions}
               onChange={(v) => pick(v ? [v] : [])} />
           )}
@@ -294,12 +291,12 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
       {irbLines && <IrbNotice lines={irbLines} />}
 
       <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={6}>
-        <section aria-label="Post preview">
+        <section aria-label="Post preview" data-tour="review-post">
           <PostPreview tenantName={context.tenant.name} caption={m.manifest.content.caption ?? ''} format={format} full
             image={assetId ? { assetId, alt: client ? 'Image uploaded for the checked post' : imageAltForBrief(m.manifest.content.prompt) } : undefined} />
         </section>
         <VStack gap={6}>
-          <Card aria-label="What you are approving">
+          <Card aria-label="What you are approving" data-tour="review-summary">
             <Heading level={3}>What you are approving</Heading>
             <MetadataList>
               <MetadataListItem label="Post">{`Version ${m.creative_version}`}</MetadataListItem>
@@ -319,7 +316,7 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
               </VStack>
             )}
           </Card>
-          <section aria-label="Checks">
+          <section aria-label="Checks" data-tour="review-checks">
             <Card>
               <Heading level={3}>Checks</Heading>
               {client ? <ClientChecks manifest={m} creativeId={creativeId} /> : m.manifest.validation_runs.length === 0 && <Text type="body" color="secondary">No checks have been run on this version.</Text>}
@@ -344,7 +341,7 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
       {m.gap_acknowledgements_required.length > 0 && <GapAcknowledgements manifest={m} notes={notes} onChange={setNotes} />}
       {!adInDev && <AdDetails ad={ad} onChange={setAd} />}
 
-      <Card aria-label="Your decision">
+      <Card aria-label="Your decision" data-tour="review-decision">
         {problem && (
           <Alert tone="blocked" title="The decision was not recorded">{problem}</Alert>
         )}
@@ -410,9 +407,9 @@ function Adjudications({ manifest, answers, onChange }: {
                 <Text type="body" weight="semibold">{`${a.rule_id} · ${KIND_WORD[a.input_kind]} check`}</Text>
                 <Badge variant="waiting">{a.result === 'FAIL' ? 'Failed' : 'Needs review'}</Badge>
               </HStack>
-              <TextInput label={`Why you accept ${a.rule_id}`} isRequired value={answers[k]?.reason ?? ''} width="100%"
+              <TextInput label={`Why you accept ${a.rule_id}`} labelTooltip="Say in a sentence why this finding can be accepted for this post." isRequired value={answers[k]?.reason ?? ''} width="100%"
                 onChange={(v) => set(k, { reason: v })} />
-              <TextInput label={`Evidence for ${a.rule_id}`} isOptional value={answers[k]?.evidence ?? ''} width="100%"
+              <TextInput label={`Evidence for ${a.rule_id}`} labelTooltip="Name a document, ticket or person that supports your reason. Optional." isOptional value={answers[k]?.evidence ?? ''} width="100%"
                 placeholder="A document, ticket or person that supports it" onChange={(v) => set(k, { evidence: v })} />
             </VStack>
           );
@@ -448,8 +445,7 @@ function GapAcknowledgements({ manifest, notes, onChange }: {
                 <Badge variant="waiting">Needs your eyes</Badge>
               </HStack>
               <Text type="body" wordBreak="break-word">{g.reason}</Text>
-              <TextArea label={many ? `What you checked, part ${i + 1}` : 'What you checked'} isRequired rows={3} width="100%" value={notes[k] ?? ''}
-                description={`At least ${MIN_GAP_NOTE_CHARS} characters. Say what the words read and that they match the approved wording.`}
+              <TextArea label={many ? `What you checked, part ${i + 1}` : 'What you checked'} labelTooltip={`At least ${MIN_GAP_NOTE_CHARS} characters. Say what the words read and that they match the approved wording.`} isRequired rows={3} width="100%" value={notes[k] ?? ''}
                 status={length > 0 && length < MIN_GAP_NOTE_CHARS ? { type: 'error', message: `Write at least ${MIN_GAP_NOTE_CHARS} characters (${length} so far).` } : undefined}
                 onChange={(v) => onChange({ ...notes, [k]: v })} />
             </VStack>
@@ -539,15 +535,15 @@ function AdDetails({ ad, onChange }: { ad: AdAnswer; onChange: (a: AdAnswer) => 
           <VStack gap={3}>
             <Text type="body">IRB approval of the ad, if you have it. Every field is optional.</Text>
             <Grid columns={{ minWidth: 240 }} gap={3}>
-              <TextInput label="IRB reference" width="100%" value={ad.reference} onChange={(v) => set({ reference: v })}
+              <TextInput label="IRB reference" labelTooltip="The reference number on the IRB approval letter, if you have one." width="100%" value={ad.reference} onChange={(v) => set({ reference: v })}
                 status={tooLong(ad.reference, IRB_LIMITS.reference)} />
-              <TextInput label="Board name" width="100%" value={ad.boardName} onChange={(v) => set({ boardName: v })}
+              <TextInput label="Board name" labelTooltip="The name of the IRB (ethics board) that approved the ad." width="100%" value={ad.boardName} onChange={(v) => set({ boardName: v })}
                 status={tooLong(ad.boardName, IRB_LIMITS.boardName)} />
-              <DateInput label="IRB approval date" width="100%" hasClear max={today as ISODate} value={(ad.approvalDate || undefined) as ISODate | undefined}
+              <DateInput label="IRB approval date" labelTooltip="The date the IRB approved the ad. It cannot be after today." width="100%" hasClear max={today as ISODate} value={(ad.approvalDate || undefined) as ISODate | undefined}
                 status={future ? { type: 'error', message: "Can't be after today (UTC)." } : undefined}
                 onChange={(v) => set({ approvalDate: v ?? '' })} />
             </Grid>
-            <TextArea label="IRB note" rows={2} width="100%" maxLength={IRB_LIMITS.note} value={ad.note} onChange={(v) => set({ note: v })} />
+            <TextArea label="IRB note" labelTooltip="Anything else worth knowing about the IRB approval. Optional." rows={2} width="100%" maxLength={IRB_LIMITS.note} value={ad.note} onChange={(v) => set({ note: v })} />
           </VStack>
         )}
       </Card>

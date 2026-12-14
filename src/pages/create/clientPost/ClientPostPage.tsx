@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import {
@@ -249,8 +249,7 @@ function CaptionCard({ creative, part, canEdit, saving, onSave }: {
       <CardBody>
         {editing ? (
           <VStack gap={3}>
-            <Textarea label="Caption" rows={5} value={text} limit={CLIENT_CAPTION_MAX} onChange={(e) => setText(e.target.value)}
-              help="Saving makes a new version and checks it. The original stays in the history." />
+            <Textarea label="Caption" info="Saving makes a new version and checks it. The original stays in the history." rows={5} value={text} limit={CLIENT_CAPTION_MAX} onChange={(e) => setText(e.target.value)} />
             <HStack gap={2} wrap="wrap">
               <Button variant="secondary" loading={saving} disabled={over || text === caption || (!text.trim() && !hasMedia)}
                 onClick={() => void onSave({ caption: text.trim() ? text : null, note: 'Caption: edited by hand' })}>

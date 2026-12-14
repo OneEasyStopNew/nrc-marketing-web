@@ -2,7 +2,7 @@ import { useState, type ReactElement, type ReactNode } from 'react';
 import { Blockquote } from '@astryxdesign/core/Blockquote';
 import { Collapsible, CollapsibleGroup } from '@astryxdesign/core/Collapsible';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { useSession } from '@/auth/AuthProvider';
 import { canEditBundle, type PolicyBundleDetail, type PolicyEdge, type PolicyIssue, type PolicyNode, type PolicyRuleRecord } from '@/api/policyAdmin';
 import { Button } from '@/components/ui/Button';

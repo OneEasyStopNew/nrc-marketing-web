@@ -3,6 +3,8 @@
  * `&reason=` on some failures. Nothing else in the address is read. No part of it is a token.
  */
 
+import { leaveFor } from './newTab';
+
 export type ConnectOutcome = 'select_accounts' | 'reconnected' | 'failed';
 
 export interface ReturnedFromMeta {
@@ -37,9 +39,10 @@ export function outcomeQuery(r: ReturnedFromMeta): string {
 }
 
 /**
- * Sends the browser to a Meta login: a full-page navigation, as Meta requires. The address is
- * used here and never kept. Pass only an address loginTarget (pages/accounts/accountRules) accepted.
+ * Sends the person to a Meta login. Meta is another site, so it opens in the new tab held since
+ * the click (lib/newTab.ts); this tab stays on Marketing. The address is used here and never kept.
+ * Pass only an address loginTarget (pages/accounts/accountRules) accepted.
  */
-export function goToMeta(address: string): void {
-  window.location.assign(address);
+export function goToMeta(address: string, tab: Window | null = null, onBack?: () => void): void {
+  leaveFor(address, tab, onBack);
 }

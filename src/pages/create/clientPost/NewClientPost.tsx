@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { CLIENT_CAPTION_MAX, MAX_IMAGES, clientCreativesApi, newClientKey } from '@/api/clientCreatives';
 import { fieldErrorsOf } from '@/api/creatives';
@@ -193,19 +193,18 @@ export function NewClientPost(): ReactElement {
 
       <Step n={1} icon="study" title="Study">
         <VStack gap={3}>
-          <Select label="Study" labelHidden required value={studyId} error={errors.study_id} disabled={locked} help={lockedHelp}
+          <Select label="Study" info={`The approved study this post is checked against.${lockedHelp ? ` ${lockedHelp}` : ''}`} required value={studyId} error={errors.study_id} disabled={locked}
             onChange={(e) => { setStudyId(e.target.value); setErrors((x) => ({ ...x, study_id: undefined })); }}>
             <option value="" disabled>Choose a study</option>
             {recruiting.map((s) => <option key={s.study_id} value={s.study_id}>{s.study_title}</option>)}
           </Select>
           {study && <StudyFacts study={study} />}
-          <Text type="supporting" color="secondary">The post is checked against this study's approved facts.</Text>
         </VStack>
       </Step>
 
       <Step n={2} icon="mega" title="Where it goes">
         <Grid columns={{ minWidth: 220 }} gap={4}>
-          <Select label="Post format" value={formatKey(setup)} error={errors.post_format}
+          <Select label="Post format" info="The kind of post and the network it is for, for example a Facebook feed image. It sets the picture shape." value={formatKey(setup)} error={errors.post_format}
             onChange={(e) => {
               const f = context.post_formats.find((x) => formatKey(x) === e.target.value);
               if (f) setSetup((s) => ({ ...s, channel: f.channel, post_format: f.post_format }));
@@ -213,7 +212,7 @@ export function NewClientPost(): ReactElement {
             {/* Checking an existing post is about its images: a text post format (API #95) has none. */}
             {context.post_formats.filter((f) => f.has_image !== false).map((f) => <option key={formatKey(f)} value={formatKey(f)}>{formatLabel(f)}</option>)}
           </Select>
-          <Select label="Language" value={setup.language} error={errors.language}
+          <Select label="Language" plain value={setup.language} error={errors.language}
             onChange={(e) => { const l = context.languages.find((x) => x === e.target.value); if (l) setSetup((s) => ({ ...s, language: l })); }}>
             {context.languages.map((l) => <option key={l} value={l}>{languageLabel(l)}</option>)}
           </Select>
@@ -232,8 +231,7 @@ export function NewClientPost(): ReactElement {
 
       <Step n={4} icon="doc" title="The post as it is">
         <VStack gap={4}>
-          <Textarea label="Caption" rows={5} value={caption} limit={CLIENT_CAPTION_MAX} error={errors.caption}
-            help="Paste the caption exactly as it would be posted."
+          <Textarea label="Caption" plain rows={5} value={caption} limit={CLIENT_CAPTION_MAX} error={errors.caption}
             onChange={(e) => { setCaption(e.target.value); setErrors((x) => ({ ...x, caption: undefined })); }} />
           <UploadTiles files={files} limit={limit} ratio={ratio} error={errors.files} notes={notes} disabled={saving}
             onAdd={addFiles} onRemove={removeFile} onMove={(from, to) => setFiles((fs) => moveItem(fs, from, to))} />

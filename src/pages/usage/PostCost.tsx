@@ -3,7 +3,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { fmtUsd } from '@/api/usage';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { SkeletonRows } from '@/components/ui/Misc';

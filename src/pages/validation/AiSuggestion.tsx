@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { MoreLink } from '@/components/ui/ReadMore';
 import { Card as AxCard } from '@astryxdesign/core/Card';
 import { Divider } from '@astryxdesign/core/Divider';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -251,7 +252,7 @@ function OneLine({ children }: { children: ReactNode }): ReactElement {
       <StackItem size="fill"><Text type="large"><span ref={ref} data-ai-line={open ? 'open' : ''}>{children}</span></Text></StackItem>
       {(cut || open) && (
         <StackItem size="static">
-          <Button variant="link" size="sm" data-ai-more="" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? 'Show less' : 'Read more'}</Button>
+          <MoreLink open={open} onToggle={() => setOpen((o) => !o)} />
         </StackItem>
       )}
     </HStack>

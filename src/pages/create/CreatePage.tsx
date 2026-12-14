@@ -3,9 +3,8 @@ import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
+import { DateRangeInput, TextInput } from '@/components/ui/fields';
 import { Selector } from '@/components/ui/Selector';
-import { TextInput } from '@astryxdesign/core/TextInput';
 import { useSession } from '@/auth/AuthProvider';
 import { creativesApi, type Versioned } from '@/api/creatives';
 import { DraftValidation } from '@/api/workspace';
@@ -15,7 +14,7 @@ import { isApiError } from '@/api/errors';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHead } from '@/components/ui/Card';
 import { Select } from '@/components/ui/Form';
-import { Alert, EmptyState, List, ListItem, ListPager, PageHeader, SkeletonRows } from '@/components/ui/Misc';
+import { Alert, EmptyState, List, ListArea, ListItem, ListPager, PageHeader, SkeletonRows } from '@/components/ui/Misc';
 import { fmtDateTime } from '@/lib/utils';
 import { InDevelopment, QueryState, useInDevelopment, ValidationBadge, validationWord } from '@/pages/shared/ui';
 import { useDraftSearch } from '@/pages/shared/queries';
@@ -24,7 +23,6 @@ import { Composer } from './Composer';
 import FinalPreview from './FinalPreview';
 import { VersionView } from './VersionView';
 import { ClientPostPage } from './clientPost/ClientPostPage';
-import { EntryChoice } from './clientPost/EntryChoice';
 import { NewClientPost } from './clientPost/NewClientPost';
 
 /**
@@ -49,7 +47,6 @@ export default function CreatePage(): ReactElement {
 function NewBrief() {
   const { context } = useSession();
   const recruiting = context.studies.filter((s) => s.recruitment_status === 'recruiting');
-  const closedCount = context.studies.length - recruiting.length;
   const [studyId, setStudyId] = useState(recruiting[0]?.study_id ?? '');
   const study = recruiting.find((s) => s.study_id === studyId) ?? null;
 
@@ -79,8 +76,7 @@ function NewBrief() {
   // Always a chooser, so it is clear the study is a choice. The first recruiting
   // study is selected to start with and can be changed until the draft is created.
   const picker = (error: string | undefined) => (
-    // The step heading already says "Study", so the label is read out but not shown.
-    <Select label="Study" labelHidden required value={studyId} error={error} onChange={(e) => setStudyId(e.target.value)}>
+    <Select label="Study" info="The approved study this post is written for. Only studies that are recruiting are listed." required value={studyId} error={error} onChange={(e) => setStudyId(e.target.value)}>
       <option value="" disabled>Choose a study</option>
       {recruiting.map((s) => <option key={s.study_id} value={s.study_id}>{s.study_title}</option>)}
     </Select>
@@ -88,9 +84,7 @@ function NewBrief() {
 
   return (
     <Page>
-      <EntryChoice value="create" />
-      <Composer study={study} initial={null} studyId={studyId} studyPicker={picker}
-        studyNote={closedCount ? 'Closed studies are not listed.' : 'The post is checked against this study\'s approved facts.'} />
+      <Composer study={study} initial={null} studyId={studyId} studyPicker={picker} />
       <DraftList />
     </Page>
   );
@@ -101,7 +95,6 @@ function NewBrief() {
 function NewCheck() {
   return (
     <Page>
-      <EntryChoice value="check" />
       {/* Same centred column as Create with AI before its draft is saved (Composer.tsx), so both modes line up. */}
       <HStack hAlign="center">
         <VStack width="100%" maxWidth={880}>
@@ -218,20 +211,20 @@ function DraftList() {
       <CardHead title="Your drafts" />
       <VStack gap={4}>
         <ListFilters data-tour="draft-filters" active={active} onClear={filtered ? clearFilters : undefined}
-          search={<TextInput label="Search drafts" type="search" placeholder="Brief, study or person" value={search} onChange={setSearch} hasClear
+          search={<TextInput label="Search drafts" labelTooltip="Find a draft by its brief, study or person. Type a few letters." type="search" placeholder="Brief, study or person" value={search} onChange={setSearch} hasClear
             startIcon={<Icon name="search" />} />}>
-          <Selector label="Check result" width="100%" hasClear placeholder="Any result" value={choice.check ?? null}
+          <Selector label="Check result" plain width="100%" hasClear placeholder="Any result" value={choice.check ?? null}
             options={DraftValidation.options.map((v) => ({ value: v, label: validationWord(v) }))}
             onChange={(v) => choose({ check: DraftValidation.safeParse(v).data })} />
           {context.studies.length > 1 && (
-            <Selector label="Study" width="100%" hasClear placeholder="Every study" value={choice.study ?? null}
+            <Selector label="Study" plain width="100%" hasClear placeholder="Every study" value={choice.study ?? null}
               options={context.studies.map((st) => ({ value: st.study_id, label: st.study_title }))}
               onChange={(v) => choose({ study: v ?? undefined })} />
           )}
-          <DateRangeInput label="Last changed" width="100%" placeholder="Any date" presets={DATE_PRESETS}
+          <DateRangeInput label="Last changed" plain width="100%" placeholder="Any date" presets={DATE_PRESETS}
             value={rangeOf(choice.updatedFrom, choice.updatedTo)}
             onChange={(r) => choose({ updatedFrom: r?.start, updatedTo: r?.end })} />
-          <Selector label="Order" width="100%" value={choice.order}
+          <Selector label="Order" plain width="100%" value={choice.order}
             options={DRAFT_ORDERS.map((o) => ({ value: o.value, label: o.label }))}
             onChange={(v) => choose({ order: (DRAFT_ORDERS.find((o) => o.value === v)?.value ?? 'updated-desc') })} />
         </ListFilters>
@@ -245,7 +238,8 @@ function DraftList() {
                 : <EmptyState icon="edit" title="No drafts yet" description="Drafts you create appear here." />;
             }
             return (
-              <VStack gap={3}>
+              <ListArea pageSize={DRAFTS_PER_PAGE} pager={<ListPager page={page} pageSize={DRAFTS_PER_PAGE} total={data.total} sizes={[DRAFTS_PER_PAGE]} what="drafts"
+                onPage={setPage} onPageSize={() => setPage(1)} />}>
                 <List>
                   {rows.map((d) => (
                     <ListItem key={d.id} chevron href={`/marketing/create/${encodeURIComponent(d.id)}`}
@@ -254,9 +248,7 @@ function DraftList() {
                       right={<ValidationBadge value={d.validation} />} />
                   ))}
                 </List>
-                <ListPager page={page} pageSize={DRAFTS_PER_PAGE} total={data.total} sizes={[DRAFTS_PER_PAGE]} what="drafts"
-                  onPage={setPage} onPageSize={() => setPage(1)} />
-              </VStack>
+              </ListArea>
             );
           }}
         </QueryState>

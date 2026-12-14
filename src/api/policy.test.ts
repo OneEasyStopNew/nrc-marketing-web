@@ -104,7 +104,10 @@ describe('ActivePolicySchema: contract', () => {
     expect(ok(body({ rules: [rule({ severity: 'blocker' })] }))).toBe(false);
     // Decided 13 Nov (Firoz): follow the contract; a newer gate or input needs a regenerated schema.
     expect(ok(body({ rules: [rule({ gate: 'tone' })] }))).toBe(false);
-    expect(ok(body({ rules: [rule({ applies_to: ['video'] })] }))).toBe(false);
+  });
+
+  it('accepts video as an input a rule applies to', () => {
+    expect(ok(body({ rules: [rule({ applies_to: ['image', 'video'] })] }))).toBe(true);
   });
 
   it('rejects a non-object body', () => {

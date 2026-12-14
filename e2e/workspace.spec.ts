@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { lightTheme, navOf, openNav, seen, settle, signInAgain, signInAt } from './helpers';
+import { lightTheme, navOf, openNav, seen, settle, signInAgain, signInAt, navLink } from './helpers';
 import { IN_DEVELOPMENT_IN_SIM as IN_DEVELOPMENT } from './helpers';
 
 /**
@@ -35,7 +35,7 @@ test('each role gets its own dashboard and only its own sections', async ({ page
   await expect(section(page, 'Publishing')).toBeVisible();
   await expect(section(page, 'Your drafts')).toHaveCount(0);
   await openNav(page);
-  await expect(nav(page).getByRole('link', { name: 'Publications', exact: true })).toBeVisible();
+  await expect(await navLink(page, 'Scheduled and published')).toBeVisible();
 
   await signInAt(page, '/marketing', 'policy-admin');
   await expect(section(page, 'Policy rulebooks')).toBeVisible();
@@ -46,13 +46,13 @@ test('each role gets its own dashboard and only its own sections', async ({ page
     await expect(section(page, name)).toBeVisible();
   }
   await openNav(page);
-  await expect(nav(page).getByRole('link', { name: 'Team', exact: true })).toBeVisible();
+  await expect(await navLink(page, 'Team')).toBeVisible();
 });
 
 test('a reviewer opens a post from the queue; a reason is required to send it back, and it moves to Decided', async ({ page }) => {
   test.skip(IN_DEVELOPMENT.approvals, 'approvals are in development (config/inDevelopment.ts)');
   await asReviewerInNrc(page, '/marketing/approvals');
-  await expect(h1(page)).toHaveText('Approvals');
+  await expect(h1(page)).toHaveText('Needs approval');
   // Reviews have no due date yet (due_at is always null), so the queue has no Due column.
   await expect(page.getByRole('columnheader', { name: /^Due/ })).toHaveCount(0);
   await page.getByRole('link', { name: 'sim-cr-0005 · version 4' }).click();
@@ -66,7 +66,7 @@ test('a reviewer opens a post from the queue; a reason is required to send it ba
   await page.getByRole('button', { name: 'Send back for changes' }).click();
   await expect(seen(page, 'Changes requested').first()).toBeVisible();
 
-  await (await openNav(page)).getByRole('link', { name: 'Approvals', exact: true }).click();
+  await (await navLink(page, 'Needs approval')).click();
   await page.getByRole('tab', { name: /Decided/ }).click();
   await expect(page.getByRole('row').filter({ hasText: 'sim-cr-0005 · version 4' }).getByText('Changes requested', { exact: true }).first()).toBeVisible();
 });
@@ -159,7 +159,7 @@ test('features that are not planned yet show the in-development screen, not dumm
   // Whole pages. Each is opened directly (simulation signs in again on every load).
   for (const [path, title, feature, on] of [
     ['/marketing/team', 'Team', 'Team management', IN_DEVELOPMENT.team],
-    ['/marketing/approvals', 'Approvals', 'Approvals', IN_DEVELOPMENT.approvals],
+    ['/marketing/approvals', 'Needs approval', 'Approvals', IN_DEVELOPMENT.approvals],
     ['/marketing/publications/planner', 'Publishing planner', 'The publishing planner', IN_DEVELOPMENT.publishingPlanner],
     ['/marketing/integrations', 'Connected accounts', 'Connected accounts', IN_DEVELOPMENT.accounts],
   ] as const) {

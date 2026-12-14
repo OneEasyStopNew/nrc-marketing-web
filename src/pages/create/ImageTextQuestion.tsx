@@ -3,7 +3,7 @@ import { Card as AxCard } from '@astryxdesign/core/Card';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { TERMS } from '@/config/help';
 import { Textarea } from '@/components/ui/Form';

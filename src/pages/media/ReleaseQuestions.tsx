@@ -1,18 +1,16 @@
 import type { ComponentProps, ReactElement } from 'react';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { DateInput } from '@astryxdesign/core/DateInput';
+import { DateInput, RadioList, RadioListItem, TextInput } from '@/components/ui/fields';
 import { VStack } from '@astryxdesign/core/Layout';
-import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
-import { TextInput } from '@astryxdesign/core/TextInput';
 import { Alert } from '@/components/ui/Misc';
 import { asksRelease, type PersonAnswer, type ReleaseAnswers, type ReleaseErrors } from './releaseRules';
 
 type ISODate = NonNullable<ComponentProps<typeof DateInput>['value']>;
 
 /** Info tips on the labels, so "is a person shown" is not mixed up with "the signed release record". */
-const PERSON_TIP = 'Pick Yes if anyone in any file can be recognised: a face, a name badge, a tattoo or a voice. Pick Not sure if you cannot tell. This is your own statement; nobody checks the pictures. With Yes or Not sure, approval and publishing stay blocked until a release reference is recorded and has not ended.';
-const REF_TIP = "The ID of the signed permission form (release) or licence, as it appears in the client's records, for example RELEASE-2026-0142. Type only the ID. Do not paste the form or the person's name. Ask the client if you do not have it. Without it, approval and publishing are blocked.";
-const ENDS_TIP = 'The last day the signed permission is valid, as written on the form. After that day the file counts as having no permission, so approval and publishing are blocked. Leave it empty if the form has no end date.';
+const PERSON_TIP = 'A face or anything else that shows who someone is. This is your declaration, not a check. Pick Yes if anyone in any file can be recognised: a face, a name badge, a tattoo or a voice. Pick Not sure if you cannot tell. This is your own statement; nobody checks the pictures. With Yes or Not sure, approval and publishing stay blocked until a release reference is recorded and has not ended.';
+const REF_TIP = "The id of the signed release record, not the document itself. It is the ID of the signed permission form (release) or licence, as it appears in the client's records, for example RELEASE-2026-0142. Type only the ID. Do not paste the form or the person's name. Ask the client if you do not have it. Without it, approval and publishing are blocked.";
+const ENDS_TIP = 'The last day the signed permission is valid, as written on the form. After that day the file counts as having no permission, so approval and publishing are blocked. Leave it empty if the form has no end date, or if it does not expire.';
 
 /**
  * "Can a person be identified in it?" and, for yes or not sure, the release: its reference, whether
@@ -31,7 +29,6 @@ export function ReleaseQuestions({ value, onChange, errors = {}, disabled = fals
   return (
     <VStack gap={4}>
       <RadioList label={many ? 'Can a person be identified in any of the files?' : 'Can a person be identified in it?'} isRequired isDisabled={disabled} value={value.person}
-        description="A face or anything else that shows who someone is. This is your declaration, not a check."
         labelTooltip={PERSON_TIP}
         onChange={(v) => set({ person: v as PersonAnswer })}
         status={status('person')}>
@@ -43,13 +40,12 @@ export function ReleaseQuestions({ value, onChange, errors = {}, disabled = fals
         <VStack gap={4}>
           <TextInput label="Release reference" isRequired={value.person === 'yes'} isOptional={value.person !== 'yes'} value={value.ref} isDisabled={disabled}
             onChange={(v) => set({ ref: v })} placeholder="RELEASE-2026-0142" width="100%"
-            description="The id of the signed release record, not the document itself."
             labelTooltip={REF_TIP}
             status={status('ref')} statusVariant="detached" />
           <CheckboxInput label="The release covers Facebook" value={value.facebook} onChange={(v) => set({ facebook: v })} isDisabled={disabled}
             description="Tick only if the signed form allows Facebook. Leave it unticked if the form names no place, or only other places." />
           <DateInput label="Release ends" isOptional value={value.ends as ISODate | undefined} onChange={(v) => set({ ends: v ?? undefined })} isDisabled={disabled}
-            description="Leave empty if it does not expire." labelTooltip={ENDS_TIP} status={status('ends')} />
+            labelTooltip={ENDS_TIP} status={status('ends')} />
           {value.person === 'unknown' && !value.ref.trim() && (
             <Alert tone="waiting">Without a release reference, a post using {many ? 'these files' : 'this file'} cannot be approved or published.</Alert>
           )}

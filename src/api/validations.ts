@@ -71,7 +71,7 @@ const FindingWithFix = S.Finding.extend({
  * frontend proposal: Dinesh's NRC-2 saves them on the version, but no backend
  * branch checks them yet (config/inDevelopment.ts, imageTextValidation).
  */
-export const InputKind = z.enum([...S.ValidationInputKind.options, 'image_text']);
+export const InputKind = z.enum(['brief', 'text', 'image', 'image_text']);
 /** A run can also be a video check (NRC-9); the composer's own parts stay the four above. */
 export const RunKind = z.enum([...InputKind.options, 'video']);
 export type RunKind = z.infer<typeof RunKind>;

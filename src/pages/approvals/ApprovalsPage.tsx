@@ -1,18 +1,17 @@
 import { useMemo, type ReactElement } from 'react';
 import { Route, Routes } from 'react-router-dom';
-import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
+import { DateRangeInput, TextInput } from '@/components/ui/fields';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { Table, pixel, proportional, useTableSortable, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Text } from '@/components/ui/Text';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { APPROVAL_SORTS, ApprovalCheck, type ApprovalRequest, type ApprovalSort } from '@/api/workspace';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
-import { EmptyState, ListPager, PageHeader, Tabs } from '@/components/ui/Misc';
+import { EmptyState, ListArea, ListPager, PageHeader, Tabs } from '@/components/ui/Misc';
 import { Selector } from '@/components/ui/Selector';
 import { TERMS } from '@/config/help';
 import { useUrlList, type SortEntry } from '@/lib/listState';
@@ -43,7 +42,7 @@ function ApprovalsQueue(): ReactElement {
   if (approvalsInDev) {
     return (
       <VStack gap={8}>
-        <PageHeader title="Approvals" description="Review posts before they can be published. Approval binds to the exact version you see." />
+        <PageHeader title="Needs approval" description="Review posts before they can be published. Approval binds to the exact version you see." />
         <InDevelopment feature="Approvals" description="Reviewing posts and recording approval decisions is being built and will be available soon." />
       </VStack>
     );
@@ -74,7 +73,7 @@ function Queue() {
 
   return (
     <VStack gap={8}>
-      <PageHeader title="Approvals" description="Review posts before they can be published. Approval binds to the exact version you see." info={TERMS.approvals.exactVersion.meaning} />
+      <PageHeader title="Needs approval" description="Review posts before they can be published. Approval binds to the exact version you see." info={TERMS.approvals.exactVersion.meaning} />
       <VStack gap={4}>
         <Tabs<View> data-tour="queue-tabs" value={view} onChange={(v) => setFilters({ view: v === 'waiting' ? undefined : v, decision: undefined })} tabs={[
           { id: 'waiting', label: 'Waiting for review', count: waiting, attention: !!waiting },
@@ -82,17 +81,17 @@ function Queue() {
           { id: 'stale', label: 'Out of date', count: viewCount(page?.counts, 'stale') },
         ]} />
         <ListFilters data-tour="queue-search" active={active} onClear={filtered ? clearFilters : undefined}
-          search={<TextInput label="Search the queue" type="search" placeholder="Post, caption, study or person" value={search} onChange={setSearch} hasClear
+          search={<TextInput label="Search the queue" labelTooltip="Find a request by post, caption, study or person. Type a few letters." type="search" placeholder="Post, study or person" value={search} onChange={setSearch} hasClear
             startIcon={<Icon name="search" />} />}>
           {view === 'decided' && (
-            <Selector label="Decision" width="100%" hasClear placeholder="Any decision" value={list.filters.decision ?? null}
+            <Selector label="Decision" plain width="100%" hasClear placeholder="Any decision" value={list.filters.decision ?? null}
               options={VIEW_STATES.decided.map((v) => ({ value: v, label: reviewWord(v) }))}
               onChange={(v) => setFilters({ decision: v ?? undefined })} />
           )}
-          <Selector label="Check result" width="100%" hasClear placeholder="Any result" value={list.filters.check ?? null}
+          <Selector label="Check result" plain width="100%" hasClear placeholder="Any result" value={list.filters.check ?? null}
             options={ApprovalCheck.options.map((v) => ({ value: v, label: validationWord(v) }))}
             onChange={(v) => setFilters({ check: v ?? undefined })} />
-          <DateRangeInput label="Submitted" width="100%" placeholder="Any date" presets={DATE_PRESETS}
+          <DateRangeInput label="Submitted" plain width="100%" placeholder="Any date" presets={DATE_PRESETS}
             value={rangeOf(list.filters.submitted_from, list.filters.submitted_to)}
             onChange={(r) => setFilters({ submitted_from: r?.start, submitted_to: r?.end })} />
         </ListFilters>
@@ -100,10 +99,9 @@ function Queue() {
           <QueryState query={approvals} what="the review queue">
             {() => rows.length && page
               ? (
-                <VStack gap={3}>
+                <ListArea pageSize={page.page_size} pager={<ListPager page={page.page} pageSize={page.page_size} total={page.total} what="requests" onPage={setPage} onPageSize={list.setPageSize} />}>
                   <Table<ApprovalRequest> data={rows} columns={queueColumns} idKey="approval_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
-                  <ListPager page={page.page} pageSize={page.page_size} total={page.total} what="requests" onPage={setPage} onPageSize={list.setPageSize} />
-                </VStack>
+                </ListArea>
               )
               : filtered
                 ? <EmptyState icon="search" title="No requests match" description="Change or clear the filters, or look in another tab."

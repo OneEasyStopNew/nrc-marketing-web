@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link as AxLink } from '@astryxdesign/core/Link';
 import { Popover } from '@astryxdesign/core/Popover';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import type { Severity } from '@/api/validations';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';

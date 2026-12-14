@@ -85,5 +85,7 @@ export default defineConfig(({ mode, command }) => ({
     // Hook and component tests are .test.tsx and opt into jsdom per file.
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'node',
+    // Ends closed toasts between tests (src/test/setup.ts).
+    setupFiles: ['src/test/setup.ts'],
   },
 }));

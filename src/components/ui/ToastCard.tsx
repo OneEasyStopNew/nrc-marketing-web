@@ -1,25 +1,36 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
+import { Card } from '@astryxdesign/core/Card';
+import { StackItem } from '@astryxdesign/core/Layout';
+import { Icon, type IconColor, type IconName } from './Icon';
+import { MoreLink } from './ReadMore';
 import { Button as AxButton } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { MediaTheme, useTheme } from '@astryxdesign/core/theme';
 
 export type ToastTone = 'info' | 'done' | 'waiting' | 'blocked';
 const STATUS = { info: 'info', done: 'success', waiting: 'warning', blocked: 'error' } as const;
 
+const MARK: Record<ToastTone, { icon: IconName; color: IconColor }> = {
+  done: { icon: 'check-circle', color: 'success' }, info: { icon: 'info', color: 'info' },
+  waiting: { icon: 'warn', color: 'warning' }, blocked: { icon: 'x-circle', color: 'error' },
+};
+
 /**
- * What every toast shows (agreed 8 Dec 2026): the page's coloured message box (Astryx Banner),
- * green when something is done, blue for information, yellow for a warning, red when something is
- * blocked. The toast's own dark frame is taken away in the theme (nrcTheme.ts `toast`), so only
- * this box shows. The title is bold; `text` shows under it; `more` waits behind Read more.
+ * What every toast shows (agreed 14 Dec 2026, replacing the coloured boxes of 8 Dec): a neutral card,
+ * white in the light theme and dark in the dark theme. Only the icon carries the colour: green when
+ * something is done, blue for information, amber for a warning, red when something is blocked.
+ * The toast's own frame is taken away in the theme (nrcTheme.ts `toast`), so only this card shows.
+ * The title is bold; `text` shows under it; `more` waits behind Read more.
  */
-export function ToastCard({ tone, title, text, more, action, onClose }: {
+export function ToastCard({ tone, title, text, more, clampMore = false, action, onClose }: {
   tone: ToastTone;
   title: ReactNode;
   text?: ReactNode;
   /** A longer explanation, shown after Read more. */
   more?: ReactNode;
+  /** No `text`: show `more` cut after two lines (with "…") until Read more opens it. */
+  clampMore?: boolean;
   /** A button such as Undo, at the end of the box. */
   action?: ReactNode;
   onClose: () => void;
@@ -28,17 +39,29 @@ export function ToastCard({ tone, title, text, more, action, onClose }: {
   const { mode } = useTheme();
   const below = text || more ? (
     <VStack gap={1}>
-      {text && <Text type="supporting" color="inherit">{text}</Text>}
-      {more && open && <Text type="supporting" color="inherit">{more}</Text>}
-      {more && <HStack><AxButton label={open ? 'Show less' : 'Read more'} variant="ghost" size="sm" onClick={() => setOpen((o) => !o)} /></HStack>}
+      {text && <Text type="supporting" color="secondary">{text}</Text>}
+      {more && clampMore && <Text type="supporting" color="secondary" maxLines={open ? undefined : 2}>{more}</Text>}
+      {more && !clampMore && open && <Text type="supporting" color="secondary">{more}</Text>}
+      {more && <HStack><MoreLink open={open} onToggle={() => setOpen((o) => !o)} /></HStack>}
     </VStack>
   ) : undefined;
   return (
-    // The toast sets an inverted surface for its content; the app's own mode gives the box the
-    // same colours as the message boxes on the page, in light and in dark.
+    // The toast sets an inverted surface for its content; the app's own mode gives the card the
+    // same surface as the cards on the page: white in light, dark in dark.
     <MediaTheme mode={mode}>
-      <Banner status={STATUS[tone]} title={title} description={below} endContent={action} collapsible={false} elevation="med"
-        isDismissable onDismiss={onClose} dismissLabel="Close" />
+      <Card padding={3} elevation="med" data-status={STATUS[tone]}>
+        <HStack gap={3} vAlign="start">
+          <Icon name={MARK[tone].icon} size={20} color={MARK[tone].color} />
+          <StackItem size="fill">
+            <VStack gap={1}>
+              <Text type="body" weight="semibold">{title}</Text>
+              {below}
+            </VStack>
+          </StackItem>
+          {action}
+          <AxButton label="Close" icon={<Icon name="x" />} isIconOnly variant="ghost" size="sm" onClick={onClose} />
+        </HStack>
+      </Card>
     </MediaTheme>
   );
 }

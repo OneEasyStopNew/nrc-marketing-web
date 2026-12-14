@@ -3,7 +3,7 @@ import { siFacebook, siInstagram, siPinterest, siSnapchat, siThreads, siTiktok, 
 import { GlobeAltIcon } from '@heroicons/react/24/outline';
 import { Icon as AxIcon, type IconType } from '@astryxdesign/core/Icon';
 import { HStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 
 export type Platform = 'facebook' | 'instagram' | 'threads' | 'tiktok' | 'linkedin' | 'youtube' | 'pinterest' | 'snapchat' | 'x';
 
@@ -50,6 +50,9 @@ const MARK: Record<Platform, IconType> = {
   linkedin: GlobeAltIcon, youtube: simple(siYoutube), pinterest: simple(siPinterest), snapchat: simple(siSnapchat), x: simple(siX),
 };
 
+/** A platform's mark as an Astryx icon type, for menu rows that take an icon. */
+export const platformMark = (platform: Platform): IconType => MARK[platform] ?? GlobeAltIcon;
+
 /** Which platform a label such as "Facebook · Feed image (1:1)" names, if any. */
 export function platformOf(text: string | null | undefined): Platform | null {
   const t = (text ?? '').toLowerCase();
@@ -64,6 +67,16 @@ export function platformOf(text: string | null | undefined): Platform | null {
  */
 export function PlatformLogo({ platform, size = 20, decorative }: { platform: Platform; size?: 16 | 20 | 24; decorative?: boolean }): ReactElement {
   return <AxIcon icon={MARK[platform] ?? GlobeAltIcon} size={({ 16: 'sm', 20: 'md', 24: 'lg' } as const)[size]} label={decorative ? undefined : platformName(platform)} />;
+}
+
+/** A platform's logo with its name beside it (Praneeth, 14 Dec 2026: a network is never shown as a bare word). */
+export function PlatformName({ platform, supporting }: { platform: Platform; supporting?: boolean }): ReactElement {
+  return (
+    <HStack gap={1.5} vAlign="center">
+      <PlatformLogo platform={platform} size={16} decorative />
+      <Text type={supporting ? 'supporting' : 'body'} color={supporting ? 'secondary' : 'primary'}>{platformName(platform)}</Text>
+    </HStack>
+  );
 }
 
 /** "Facebook · Feed image (1:1)" with the Facebook logo in front; plain text when no platform is named. */

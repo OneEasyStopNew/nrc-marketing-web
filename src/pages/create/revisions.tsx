@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState, type ComponentProps, type ReactElement } from 'react';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
-import { DateInput } from '@astryxdesign/core/DateInput';
+import { DateInput, TextInput } from '@/components/ui/fields';
 import { Pagination } from '@astryxdesign/core/Pagination';
 import { Selector } from '@/components/ui/Selector';
-import { TextInput } from '@astryxdesign/core/TextInput';
 import { Link as AxLink } from '@astryxdesign/core/Link';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Card as AxCard } from '@astryxdesign/core/Card';
 import { Divider } from '@astryxdesign/core/Divider';
@@ -87,12 +86,12 @@ export function VersionHistory({ creative, current, onRestore, readOnly }: {
   );
 
   const box = filter.mode === 'search'
-    ? <TextInput label="Search versions" isLabelHidden type="search" placeholder="Version 3" value={filter.query} hasClear width="100%"
+    ? <TextInput label="Search versions" plain type="search" placeholder="Version 3" value={filter.query} hasClear width="100%"
         startIcon={<Icon name="search" />} onChange={(v) => change({ query: v })} />
     : filter.mode === 'date'
-      ? <DateInput label="Day saved" isLabelHidden value={filter.date as ISODate | undefined} hasClear width="100%" presentation="adaptive-bottom-sheet"
+      ? <DateInput label="Day saved" plain value={filter.date as ISODate | undefined} hasClear width="100%" presentation="adaptive-bottom-sheet"
           onChange={(v) => change({ date: v ?? undefined })} />
-      : <Selector label="Order" isLabelHidden width="100%" value={filter.order}
+      : <Selector label="Order" plain width="100%" value={filter.order}
           options={[{ value: 'newest', label: 'Newest first' }, { value: 'oldest', label: 'Oldest first' }]}
           onChange={(v) => change({ order: v === 'oldest' ? 'oldest' : 'newest' })} />;
 
@@ -110,7 +109,7 @@ export function VersionHistory({ creative, current, onRestore, readOnly }: {
             <VStack gap={3} paddingBlockStart={3}>
               <HStack gap={2} vAlign="end" data-tour="version-filter">
                 <VStack width={140}>
-                  <Selector label="Filter by" isLabelHidden width="100%" value={filter.mode} options={FILTER_TYPES}
+                  <Selector label="Filter by" labelTooltip="Choose how to narrow the list: search by number, pick a day, or change the order." width="100%" value={filter.mode} options={FILTER_TYPES}
                     onChange={(v) => change({ mode: (v as VersionFilterMode | null) ?? 'search' })} />
                 </VStack>
                 <StackItem size="fill">{box}</StackItem>

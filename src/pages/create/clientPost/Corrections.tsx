@@ -2,7 +2,7 @@ import { useRef, useState, type ReactElement } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { useSession } from '@/auth/AuthProvider';
 import {
   NOTE_MAX, clientCreativesApi, newClientKey,
@@ -164,7 +164,7 @@ function DecideDialog({ versioned, proposal, accept, onDone, onClose }: {
         <Text type="body" color="secondary">
           {accept ? `Version ${creative.version + 1} is made from it and checked at once. Version ${proposal.base_version} stays as it was.` : 'The post stays as it is.'}
         </Text>
-        <Textarea label="Note" rows={3} value={note} limit={NOTE_MAX} help="Optional. Kept with the decision." onChange={(e) => setNote(e.target.value)} />
+        <Textarea label="Note" plain rows={3} value={note} limit={NOTE_MAX} onChange={(e) => setNote(e.target.value)} />
         {problem && <Alert tone="blocked" title="Nothing was changed">{problem}</Alert>}
       </VStack>
     </Modal>

@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode, type ReactElement } from 'react';
 import { Card } from '@astryxdesign/core/Card';
 import { Center } from '@astryxdesign/core/Center';
 import { VStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { Badge } from '@/components/ui/Badge';
 import { RingLoader } from '@/components/ui/RingLoader';
 import { useTheme } from '@/context/ThemeContext';

@@ -131,7 +131,7 @@ export async function auditLayout(page: Page, testInfo: TestInfo, name: string):
     const h1 = [...document.querySelectorAll('h1')].filter(vis);
     if (h1.length !== 1) issues.push(`${h1.length} visible h1 headings`);
 
-    const prim = [...document.querySelectorAll('[data-variant=primary], .btn-primary')].filter((b) => vis(b) && !b.closest('[role=dialog], dialog'));
+    const prim = [...document.querySelectorAll('[data-variant=primary], .btn-primary')].filter((b) => vis(b) && !b.closest('[role=dialog], dialog, nav, [role=navigation]'));
     if (prim.length > 1) issues.push(`${prim.length} primary buttons: ${prim.map(label).join(' | ')}`);
 
     // .sr-only elements (the skip link) are visually hidden until focused; they are not pointer targets.
@@ -215,4 +215,23 @@ export async function auditLayout(page: Page, testInfo: TestInfo, name: string):
   testInfo.annotations.push({ type: 'words', description: String(r.words) });
   await testInfo.attach(`${name}.png`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
   return r;
+}
+
+/** The menu group each page sits in (config/nav.ts). Only the group of the page you are on is open. */
+const NAV_GROUP: Record<string, string> = {
+  Posts: 'Content', Media: 'Content', 'Needs approval': 'Publishing', Calendar: 'Publishing', 'Scheduled and published': 'Publishing',
+  'Content generation': 'Analytics', 'Compliance checks': 'Analytics', 'Social posts': 'Analytics',
+  Studies: 'Settings', Rulebook: 'Settings', 'Connected accounts': 'Settings', 'Ad accounts': 'Settings', 'Social sets': 'Settings', Team: 'Settings', 'Billing and usage': 'Settings',
+};
+
+/** A page's link in the side menu, with its group opened first when the group is closed. */
+export async function navLink(page: Page, name: string) {
+  const nav = await openNav(page);
+  const link = nav.getByRole('link', { name, exact: true });
+  const group = NAV_GROUP[name];
+  if (group && !(await link.first().isVisible())) {
+    const toggle = nav.getByRole('button', { name: group, exact: true });
+    if (await toggle.count()) await toggle.first().click();
+  }
+  return link;
 }

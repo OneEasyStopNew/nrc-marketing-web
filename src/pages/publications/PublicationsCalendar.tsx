@@ -4,14 +4,14 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Popover } from '@astryxdesign/core/Popover';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Heading, Text } from '@/components/ui/Text';
+import { MultiSelector, TextInput } from '@/components/ui/fields';
 import { isApiError } from '@/api/errors';
 import { isStaleChange, pinMatchesRow, POST_CHANGED, SocialChannel, workspaceApi, type PinnedPublication, type Publication } from '@/api/workspace';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
-import { ListPager } from '@/components/ui/Misc';
+import { ListArea, ListPager } from '@/components/ui/Misc';
 import { PLATFORM_NAME, PlatformLogo } from '@/components/ui/PlatformLogo';
 import { useToast } from '@/components/ui/Toast';
 import { useNow } from '@/lib/useNow';
@@ -105,7 +105,6 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
     onSchedule(`${d}T${hhmm(Math.min(at, 23 * 60 + 30))}`);
   };
   const openDetail = (p: Publication, el: HTMLElement) => { anchor.current = el; setDetail(p); };
-  const toggleNet = (c: SocialChannel) => setOff((o) => (o.includes(c) ? o.filter((x) => x !== c) : [...o, c]));
 
   /** Moves a dragged post to a day (and a time, in the week), with an Undo in the toast. */
   const drop = async (day: string, min?: number) => {
@@ -170,22 +169,21 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
 
   return (
     <VStack gap={4}>
-      <HStack gap={2} vAlign="center" wrap="wrap" data-tour="calendar-toolbar">
+      <HStack gap={2} vAlign="end" wrap="wrap" data-tour="calendar-toolbar">
         <Button variant="secondary" onClick={() => goTo(today)}>Today</Button>
         <Button variant="ghost" iconOnly icon="chev-left" aria-label={mode === 'month' ? 'Previous month' : 'Previous week'} onClick={() => setCursor(stepCursor(mode, cursor, -1))} />
         <Button variant="ghost" iconOnly icon="chev-right" aria-label={mode === 'month' ? 'Next month' : 'Next week'} onClick={() => setCursor(stepCursor(mode, cursor, 1))} />
         <span className="pc-period"><Heading level={2}>{periodTitle(mode, cursor)}</Heading></span>
-        <HStack gap={1} vAlign="center" wrap="wrap" role="group" aria-label="Show networks">
-          {SocialChannel.options.map((c) => (
-            <button key={c} type="button" className="pc-net" aria-pressed={!off.includes(c)} aria-label={PLATFORM_NAME[c]} title={PLATFORM_NAME[c]}
-              onClick={() => toggleNet(c)}>
-              <PlatformLogo platform={c} size={16} decorative />
-            </button>
-          ))}
-        </HStack>
+        {/* One dropdown for the networks, "Select all" first (Praneeth, 14 Dec 2026). */}
+        <VStack width={240} maxWidth="100%">
+          <MultiSelector label="Networks" labelTooltip="Choose which networks the calendar shows. Select all shows every network." width="100%"
+            hasSelectAll selectAllLabel="Select all" placeholder="No network chosen" value={on}
+            onChange={(v) => setOff(SocialChannel.options.filter((c) => !v.includes(c)))}
+            options={SocialChannel.options.map((c) => ({ value: c, label: PLATFORM_NAME[c], icon: <PlatformLogo platform={c} size={16} decorative /> }))} />
+        </VStack>
         <span className="pc-grow" />
         <VStack width={220} maxWidth="100%">
-          <TextInput label="Search posts" isLabelHidden type="search" placeholder="Search posts" value={search} onChange={setSearch} hasClear startIcon={<Icon name="search" />} />
+          <TextInput label="Search posts" labelTooltip="Type a post id, part of the caption, a study or an account to narrow the calendar." type="search" placeholder="Post, caption, study or account" value={search} onChange={setSearch} hasClear startIcon={<Icon name="search" />} />
         </VStack>
         <SegmentedControl label="View" value={mode} onChange={(v) => setMode(v === 'week' ? 'week' : 'month')}>
           <SegmentedControlItem value="month" label="Month" />
@@ -256,7 +254,10 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
                         <span className="pc-mono">{none ? 0 : page.total}</span> {page.total === 1 && !none ? 'post' : 'posts'} · times in each post's own zone
                       </Text>
                       {!none && page.items.length ? (
-                        <>
+                        <ListArea pageSize={DAY_PAGE} pager={page.total > DAY_PAGE ? (
+                          <ListPager page={page.page} pageSize={page.page_size} total={page.total} sizes={[DAY_PAGE]} what="posts"
+                            onPage={setDayPage} onPageSize={() => setDayPage(1)} />
+                        ) : null}>
                           <List hasDividers aria-label={`Posts on ${selected}`}>
                             {page.items.map((p) => (
                               <ListItem key={p.publication_id} align="start"
@@ -274,11 +275,7 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
                                 )} />
                             ))}
                           </List>
-                          {page.total > DAY_PAGE && (
-                            <ListPager page={page.page} pageSize={page.page_size} total={page.total} sizes={[DAY_PAGE]} what="posts"
-                              onPage={setDayPage} onPageSize={() => setDayPage(1)} />
-                          )}
-                        </>
+                        </ListArea>
                       ) : (
                         <Text type="body" color="secondary">{past(selected) ? 'Nothing was published on this day.' : 'Nothing scheduled on this day.'}</Text>
                       )}

@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { isApiError } from '@/api/errors';
 import { policyAlertsApi, type PolicyAlertRead, type PolicyReviewLink } from '@/api/policyAlerts';
 import { useSession } from '@/auth/AuthProvider';

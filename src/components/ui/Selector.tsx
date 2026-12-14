@@ -1,9 +1,11 @@
 import type { ComponentProps, ReactElement } from 'react';
 import { Selector as AxSelector } from '@astryxdesign/core/Selector';
+import { fieldProps, type Tipped } from './fields';
 import { PlatformLogo, platformOf } from './PlatformLogo';
 
-type Props = ComponentProps<typeof AxSelector>;
-type Option = NonNullable<Props['options']>[number];
+type AxProps = ComponentProps<typeof AxSelector>;
+type Props = Tipped<AxProps>;
+type Option = NonNullable<AxProps['options']>[number];
 
 /** An option named after a network ("Facebook", "Facebook · Feed image") gets the network's own logo. */
 function withLogo(o: Option): Option {
@@ -21,8 +23,9 @@ function withLogo(o: Option): Option {
  * - The list always opens below the field. Astryx's default lays the chosen option over the
  *   field, so the list covered it, and after picking a lower option it reopened above it.
  *   A page can still pass another `placement`.
+ * - Short help sits under the label and only long help is a tooltip (14 Dec 2026, see ./fields).
  * - An option that names a social network shows that network's logo before its name.
  */
 export function Selector({ options, ...props }: Props): ReactElement {
-  return <AxSelector placement="below" {...props} options={options?.map<Option>(withLogo)} />;
+  return <AxSelector placement="below" {...(fieldProps(props) as AxProps)} options={options?.map<Option>(withLogo)} />;
 }

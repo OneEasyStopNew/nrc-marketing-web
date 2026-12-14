@@ -11,16 +11,16 @@ export interface SelectProps {
   value: string;
   onChange?: (e: ChangeEvent<HTMLSelectElement>) => void;
   children: ReactNode;
-  help?: string;
   error?: string;
   required?: boolean;
+  /** Long help, shown in the (i) beside the label. Leave it out when the label says it all. */
   info?: string;
+  /** Says on purpose that the label needs no help. */
+  plain?: true;
   disabled?: boolean;
   /** Search box inside the list; on by default above eight options. */
   searchable?: boolean;
   className?: string;
-  /** Hide the visible label (still announced). */
-  labelHidden?: boolean;
   placeholder?: string;
 }
 
@@ -41,17 +41,16 @@ function optionsOf(children: ReactNode): { options: Option[]; placeholder?: stri
   return { options, placeholder };
 }
 
-export function Select({ label, value, onChange, children, help, error, required, info, disabled, searchable, labelHidden, placeholder }: SelectProps): ReactElement {
+export function Select({ label, value, onChange, children, error, required, info, disabled, searchable, placeholder }: SelectProps): ReactElement {
   const { options, placeholder: fromChildren } = optionsOf(children);
   return (
     <>
       <Selector
         label={label}
-        isLabelHidden={labelHidden}
         value={value || undefined}
         options={options}
         placeholder={placeholder ?? fromChildren ?? 'Choose…'}
-        description={help}
+        {...(info ? { labelTooltip: info } : { plain: true as const })}
         isRequired={required}
         isDisabled={disabled}
         hasSearch={searchable ?? options.length > 8}
@@ -60,7 +59,6 @@ export function Select({ label, value, onChange, children, help, error, required
         width="100%"
         presentation="adaptive"
         onChange={(v) => onChange?.({ target: { value: v ?? '' }, currentTarget: { value: v ?? '' } } as unknown as ChangeEvent<HTMLSelectElement>)}
-        {...(info ? { 'aria-description': info } : {})}
       />
     </>
   );

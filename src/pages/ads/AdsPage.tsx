@@ -8,7 +8,7 @@ import NotFound from '@/pages/NotFound';
 import { QueryState } from '@/pages/shared/ui';
 import { AdAccountCard } from './AdAccountCard';
 import { ADS_PATH } from './adAccountRules';
-import { AdControlsCard } from './AdControlsCard';
+import { AdControlsNotices, EmergencyStopButton } from './AdEmergencyStop';
 import { AdRunsList } from './AdRunsList';
 import { AdSpendCard } from './AdSpendCard';
 import { StudyAdSettingsCard } from './StudyAdSettingsCard';
@@ -28,7 +28,8 @@ export default function AdsPage(): ReactElement {
     <Routes>
       <Route index element={<AdsHome />} />
       {/* Also where the ads login returns to, so the ad account is connected to the set it was started for. */}
-      <Route path="sets/:setId" element={<AdsHome />} />
+      <Route path="sets/:setId" element={<AdAccounts />} />
+      <Route path="accounts" element={<AdAccounts />} />
       <Route path="new" element={<RunAsAdPage />} />
       <Route path="runs/:runId" element={<AdRunPage />} />
       <Route path="*" element={<NotFound />} />
@@ -37,7 +38,6 @@ export default function AdsPage(): ReactElement {
 }
 
 function AdsHome(): ReactElement {
-  const { setId } = useParams();
   const { can } = useAuth();
   const controls = useAdControls();
   const publisher = can('publication:manage');
@@ -46,16 +46,34 @@ function AdsHome(): ReactElement {
   return (
     <VStack gap={8}>
       <PageHeader title="Ads" description="Run approved, published Facebook posts as Meta ads, and see what they spend."
-        actions={publisher && !off
-          ? <Button variant="primary" icon="mega" href={`${ADS_PATH}/new`} tip="Choose a published Facebook post and set its audience and budget. It starts paused.">Run a post as an ad</Button>
-          : undefined} />
+        actions={(
+            <>
+              {publisher && !off && <Button variant="primary" icon="mega" data-tour="ads-run-post" href={`${ADS_PATH}/new`} tip="Choose a published Facebook post and set its audience and budget. It starts paused.">Run a post as an ad</Button>}
+              <Button variant="ghost" icon="gear" href={`${ADS_PATH}/accounts`} tip="Connect or change the Meta ad account, and set each study's ad limits. Also under Settings.">Ad accounts</Button>
+              <EmergencyStopButton controls={controls.data} />
+            </>
+          )} />
       <QueryState query={controls} what="the ads mode">
-        {(c) => <AdControlsCard controls={c} />}
+        {(c) => <AdControlsNotices controls={c} />}
       </QueryState>
-      <AdAccountCard setId={setId} primary={!publisher} />
       <AdRunsList />
-      {admin && <AdminSpend setId={setId} />}
-      {admin && <StudyAdSettingsCard />}
+      {admin && <AdminSpend />}
+    </VStack>
+  );
+}
+
+/**
+ * Setup, apart from the daily ad runs (14 Dec 2026): the Meta ad account of a social set and, for
+ * administrators, each study's ad settings. In the menu under Settings; the ads login returns here.
+ */
+function AdAccounts(): ReactElement {
+  const { setId } = useParams();
+  const { can } = useAuth();
+  return (
+    <VStack gap={8}>
+      <PageHeader title="Ad accounts" description="The Meta ad account each social set runs ads from, and each study's ad limits." />
+      <AdAccountCard setId={setId} primary />
+      {can('membership:manage') && <StudyAdSettingsCard />}
     </VStack>
   );
 }

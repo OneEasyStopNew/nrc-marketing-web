@@ -1,10 +1,10 @@
 import { useMemo, useState, type ReactElement } from 'react';
-import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
+import { DateRangeInput } from '@/components/ui/fields';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { adSpendApi, type AdCampaign, type AdSpendSummary, type SpendWindow } from '@/api/adRuns';
 import { isApiError } from '@/api/errors';
 import type * as S from '@/api/schemas.gen';
@@ -12,7 +12,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { DATE_PRESETS } from '@/components/ui/ListFilters';
-import { Alert, EmptyState, ListPager } from '@/components/ui/Misc';
+import { Alert, EmptyState, ListArea, ListPager } from '@/components/ui/Misc';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState } from '@/pages/shared/ui';
@@ -42,7 +42,7 @@ export function AdSpendCard({ setId }: { setId: string }): ReactElement {
       <CardBody>
         <VStack gap={5}>
           <HStack gap={3} wrap="wrap" vAlign="end">
-            <DateRangeInput label="Days" width={280} presets={DATE_PRESETS}
+            <DateRangeInput label="Days" labelTooltip="The days the spend and results are counted for. Pick a range or one of the quick choices." width={280} presets={DATE_PRESETS}
               value={{ start: w.from as ISODateString, end: w.to as ISODateString }}
               onChange={(r) => r && setW({ from: r.start, to: r.end })} />
           </HStack>
@@ -141,6 +141,10 @@ function Campaigns({ setId, w, currency }: { setId: string; w: SpendWindow; curr
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [open, setOpen] = useState<string | null>(null);
   const q = useAdCampaigns(setId, { ...w, cursor: cursors.at(-1), limit: size });
+  // The next page is read ahead, with the key it gets when opened: Next turns on only if it has rows.
+  const nextCursor = q.data?.next_cursor ?? undefined;
+  const ahead = useAdCampaigns(setId, { ...w, cursor: nextCursor, limit: size }, !!nextCursor);
+  const hasMore = !!nextCursor && (ahead.data?.items.length ?? 0) > 0;
   const columns = useMemo<TableColumn<AdCampaign>[]>(() => [
     {
       key: 'name', header: 'Campaign', width: proportional(3, { minWidth: 220 }),
@@ -185,11 +189,14 @@ function Campaigns({ setId, w, currency }: { setId: string; w: SpendWindow; curr
         {(page) => (page.items.length
           ? (
             <VStack gap={3}>
-              <Table<AdCampaign> data={page.items} columns={columns} idKey="meta_campaign_id" density="balanced" dividers="rows" />
+              <ListArea pageSize={size} pager={(
+                <ListPager page={cursors.length} pageSize={size} shown={page.items.length} hasMore={hasMore} what="campaigns"
+                  onPage={(n) => setCursors((c) => (n > c.length ? (hasMore ? [...c, page.next_cursor ?? undefined] : c) : c.slice(0, -1)))}
+                  onPageSize={(v) => { setSize(v); setCursors([undefined]); }} />
+              )}>
+                <Table<AdCampaign> data={page.items} columns={columns} idKey="meta_campaign_id" density="balanced" dividers="rows" />
+              </ListArea>
               {open && <CampaignAds setId={setId} campaignId={open} w={w} currency={currency} />}
-              <ListPager page={cursors.length} pageSize={size} shown={page.items.length} hasMore={!!page.next_cursor} what="campaigns"
-                onPage={(n) => setCursors((c) => (n > c.length ? [...c, page.next_cursor ?? undefined] : c.slice(0, -1)))}
-                onPageSize={(v) => { setSize(v); setCursors([undefined]); }} />
             </VStack>
           )
           : <EmptyState icon="chart" title="No campaigns in these days" description="Campaigns of the ad account show here after a sync." />)}

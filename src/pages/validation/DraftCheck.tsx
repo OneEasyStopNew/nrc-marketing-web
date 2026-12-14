@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import type { ActiveRule } from '@/api/policy';
 import { isInProgress, type ValidationRun } from '@/api/validations';

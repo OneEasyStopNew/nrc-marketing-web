@@ -1,13 +1,13 @@
 import { useState, type ReactElement } from 'react';
 import { VStack } from '@astryxdesign/core/Layout';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Text } from '@/components/ui/Text';
+import { TextInput } from '@/components/ui/fields';
 import type { ApprovalRequest } from '@/api/workspace';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { useListSearch } from '@/components/ui/ListFilters';
-import { EmptyState, ListPager } from '@/components/ui/Misc';
+import { EmptyState, ListArea, ListPager } from '@/components/ui/Misc';
 import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { fmtDateTime } from '@/lib/utils';
 import { useApprovalSearch } from '@/pages/shared/queries';
@@ -34,15 +34,16 @@ export default function ReadyToPublish(): ReactElement {
         <SectionTitle title="Approved, ready to publish"
           description="Posts whose approval is still current. Open one to publish it now or set a time; its page shows if it was already sent." />
         {/* Only a search box: a filter bar here would add an empty "Filters" button on phones. */}
-        <TextInput label="Search approved posts" type="search" placeholder="Post, caption, study or person" value={search} onChange={setSearch} hasClear
+        <TextInput label="Search approved posts" labelTooltip="Type a post id, part of the caption, a study or a person to narrow the list." type="search" placeholder="Post, caption, study or person" value={search} onChange={setSearch} hasClear
           startIcon={<Icon name="search" />} />
         <QueryState query={list} what="the approved posts">
           {(data) => data.items.length ? (
-            <VStack gap={3}>
-              <Table<ApprovalRequest> data={data.items} columns={COLUMNS} idKey="approval_id" density="balanced" dividers="rows" hasHover />
+            <ListArea pageSize={pageSize} pager={(
               <ListPager page={data.page} pageSize={pageSize} total={data.total} what="posts"
                 onPage={setPage} onPageSize={(n) => { setPageSize(n); setPage(1); }} />
-            </VStack>
+            )}>
+              <Table<ApprovalRequest> data={data.items} columns={COLUMNS} idKey="approval_id" density="balanced" dividers="rows" hasHover />
+            </ListArea>
           ) : q ? (
             <EmptyState icon="search" title="No approved posts match" description="Change or clear the search."
               action={<Button variant="secondary" onClick={() => setSearch('')}>Clear the search</Button>} />

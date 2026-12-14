@@ -1,7 +1,7 @@
 import { reviewHref } from '@/pages/approvals/queueList';
 import { z } from 'zod';
 import { ChannelLabel } from '@/components/ui/PlatformLogo';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { Link as AxLink } from '@astryxdesign/core/Link';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack, VStack, StackItem } from '@astryxdesign/core/Layout';
@@ -15,6 +15,7 @@ import { type DraftSetup, type FieldErrors, type GenerationEligibility, type Ver
 import { isApiError } from '@/api/errors';
 import { http } from '@/api/http';
 import { Badge } from '@/components/ui/Badge';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardFoot, CardHead } from '@/components/ui/Card';
 import { Select, Textarea } from '@/components/ui/Form';
@@ -102,7 +103,7 @@ export const SAVING_MIN_MS = 1800;
 
 const reducedMotion = (): boolean => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker, studyId, studyNote }: {
+export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker, studyId }: {
   /** The study shown in step 1; null while none is chosen. */
   study: StudySnapshot | null;
   initial: Versioned | null;
@@ -113,7 +114,6 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   /** New briefs only: the chosen study ('' = not chosen yet). */
   studyId?: string;
   /** New briefs only: a short note under the study facts, such as that closed studies are not listed. */
-  studyNote?: string;
 }): ReactElement {
   const { context } = useSession();
   const { can } = useAuth();
@@ -375,7 +375,6 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
         <VStack gap={3} data-tour="create-study">
           {studyPicker?.(studyMissing && !studyId ? 'Choose a study.' : undefined)}
           {study ? <StudyFacts study={study} /> : <Text type="body" color="secondary">Choose a study to see its approved facts.</Text>}
-          {studyNote && <Text type="supporting" color="secondary">{studyNote}</Text>}
         </VStack>
       </Step>
 
@@ -384,7 +383,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
           <ChannelLabel text={`${formatLabel({ ...setup, aspect_ratio: format?.aspect_ratio })} · ${languageLabel(setup.language)}`} />
         ) : (
           <Grid columns={{ minWidth: 220 }} gap={4} data-tour="create-format">
-            <Select label="Post format" value={formatKey(setup)} error={ed.errors.post_format}
+            <Select label="Post format" info="The kind of post and the network it is for, for example a Facebook feed image. It sets the picture shape." value={formatKey(setup)} error={ed.errors.post_format}
               onChange={(e) => {
                 const f = context.post_formats.find((x) => formatKey(x) === e.target.value);
                 if (f) setSetup((s) => ({ ...s, channel: f.channel, post_format: f.post_format }));
@@ -393,7 +392,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               }}>
               {context.post_formats.map((f) => <option key={formatKey(f)} value={formatKey(f)}>{formatLabel(f)}</option>)}
             </Select>
-            <Select label="Language" value={setup.language} error={ed.errors.language}
+            <Select label="Language" plain value={setup.language} error={ed.errors.language}
               onChange={(e) => { const l = context.languages.find((x) => x === e.target.value); if (l) setSetup((s) => ({ ...s, language: l })); }}>
               {context.languages.map((l) => <option key={l} value={l}>{languageLabel(l)}</option>)}
             </Select>
@@ -492,12 +491,13 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
         <CardFoot>
           <Text type="supporting" color="secondary">
             {creative
-              ? <>Version {creative.version} · saved {fmtDateTime(creative.updated_at)} · changes save automatically</>
+              ? <>Version {creative.version} · saved {fmtDateTime(creative.updated_at)}</>
               : creating ? <span className="live-text">Saving the draft…</span> : 'Nothing is saved until you create the draft.'}
           </Text>
           <StackItem size="fill">{null}</StackItem>
           {creative
-            ? <Button variant="secondary" size="sm" onClick={() => void ed.save()} disabled={!ed.dirty || ed.state.kind === 'saving' || ed.state.kind === 'conflict'}>Save now</Button>
+            // No Save now button (14 Dec 2026): the draft saves by itself, so the foot says where saving is.
+            ? <SaveState kind={ed.state.kind} />
             : creating
               ? <Button variant="primary" disabled>Creating draft…</Button>
               : <Button variant="primary" data-tour="create-draft" tip="Saves the brief as a new draft. Nothing is saved before this; after it, changes save on their own." onClick={() => void createDraft()}>Create draft</Button>}
@@ -655,4 +655,17 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
       {dialogs}
     </TwoColumn>
   );
+}
+
+/** Where autosave is, as a word plus a colour; a failed save or a conflict also shows a toast with what to do. */
+function SaveState({ kind }: { kind: string }): ReactElement | null {
+  const s = ({
+    dirty: { variant: 'neutral', word: 'Saving…', tip: 'Your changes save by themselves a moment after you stop typing.' },
+    saving: { variant: 'neutral', word: 'Saving…', tip: 'Your changes save by themselves a moment after you stop typing.' },
+    saved: { variant: 'done', word: 'Saved', tip: 'Every change is saved. Changes save by themselves; there is nothing to press.' },
+    failed: { variant: 'blocked', word: 'Not saved', tip: 'The last change was not saved. Your text is still here; the message at the corner says what to do.' },
+    conflict: { variant: 'waiting', word: 'Autosave paused', tip: 'Someone saved a newer version. Choose which text to keep, then saving goes on.' },
+  } as const)[kind as 'saved'];
+  if (!s) return null;
+  return <Tooltip text={s.tip}><Badge variant={s.variant}>{s.word}</Badge></Tooltip>;
 }

@@ -277,8 +277,9 @@ describe('PublishPost to several accounts (NRC-68, Dinesh\'s API PR #93)', () =>
     show();
     await screen.findByText(/Preview:/);
     fireEvent.click(publish());
-    const refused = await screen.findByRole('region', { name: 'Accounts that cannot take this post' });
-    expect(within(refused).getByText(/Instagram · Synthetic Insta/)).toBeTruthy();
+    // The refused accounts are listed in a toast (14 Dec 2026).
+    const refused = await screen.findByRole('region', { name: 'Notifications' });
+    expect(await within(refused).findByText(/Instagram · Synthetic Insta/)).toBeTruthy();
     expect(within(refused).getByText(/already has a publication/)).toBeTruthy();
     expect(within(refused).getByRole('link', { name: 'Open that publication' })).toBeTruthy();
     batchReply = { status: 202, body: batches.batch_created.body };

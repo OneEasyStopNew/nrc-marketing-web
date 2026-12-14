@@ -94,7 +94,7 @@ test('a policy owner (approver) can read the rulebooks too', async ({ page }) =>
 
 test('a creator gets no link to the rulebooks', async ({ page }) => {
   await signInAt(page, '/marketing/rules', 'creator');
-  await expect(h1(page)).toHaveText('Rules');
+  await expect(h1(page)).toHaveText('Rulebook');
   await expect(page.getByRole('link', { name: 'Rulebooks' })).toHaveCount(0);
 });
 

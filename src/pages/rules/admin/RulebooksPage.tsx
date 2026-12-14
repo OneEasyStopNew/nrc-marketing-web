@@ -7,7 +7,7 @@ import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { ToggleButton, ToggleButtonGroup } from '@astryxdesign/core/ToggleButton';
 import { POLICY_PAGE_MAX, type BundleState, type PolicyBundleDetail } from '@/api/policyAdmin';
 import { Badge } from '@/components/ui/Badge';
@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHead } from '@/components/ui/Card';
 import { TERMS } from '@/config/help';
 import { InfoTip } from '@/components/ui/InfoTip';
-import { Alert, EmptyState, ListPager, PageHeader } from '@/components/ui/Misc';
+import { Alert, EmptyState, ListArea, ListPager, PageHeader } from '@/components/ui/Misc';
 import { fmtDateTime } from '@/lib/utils';
 import { useUrlChoice } from '@/lib/urlState';
 import { QueryState } from '@/pages/shared/ui';
@@ -54,12 +54,15 @@ export default function RulebooksPage(): ReactElement {
   const shown = useMemo(() => (state && counted ? others.filter((b) => b.lifecycle_state === state) : others), [others, state, counted]);
   const columns = useMemo(() => rulebookColumns(), []);
   const next = paged.data?.next_cursor ?? undefined;
+  // Read the next page ahead, so Next turns on only when that page has versions (14 Dec 2026).
+  const ahead = useRulebookPage(state, next, !counted && next != null);
+  const hasMore = next != null && !ahead.isPlaceholderData && (ahead.data?.items.length ?? 0) > 0;
   const choose = (v: BundleState | null) => { setState(v); setCursors([undefined]); };
 
   return (
     <VStack gap={6}>
       <PageHeader
-        crumbs={[{ label: 'Rules', to: '/marketing/rules' }, { label: 'Rulebooks' }]}
+        crumbs={[{ label: 'Rulebook', to: '/marketing/rules' }, { label: 'Rulebooks' }]}
         title="Rulebooks"
         description="Every version of the policy rulebook. Only one is active at a time; the others are drafts, waiting for review, or kept as history."
         actions={<Button variant="secondary" icon="doc" href={SOURCES_PATH} data-tour="policy-files-link" tip="The policy documents rulebooks are written from">Policy files</Button>}
@@ -76,14 +79,16 @@ export default function RulebooksPage(): ReactElement {
                 <CardHead title="Other versions" info={TERMS.rules.status.meaning} badge={counted ? <Text type="body" color="secondary" hasTabularNumbers>{others.length}</Text> : undefined} />
                 {/* Its own row: beside the title it would cover the title on a phone. */}
                 <StatusFilter others={others} value={state} onChange={choose} counted={counted} />
-                {shown.length > 0
-                  ? <Table<PolicyBundleDetail> data={shown} columns={columns} idKey="id" density="balanced" dividers="rows" />
-                  : <EmptyState icon="doc" kind="none" title="No versions with this status" description="Choose another status to see the other versions." />}
-                {!counted && (
-                  <ListPager page={cursors.length} pageSize={POLICY_PAGE_MAX} shown={rows.length} hasMore={next != null} sizes={[POLICY_PAGE_MAX]} what="versions"
-                    onPage={(n) => setCursors(n > cursors.length ? (next != null ? [...cursors, next] : cursors) : cursors.slice(0, Math.max(1, n)))}
-                    onPageSize={() => undefined} />
-                )}
+                <ListArea pageSize={POLICY_PAGE_MAX}
+                  pager={!counted ? (
+                    <ListPager page={cursors.length} pageSize={POLICY_PAGE_MAX} shown={rows.length} hasMore={hasMore} sizes={[POLICY_PAGE_MAX]} what="versions"
+                      onPage={(n) => setCursors(n > cursors.length ? (hasMore && next != null ? [...cursors, next] : cursors) : cursors.slice(0, Math.max(1, n)))}
+                      onPageSize={() => undefined} />
+                  ) : null}>
+                  {shown.length > 0
+                    ? <Table<PolicyBundleDetail> data={shown} columns={columns} idKey="id" density="balanced" dividers="rows" />
+                    : <EmptyState icon="doc" kind="none" title="No versions with this status" description="Choose another status to see the other versions." />}
+                </ListArea>
               </Card>
             )}
           </VStack>

@@ -105,16 +105,13 @@ function show(path = '/marketing/ads') {
 }
 
 describe('Ads page in a real build', () => {
-  it('shows the ad account, the emergency stop and every ad run with its state', async () => {
+  it('shows the emergency stop button beside Run a post as an ad, and every ad run with its state', async () => {
     show();
-    expect(await screen.findByText(/No ad account is connected to Brand North/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Connect ad account' })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: /Social set/ })).toBeTruthy();
     expect(await screen.findByRole('button', { name: 'Emergency stop' })).toBeTruthy();
     const list = await screen.findByLabelText('Ad runs');
     expect((await within(list).findAllByText('Running')).length).toBeGreaterThan(0);
     expect(within(list).getAllByText('Outcome not known').length).toBeGreaterThan(0);
-    expect(within(list).getAllByText('Budget change to $30.00 waiting for approval').length).toBeGreaterThan(0);
+    expect(within(list).getAllByText((_t, el) => el?.textContent === 'Budget change to $30.00 waiting for approval').length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: 'Run a post as an ad' })).toBeTruthy();
   });
 
@@ -127,13 +124,28 @@ describe('Ads page in a real build', () => {
     await waitFor(() => expect(sent.at(-1)).toMatchObject({ method: 'POST', path: '/v1/marketing/ad-controls/stop', body: { reason: 'Site asked us to stop' } }));
   });
 
+  it('has no Emergency stop card: the button sits in the header next to Run a post as an ad', async () => {
+    show();
+    const stop = await screen.findByRole('button', { name: 'Emergency stop' });
+    expect(screen.queryByLabelText('Emergency stop')).toBeNull();
+    const run = screen.getByRole('link', { name: 'Run a post as an ad' });
+    expect(stop.parentElement).toBe(run.parentElement);
+  });
+
+  it('while a stop is on, the button is gone and the page offers to lift it', async () => {
+    controls = { ...controls, stopped: true, reason: 'Site asked us to stop', changed_by: 'admin-1', changed_at: '2026-12-14T10:00:00Z' };
+    show();
+    expect(await screen.findByRole('button', { name: 'Lift the stop' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Emergency stop' })).toBeNull();
+  });
+
   it('with ads switched off it says so and offers no ad action', async () => {
     controls = { ...controls, ads_mode: 'off' };
     show();
     await waitFor(() => expect(document.querySelector('[data-toast-id]')?.textContent).toContain('Ads are switched off here'));
     // A card at the bottom-left, not a box in the page.
     expect(screen.queryAllByText('Ads are switched off here').filter((el) => !el.closest('[data-toast-id], [data-astryx-live-region]'))).toHaveLength(0);
-    expect(await screen.findByText(/Not available while ads are switched off/)).toBeTruthy();
+    await screen.findByLabelText('Ad runs');
     expect(screen.queryByRole('link', { name: 'Run a post as an ad' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Emergency stop' })).toBeNull();
   });
@@ -142,9 +154,11 @@ describe('Ads page in a real build', () => {
     account = { status: 200, body: fx.ad_account_bound_test_only.body };
     show();
     expect(await screen.findByText(/Knee OA study - awareness - Dec is spending ahead of budget/)).toBeTruthy();
-    expect(screen.getByText('$212.35')).toBeTruthy();
+    expect(screen.getAllByText('$212.35').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Not available yet: Comes after 15 Dec/).length).toBeGreaterThan(0);
-    const settings = screen.getByLabelText('Study ad settings');
+    cleanup();
+    show('/marketing/ads/accounts');
+    const settings = await screen.findByLabelText('Study ad settings');
     expect(await within(settings).findByDisplayValue('IRB-2026-0417')).toBeTruthy();
     expect(within(settings).getByDisplayValue('1500.00')).toBeTruthy();
   });
@@ -159,7 +173,7 @@ describe('Ads page in a real build', () => {
     server.use(mock.get(`${BASE}/social-sets/:id/ad-spend`, () => HttpResponse.json(recruitment.ad_spend_summary_stale_after_a_failed_sync.body)));
     show();
     expect(within(await screen.findByLabelText('Totals')).getByText('Shown once recruitment is live')).toBeTruthy();
-    expect(screen.getByText('$212.35')).toBeTruthy();
+    expect(screen.getAllByText('$212.35').length).toBeGreaterThan(0);
   });
 
   it('with API #90, saves the cap with an empty IRB number, sent as null (NRC-65)', async () => {
@@ -169,7 +183,7 @@ describe('Ads page in a real build', () => {
       sent.push({ method: 'PUT', path: new URL(request.url).pathname, body: await request.json(), key: null });
       return HttpResponse.json({ ...runs.study_ad_settings.body, irb_number: null, version: 3 });
     }));
-    show();
+    show('/marketing/ads/accounts');
     const settings = screen.getByLabelText('Study ad settings');
     expect(within(settings).getByText(/The IRB number is optional/)).toBeTruthy();
     const irb = await within(settings).findByDisplayValue('IRB-2026-0417');
@@ -182,7 +196,7 @@ describe('Ads page in a real build', () => {
   // Vishnu's review of web PR #27: until API #90 ships, a real build never sends a blank IRB number.
   it('before API #90, keeps the IRB number required and never sends it blank', async () => {
     account = { status: 200, body: fx.ad_account_bound_test_only.body };
-    show();
+    show('/marketing/ads/accounts');
     const settings = screen.getByLabelText('Study ad settings');
     expect(within(settings).queryByText(/The IRB number is optional/)).toBeNull();
     const irb = await within(settings).findByDisplayValue('IRB-2026-0417');
@@ -204,17 +218,18 @@ describe('Ads page in a real build', () => {
       // The API's ErrorBody shape; the words are an example, not the old API's exact text.
       return HttpResponse.json({ code: 'VALIDATION_ERROR', message: 'irb_number: Input should be a valid string.', request_id: 'req-test-irb', details: null, retryable: false }, { status: 422 });
     }));
-    show();
+    show('/marketing/ads/accounts');
     const settings = screen.getByLabelText('Study ad settings');
     fireEvent.change(await within(settings).findByDisplayValue('IRB-2026-0417'), { target: { value: '' } });
     fireEvent.click(within(settings).getByRole('button', { name: 'Save settings' }));
     await waitFor(() => expect(sent.find((s) => s.method === 'PUT')?.body).toMatchObject({ irb_number: null }));
-    await waitFor(() => expect(within(settings).getByRole('alert')).toBeTruthy());
+    // The refusal is a toast (14 Dec 2026), with the API's reference.
+    expect(await within(screen.getByRole('region', { name: 'Notifications' })).findByText(/Reference: req-test-irb/)).toBeTruthy();
     expect(toast).not.toHaveBeenCalledWith('Study ad settings saved', expect.anything(), expect.anything());
   });
 
   it('Connect starts the ads login with the set page as return path and sends the browser to Meta', async () => {
-    show();
+    show('/marketing/ads/accounts');
     fireEvent.click(await screen.findByRole('button', { name: 'Connect ad account' }));
     // loginTarget (accounts/accountRules) passes on the address as a parsed https URL.
     await waitFor(() => expect(goToMeta).toHaveBeenCalledWith(new URL(fx.meta_ads_connect_started.body.authorization_url).toString()));
@@ -224,7 +239,7 @@ describe('Ads page in a real build', () => {
 
   it('says the server cannot connect ad accounts yet when PR #55 is not deployed', async () => {
     server.use(mock.post(`${BASE}/integrations/meta/ads/connect`, () => HttpResponse.json({ code: 'NOT_FOUND', message: 'Not Found' }, { status: 404 })));
-    show();
+    show('/marketing/ads/accounts');
     fireEvent.click(await screen.findByRole('button', { name: 'Connect ad account' }));
     expect(await screen.findByText('This server cannot connect ad accounts yet. Nothing was changed.')).toBeTruthy();
     expect(goToMeta).not.toHaveBeenCalled();
@@ -232,7 +247,7 @@ describe('Ads page in a real build', () => {
 
   it('a connected ad account shows its state, details, and the rejected ads the health check found', async () => {
     account = { status: 200, body: fx.ad_account_bound_test_only.body };
-    show();
+    show('/marketing/ads/accounts');
     expect(await screen.findByText('NRC Staging Sandbox')).toBeTruthy();
     expect(screen.getByText('Test only')).toBeTruthy();
     expect(screen.getByText(/The Meta app is in development mode/)).toBeTruthy();
@@ -269,8 +284,10 @@ describe('Ads page in a real build', () => {
   it('other roles see a note instead of the ad account, and no administrator figures are asked for', async () => {
     caps = new Set(['publication:manage']);
     show();
-    expect(await screen.findByText(/An administrator connects NRC's Meta ad account here/)).toBeTruthy();
     await screen.findByLabelText('Ad runs');
+    cleanup();
+    show('/marketing/ads/accounts');
+    expect(await screen.findByText(/An administrator connects NRC's Meta ad account here/)).toBeTruthy();
     expect(seen.filter((s) => /ad-account|ad-spend|ad-campaigns|ad-settings|social-sets/.test(s))).toEqual([]);
   });
 
@@ -304,8 +321,11 @@ describe('Ads page in a real build', () => {
   });
 
   it('keeps the card a labelled region', async () => {
-    show();
+    show('/marketing/ads/accounts');
     await screen.findByText(/No ad account is connected/);
     expect(screen.getByLabelText('Ad account')).toBeTruthy();
+    expect(screen.getByText(/No ad account is connected to Brand North/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Connect ad account' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: /Social set/ })).toBeTruthy();
   });
 });

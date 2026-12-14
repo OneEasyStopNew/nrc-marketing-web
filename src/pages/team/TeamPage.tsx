@@ -1,13 +1,14 @@
 import { useMemo, useState, type ReactElement } from 'react';
+import { RolesLine, roleNames } from '@/components/layout/AppLayout';
 import { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList';
 import { Table, pixel, proportional, useTableSortable, type TableColumn } from '@astryxdesign/core/Table';
 import { Selector } from '@/components/ui/Selector';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/components/ui/Text';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { TextInput } from '@/components/ui/fields';
 import { useSession } from '@/auth/AuthProvider';
 import { fieldMessagesOf, isApiError } from '@/api/errors';
 import { workspaceApi, type Member } from '@/api/workspace';
@@ -16,7 +17,7 @@ import { Button } from '@/components/ui/Button';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { TERMS } from '@/config/help';
 import { Icon } from '@/components/ui/Icon';
-import { EmptyState, ListPager, PageHeader, Tabs } from '@/components/ui/Misc';
+import { EmptyState, ListArea, ListPager, PageHeader, Tabs } from '@/components/ui/Misc';
 import { ListFilters, useListSearch } from '@/components/ui/ListFilters';
 import { useUrlList, type SortEntry } from '@/lib/listState';
 import { Modal } from '@/components/ui/Overlay';
@@ -89,19 +90,19 @@ export default function TeamPage(): ReactElement {
         ]} />
         <ListFilters data-tour="team-search" active={role ? 1 : 0}
           onClear={filtered ? () => { setSearch(''); setFilters({ role: undefined }); } : undefined}
-          search={<TextInput label="Search people" type="search" placeholder="Name or email" value={search} onChange={setSearch} hasClear
+          search={<TextInput label="Search people" plain type="search" placeholder="Name or email" value={search} onChange={setSearch} hasClear
             startIcon={<Icon name="search" />} />}>
-          <Selector label="Role" width="100%" value={role ?? null} hasClear placeholder="Any role"
+          <Selector label="Role" plain width="100%" value={role ?? null} hasClear placeholder="Any role"
             onChange={(v) => setFilters({ role: isRole(v ?? undefined) ? (v ?? undefined) : undefined })}
             options={TEAM_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} />
         </ListFilters>
         <QueryState query={members} what="the team">
           {() => page.items.length
             ? (
-              <VStack gap={4}>
+              <ListArea pageSize={page.page_size}
+                pager={<ListPager page={page.page} pageSize={page.page_size} total={page.total} what="people" onPage={setPage} onPageSize={list.setPageSize} />}>
                 <Table<Member> data-tour="team-list" data={page.items} columns={columns((m) => setDialog(m))} idKey="user_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
-                <ListPager page={page.page} pageSize={page.page_size} total={page.total} what="people" onPage={setPage} onPageSize={list.setPageSize} />
-              </VStack>
+              </ListArea>
             )
             : <EmptyState icon="users" data-tour="team-list" title="Nobody here" description={filtered ? 'Try another search or role.' : undefined} />}
         </QueryState>
@@ -130,7 +131,8 @@ function columns(onEdit: (m: Member) => void): TableColumn<Member>[] {
     },
     {
       key: 'roles', header: <HStack gap={1} vAlign="center">Roles<InfoTip text={TERMS.team.roles.meaning} label={`What "Roles" means`} /></HStack>, width: proportional(2, { minWidth: 200 }),
-      renderCell: (m) => <HStack gap={1} wrap="wrap">{m.roles.map((r) => <Badge key={r} variant={r === 'admin' ? 'brand' : 'neutral'}>{ROLE_LABEL[r]}</Badge>)}</HStack>,
+      // One line for every person, main role first, the rest behind Read more, so rows stay the same height (14 Dec 2026).
+      renderCell: (m) => <RolesLine roles={roleNames(m.roles)} />,
     },
     { key: 'status', header: 'Status', width: pixel(110), renderCell: (m) => <Badge variant={STATUS_BADGE[m.status].tone}>{STATUS_BADGE[m.status].label}</Badge> },
     { key: 'mfa', header: <HStack gap={1} vAlign="center">Two-step sign-in<InfoTip text={TERMS.team.twoStep.meaning} label={`What "Two-step sign-in" means`} /></HStack>, width: pixel(140), renderCell: (m) => <Text type="body" color={m.mfa ? 'primary' : 'secondary'}>{m.mfa ? 'On' : 'Off'}</Text> },
@@ -187,10 +189,10 @@ function MemberDialog({ member, onClose }: { member: Member | null; onClose: () 
       <VStack gap={5}>
         {!member && (
           <>
-            <TextInput label="Name" value={name} onChange={(v) => { setName(v); setErrors((e) => ({ ...e, name: '' })); }} isRequired
+            <TextInput label="Name" plain value={name} onChange={(v) => { setName(v); setErrors((e) => ({ ...e, name: '' })); }} isRequired
               status={errors.name ? { type: 'error', message: errors.name } : undefined} statusVariant="detached" />
-            <TextInput label="Work email" type="email" value={email} onChange={(v) => { setEmail(v); setErrors((e) => ({ ...e, email: '' })); }} isRequired
-              placeholder="name@organisation.org" description={`They sign in with their ${context.tenant.name} account.`}
+            <TextInput label="Work email" labelTooltip={`The email they use at work. They sign in with their ${context.tenant.name} account.`} type="email" value={email} onChange={(v) => { setEmail(v); setErrors((e) => ({ ...e, email: '' })); }} isRequired
+              placeholder="name@organisation.org"
               status={errors.email ? { type: 'error', message: errors.email } : undefined} statusVariant="detached" />
           </>
         )}

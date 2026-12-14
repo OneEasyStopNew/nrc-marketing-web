@@ -15,9 +15,9 @@ test.beforeEach(async ({ page }, testInfo) => {
 test('the open menu fits its longest label plus the left padding', async ({ page }) => {
   // The administrator sees the most items, including "Connected accounts", the longest label.
   // On its own page the label is bold (the selected item), so it is at its widest.
-  await signInAt(page, '/marketing/integrations', 'admin');
+  await signInAt(page, '/marketing/publications', 'admin');
   const nav = navOf(page).first();
-  await expect(nav.getByRole('link', { name: 'Connected accounts', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Scheduled and published', exact: true })).toBeVisible();
 
   const m = await nav.evaluate((el) => {
     const box = el.getBoundingClientRect();

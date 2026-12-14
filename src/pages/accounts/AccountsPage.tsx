@@ -1,14 +1,17 @@
+﻿import { dropTab, holdTab, leaveFor } from '@/lib/newTab';
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
+import { Divider } from '@astryxdesign/core/Divider';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { RadioList, RadioListItem } from '@/components/ui/fields';
+import { useCursorList } from '@/lib/useCursorList';
+import { Heading, Text } from '@/components/ui/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import {
   channelAccountsApi, newConnectKey, outcomeFromUrl,
@@ -22,8 +25,9 @@ import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Overlay';
-import { Alert, EmptyState, ListPager, PageHeader } from '@/components/ui/Misc';
-import { PlatformLogo, platformName } from '@/components/ui/PlatformLogo';
+import { Alert, EmptyState, ListArea, ListPager, PageHeader } from '@/components/ui/Misc';
+import { InfoTip } from '@/components/ui/InfoTip';
+import { PlatformLogo, platformMark, platformName, type Platform } from '@/components/ui/PlatformLogo';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
 import { ProblemText } from '@/pages/publications/publishParts';
@@ -47,14 +51,19 @@ const ACCOUNTS_PATH = '/marketing/integrations';
 const PAGE_SIZES = [10, 25, 50, 100] as const;
 
 /** What the Connect menu offers, in the order of the list. */
-const CONNECT_OPTIONS: { network: LoginNetwork; label: string }[] = [
-  { network: 'meta', label: 'Facebook Page or Instagram account' },
-  { network: 'threads', label: 'Threads profile' },
-  { network: 'tiktok', label: 'TikTok account' },
-  { network: 'linkedin', label: 'LinkedIn Page' },
-  { network: 'youtube', label: 'YouTube channel' },
-  { network: 'x', label: 'X account' },
+const CONNECT_OPTIONS: { network: LoginNetwork; label: string; logo: Platform }[] = [
+  { network: 'meta', label: 'Facebook Page or Instagram account', logo: 'facebook' },
+  { network: 'threads', label: 'Threads profile', logo: 'threads' },
+  { network: 'tiktok', label: 'TikTok account', logo: 'tiktok' },
+  { network: 'linkedin', label: 'LinkedIn Page', logo: 'linkedin' },
+  { network: 'youtube', label: 'YouTube channel', logo: 'youtube' },
+  { network: 'x', label: 'X account', logo: 'x' },
 ];
+
+/** A dialog title with its explanation in a tooltip, not as sub-text. */
+function TitleTip({ title, tip }: { title: string; tip: string }): ReactElement {
+  return <HStack gap={2} vAlign="center"><Text>{title}</Text><InfoTip text={tip} label={`About ${title}`} /></HStack>;
+}
 
 type Returned = { kind: 'meta'; value: ReturnedFromMeta } | { kind: 'network'; value: ReturnedFromNetwork };
 function returnedFrom(search: string): Returned | null {
@@ -85,25 +94,17 @@ export default function AccountsPage(): ReactElement {
     if (returnedFrom(location.search)) void navigate(location.pathname, { replace: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, on arrival
 
-  const [cursors, setCursors] = useState<(string | null)[]>([null]);
-  const [limit, setLimit] = useState<number>(PAGE_SIZES[0]);
-  const cursor = cursors[cursors.length - 1];
-  const list = useQuery({
-    queryKey: ['accounts', tenant, 'list', cursor, limit],
-    queryFn: ({ signal }) => channelAccountsApi.list({ cursor: cursor ?? undefined, limit }, signal),
-  });
-  const items = list.data?.items ?? [];
-  const next = list.data?.next_cursor ?? null;
-  const toPage = (n: number) => {
-    if (n > cursors.length) { if (next) setCursors([...cursors, next]); } else setCursors(cursors.slice(0, Math.max(1, n)));
-  };
+  // Next turns on only when the next page really has accounts (the list reads it ahead).
+  const accounts = useCursorList(['accounts', tenant, 'list'], (q, signal) => channelAccountsApi.list(q, signal), PAGE_SIZES[0]);
+  const list = accounts.query;
+  const items = accounts.items;
   const reload = () => {
     void client.invalidateQueries({ queryKey: ['accounts', tenant] });
     // The older screens read the same accounts under their own key.
     void client.invalidateQueries({ queryKey: ['ws', tenant, 'accounts'] });
   };
   const bound = (n: number) => {
-    setReturned(null); setCursors([null]); reload();
+    setReturned(null); accounts.restart(); reload();
     toast(n === 1 ? '1 account connected' : `${n} accounts connected`, 'done', 'It shows in the list below with its status.');
   };
 
@@ -121,14 +122,16 @@ export default function AccountsPage(): ReactElement {
   const connect = async (network: LoginNetwork) => {
     setProblem(null);
     const key = (attempt.current[network] ??= newConnectKey());
+    const tab = holdTab();
     try {
       const started = await start.mutateAsync({ network, key });
       attempt.current[network] = undefined;
       const target = loginTarget(started.authorization_url, window.location.origin);
-      if (!target) { setProblem({ network, problem: BAD_ADDRESS(LOGIN_NAME[network]) }); return; }
-      // A full-page navigation, as the networks require. The address is used here and not kept.
-      window.location.assign(target);
+      if (!target) { dropTab(tab); setProblem({ network, problem: BAD_ADDRESS(LOGIN_NAME[network]) }); return; }
+      // The network's login opens in a new tab. The address is used here and not kept.
+      leaveFor(target, tab, reload);
     } catch (e) {
+      dropTab(tab);
       setProblem({ network, problem: accountProblem(e, network) });
       if (!keepKey(e)) attempt.current[network] = undefined;
     }
@@ -137,14 +140,14 @@ export default function AccountsPage(): ReactElement {
   return (
     <VStack gap={8}>
       <PageHeader title="Connected accounts"
-        description="The Facebook, Instagram, Threads, TikTok, LinkedIn and YouTube accounts Marketing may publish to. Access tokens stay on the server."
+        info="The Facebook, Instagram, Threads, TikTok, LinkedIn and YouTube accounts Marketing may publish to. Access tokens stay on the server."
         actions={(
           <HStack gap={2} wrap="wrap">
             <Button variant="secondary" icon="globe" data-tour="network-capabilities" tip="What each network's API allows, and what Marketing publishes there"
               onClick={() => setShowNetworks(true)}>What each network supports</Button>
             {manage && (
               <DropdownMenu alignment="end" menuWidth={280} menuMaxHeight={360}
-                items={options.map((o) => ({ label: o.label, description: `Log in to ${LOGIN_NAME[o.network]}`, onClick: () => void connect(o.network) }))}
+                items={options.map((o) => ({ label: o.label, icon: platformMark(o.logo), description: `Log in to ${LOGIN_NAME[o.network]}`, onClick: () => void connect(o.network) }))}
                 renderTrigger={(t) => (
                   <Button {...t} variant="primary" icon="plus" data-tour="connect-account" loading={start.isPending}
                     tip="Pick the network, log in to it, then choose which accounts to connect">Connect an account</Button>
@@ -163,7 +166,10 @@ export default function AccountsPage(): ReactElement {
       {returned?.kind === 'meta' && <MetaReturned returned={returned.value} manage={manage} onDone={() => setReturned(null)} onBound={bound} />}
       {returned?.kind === 'network' && !(returned.value.network === 'x' && xHidden) && <NetworkReturned returned={returned.value} manage={manage} onDone={() => setReturned(null)} onBound={bound} />}
 
-      <VStack gap={4}>
+      <ListArea minHeight={items.length ? 360 : undefined} pager={list.isSuccess ? (
+        <ListPager page={accounts.page} pageSize={accounts.limit} shown={items.length} hasMore={accounts.hasMore} sizes={PAGE_SIZES} what="accounts"
+          onPage={accounts.toPage} onPageSize={accounts.setLimit} />
+      ) : null}>
         <QueryState query={list} what="connected accounts">
           {() => items.length ? (
             <Grid columns={{ minWidth: 340, repeat: 'fill' }} gap={4} data-tour="accounts-list">
@@ -174,11 +180,7 @@ export default function AccountsPage(): ReactElement {
               description={manage ? 'Marketing cannot publish anywhere yet. Use Connect an account to log in to a network and choose the accounts.' : 'Marketing cannot publish anywhere yet. An administrator who manages members connects the accounts.'} />
           )}
         </QueryState>
-        {list.isSuccess && (
-          <ListPager page={cursors.length} pageSize={limit} shown={items.length} hasMore={!!next} sizes={PAGE_SIZES} what="accounts"
-            onPage={toPage} onPageSize={(n) => { setLimit(n); setCursors([null]); }} />
-        )}
-      </VStack>
+      </ListArea>
     </VStack>
   );
 }
@@ -248,8 +250,8 @@ function Picker({ connection, onClose, onBound }: { connection: MetaConnectionRe
   };
 
   return (
-    <Modal open onClose={onClose} title="Choose the accounts to connect" icon="globe"
-      subtitle="Meta listed these accounts for your login. Nothing is connected until you choose."
+    <Modal open onClose={onClose} icon="globe"
+      title={<TitleTip title="Choose the accounts to connect" tip="Meta listed these accounts for your login. Nothing is connected until you choose." />}
       footer={(
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -412,7 +414,7 @@ function planFor(c: NetworkConnection, picked: ReadonlySet<string>, toggle: (id:
         action: 'Connect this channel', payload: one ? one.channel_id : null,
         send: (key) => networkAccountsApi.bindYouTube(id, one!.channel_id, key),
         body: c.read.candidates.length ? (
-          <RadioList label="Channels Google listed" value={one?.channel_id ?? ''} onChange={pickOne}>
+          <RadioList label="Channels Google listed" labelTooltip="The YouTube channels your Google login can post to. Pick the one to connect." value={one?.channel_id ?? ''} onChange={pickOne}>
             {c.read.candidates.map((x) => (
               <RadioListItem key={x.channel_id} value={x.channel_id} label={x.title} isDisabled={x.already_connected}
                 description={notesOf(x.handle, x.already_connected, x.can_publish, x.missing_permissions, 'Google') || undefined} />
@@ -448,7 +450,7 @@ function NetworkChooser({ connection, onClose, onBound }: { connection: NetworkC
   };
 
   return (
-    <Modal open onClose={onClose} title={plan.title} icon="globe" subtitle={plan.subtitle}
+    <Modal open onClose={onClose} title={<TitleTip title={plan.title} tip={plan.subtitle} />} icon="globe"
       footer={(
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -507,13 +509,14 @@ function AccountCard({ account: a, manage, onChanged, xHidden }: { account: Chan
   };
   const doReconnect = async () => {
     setProblem(null);
+    const tab = holdTab();
     try {
       const started = await reconnect.mutateAsync();
       const target = loginTarget(started.authorization_url, window.location.origin);
       keys.current.reconnect = null;
-      if (!target) { setProblem(BAD_ADDRESS(who)); return; }
-      window.location.assign(target);
-    } catch (e) { settle('reconnect', e); setProblem(accountProblem(e, network ?? 'meta')); }
+      if (!target) { dropTab(tab); setProblem(BAD_ADDRESS(who)); return; }
+      leaveFor(target, tab, onChanged);
+    } catch (e) { dropTab(tab); settle('reconnect', e); setProblem(accountProblem(e, network ?? 'meta')); }
   };
   const doDisconnect = async () => {
     setProblem(null);
@@ -618,18 +621,21 @@ function NetworkSupport({ onClose }: { onClose: () => void }): ReactElement {
   const { context } = useSession();
   const registry = useQuery({ queryKey: ['channel-capabilities', context.tenant.tenant_id], queryFn: ({ signal }) => channelCapabilitiesApi.registry(signal) });
   return (
-    <Modal open onClose={onClose} title="What each network supports" icon="globe" size="lg" readOnlyBody
-      subtitle="What each network's API allows and what Marketing publishes there. Whether one account can publish now is on its own card."
+    <Modal open onClose={onClose} icon="globe" size="lg" readOnlyBody
+      title={<TitleTip title="What each network supports" tip="What each network's API allows and what Marketing publishes there. Whether one account can publish now is on its own card." />}
       footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
       <QueryState query={registry} what="the network records">
         {(r) => (
-          <VStack gap={6}>
-            {r.items.map((n) => {
+          <VStack gap={4}>
+            {r.items.map((n, i) => {
               const notStated = `${n.display_name} does not say`;
               const built = n.formats.filter((f) => f.enabled).map((f) => CONTENT_WORD[f.content_type] ?? f.content_type);
               return (
-                <VStack key={n.network} gap={2}>
+                <VStack key={n.network} gap={4}>
+                  {i > 0 && <Divider />}
+                  <VStack gap={2}>
                   <HStack gap={2} vAlign="center" wrap="wrap">
+                    <PlatformLogo platform={n.network as Platform} size={20} decorative />
                     <Heading level={3}>{n.display_name}</Heading>
                     {n.status && <Badge variant={CHANNEL_STATUS[n.status].variant}>{CHANNEL_STATUS[n.status].word}</Badge>}
                   </HStack>
@@ -643,6 +649,7 @@ function NetworkSupport({ onClose }: { onClose: () => void }): ReactElement {
                     <MetadataListItem label="Record">{`${n.api_version} · checked ${n.verified_on} · ${n.connector_ticket}`}</MetadataListItem>
                   </MetadataList>
                   {n.restrictions.map((x) => <Text key={x} type="supporting" color="secondary">{x}</Text>)}
+                  </VStack>
                 </VStack>
               );
             })}
@@ -657,8 +664,8 @@ function Capabilities({ account: a, who, onClose }: { account: ChannelAccountRea
   const caps = useQuery({ queryKey: ['accounts', 'capabilities', a.id], queryFn: ({ signal }) => channelAccountsApi.capabilities(a.id, signal) });
   const notStated = `${who} does not say`;
   return (
-    <Modal open onClose={onClose} title={`What ${a.name} can publish`} icon="globe" size="lg"
-      subtitle={`What the app can publish to this account now, from ${who}'s limits and the access this account has.`}
+    <Modal open onClose={onClose} icon="globe" size="lg"
+      title={<TitleTip title={`What ${a.name} can publish`} tip={`What the app can publish to this account now, from ${who}'s limits and the access this account has.`} />}
       footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
       <QueryState query={caps} what="what this account can publish">
         {(c) => (
