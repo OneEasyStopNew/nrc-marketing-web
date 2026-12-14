@@ -20,6 +20,7 @@ import { META_ADS_ROUTES } from './metaAdAccounts';
 import { NETWORK_ROUTES } from './networkAccounts';
 import { SOCIAL_ACCESS_ROUTES } from './socialAccess';
 import { STUDY_ROUTES, studyWire } from './studies';
+import { STUDY_ADMIN_ROUTES } from './studyAdmin';
 import { POLICY_BUNDLE_RULE_ROUTES, SIM_POLICY_BUNDLE_ID } from './policyBundleRules';
 import { ANALYTICS_ROUTES } from './analytics';
 import { ANALYTICS_EXPORT_ROUTES } from './analyticsExports';
@@ -71,6 +72,8 @@ const ROUTES: Record<string, Handler> = {
   ...SOCIAL_ACCESS_ROUTES,
   /* Studies, their snapshot history and the draft limits (API main): see mocks/studies.ts. */
   ...STUDY_ROUTES,
+  /* Adding, editing and importing studies (API #94, NRC-72): see mocks/studyAdmin.ts. */
+  ...STUDY_ADMIN_ROUTES,
   ...POLICY_BUNDLE_RULE_ROUTES,
   ...ANALYTICS_ROUTES,
   /* Dashboards export (API PR #114, NRC-45): see mocks/analyticsExports.ts. */
