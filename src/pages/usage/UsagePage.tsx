@@ -31,6 +31,7 @@ import { fmtDateTime } from '@/lib/utils';
 import { InDevelopment, QueryState, StatCard, useInDevelopment } from '@/pages/shared/ui';
 import { AttemptStatusBadge, OUTCOME_LABEL, attemptsCsv, billedText, postHref, settingsOf } from './parts';
 import { useAllocation, useAttemptPage, useBalance, useBillingAlerts, usePrices } from './useUsage';
+import { shortId } from '@/pages/publications/publishRules';
 
 /**
  * Usage and balance (NRC-44): the provider balance and what is held for
@@ -656,7 +657,7 @@ function attemptColumns(): TableColumn<Attempt>[] {
       key: 'creative_id', header: 'Post', width: proportional(2, { minWidth: 160 }),
       renderCell: (a) => (
         <VStack gap={0.5} hAlign="start">
-          <Link href={postHref(a)}>{a.creative_id} · version {a.creative_version}</Link>
+          <Link href={postHref(a)}>Post {shortId(a.creative_id)} · version {a.creative_version}</Link>
           <Text type="supporting" color="secondary" wordBreak="break-word">{a.workflow === 'VALIDATION_ONLY' ? 'AI fix of a client post' : 'Create with AI'} · {OUTCOME_LABEL[a.outcome]}</Text>
         </VStack>
       ),

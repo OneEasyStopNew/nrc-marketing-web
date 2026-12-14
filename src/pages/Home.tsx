@@ -488,7 +488,7 @@ function AdminOverview() {
           { label: 'Scheduled posts', note: 'Ready to publish', value: pubs.data?.total, href: '/marketing/publications', linkLabel: 'Open scheduled posts' },
         ]} />
       </Grid>
-      {members.data && members.data.some((m) => !m.mfa && m.status === 'ACTIVE') && (
+      {members.data && members.data.some((m) => m.mfa === false && m.status === 'ACTIVE') && (
         <Text type="supporting" color="secondary">Some active members have not set up two-step sign-in.</Text>
       )}
     </VStack>

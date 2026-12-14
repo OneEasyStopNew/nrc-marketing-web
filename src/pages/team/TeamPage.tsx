@@ -135,7 +135,7 @@ function columns(onEdit: (m: Member) => void): TableColumn<Member>[] {
       renderCell: (m) => <RolesLine roles={roleNames(m.roles)} />,
     },
     { key: 'status', header: 'Status', width: pixel(110), renderCell: (m) => <Badge variant={STATUS_BADGE[m.status].tone}>{STATUS_BADGE[m.status].label}</Badge> },
-    { key: 'mfa', header: <HStack gap={1} vAlign="center">Two-step sign-in<InfoTip text={TERMS.team.twoStep.meaning} label={`What "Two-step sign-in" means`} /></HStack>, width: pixel(140), renderCell: (m) => <Text type="body" color={m.mfa ? 'primary' : 'secondary'}>{m.mfa ? 'On' : 'Off'}</Text> },
+    { key: 'mfa', header: <HStack gap={1} vAlign="center">Two-step sign-in<InfoTip text={TERMS.team.twoStep.meaning} label={`What "Two-step sign-in" means`} /></HStack>, width: pixel(140), renderCell: (m) => <Text type="body" color={m.mfa ? 'primary' : 'secondary'}>{m.mfa == null ? 'Not known' : m.mfa ? 'On' : 'Off'}</Text> },
     { key: 'last_active_at', header: 'Last active', width: pixel(130), sortable: true, renderCell: (m) => (m.last_active_at ? <Timestamp value={m.last_active_at} format="relative" type="supporting" color="secondary" /> : <Text type="supporting" color="secondary">Never</Text>) },
     {
       key: 'actions', header: <VisuallyHidden>Actions</VisuallyHidden>, width: pixel(110), align: 'end',

@@ -145,7 +145,7 @@ function Unavailable({ items }: { items: [string, Unavailable][] }): ReactElemen
         <List hasDividers density="compact">
           {items.map(([title, u]) => (
             <ListItem key={title} label={title}
-              description={`${u.message}${u.depends_on.length ? ` Waits on ${u.depends_on.join(', ')}.` : ''}`} />
+              description={u.message} />
           ))}
         </List>
       </CardBody>
@@ -356,7 +356,7 @@ function NetworkReports({ d }: { d: SocialAnalytics }): ReactElement {
               <PlatformLogo platform={c.network as Platform} size={16} />
               <Text type="supporting">{networkName(c.network)}</Text>
               <Badge variant={c.collecting ? 'done' : 'waiting'}>{c.collecting ? 'Collecting' : 'Not collected yet'}</Badge>
-              <InfoTip label={`${networkName(c.network)} source`} text={`${c.api} ${c.api_version}, checked ${c.checked_on}.${c.collecting ? '' : ` Waits on ${c.connector_ticket}.`}`} />
+              <InfoTip label={`${networkName(c.network)} source`} text={`${c.api} ${c.api_version}, checked ${c.checked_on}.`} />
             </HStack>
           ))}
         </HStack>
