@@ -12,12 +12,13 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import {
   channelAccountsApi, newConnectKey, outcomeFromUrl,
-  type ChannelAccountRead, type ConnectCandidate, type MetaConnectionRead, type ReturnedFromMeta,
+  type ChannelAccountRead, type ConnectCandidate, type ListedAccount, type MetaConnectionRead, type ReturnedFromMeta,
 } from '@/api/channelAccounts';
 import { isNetwork, networkAccountsApi, type CheckedAccount, type NetworkConnection, type TikTokCreatorOptions } from '@/api/networkAccounts';
-import { channelCapabilitiesApi } from '@/api/channelCapabilities';
+import { channelCapabilitiesApi, type ChannelStatus } from '@/api/channelCapabilities';
 import { isApiError } from '@/api/errors';
 import { networkReturnFromUrl, type Network, type ReturnedFromNetwork } from '@/lib/networkReturn';
+import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Overlay';
@@ -447,7 +448,7 @@ function NetworkChooser({ connection, onClose, onBound }: { connection: NetworkC
 
 /* ---------- One account ---------- */
 
-function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccountRead; manage: boolean; onChanged: () => void }): ReactElement {
+function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccountRead & Partial<Pick<ListedAccount, 'connection_state'>>; manage: boolean; onChanged: () => void }): ReactElement {
   const { toast } = useToast();
   const network: Network | null = isNetwork(a.channel) ? a.channel : null;
   const who = LOGIN_NAME[network ?? 'meta'];
@@ -511,7 +512,7 @@ function AccountCard({ account: a, manage, onChanged }: { account: ChannelAccoun
           </VStack>
         </StackItem>
       </HStack>
-      <HStack gap={2} vAlign="center"><AccountBadge value={a.state} /><Text type="supporting" color="secondary">{a.can_publish ? 'Can publish' : 'Cannot publish'}</Text></HStack>
+      <HStack gap={2} vAlign="center"><AccountBadge value={a.state} /><Text type="supporting" color="secondary">{publishWord(a, platform)}</Text></HStack>
       {a.state_reason && <Text type="supporting" color={a.can_publish ? 'secondary' : undefined}>{a.state_reason}</Text>}
       {problem && <Alert tone="blocked" title="Nothing was changed"><ProblemText message={problem.message} reference={problem.reference} /></Alert>}
       <MetadataList columns={2}>
@@ -572,6 +573,19 @@ const CONTENT_WORD: Record<string, string> = {
 };
 const SUPPORT_WORD: Record<string, string> = { supported: 'Supported', restricted: 'Restricted', unsupported: 'Not supported' };
 
+/** Whether the account can publish; NRC-31 names the wait for the platform's approval (X today). */
+function publishWord(a: Pick<ChannelAccountRead, 'can_publish'> & { connection_state?: ListedAccount['connection_state'] }, platform: string): string {
+  if (a.connection_state === 'waiting_for_platform_approval') return `Waiting for ${platform}'s approval`;
+  return a.can_publish ? 'Can publish' : 'Cannot publish';
+}
+
+/** NRC-31: whether Marketing publishes to the channel now. Null: the API does not say yet. */
+const CHANNEL_STATUS: Record<ChannelStatus, { word: string; variant: BadgeVariant }> = {
+  ready: { word: 'Publishing works', variant: 'done' },
+  waiting_for_platform_approval: { word: 'Waiting for platform approval', variant: 'waiting' },
+  not_built: { word: 'Not built yet', variant: 'neutral' },
+};
+
 /** Every network's record: what its API allows and what Marketing has built there. A network listed here is not an account that can publish. */
 function NetworkSupport({ onClose }: { onClose: () => void }): ReactElement {
   const { context } = useSession();
@@ -588,7 +602,11 @@ function NetworkSupport({ onClose }: { onClose: () => void }): ReactElement {
               const built = n.formats.filter((f) => f.enabled).map((f) => CONTENT_WORD[f.content_type] ?? f.content_type);
               return (
                 <VStack key={n.network} gap={2}>
-                  <Heading level={3}>{n.display_name}</Heading>
+                  <HStack gap={2} vAlign="center" wrap="wrap">
+                    <Heading level={3}>{n.display_name}</Heading>
+                    {n.status && <Badge variant={CHANNEL_STATUS[n.status].variant}>{CHANNEL_STATUS[n.status].word}</Badge>}
+                  </HStack>
+                  {n.status !== 'ready' && n.status_reason && <Text type="supporting">{n.status_reason}</Text>}
                   <MetadataList columns={2}>
                     <MetadataListItem label="Marketing publishes">{built.length ? built.join(', ') : 'Nothing yet'}</MetadataListItem>
                     <MetadataListItem label="Caption limit">{n.text_max_chars != null ? `${n.text_max_chars} characters` : notStated}</MetadataListItem>
