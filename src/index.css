@@ -392,3 +392,10 @@ body { margin: 0; background: var(--color-background-body); color: var(--color-t
 [data-rise] > *:nth-child(n+5) { animation-delay: .24s; }
 @keyframes rise-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { [data-rise] > * { animation: none; } }
+
+/* A further exception (agreed 15 Dec 2026): the details of the Meta ad account (pages/ads/
+   AdAccountCard.tsx). Astryx's list sets the label in medium and the value in regular, both 14px,
+   so the label outweighs the data. Here the label is a step smaller and regular, and the value is
+   semibold, so the value is what the eye lands on. Other detail lists keep Astryx's look. */
+[data-details='strong'] dt { font-size: 13px; line-height: 18px; font-weight: var(--font-weight-normal); }
+[data-details='strong'] dd { font-weight: var(--font-weight-semibold); }

@@ -17,6 +17,7 @@ import { isApiError } from '@/api/errors';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHead } from '@/components/ui/Card';
+import { MetaLogo } from '@/components/ui/PlatformLogo';
 import { Select } from '@/components/ui/Form';
 import { Icon } from '@/components/ui/Icon';
 import { Alert, EmptyState, SkeletonRows } from '@/components/ui/Misc';
@@ -50,7 +51,7 @@ export function AdAccountCard({ setId, primary }: {
   if (!can('membership:manage')) {
     return (
       <Card aria-label="Ad account" data-tour="ads-account">
-        <CardHead title="Ad account" icon="mega" />
+        <CardHead title="Meta ad account" lead={<MetaLogo decorative />} />
         <Text type="supporting" color="secondary">An administrator connects NRC's Meta ad account here and checks its health. Ask an administrator if you need its status.</Text>
       </Card>
     );
@@ -73,7 +74,7 @@ function AdminAdAccount({ setId, primary }: { setId?: string; primary: boolean }
 
   return (
     <Card aria-label="Ad account" data-tour="ads-account">
-      <CardHead title="Ad account" icon="mega" />
+      <CardHead title="Meta ad account" lead={<MetaLogo decorative />} />
       <QueryState query={sets} what="the social sets">
         {(page) => {
           const items = page.items;
@@ -230,7 +231,7 @@ function SetAdAccount({ set, primary }: { set: SocialSetRead; primary: boolean }
       </HStack>
       {a.state_reason && <Text type="supporting">{a.state_reason}</Text>}
       {problemBox}
-      <MetadataList columns={2} aria-label="Ad account details">
+      <MetadataList columns={2} aria-label="Ad account details" data-details="strong">
         <MetadataListItem label="Ad account id">{a.ad_account_id}</MetadataListItem>
         <MetadataListItem label="Business portfolio">{a.business_name ?? 'None'}</MetadataListItem>
         <MetadataListItem label="Meta status">{metaStatusText(a)}</MetadataListItem>
@@ -357,7 +358,7 @@ function Picker({ connection, set, onClose }: { connection: MetaAdsConnectionRea
   };
 
   return (
-    <Modal open onClose={onClose} title="Choose the ad account" icon="mega"
+    <Modal open onClose={onClose} title="Choose the ad account" lead={<MetaLogo />}
       subtitle={`Meta listed these ad accounts for your login. The one you choose is connected to ${set.name}; nothing is connected until you choose.`}
       footer={(
         <>
