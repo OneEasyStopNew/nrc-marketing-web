@@ -5,8 +5,13 @@ export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
 
-/** UI names use Staging terminology; never apply this to IDs, source references or content. */
-export const stagingLabel = (name: string): string => name.replace(/\bdemo\b/gi, 'Staging');
+/**
+ * UI names use Staging terminology; never apply this to IDs, source references or content. The
+ * "[SYNTHETIC]" tag the test data scripts put in front of study names is left out (Prabhu, 15 Dec
+ * 2026): the policy screens already say when rules are synthetic, so names don't repeat it.
+ */
+export const stagingLabel = (name: string): string =>
+  name.replace(/^\s*\[synthetic\]\s*/i, '').replace(/\bdemo\b/gi, 'Staging');
 
 /** Characters as people count them (Unicode code points): "ñ" and "😀" are one each. */
 export const charCount = (s: string): number => [...s].length;

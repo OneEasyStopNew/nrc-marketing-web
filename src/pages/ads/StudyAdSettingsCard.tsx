@@ -16,6 +16,7 @@ import { useInDevelopment } from '@/pages/shared/ui';
 import { fmtCents, toCents } from './adRunRules';
 import { AdProblem } from './parts';
 import { useAdsMutation, useStudyAdSettings } from './useAdRuns';
+import { Person } from '@/lib/people';
 
 /**
  * The IRB number is optional with API #90 (NRC-65); when given, it is what the API accepts. Before #90
@@ -112,7 +113,7 @@ function SettingsForm({ studyId, current }: { studyId: string; current: StudyAdS
         <Button variant="secondary" loading={save.isPending} disabled={!irbFine || !capOk || !applyOk(apply) || !changed} onClick={submit}>Save settings</Button>
         {current && (
           <Text type="supporting" color="secondary">
-            Now {current.irb_number ?? 'no IRB number'}, {fmtCents(current.monthly_spend_cap, current.currency)} a month · changed {fmtDateTime(current.updated_at)} by {current.updated_by}
+            Now {current.irb_number ?? 'no IRB number'}, {fmtCents(current.monthly_spend_cap, current.currency)} a month · changed {fmtDateTime(current.updated_at)} by <Person id={current.updated_by} />
           </Text>
         )}
       </HStack>

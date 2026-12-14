@@ -1512,6 +1512,16 @@ const ROUTES: Record<string, Handler> = {
     return json(200, sampleAsRead(pub, version));
   },
 
+  // Names for user ids (API: POST /members/lookup), any member may ask; unknown ids get null.
+  'POST /members/lookup': (req) => {
+    const subs = (req.body as { user_subs?: unknown } | undefined)?.user_subs;
+    if (!Array.isArray(subs) || subs.length === 0 || subs.length > 200 || !subs.every((x) => typeof x === 'string')) {
+      return json(422, { code: 'VALIDATION_ERROR', message: 'Send 1 to 200 user ids.', request_id: 'sim', details: [], retryable: false });
+    }
+    const names = new Map(ws(req).members.map((m) => [m.user_id, m.name] as const));
+    return json(200, { items: [...new Set(subs)].map((s) => ({ user_sub: s, display_name: names.get(s) ?? null })) });
+  },
+
   'GET /members': (req) => {
     const denied = needCap(req, 'membership:manage');
     return denied ?? json(200, ws(req).members);

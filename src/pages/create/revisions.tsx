@@ -27,6 +27,7 @@ import { Icon } from '@/components/ui/Icon';
 import { versionPage, type VersionFilter, type VersionFilterMode, VERSIONS_PER_PAGE } from './versionList';
 import { knownRuns } from '@/pages/validation/knownRuns';
 import { useValidationRun } from '@/pages/validation/useValidation';
+import { Person } from '@/lib/people';
 
 type Version = CreativeVersionPage['items'][number];
 
@@ -134,7 +135,7 @@ export function VersionHistory({ creative, current, onRestore, readOnly }: {
                       )}
                       description={(
                         <VStack gap={1} hAlign="start">
-                          <Text type="supporting" color="secondary">Saved {fmtDateTime(v.created_at)} by {v.created_by_name ?? v.created_by}</Text>
+                          <Text type="supporting" color="secondary">Saved {fmtDateTime(v.created_at)} by <Person id={v.created_by} name={v.created_by_name} /></Text>
                           <Button size="sm" variant="ghost" icon="eye" onClick={() => setCompare(v)}
                             aria-label={`Compare version ${v.version} with the text now`}>Compare with now</Button>
                         </VStack>

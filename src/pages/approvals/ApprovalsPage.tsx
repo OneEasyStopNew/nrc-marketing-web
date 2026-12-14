@@ -19,6 +19,8 @@ import { useApprovalSearch } from '@/pages/shared/queries';
 import { InDevelopment, QueryState, ReviewBadge, ValidationBadge, reviewWord, useInDevelopment, validationWord } from '@/pages/shared/ui';
 import { approvalQueryOf, reviewHref, QUEUE_DATE_KEYS, QUEUE_FILTER_KEYS, VIEW_STATES, viewCount, VIEWS, type View } from './queueList';
 import PostReview from './PostReview';
+import { postTitle } from '@/lib/postTitle';
+import { Person } from '@/lib/people';
 
 /**
  * The review queue at /marketing/approvals (POST /approvals/search, NRC-23) and the review of one
@@ -124,12 +126,12 @@ const queueColumns: TableColumn<ApprovalRequest>[] = [
     key: 'caption', header: 'Post', width: proportional(3, { minWidth: 220 }), sortable: { sortKey: 'creative_id' },
     renderCell: (a) => (
       <VStack gap={0.5}>
-        <Link href={reviewHref(a.creative_id)}>{a.creative_id} · version {a.creative_version}</Link>
+        <Link href={reviewHref(a.creative_id)}>{postTitle(a)} · version {a.creative_version}</Link>
         <Text type="supporting" color="secondary" maxLines={2}>{a.caption}</Text>
       </VStack>
     ),
   },
-  { key: 'submitted_by', header: 'Submitted', width: pixel(170), sortable: { sortKey: 'submitted_at' }, renderCell: (a) => <VStack gap={0.5}><Text type="body">{a.is_own ? 'You' : a.submitted_by}</Text><Timestamp value={a.submitted_at} format="relative" type="supporting" color="secondary" /></VStack> },
+  { key: 'submitted_by', header: 'Submitted', width: pixel(170), sortable: { sortKey: 'submitted_at' }, renderCell: (a) => <VStack gap={0.5}><Text type="body">{a.is_own ? 'You' : <Person id={a.submitted_by} name={a.submitted_by_name} />}</Text><Timestamp value={a.submitted_at} format="relative" type="supporting" color="secondary" /></VStack> },
   { key: 'validation', header: 'Validation', width: pixel(150), renderCell: (a) => <ValidationBadge value={a.validation.is_current ? a.validation.outcome : 'STALE'} /> },
   {
     key: 'state', header: 'Status', width: pixel(170),

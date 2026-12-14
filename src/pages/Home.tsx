@@ -1,3 +1,5 @@
+import { postTitle } from '@/lib/postTitle';
+import { Person } from '@/lib/people';
 import { SIMULATION_BUILD } from '@/config/env';
 import { menuItems } from '@/config/nav';
 import { reviewHref } from '@/pages/approvals/queueList';
@@ -298,7 +300,7 @@ const approvalColumns: TableColumn<ApprovalRequest>[] = [
     key: 'caption', header: 'Post', width: proportional(3, { minWidth: 240 }),
     renderCell: (a) => (
       <VStack gap={0.5}>
-        <Link href={reviewHref(a.creative_id)}>{a.creative_id} · version {a.creative_version}</Link>
+        <Link href={reviewHref(a.creative_id)}>{postTitle(a)} · version {a.creative_version}</Link>
         <Text type="supporting" color="secondary" maxLines={1}>{a.caption}</Text>
       </VStack>
     ),
@@ -427,7 +429,7 @@ function PublicationList({ rows }: { rows: Publication[] }) {
     <List hasDividers>
       {rows.map((p) => (
         <ListItem key={p.publication_id}
-          label={`${p.creative_id} · v${p.creative_version}`}
+          label={`${postTitle(p)} · v${p.creative_version}`}
           startContent={<HStack gap={1}>{[...new Set(p.channels.map((c) => c.channel))].map((ch) => <PlatformLogo key={ch} platform={ch} size={16} />)}</HStack>}
           description={`${p.channels.map((c) => c.account_name).join(', ')} · ${p.publish_at ? `${p.publish_at.replace('T', ' ')} ${p.timezone}` : 'As soon as possible'}`}
           endContent={<PublicationBadge value={p.state} />} />
@@ -552,7 +554,7 @@ function ActivityList({ items }: { items: ActivityItem[] }) {
     <List hasDividers aria-label="Recent activity">
       {items.map((a) => (
         <ListItem key={a.id}
-          label={<>{a.actor} {a.action} {a.href ? <Link href={a.href}>{a.target}</Link> : a.target}</>}
+          label={<><Person id={a.actor} /> {a.action} {a.href ? <Link href={a.href}>{a.target}</Link> : a.target}</>}
           endContent={<Timestamp value={a.at} format="relative" type="supporting" color="secondary" />} />
       ))}
     </List>

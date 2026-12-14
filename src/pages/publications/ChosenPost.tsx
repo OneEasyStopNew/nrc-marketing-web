@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Modal } from '@/components/ui/Overlay';
 import { PostPreview } from '@/pages/create/parts';
+import { postTitle } from '@/lib/postTitle';
 
 /**
  * The approved post picked in Schedule a post (3 Dec 2026): a thumbnail of its picture beside its
@@ -28,7 +29,7 @@ export function ChosenPost({ approval }: { approval: ApprovalRequest }): ReactEl
   const assetId = creative.data?.creative.asset_id ?? undefined;
   const format = context.post_formats[0];
   const alt = imageAltForBrief(approval.prompt);
-  const name = `${approval.creative_id} · version ${approval.creative_version}`;
+  const name = `${postTitle(approval)} · version ${approval.creative_version}`;
 
   return (
     <AxCard padding={3} aria-label={`Chosen post ${name}`}>

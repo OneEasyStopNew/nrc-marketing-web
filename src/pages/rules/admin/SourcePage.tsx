@@ -12,6 +12,7 @@ import { QueryState } from '@/pages/shared/ui';
 import { ExtractionBadge } from './labels';
 import { RULEBOOKS_PATH, SOURCES_PATH } from './paths';
 import { usePolicyClauses, usePolicySource } from './useRulebooks';
+import { Person } from '@/lib/people';
 
 /**
  * One policy file (NRC-20): its details and the clauses the server read from
@@ -47,7 +48,7 @@ export default function SourcePage(): ReactElement {
                 <MetadataListItem label="Reference">{f.source_ref}</MetadataListItem>
                 <MetadataListItem label="Language">{f.language === 'es' ? 'Spanish' : 'English'}</MetadataListItem>
                 <MetadataListItem label="Pages">{f.page_count ?? 'Not known yet'}</MetadataListItem>
-                <MetadataListItem label="Added">{`${fmtDateTime(f.created_at)} by ${f.created_by}`}</MetadataListItem>
+                <MetadataListItem label="Added">{fmtDateTime(f.created_at)} by <Person id={f.created_by} /></MetadataListItem>
                 <MetadataListItem label="Clauses read">{f.extracted_at ? fmtDateTime(f.extracted_at) : 'Not yet'}</MetadataListItem>
               </MetadataList>
             </Card>

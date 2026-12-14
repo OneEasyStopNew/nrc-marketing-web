@@ -37,6 +37,7 @@ import {
 import { RULEBOOKS_PATH } from './admin/paths';
 import { RuleDetailDrawer } from './RuleDetailDrawer';
 import { useCanReadRulebooks } from './admin/useRulebooks';
+import { Person } from '@/lib/people';
 
 /**
  * Rules (NRC-20 demo slice): the tenant's active policy, read-only. Shows the
@@ -158,7 +159,7 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
             </MetadataListItem>
             <MetadataListItem label="Approved">
               <Text type="body">
-                {fmtDateTime(p.approved_at)} by {p.approved_by}
+                {fmtDateTime(p.approved_at)} by <Person id={p.approved_by} />
               </Text>
             </MetadataListItem>
             <MetadataListItem label="Rules">

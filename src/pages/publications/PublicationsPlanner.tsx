@@ -32,6 +32,8 @@ import { usePinnedPublication, usePublicationSearch, useRefreshPublications, use
 import { InDevelopment, PublicationBadge, QueryState, publicationWord, useInDevelopment } from '@/pages/shared/ui';
 import { PublicationsCalendar } from './PublicationsCalendar';
 import { ChosenPost } from './ChosenPost';
+import { postTitle } from '@/lib/postTitle';
+import { Person } from '@/lib/people';
 
 /** A local date and time, as the Astryx date-time field reads and writes it. */
 type ISODateTimeString = NonNullable<ComponentProps<typeof DateTimeInput>['value']>;
@@ -166,7 +168,7 @@ function publicationColumns(onOpen: (p: Publication) => void): TableColumn<Publi
       key: 'caption', header: 'Post', width: proportional(3, { minWidth: 220 }), sortable: { sortKey: 'creative_id' },
       renderCell: (p) => (
         <VStack gap={0.5} hAlign="start">
-          <Link onClick={() => onOpen(p)}>{p.creative_id} · version {p.creative_version}</Link>
+          <Link onClick={() => onOpen(p)}>{postTitle(p)} · version {p.creative_version}</Link>
           <Text type="supporting" color="secondary" maxLines={1}>{p.caption}</Text>
         </VStack>
       ),
@@ -201,7 +203,7 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
   /** The hand-off for accounts with no publishing API: the exact caption and what to post where. */
   const downloadHandoff = () => {
     const text = [
-      `Post ${pub.creative_id}, approved version ${pub.creative_version}`,
+      `Post: ${postTitle(pub)}, approved version ${pub.creative_version}`,
       `When: ${wallTime(pub)}`,
       '',
       ...manual.map((c) => `${PLATFORM_NAME[c.channel]} · ${c.account_name} · ${c.format}`),
@@ -215,7 +217,7 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
   };
 
   return (
-    <Drawer open onClose={onClose} title={`${pub.creative_id} · version ${pub.creative_version}`} subtitle={pub.study_title} badge={<PublicationBadge value={pub.state} />}
+    <Drawer open onClose={onClose} title={`${postTitle(pub)} · version ${pub.creative_version}`} subtitle={pub.study_title} badge={<PublicationBadge value={pub.state} />}
       footer={cancellable ? (
         <HStack gap={2} wrap="wrap">
           {cancellable && pub.state === 'SCHEDULED' && <Button variant="secondary" icon="cal" tip="Move this post to another date and time" onClick={() => setMoving(true)}>Reschedule</Button>}
@@ -237,8 +239,8 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
         )}
         <MetadataList>
           <MetadataListItem label="When">{wallTime(pub)}</MetadataListItem>
-          <MetadataListItem label="Scheduled by">{pub.created_by} · {fmtDateTime(pub.created_at)}</MetadataListItem>
-          <MetadataListItem label="Draft"><Link href={`/marketing/create/${encodeURIComponent(pub.creative_id)}`}>{pub.creative_id}</Link></MetadataListItem>
+          <MetadataListItem label="Scheduled by"><Person id={pub.created_by} /> · {fmtDateTime(pub.created_at)}</MetadataListItem>
+          <MetadataListItem label="Draft"><Link href={`/marketing/create/${encodeURIComponent(pub.creative_id)}`}>Open the draft</Link></MetadataListItem>
         </MetadataList>
         <Divider />
         <VStack gap={2}>
@@ -376,7 +378,7 @@ function approvedSource(): NonNullable<ComponentProps<typeof Typeahead<ApprovedI
     const ctrl = new AbortController();
     inFlight = ctrl;
     const page = await workspaceApi.searchApprovals({ state: ['APPROVED'], ...(q.trim() ? { q: q.trim() } : {}), sort: 'submitted_at', direction: 'desc', page: 1, page_size: DEFAULT_PAGE_SIZE }, ctrl.signal);
-    return page.items.map((a) => ({ id: `${a.creative_id}|${a.creative_version}`, label: `${a.creative_id} · version ${a.creative_version}`, auxiliaryData: a }));
+    return page.items.map((a) => ({ id: `${a.creative_id}|${a.creative_version}`, label: `${postTitle(a)} · version ${a.creative_version}`, auxiliaryData: a }));
   };
   return { search: (q: string) => find(q), bootstrap: () => find(''), cancel: () => inFlight?.abort() };
 }

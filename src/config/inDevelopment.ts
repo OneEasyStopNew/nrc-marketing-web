@@ -6,11 +6,11 @@
  */
 export const IN_DEVELOPMENT = {
   /**
-   * Role dashboards and recent activity on Home. Hidden in real builds: they read GET /accounts,
-   * GET /members and POST /activity/search, which the API does not have yet (not in
-   * contracts/openapi.json on API main, 15 Dec 2026), so they would show errors on staging.
+   * Role dashboards and recent activity on Home. Live: GET /members and POST /activity/search
+   * (API PR "members lookup/list, activity search", 15 Dec 2026), and the accounts from
+   * GET /channel-accounts (api/workspace.ts connectedAccounts).
    */
-  dashboards: true,
+  dashboards: false,
   /** Team page, inviting people and changing roles: in no ticket. */
   team: true,
   /**

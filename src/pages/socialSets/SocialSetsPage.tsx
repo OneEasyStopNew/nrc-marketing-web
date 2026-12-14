@@ -25,6 +25,7 @@ import { useToast } from '@/components/ui/Toast';
 import { ProblemText } from '@/pages/publications/publishParts';
 import { QueryState } from '@/pages/shared/ui';
 import { useCursorList } from '@/lib/useCursorList';
+import { useNames, useWho } from '@/lib/people';
 import { PERMISSION_LABEL, accessProblem, checkName, eventText, limitsLine, movedNote, type AccessProblem, type EventNames, type NameErrors } from './socialSetRules';
 
 /**
@@ -118,7 +119,7 @@ function LimitsSummary(): ReactElement | null {
 }
 
 function HistoryTab(): ReactElement {
-  const { context, me } = useSession();
+  const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const [filter, setFilter] = useState<EventFilter>({});
   // The API has no search over sets or groups, so the filters and names use the first 100 of each.
@@ -126,12 +127,16 @@ function HistoryTab(): ReactElement {
   const groups = useQuery({ queryKey: ['access-groups', tenant, 'list', null, 100], queryFn: ({ signal }) => accessGroupsApi.list({ limit: 100 }, signal) });
   const accounts = useQuery({ queryKey: ['accounts', tenant, 'list', null, 100], queryFn: ({ signal }) => channelAccountsApi.list({ limit: 100 }, signal) });
   const events = useCursorList(['social-access-events', tenant, filter], (q, s) => socialAdminApi.events({ ...q, ...filter }, s), PAGE_SIZES[0]);
+  // Names for the people in the history (who did it, and who was added or taken out).
+  const people = useNames(events.items.flatMap((e) => [e.actor, e.subject_sub]));
   const names: EventNames = {
     set: (id) => sets.data?.items.find((x) => x.id === id)?.name ?? null,
     group: (id) => groups.data?.items.find((x) => x.id === id)?.name ?? null,
     account: (id) => accounts.data?.items.find((x) => x.id === id)?.name ?? null,
+    person: (sub) => people.get(sub) ?? null,
   };
-  const who = (e: AccessEventRead) => (e.actor === null ? 'System' : e.actor === me.user_id ? 'You' : e.actor);
+  const whoIs = useWho();
+  const who = (e: AccessEventRead) => whoIs(e.actor, people);
   const columns: TableColumn<AccessEventRead>[] = [
     { key: 'occurred_at', header: 'When', width: pixel(150), renderCell: (e) => <Timestamp value={e.occurred_at} format="relative" type="supporting" color="secondary" /> },
     { key: 'action', header: 'What happened', width: proportional(3, { minWidth: 240 }), renderCell: (e) => <Text type="body">{eventText(e, names)}</Text> },
@@ -449,6 +454,8 @@ function GroupMembers({ group }: { group: AccessGroupDetail }): ReactElement {
   const changed = useGroupChanged();
   const [userSub, setUserSub] = useState('');
   const [problem, setProblem] = useState<AccessProblem | null>(null);
+  const people = useNames(group.members.map((m) => m.user_sub));
+  const nameOf = (m: { user_sub: string; display_name: string | null }): string => m.display_name ?? people.get(m.user_sub) ?? m.user_sub;
   const add = useMutation({ mutationFn: (sub: string) => accessGroupsApi.addMember(group.id, sub) });
   const remove = useMutation({ mutationFn: (sub: string) => accessGroupsApi.removeMember(group.id, sub) });
   const doAdd = async () => {
@@ -488,12 +495,12 @@ function GroupMembers({ group }: { group: AccessGroupDetail }): ReactElement {
             <HStack key={m.user_sub} gap={3} vAlign="center">
               <StackItem size="fill">
                 <VStack gap={0.5}>
-                  <Text type="body" weight="semibold">{m.display_name ?? m.user_sub}</Text>
-                  <Text type="supporting" color="secondary">{m.user_sub}</Text>
+                  <Text type="body" weight="semibold">{nameOf(m)}</Text>
+                  {nameOf(m) !== m.user_sub && <Text type="supporting" color="secondary">{m.user_sub}</Text>}
                 </VStack>
               </StackItem>
-              <Button variant="ghost" size="sm" aria-label={`Take ${m.display_name ?? m.user_sub} out of this group`}
-                onClick={() => void doRemove(m.user_sub, m.display_name ?? m.user_sub)}>Take out</Button>
+              <Button variant="ghost" size="sm" aria-label={`Take ${nameOf(m)} out of this group`}
+                onClick={() => void doRemove(m.user_sub, nameOf(m))}>Take out</Button>
             </HStack>
           ))}
         </VStack>

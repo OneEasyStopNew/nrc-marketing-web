@@ -18,6 +18,7 @@ import { QueryState } from '@/pages/shared/ui';
 import { budgetWords, fmtCents } from './adRunRules';
 import { RunStateBadge, runHref } from './parts';
 import { useAdRuns } from './useAdRuns';
+import { Person } from '@/lib/people';
 
 const STATES: { value: AdRunState; label: string }[] = [
   { value: 'ACTIVE', label: 'Running' },
@@ -130,7 +131,7 @@ function runColumns(studyTitle: Map<string, string>): TableColumn<AdRun>[] {
       renderCell: (r) => (
         <VStack gap={0.5} width="100%">
           <Text type="body" hasTabularNumbers maxLines={1}>{fmtDateTime(r.created_at)}</Text>
-          <ReadMore type="supporting" color="secondary">{r.created_by}</ReadMore>
+          <ReadMore type="supporting" color="secondary"><Person id={r.created_by} /></ReadMore>
         </VStack>
       ),
     },

@@ -1,3 +1,4 @@
+import { Person } from '@/lib/people';
 import { PlatformName } from '@/components/ui/PlatformLogo';
 import { reviewHref } from '@/pages/approvals/queueList';
 import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
@@ -185,7 +186,7 @@ function Detail(): ReactElement {
             <MetadataListItem label="Channel"><PlatformName platform={p.channel} /></MetadataListItem>
             <MetadataListItem label="Kind of post">{p.content_type === 'image' ? 'Image post' : p.content_type === 'text' ? 'Text post' : p.content_type}</MetadataListItem>
             <MetadataListItem label="When">{wall(p)}</MetadataListItem>
-            <MetadataListItem label="Made">{`${fmtDateTime(p.created_at)} by ${p.created_by}`}</MetadataListItem>
+            <MetadataListItem label="Made">{fmtDateTime(p.created_at)} by <Person id={p.created_by} /></MetadataListItem>
             {p.published_at && <MetadataListItem label="Published">{fmtDateTime(p.published_at)}</MetadataListItem>}
             {p.cancelled_at && <MetadataListItem label="Cancelled">{fmtDateTime(p.cancelled_at)}</MetadataListItem>}
             {p.unknown_since && <MetadataListItem label="Unknown since">{fmtDateTime(p.unknown_since)}</MetadataListItem>}
