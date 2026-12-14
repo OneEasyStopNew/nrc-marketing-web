@@ -3,9 +3,10 @@ import { useSession } from '@/auth/AuthProvider';
 import {
   adControlsApi, adRunsApi, adSpendApi, studyAdSettingsApi,
   type AdCampaignPage, type AdControls, type AdPage, type AdRun, type AdRunPage, type AdRunQuery, type AdSpendSummary,
-  type SpendPageQuery, type SpendWindow, type StudyAdSettings,
+  type AdRunResults, type SpendPageQuery, type SpendWindow, type StudyAdSettings,
 } from '@/api/adRuns';
 import type { AdRunEventList } from '@/api/schemas.gen';
+import { stillSettling } from './adRunRules';
 
 /** Every key starts with the tenant id, so another organisation's ads are never shown. */
 const useTenant = (): string => useSession().context.tenant.tenant_id;
@@ -22,20 +23,26 @@ export function useAdRuns(q: AdRunQuery): UseQueryResult<AdRunPage> {
 }
 
 /**
- * One run. While Meta has not settled a change (CREATING, or a pending operation) it is read again
- * every 10 seconds, so the page shows the outcome without a reload.
+ * One run. While Meta has not settled a change (stillSettling: CREATING, a pending operation, or an
+ * unconfirmed pause) it is read again every 10 seconds, so the page shows the outcome without a reload.
  */
 export function useAdRun(id: string): UseQueryResult<AdRun> {
   const t = useTenant();
   return useQuery({
     queryKey: ['ads', t, 'run', id], queryFn: ({ signal }) => adRunsApi.get(id, signal),
-    refetchInterval: (q) => (q.state.data && (q.state.data.state === 'CREATING' || q.state.data.pending_operation) ? 10_000 : false),
+    refetchInterval: (q) => (q.state.data && stillSettling(q.state.data) ? 10_000 : false),
   });
 }
 
 export function useAdRunEvents(id: string): UseQueryResult<AdRunEventList> {
   const t = useTenant();
   return useQuery({ queryKey: ['ads', t, 'run', id, 'events'], queryFn: ({ signal }) => adRunsApi.events(id, signal) });
+}
+
+/** What the run's ad brought in (NRC-63, PR #86). A 404 (an API before #86) is not retried. */
+export function useAdRunResults(id: string): UseQueryResult<AdRunResults> {
+  const t = useTenant();
+  return useQuery({ queryKey: ['ads', t, 'run', id, 'results'], queryFn: ({ signal }) => adRunsApi.results(id, signal), retry: false });
 }
 
 /** A study's IRB number and monthly cap. A 404 means none are set yet, so it is not retried. */

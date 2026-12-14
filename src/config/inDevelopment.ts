@@ -54,10 +54,10 @@ export const IN_DEVELOPMENT = {
    */
   draftList: false,
   /**
-   * Usage and balance (NRC-44). The endpoints are a frontend proposal
-   * (api/usage.ts) until Firoz's NRC-42/NRC-43 exist. Set to false when they are live.
+   * Usage and balance (NRC-44) on Firoz's NRC-42/NRC-43 (API #83 and #122). Live: both are in
+   * API main and on staging (batches 3b and 3c, 14 Dec).
    */
-  usage: true,
+  usage: false,
   /**
    * Dashboards (NRC-46). Live on Dinesh's analytics API (NRC-45): /analytics/generation,
    * /validation and /social (api/analytics.ts).
@@ -137,6 +137,19 @@ export const IN_DEVELOPMENT = {
    * in the deploy that ships API #81 with this web build (Vishnu's review of web PR #23).
    */
   postForAd: true,
+  /**
+   * The study's apply page on Ads, where an ad sends people, and the ad's results (NRC-55 on
+   * Dinesh's NRC-63, API PR #86, not merged). Vishnu (9 Dec): stays hidden until the matched build
+   * passes the link, no-link and rejected-host checks on staging. Set to false then.
+   */
+  applyLink: true,
+  /**
+   * The IRB number as optional in Study ad settings (NRC-65, Dinesh's API #90). An API before #90
+   * refuses a cap saved without an IRB number, so until #90 ships, real builds keep it required
+   * and never send it blank (Vishnu's review of web PR #27). Set to false in the deploy that
+   * ships API #90 with this web build.
+   */
+  optionalIrb: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;

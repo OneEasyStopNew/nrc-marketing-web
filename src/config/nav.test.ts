@@ -10,13 +10,13 @@ import { NAV, capabilityOf, mayOpen, menuItems } from './nav';
 
 const all = (): boolean => true;
 const names = (items: { name: string }[]) => items.map((i) => i.name);
-const HIDDEN = ['Usage and balance', 'Team'];
+const HIDDEN = ['Team'];
 
 describe('menuItems', () => {
-  it('hides Usage and balance, and Team in a real build', () => {
+  it('hides Team in a real build, and shows Usage and balance now that API #122 is live', () => {
     const shown = names(menuItems(all, false));
     for (const name of HIDDEN) expect(shown).not.toContain(name);
-    expect(shown).toEqual(['Create post', 'Validation', 'Media', 'Studies', 'Rules', 'Approvals', 'Publications', 'Ads', 'Connected accounts', 'Social sets', 'Dashboards']);
+    expect(shown).toEqual(['Create post', 'Validation', 'Media', 'Studies', 'Rules', 'Approvals', 'Publications', 'Ads', 'Connected accounts', 'Social sets', 'Dashboards', 'Usage and balance']);
   });
 
   it('lists every section in the simulation', () => {
@@ -26,7 +26,7 @@ describe('menuItems', () => {
   it('still shows only what the person may open', () => {
     const creator = (c: Capability) => c === 'creative:read' || c === 'creative:write';
     // studyAdmin is live (API #94), so Studies is for admins only, in real builds and in the simulation (NRC-73).
-    expect(names(menuItems(creator, false))).toEqual(['Create post', 'Validation', 'Media', 'Rules']);
+    expect(names(menuItems(creator, false))).toEqual(['Create post', 'Validation', 'Media', 'Rules', 'Usage and balance']);
     expect(names(menuItems(creator, true))).toEqual(['Create post', 'Validation', 'Media', 'Rules', 'Usage and balance']);
   });
 
@@ -46,12 +46,12 @@ describe('menuItems', () => {
   const ADMIN_ONLY = (c: Capability) => ['creative:read', 'membership:manage', 'media:archive', 'analytics:read', 'spend:read'].includes(c);
 
   it('shows Ads and Connected accounts to the admin role alone', () => {
-    expect(names(menuItems(ADMIN_ONLY, false))).toEqual(['Validation', 'Media', 'Studies', 'Rules', 'Ads', 'Connected accounts', 'Social sets', 'Dashboards']);
+    expect(names(menuItems(ADMIN_ONLY, false))).toEqual(['Validation', 'Media', 'Studies', 'Rules', 'Ads', 'Connected accounts', 'Social sets', 'Dashboards', 'Usage and balance']);
   });
 
   it('still shows Ads and Connected accounts to a publisher', () => {
     const publisher = (c: Capability) => ['creative:read', 'publication:manage', 'analytics:read'].includes(c);
-    expect(names(menuItems(publisher, false))).toEqual(['Validation', 'Media', 'Rules', 'Publications', 'Ads', 'Connected accounts', 'Dashboards']);
+    expect(names(menuItems(publisher, false))).toEqual(['Validation', 'Media', 'Rules', 'Publications', 'Ads', 'Connected accounts', 'Dashboards', 'Usage and balance']);
   });
 });
 

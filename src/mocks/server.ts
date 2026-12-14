@@ -30,6 +30,8 @@ export const mockServer = {
   nextImageRegions: false,
   /** NRC-58: GET /channel-accounts lists no account while this is on, so the empty Channel account dropdown can be seen. */
   hideChannelAccounts: false,
+  /** NRC-62 (API PR 84): the payment state every ad account read reports; null = the API before PR 84 (no payment field). */
+  adAccountPayment: null as null | 'OK' | 'NEAR_CAP' | 'PAYMENT_FAILED',
   /** Set by the simulation tools: how the next image requests are answered, one entry per request. */
   nextImageLinks: [] as ('expired' | 'unavailable' | 'other-organisation')[],
   /** Create requests already handled: `${tenant}:${Idempotency-Key}` â†’ payload and the draft it made. */
