@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureHttp } from './http';
 import * as S from './schemas.gen';
 import { approvalsApi } from './approvals';
+import { PublicationReadSchema } from './publications';
 import { buildDecision } from '../pages/approvals/reviewRules';
 import { buildCreate } from '../pages/publications/publishRules';
 import { publishHref, reviewHref } from '../pages/approvals/queueList';
@@ -54,7 +55,8 @@ describe('the #99 samples', () => {
     expect(S.ApprovalManifestRead.safeParse(ex.client_approval_manifest_ready.body).success).toBe(true);
     expect(S.ApprovalManifestRead.safeParse(ex.client_approval_manifest_blocked.body).success).toBe(true);
     expect(S.ApprovalRead.safeParse(ex.client_approved.body).success).toBe(true);
-    expect(S.PublicationRead.safeParse(ex.client_publication_published.body).success).toBe(true);
+    // The app reads a publication with a missing batch_id (an API before #93) as null.
+    expect(PublicationReadSchema.safeParse(ex.client_publication_published.body).success).toBe(true);
   });
 
   it('carry no prompt and the version validation report instead of runs', () => {
