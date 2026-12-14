@@ -45,7 +45,7 @@ export const metaOf = (ws: MockWorkspace): MockChannelMeta => (ws.channel_meta ?
 const isMeta = (a: SocialAccount): boolean => a.channel === 'facebook' || a.channel === 'instagram';
 
 /** The networks the API connects, in the order the list shows them. Pinterest and Snapchat are not among them. */
-const API_CHANNELS: readonly Schemas['AccountChannel'][] = ['facebook', 'instagram', 'threads', 'tiktok', 'linkedin', 'youtube'];
+const API_CHANNELS: readonly Schemas['AccountChannel'][] = ['facebook', 'instagram', 'threads', 'tiktok', 'linkedin', 'youtube', 'x'];
 export const isApiChannel = (a: SocialAccount): boolean => (API_CHANNELS as readonly string[]).includes(a.channel);
 
 const AVAILABILITY: Record<SocialAccount['state'], Schemas['Availability']> = {
@@ -124,8 +124,8 @@ function loginAddress(prefix: string, connectionId: string, returnPath: string, 
 export function startLogin(req: MetaRequest, accountId: string | null, network?: MockMetaConnection['network']): Response {
   const denied = needCap(req, 'membership:manage') ?? needKey(req);
   if (denied) return denied;
-  const configured = network ? req.data.NETWORK_SIM : req.data.META_SIM;
-  const name = network ? { threads: 'Threads', tiktok: 'TikTok', linkedin: 'LinkedIn', youtube: 'YouTube' }[network] : 'Meta';
+  const configured = network === 'x' ? req.data.NETWORK_SIM?.x : network ? req.data.NETWORK_SIM : req.data.META_SIM;
+  const name = network ? { threads: 'Threads', tiktok: 'TikTok', linkedin: 'LinkedIn', youtube: 'YouTube', x: 'X' }[network] : 'Meta';
   if (!configured) return problem(501, 'NOT_IMPLEMENTED', `Connecting ${name} accounts is not configured here yet.`);
   const returnPath = (req.body as { return_path?: unknown } | undefined)?.return_path ?? '/accounts';
   if (typeof returnPath !== 'string' || returnPath.length > 200 || !RETURN_PATH.test(returnPath)) {
@@ -133,7 +133,7 @@ export function startLogin(req: MetaRequest, accountId: string | null, network?:
   }
   const ws = wsOf(req);
   const meta = metaOf(ws);
-  const choose = { threads: 'confirm_account', tiktok: 'confirm_account', linkedin: 'select_accounts', youtube: 'select_channel' } as const;
+  const choose = { threads: 'confirm_account', tiktok: 'confirm_account', linkedin: 'select_accounts', youtube: 'select_channel', x: 'confirm_account' } as const;
   const outcome = accountId ? 'reconnected' : network ? choose[network] : 'select_accounts';
   let conn = meta.connections.find((c) => c.start_key === req.idempotencyKey && c.started_by === req.user.user_id && c.network === network);
   if (!conn) {
@@ -179,13 +179,12 @@ export function connectionOf(req: MetaRequest, network?: MockMetaConnection['net
   return c && (c.started_by === null || c.started_by === req.user.user_id) ? c : notFound();
 }
 
-/**
- * Adds an account a login found, or returns the one already connected for that provider id.
- * Never an X account: the simulation has no X connector yet (NRC-71).
- */
+/** Adds an account a login found, or returns the one already connected for that provider id. */
 export function addAccount(req: MetaRequest, found: {
-  channel: Exclude<Schemas['AccountChannel'], 'x'>; provider_account_id: string; name: string; handle: string | null; missing_permissions: string[];
+  channel: Schemas['AccountChannel']; provider_account_id: string; name: string; handle: string | null; missing_permissions: string[];
   linkedin_kind?: Schemas['LinkedInAccountKind']; reason_ok: string; reason_missing: string;
+  /** The state when nothing is missing; TEST_ONLY when unset. X waits for platform access (NRC-71). */
+  state_ok?: 'TEST_ONLY' | 'PENDING_APP_REVIEW';
 }): string {
   const ws = wsOf(req);
   const meta = metaOf(ws);
@@ -193,8 +192,9 @@ export function addAccount(req: MetaRequest, found: {
   if (existing) return existing.account_id;
   const missing = found.missing_permissions.length > 0;
   const account: SocialAccount = {
-    account_id: `sim-acc-${crypto.randomUUID().slice(0, 6)}`, social_set_id: ws.social_sets?.[0]?.social_set_id ?? 'sim-set-us', channel: found.channel,
-    name: found.name, handle: found.handle ?? '', state: missing ? 'PERMISSION_MISSING' : 'TEST_ONLY', state_reason: missing ? found.reason_missing : found.reason_ok,
+    account_id: `sim-acc-${crypto.randomUUID().slice(0, 6)}`, // The older proposed /accounts list does not know X (NRC-71); its fake route leaves X accounts out.
+    social_set_id: ws.social_sets?.[0]?.social_set_id ?? 'sim-set-us', channel: found.channel as SocialAccount['channel'],
+    name: found.name, handle: found.handle ?? '', state: missing ? 'PERMISSION_MISSING' : found.state_ok ?? 'TEST_ONLY', state_reason: missing ? found.reason_missing : found.reason_ok,
     permissions: missing ? [] : ['sim_publish'], connected_by: req.user.user_id, connected_at: new Date().toISOString(),
     expires_at: new Date(Date.now() + DAYS_90).toISOString(), formats: ['Feed image'], caption_max: found.channel === 'instagram' ? 2200 : null,
     publish_mode: 'API', required_fields: [],
@@ -232,8 +232,7 @@ function bind(req: MetaRequest): Response {
     chosen.push(hit);
   }
   const ids = chosen.map((cand) => addAccount(req, {
-    // A Meta login only ever offers Facebook and Instagram accounts (candidatesOf).
-    channel: cand.channel as 'facebook' | 'instagram', provider_account_id: cand.provider_account_id, name: cand.name, handle: cand.handle ?? null, missing_permissions: cand.missing_permissions,
+    channel: cand.channel, provider_account_id: cand.provider_account_id, name: cand.name, handle: cand.handle ?? null, missing_permissions: cand.missing_permissions,
     reason_missing: `Meta did not grant: ${cand.missing_permissions.join(', ')}. Reconnect and allow them; a Page admin must give you the Create content task.`,
     reason_ok: 'The Meta app is in development mode: only accounts with a role on the app can publish.',
   }));

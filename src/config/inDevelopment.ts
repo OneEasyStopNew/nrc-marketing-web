@@ -28,6 +28,13 @@ export const IN_DEVELOPMENT = {
   /** Connected accounts (NRC-13, in API main): the Meta connect flow is live. */
   accounts: false,
   /**
+   * Connecting an X account on Connected accounts (NRC-71): start, confirm, check and reconnect on
+   * /integrations/x/... from Dinesh's API PR #97. While true, real builds hide X in the Connect menu
+   * and the Check and Reconnect buttons of X accounts (the API answers 404 before #97); listed X
+   * accounts and their Disconnect still show. Set to false when #97 is in API main.
+   */
+  xConnect: true,
+  /**
    * Removing a file from the media library (NRC-18): POST /assets/{id}/archive and
    * /restore are in API main (Firoz's NRC-3, #48), so the Remove dialog in MediaPage.tsx runs.
    */
