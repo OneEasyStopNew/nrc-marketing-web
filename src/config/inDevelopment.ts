@@ -5,8 +5,12 @@
  * stays in place. Set an entry to false when the feature is planned.
  */
 export const IN_DEVELOPMENT = {
-  /** Role dashboards and recent activity on Home: in no ticket. */
-  dashboards: true,
+  /**
+   * Role dashboards and recent activity on Home. Live: GET /members and POST /activity/search
+   * (API PR "members lookup/list, activity search", 15 Dec 2026), and the accounts from
+   * GET /channel-accounts (api/workspace.ts connectedAccounts).
+   */
+  dashboards: false,
   /** Team page, inviting people and changing roles: in no ticket. */
   team: true,
   /**
@@ -24,7 +28,8 @@ export const IN_DEVELOPMENT = {
    * Publications list itself runs on the backend's GET /publications (API main e51d4a8) and is
    * not behind this flag.
    */
-  publishingPlanner: true,
+  // Shown in real builds from 15 Dec 2026 (Praneeth: every built change has to show on staging).
+  publishingPlanner: false,
   /** Connected accounts (NRC-13, in API main): the Meta connect flow is live. */
   accounts: false,
   /**
@@ -109,7 +114,8 @@ export const IN_DEVELOPMENT = {
    * takes only cursor and limit. While true, real builds keep the plain paged list; the
    * simulation runs the filters. Set to false when the endpoint is live.
    */
-  studySearch: true,
+  // Shown in real builds from 15 Dec 2026 (Praneeth: every built change has to show on staging).
+  studySearch: false,
   /**
    * Adding, editing and importing studies (NRC-73) on Dinesh's API PR #94 (NRC-72):
    * POST /studies, /studies/{id}/snapshots, /studies/import and GET /studies/imports, admins only
@@ -121,18 +127,18 @@ export const IN_DEVELOPMENT = {
   /**
    * "Check a video" in the video step and the video results (NRC-19 on Firoz's NRC-9, API PR #110,
    * in API main since 14 Dec). An API without #110 refuses input_kind video (422). Set to false in
-   * the deploy that puts #110 on staging. API #110 is on staging (14 Dec), but this stays hidden until
-   * the video rules bundle (API #136) is active and the Reels checks are posted (Prabhu, 15 Dec).
+   * the deploy that puts #110 on staging. API #110 is on staging (14 Dec), and the video rules (API #136,
+   * #138) since 15 Dec, so shown.
    */
-  videoValidation: true,
+  videoValidation: false,
   /**
    * Video generation in Create post (NRC-10 on Firoz's API PR #108, in API main since 12 Dec): step 3
    * asks Image or Video, and for a video step 4 offers model, length, sound and shape from GET
    * /video-models. An API without #108 has no /video-models and refuses kind video_generation. Set to
-   * false in the deploy that puts #108 on staging. API #108 is on staging (14 Dec), but this stays hidden
-   * until the video rules bundle (API #136) is active and the Reels checks are posted (Prabhu, 15 Dec).
+   * false in the deploy that puts #108 on staging. API #108 is on staging (14 Dec), and the video
+   * rules (API #136, #138) since 15 Dec, so shown.
    */
-  videoGeneration: true,
+  videoGeneration: false,
   /**
    * Approve and publish a checked client post (NRC-40 "Check an existing post", Dinesh's API #99):
    * GET /client-creatives/{id}/approval-manifest and /approvals, and creative_kind client_creative

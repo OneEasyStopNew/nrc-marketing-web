@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
 import { adRunProblem } from './adRunRules';
 import { useAdsMutation } from './useAdRuns';
+import { Person } from '@/lib/people';
 
 /** Publishers, approvers and administrators may stop and lift (NRC-52). */
 export const canStop = (can: (c: 'publication:manage' | 'approval:decide' | 'membership:manage') => boolean): boolean =>
@@ -62,7 +63,7 @@ export function AdControlsNotices({ controls: c }: { controls: AdControls }): Re
                   onError: (e) => toast(adRunProblem(e).title, 'blocked', adRunProblem(e).text),
                 })}>Lift the stop</Button>
             : undefined}>
-          {c.changed_by ?? 'Someone'} stopped every ad{c.changed_at ? ` on ${fmtDateTime(c.changed_at)}` : ''}{c.reason ? `: “${c.reason}”` : ''}.
+          {c.changed_by ? <Person id={c.changed_by} /> : 'Someone'} stopped every ad{c.changed_at ? ` on ${fmtDateTime(c.changed_at)}` : ''}{c.reason ? `: “${c.reason}”` : ''}.
           {stillPausing > 0 && ` ${stillPausing} ${stillPausing === 1 ? 'ad is' : 'ads are'} still being paused on Meta.`}
           {' '}Lifting the stop does not restart any ad.
         </Alert>

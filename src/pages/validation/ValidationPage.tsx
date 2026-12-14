@@ -46,6 +46,7 @@ import { IrbNotice } from '@/pages/shared/IrbNotice';
 import { irbReasons, needsIrb } from '@/pages/shared/irb';
 import { TERMS } from '@/config/help';
 import { useStartValidation, useValidationContext, useValidationRun } from './useValidation';
+import { Person } from '@/lib/people';
 
 /** The way back to the draft names what was checked. */
 /** The text a run checked, out of that version's texts. */
@@ -244,7 +245,7 @@ const validationColumns = (now: number): TableColumn<DraftSummary>[] => [
       <VStack gap={0.5}>
         {/* Plain text, not a link: the row itself opens the side panel (rowOpens). */}
         <Text type="body">{d.prompt_preview}</Text>
-        <Text type="supporting" display="block">{d.study_title} · version {d.version} · {d.created_by}</Text>
+        <Text type="supporting" display="block">{d.study_title} · version {d.version} · <Person id={d.created_by} /></Text>
       </VStack>
     ),
   },

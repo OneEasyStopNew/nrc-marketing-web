@@ -23,6 +23,7 @@ import { OthersCanDo, StatusActions } from './Lifecycle';
 import { Checks, RulesList } from './RulesList';
 import { RULEBOOKS_PATH, rulebookHref } from './paths';
 import { useRulebook, useRulebookHistory } from './useRulebooks';
+import { Person } from '@/lib/people';
 
 /**
  * One rulebook version (NRC-20), laid out as "The journey to active on top":
@@ -121,8 +122,8 @@ function Details({ bundle: b }: { bundle: PolicyBundleDetail }): ReactElement {
       <MetadataList>
         <MetadataListItem label="Based on">{b.based_on_bundle_id ? <Link href={rulebookHref(b.based_on_bundle_id)}>The previous version</Link> : 'Nothing; written from scratch'}</MetadataListItem>
         <MetadataListItem label="Source"><Text type="code">{b.source_ref}</Text></MetadataListItem>
-        <MetadataListItem label="Approved">{b.approved_at ? `${fmtDateTime(b.approved_at)} by ${b.approved_by ?? 'unknown'}` : 'Not approved'}</MetadataListItem>
-        <MetadataListItem label="Activated">{b.activated_at ? `${fmtDateTime(b.activated_at)} by ${b.activated_by ?? 'unknown'}` : 'Never'}</MetadataListItem>
+        <MetadataListItem label="Approved">{b.approved_at ? <>{fmtDateTime(b.approved_at)} by <Person id={b.approved_by} /></> : 'Not approved'}</MetadataListItem>
+        <MetadataListItem label="Activated">{b.activated_at ? <>{fmtDateTime(b.activated_at)} by <Person id={b.activated_by} /></> : 'Never'}</MetadataListItem>
         <MetadataListItem label="Created">{fmtDateTime(b.created_at)}</MetadataListItem>
         {editing && <MetadataListItem label="Last change">{`${fmtDateTime(b.updated_at)} (change number ${b.revision})`}</MetadataListItem>}
       </MetadataList>
@@ -150,7 +151,7 @@ function History({ bundleId }: { bundleId: string }): ReactElement {
                   <Text type="body" weight="semibold">{AUDIT_WORD[a.action]}</Text>
                   {a.to_state && a.from_state !== a.to_state && <BundleStateBadge state={a.to_state} />}
                 </HStack>
-                <Text type="supporting" color="secondary">{`${fmtDateTime(a.created_at)} · ${a.actor}`}</Text>
+                <Text type="supporting" color="secondary">{fmtDateTime(a.created_at)} · <Person id={a.actor} /></Text>
                 {a.reason && <Text type="body" wordBreak="break-word">{`Reason: ${a.reason}`}</Text>}
               </VStack>
             ))}

@@ -15,6 +15,7 @@ import { Card, CardHead } from '@/components/ui/Card';
 import { Alert, EmptyState, PageHeader, SkeletonRows } from '@/components/ui/Misc';
 import { fmtDateTime } from '@/lib/utils';
 import { ValidationBadge } from '@/pages/shared/ui';
+import { Person } from '@/lib/people';
 
 /**
  * One saved version of a draft, read only: its text, its own image and its own checks. The media
@@ -66,7 +67,7 @@ export function VersionView(): ReactElement {
   const v = saved.data;
   return (
     <Page version={v.version} draftHref={draftHref}>
-      <Alert tone="info" title={`This is version ${v.version}, saved ${fmtDateTime(v.created_at)} by ${v.created_by_name ?? v.created_by}`}
+      <Alert tone="info" title={<>This is version {v.version}, saved {fmtDateTime(v.created_at)} by <Person id={v.created_by} name={v.created_by_name} /></>}
         action={<Button variant="secondary" size="sm" href={draftHref}>Open the latest version</Button>}>
         The draft is now on version {draft.data.creative.version}. Saved versions do not change, so this one can only be read.
         Open the latest version to edit or validate the draft.

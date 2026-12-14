@@ -1,4 +1,5 @@
-﻿import { dropTab, holdTab, leaveFor } from '@/lib/newTab';
+﻿import { Person } from '@/lib/people';
+import { dropTab, holdTab, leaveFor } from '@/lib/newTab';
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -546,7 +547,7 @@ function AccountCard({ account: a, manage, onChanged, xHidden }: { account: Chan
       {a.state_reason && <Text type="supporting" color={a.can_publish ? 'secondary' : undefined}>{a.state_reason}</Text>}
       {problem && <Alert tone="blocked" title="Nothing was changed"><ProblemText message={problem.message} reference={problem.reference} /></Alert>}
       <MetadataList columns={2}>
-        <MetadataListItem label="Connected">{a.connected_by} · {fmtDateTime(a.connected_at)}</MetadataListItem>
+        <MetadataListItem label="Connected"><Person id={a.connected_by} /> · {fmtDateTime(a.connected_at)}</MetadataListItem>
         <MetadataListItem label="Access expires">{a.expires_at ? fmtDateTime(a.expires_at) : `${who} did not say`}</MetadataListItem>
         <MetadataListItem label={`Last checked with ${who}`}>{a.last_checked_at ? fmtDateTime(a.last_checked_at) : 'Not checked yet'}</MetadataListItem>
         {a.disconnected_at && <MetadataListItem label="Disconnected">{fmtDateTime(a.disconnected_at)}</MetadataListItem>}

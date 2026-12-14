@@ -129,6 +129,8 @@ const ApprovalRequestSchema = z.object({
   prompt: z.string(),
   channel_label: z.string(),
   submitted_by: z.string(),
+  /** The submitter's name when the tenant has one set (API approval search); null or left out: look it up. */
+  submitted_by_name: z.string().nullable().optional(),
   submitted_at: isoDateTime,
   due_at: isoDateTime.nullable(),
   state: ReviewState,
@@ -335,6 +337,74 @@ const MemberSchema = z.object({
 });
 export type Member = Row<typeof MemberSchema>;
 
+/**
+ * GET /members as the API serves it (API PR "members lookup/list", 15 Dec 2026): pages of
+ * people with their name, roles and whether they are active. Email, 2FA and last active are not
+ * in it (Cognito holds them), so the list shows the name, the roles and the status.
+ */
+const ROLES = new Set<string>(MemberSchema.shape.roles.element.options);
+const MemberReadSchema = z.object({
+  user_sub: z.string(),
+  display_name: z.string().nullable(),
+  roles: z.array(z.string()),
+  is_active: z.boolean(),
+  created_at: isoDateTime,
+});
+const MemberPageSchema = z.object({ items: z.array(MemberReadSchema), total: z.number().int().nonnegative() });
+// The simulation's fake API still answers the proposed list (Member[]); the real one answers pages.
+const MembersAnswer = z.union([z.array(MemberSchema), MemberPageSchema]);
+const toMember = (m: z.infer<typeof MemberReadSchema>): Member => ({
+  user_id: m.user_sub,
+  name: m.display_name ?? m.user_sub,
+  email: '',
+  roles: m.roles.filter((r): r is Member['roles'][number] => ROLES.has(r)),
+  status: m.is_active ? 'ACTIVE' : 'SUSPENDED',
+  mfa: false,
+  last_active_at: null,
+});
+/** Pages of 100, up to this many people: enough for Home's counts and the Studies "changed by". */
+const MAX_MEMBER_PAGES = 10;
+
+async function allMembers(signal?: AbortSignal): Promise<Member[]> {
+  const out: Member[] = [];
+  for (let page = 1; page <= MAX_MEMBER_PAGES; page += 1) {
+    const answer = await http.get('/members', MembersAnswer, { query: { page, page_size: 100 }, signal });
+    if (Array.isArray(answer)) return answer;
+    out.push(...answer.items.map(toMember));
+    if (out.length >= answer.total || answer.items.length === 0) break;
+  }
+  return out;
+}
+
+/**
+ * Accounts for Home's "accounts to fix", read from the connected accounts list (GET
+ * /channel-accounts, cursor pages) and shaped like the proposed SocialAccount. GET /accounts was
+ * a proposal the API never built; /channel-accounts is in API main.
+ */
+const MAX_ACCOUNT_PAGES = 5;
+const ChannelAccountRow = S.ChannelAccountRead.pick({ id: true, channel: true, name: true, handle: true, state: true, state_reason: true, permissions: true, connected_by: true, connected_at: true, expires_at: true });
+const ChannelAccountRows = z.object({ items: z.array(ChannelAccountRow), next_cursor: z.string().nullable() });
+
+async function connectedAccounts(signal?: AbortSignal): Promise<SocialAccount[]> {
+  const out: SocialAccount[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < MAX_ACCOUNT_PAGES; i += 1) {
+    const page = await http.get('/channel-accounts', ChannelAccountRows, { query: { cursor, limit: 100 }, signal });
+    for (const a of page.items) {
+      // A network this list does not know (X) is left out rather than given a wrong channel.
+      const row = SocialAccountSchema.safeParse({
+        account_id: a.id, social_set_id: '', channel: a.channel, name: a.name, handle: a.handle ?? '',
+        state: a.state, state_reason: a.state_reason, permissions: a.permissions, connected_by: a.connected_by,
+        connected_at: a.connected_at, expires_at: a.expires_at, formats: [], caption_max: null, publish_mode: 'API', required_fields: [],
+      });
+      if (row.success) out.push(row.data);
+    }
+    if (!page.next_cursor) break;
+    cursor = page.next_cursor;
+  }
+  return out;
+}
+
 /* ---------- Activity (dashboards) ---------- */
 
 const ActivityItemSchema = z.object({
@@ -458,7 +528,7 @@ export const workspaceApi: WorkspaceApi = {
   approvals: (signal) => http.get('/approvals', z.array(ApprovalRequestSchema), { signal }),
   searchApprovals: (query, signal) => http.post('/approvals/search', ApprovalPageSchema, query, { signal }),
 
-  accounts: (signal) => http.get('/accounts', z.array(SocialAccountSchema), { signal }),
+  accounts: connectedAccounts,
   socialSets: (signal) => http.get('/social-sets', z.array(SocialSetSchema), { signal }),
 
   publications: (signal) => http.get('/publications', z.array(PublicationSchema), { signal }),
@@ -477,7 +547,7 @@ export const workspaceApi: WorkspaceApi = {
     return { publish_at: p.scheduled_local_time, timezone: p.timezone ?? timezone, version: p.version };
   },
 
-  members: (signal) => http.get('/members', z.array(MemberSchema), { signal }),
+  members: allMembers,
   invite: async (body) => (await requestWithMeta('POST', '/members', MemberSchema, { body, idempotencyKey: newKey('invite') })).data,
   updateRoles: (userId, roles) => http.patch(`/members/${id(userId)}`, MemberSchema, { roles }),
 };

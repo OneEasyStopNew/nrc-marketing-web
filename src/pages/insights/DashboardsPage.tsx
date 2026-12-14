@@ -1,3 +1,4 @@
+import { failureWord } from './failureWords';
 import { useUrlChoice, useUrlFilters } from '@/lib/urlState';
 import { useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -192,7 +193,7 @@ function GenerationView({ d }: { d: GenerationAnalytics }): ReactElement {
       </Charts>
       {d.top_failure_codes.length > 0 && (
         <ChartCard title="Why jobs failed" info="The reasons providers gave for failed jobs, most common first." horizontal nameHeader="Reason"
-          rows={d.top_failure_codes.map((f) => ({ name: f.failure_code, jobs: f.jobs }))} series={[{ key: 'jobs', label: 'Jobs', tone: 'bad' }]} />
+          rows={d.top_failure_codes.map((f) => ({ name: failureWord(f.failure_code), jobs: f.jobs }))} series={[{ key: 'jobs', label: 'Jobs', tone: 'bad' }]} />
       )}
       <Link href="/marketing/usage">Every attempt, with its bill, on Billing and usage</Link>
     </VStack>

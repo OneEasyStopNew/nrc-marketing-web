@@ -33,6 +33,7 @@ import type { SaveState } from './useDraftEditor';
 import type { CheckView } from './useDraftChecks';
 import type { JobProgress } from '@/api/jobs';
 import { GlassImage, GlassReveal } from './Loading';
+import { Person } from '@/lib/people';
 
 /* ---------- Labels ---------- */
 
@@ -137,7 +138,7 @@ export function StudyFacts({ study }: { study: StudySnapshot }): ReactElement {
             </MetadataList>
             <HStack gap={3} vAlign="center" wrap="wrap">
               <Text type="supporting" color="secondary">
-                Approved by <Text type="code" size="sm">{study.approved_by}</Text> on {fmtDateTime(study.approved_at)} · snapshot <Text type="code" size="sm">{`${study.snapshot_id} v${study.version}`}</Text>
+                Approved by <Person id={study.approved_by} /> on {fmtDateTime(study.approved_at)} · snapshot <Text type="code" size="sm">{`${study.snapshot_id} v${study.version}`}</Text>
               </Text>
               <StackItem size="fill">{null}</StackItem>
               {study.is_synthetic && <Badge variant="waiting">Synthetic staging study</Badge>}

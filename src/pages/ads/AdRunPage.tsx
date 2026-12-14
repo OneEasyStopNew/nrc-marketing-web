@@ -21,6 +21,7 @@ import { QueryState, useInDevelopment } from '@/pages/shared/ui';
 import { actorWord, budgetWords, clickRate, enrolledWords, fmtCents, fmtDecimal, runActions, syncedDays, toCents, unknownNotice, type RunAction } from './adRunRules';
 import { ADS_PATH, AdProblem, RunStateBadge } from './parts';
 import { useAdControls, useAdRun, useAdRunEvents, useAdRunResults, useAdsMutation } from './useAdRuns';
+import { Person } from '@/lib/people';
 
 /**
  * One ad run (NRC-52): what it is, where it stands on Meta, and the actions the signed-in person may
@@ -112,7 +113,7 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
       )}
       {p && (
         <PageNotice id="ad-run-budget" tone="waiting" title={`Budget change to ${budgetWords(r.budget_type, p.budget_amount, r.currency)} waiting for approval`}>
-          {`Asked by ${p.requested_by} on ${fmtDateTime(p.requested_at)}. Someone other than who asked approves it; until then the budget stays ${budgetWords(r.budget_type, r.budget_amount, r.currency)}.`}
+          Asked by <Person id={p.requested_by} /> on {fmtDateTime(p.requested_at)}. {`Someone other than who asked approves it; until then the budget stays ${budgetWords(r.budget_type, r.budget_amount, r.currency)}.`}
         </PageNotice>
       )}
       {(primary || secondary.length > 0 || allowed.requestBudget) && (
@@ -136,9 +137,9 @@ function RunBody({ run: r, controls }: { run: AdRun; controls: AdControls }): Re
             <MetadataListItem label="Dates">{fmtDateTime(r.start_at)} to {fmtDateTime(r.end_at)}</MetadataListItem>
             {linkAndResults && <MetadataListItem label="Sends people to"><ApplyLink url={r.apply_url} /></MetadataListItem>}
             {linkAndResults && r.campaign_code && <MetadataListItem label="Campaign code">{r.campaign_code}</MetadataListItem>}
-            <MetadataListItem label="Created">{fmtDateTime(r.created_at)} by {r.created_by}</MetadataListItem>
-            {r.activated_at && <MetadataListItem label="Activated">{fmtDateTime(r.activated_at)} by {r.activated_by ?? 'System'}</MetadataListItem>}
-            {r.paused_at && <MetadataListItem label="Paused">{fmtDateTime(r.paused_at)} by {actorWord(r.paused_by)}</MetadataListItem>}
+            <MetadataListItem label="Created">{fmtDateTime(r.created_at)} by <Person id={r.created_by} /></MetadataListItem>
+            {r.activated_at && <MetadataListItem label="Activated">{fmtDateTime(r.activated_at)} by {r.activated_by ? <Person id={r.activated_by} /> : 'System'}</MetadataListItem>}
+            {r.paused_at && <MetadataListItem label="Paused">{fmtDateTime(r.paused_at)} by {r.paused_by ? <Person id={r.paused_by} /> : actorWord(null)}</MetadataListItem>}
             <MetadataListItem label="Meta campaign">{r.meta.campaign_id ?? 'Not made yet'}</MetadataListItem>
             <MetadataListItem label="Meta ad">{r.meta.ad_id ?? 'Not made yet'}</MetadataListItem>
             <MetadataListItem label="Reference">{r.ad_run_id}</MetadataListItem>
@@ -210,7 +211,7 @@ function History({ runId, currency }: { runId: string; currency: string }): Reac
   const columns: TableColumn<AdRunEvent & { key: string }>[] = [
     { key: 'occurred_at', header: 'When', width: pixel(170), renderCell: (e) => <Text type="body" hasTabularNumbers>{fmtDateTime(e.occurred_at)}</Text> },
     { key: 'action', header: 'What', width: proportional(2, { minWidth: 200 }), renderCell: (e) => <Text type="body">{EVENT_WORD[e.action] ?? e.action}{detailWords(e, currency)}</Text> },
-    { key: 'actor', header: 'Who', width: proportional(1, { minWidth: 160 }), renderCell: (e) => <Text type="body" wordBreak="break-word">{actorWord(e.actor)}</Text> },
+    { key: 'actor', header: 'Who', width: proportional(1, { minWidth: 160 }), renderCell: (e) => <Text type="body" wordBreak="break-word">{e.actor ? <Person id={e.actor} /> : actorWord(null)}</Text> },
   ];
   return (
     <Card aria-label="History">

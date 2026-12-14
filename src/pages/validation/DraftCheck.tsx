@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { Alert, SkeletonRows } from '@/components/ui/Misc';
 import { ReviewBadge, relTime } from '@/pages/shared/ui';
 import { EvidenceText, FindingsList, GateChecks, useSelectedFinding, Verdict } from './parts';
+import { Person } from '@/lib/people';
 
 /** What is known about a draft's latest check when its panel is open. */
 export type DraftCheck =
@@ -45,7 +46,7 @@ export function DraftCheckBody({ draft, check, now, ruleOf, onRetry }: {
       <VStack gap={1}>
         <Heading level={3}>{draft.prompt_preview}</Heading>
         <Text type="supporting" color="secondary">
-          {draft.study_title} · version {draft.version} · {draft.created_by}
+          {draft.study_title} · version {draft.version} · <Person id={draft.created_by} />
           {run?.evaluated_at && ` · checked ${relTime(run.evaluated_at, now)}`}
         </Text>
       </VStack>

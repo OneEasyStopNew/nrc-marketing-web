@@ -14,6 +14,7 @@ import type { SaveVersion } from './CarouselOrder';
 import { contentOf, mediaName, versionWord } from './clientRules';
 import { VERSIONS_STEP, useVersions } from './useClientPost';
 import { Wrap } from './Wrap';
+import { Person } from '@/lib/people';
 
 /**
  * Every saved version of a checked post, newest first: what made it, who saved it and what it
@@ -52,7 +53,7 @@ export function ClientVersions({ creative, canEdit, saving, onSave }: {
                   <VStack gap={1} hAlign="start">
                     <Text type="supporting">{versionWord(v)}</Text>
                     <Text type="supporting" color="secondary">{contentOf(v)}</Text>
-                    <Text type="supporting" color="secondary">Saved {fmtDateTime(v.created_at)} by {v.created_by}</Text>
+                    <Text type="supporting" color="secondary">Saved {fmtDateTime(v.created_at)} by <Person id={v.created_by} /></Text>
                     {v.version !== creative.version && (
                       <Button size="sm" variant="ghost" icon="eye" onClick={() => setCompare(v)}
                         aria-label={`Compare version ${v.version} with version ${creative.version}`}>Compare with current</Button>

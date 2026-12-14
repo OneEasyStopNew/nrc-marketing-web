@@ -43,6 +43,8 @@ export interface EventNames {
   set: (id: string) => string | null;
   group: (id: string) => string | null;
   account: (id: string) => string | null;
+  /** A person's name by user id (POST /members/lookup); optional, the id stays when absent. */
+  person?: (sub: string) => string | null;
 }
 
 const lower = (p: unknown): string => (p === 'view' || p === 'publish' ? PERMISSION_LABEL[p].toLowerCase() : text(p));
@@ -55,7 +57,7 @@ export function eventText(e: AccessEventRead, names: EventNames): string {
   const accountName = e.account_id ? names.account(e.account_id) : null;
   const account = accountName ?? 'an account';
   const Account = accountName ?? 'An account';
-  const person = e.subject_sub ?? 'A person';
+  const person = (e.subject_sub && (names.person?.(e.subject_sub) ?? e.subject_sub)) || 'A person';
   switch (e.action) {
     case 'SET_CREATED': return `Social set ${text(d.name) || set} made`;
     case 'SET_UPDATED': return `Social set ${set} changed`;

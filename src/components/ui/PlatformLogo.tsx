@@ -20,12 +20,21 @@ export const platformName = (channel: string): string => PLATFORM_NAME[channel a
  * The official platform marks (paths from Simple Icons, CC0), unaltered:
  * each in its brand colour; the black marks (Threads, TikTok, X) follow the text
  * colour so they stay visible in dark mode, as their brand rules allow.
- * Never recolour, stretch or redraw them. Simple Icons has no LinkedIn mark,
- * so LinkedIn shows a neutral icon and its name, never a redrawn logo.
+ * Never recolour, stretch or redraw them. Simple Icons has no LinkedIn mark, so LinkedIn's comes
+ * from Tabler Icons (MIT, the `brand-linkedin-filled` icon of @iconify-json/tabler, already a
+ * dependency), in LinkedIn blue.
  */
 const simple = (icon: SimpleIcon): IconType => function Mark(props: SVGProps<SVGSVGElement>) {
   return <svg {...props} viewBox="0 0 24 24"><path d={icon.path} fill={icon.hex === '000000' ? 'currentColor' : `#${icon.hex}`} /></svg>;
 };
+
+function LinkedInMark(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...props} viewBox="0 0 24 24">
+      <path fill="#0A66C2" d="M17 2a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5zm-9 8a1 1 0 0 0-1 1v5a1 1 0 0 0 2 0v-5a1 1 0 0 0-1-1m6 0a3 3 0 0 0-1.168.236l-.125.057A1 1 0 0 0 11 11v5a1 1 0 0 0 2 0v-3a1 1 0 0 1 2 0v3a1 1 0 0 0 2 0v-3a3 3 0 0 0-3-3M8 7a1 1 0 0 0-.993.883L7 8.01a1 1 0 0 0 1.993.117L9 8a1 1 0 0 0-1-1" />
+    </svg>
+  );
+}
 
 function InstagramMark(props: SVGProps<SVGSVGElement>) {
   const id = useId();
@@ -47,7 +56,7 @@ function InstagramMark(props: SVGProps<SVGSVGElement>) {
 
 const MARK: Record<Platform, IconType> = {
   facebook: simple(siFacebook), instagram: InstagramMark, threads: simple(siThreads), tiktok: simple(siTiktok),
-  linkedin: GlobeAltIcon, youtube: simple(siYoutube), pinterest: simple(siPinterest), snapchat: simple(siSnapchat), x: simple(siX),
+  linkedin: LinkedInMark, youtube: simple(siYoutube), pinterest: simple(siPinterest), snapchat: simple(siSnapchat), x: simple(siX),
 };
 
 /** A platform's mark as an Astryx icon type, for menu rows that take an icon. */

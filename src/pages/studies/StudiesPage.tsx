@@ -22,7 +22,8 @@ import { PAGE_SIZES as SEARCH_SIZES, readPage, readPageSize } from '@/lib/listSt
 import { useUrlFilters } from '@/lib/urlState';
 import { useCursorList } from '@/lib/useCursorList';
 import { StudyFacts } from '@/pages/create/parts';
-import { useMembers } from '@/pages/shared/queries';
+import { stagingLabel } from '@/lib/utils';
+import { Person, SYSTEM_NAME, systemName, useNames } from '@/lib/people';
 import { QueryState, useInDevelopment } from '@/pages/shared/ui';
 import { STUDY_ORDERS, studiesQuery, type StudyOrder } from './studyList';
 import { AVAILABILITY, changedBy, missingWordingText, publishState, recruitmentWindow, sitesText } from './studyRules';
@@ -77,26 +78,26 @@ export default function StudiesPage(): ReactElement {
 }
 
 /**
- * "Last changed by" in words (API #94's recorded_by is a user id). Names come from the members
- * list, which only admins may read and only an API with the Team page serves; without it the
- * viewer's own id still reads "You" (studyRules changedBy).
+ * "Last changed by" in words (API #94's recorded_by is a user id): the person's name from
+ * POST /members/lookup, "You" for the viewer, "System" for an import script, "Imported" for a
+ * version saved before the API kept it (studyRules changedBy).
  */
-function useChangedBy(): (recordedBy: string | null | undefined) => string {
+function ChangedBy({ id }: { id: string | null | undefined }): ReactElement {
   const { me } = useSession();
-  const { can } = useAuth();
-  const teamLive = !useInDevelopment('team');
-  const members = useMembers(teamLive && can('membership:manage'));
-  const names = new Map((members.data ?? []).map((m) => [m.user_id, m.name] as const));
-  return (recordedBy) => changedBy(recordedBy, names, me.user_id);
+  const names = useNames([id]);
+  return <>{id && systemName(id) ? SYSTEM_NAME : changedBy(id, names, me.user_id)}</>;
+}
+function useChangedBy(): (recordedBy: string | null | undefined) => ReactElement {
+  return (recordedBy) => <ChangedBy id={recordedBy} />;
 }
 
-function studyColumns(open: (id: string) => void, who: (recordedBy: string | null | undefined) => string): TableColumn<StudyRead>[] {
+function studyColumns(open: (id: string) => void, who: (recordedBy: string | null | undefined) => ReactElement): TableColumn<StudyRead>[] {
 return [
   {
     key: 'title', header: 'Study', width: proportional(3, { minWidth: 220 }),
     renderCell: (s) => (
       <VStack gap={0.5}>
-        <Text type="body" weight="semibold">{s.title}</Text>
+        <Text type="body" weight="semibold">{stagingLabel(s.title)}</Text>
         {s.external_ref && <Text type="supporting" color="secondary">{s.external_ref}</Text>}
       </VStack>
     ),
@@ -123,7 +124,7 @@ return [
         <VStack gap={0.5}>
           <Text type="body">{who(s.latest_snapshot.recorded_by)}</Text>
           <Text type="supporting" color="secondary">
-            {`Approved by ${s.latest_snapshot.approved_by}, `}
+            Approved by <Person id={s.latest_snapshot.approved_by} />,{' '}
             <Timestamp value={s.latest_snapshot.approved_at} format="relative" type="supporting" color="secondary" />
           </Text>
         </VStack>
@@ -132,7 +133,7 @@ return [
   },
   {
     key: 'actions', header: <VisuallyHidden>Actions</VisuallyHidden>, width: pixel(90), align: 'end',
-    renderCell: (s) => <Button variant="ghost" size="sm" aria-label={`Open ${s.title}`} tip="Its approved facts and earlier versions" onClick={() => open(s.study_id)}>Open</Button>,
+    renderCell: (s) => <Button variant="ghost" size="sm" aria-label={`Open ${stagingLabel(s.title)}`} tip="Its approved facts and earlier versions" onClick={() => open(s.study_id)}>Open</Button>,
   },
 ];
 }
@@ -248,7 +249,7 @@ function StudyDrawer({ studyId, onClose, onEdit }: { studyId: string; onClose: (
                 <MetadataList columns={2}>
                   <MetadataListItem label="Recruitment dates">{recruitmentWindow(s.latest_snapshot.recruitment_starts_at, s.latest_snapshot.recruitment_ends_at, day)}</MetadataListItem>
                   <MetadataListItem label="Facts version">{`Version ${s.latest_snapshot.version}`}</MetadataListItem>
-                  <MetadataListItem label="Approved by">{s.latest_snapshot.approved_by}</MetadataListItem>
+                  <MetadataListItem label="Approved by"><Person id={s.latest_snapshot.approved_by} /></MetadataListItem>
                   <MetadataListItem label="Approved">{day(s.latest_snapshot.approved_at)}</MetadataListItem>
                 </MetadataList>
                 <StudyFacts study={s.latest_snapshot} />
@@ -272,7 +273,7 @@ function SnapshotHistory({ studyId }: { studyId: string }): ReactElement {
       key: 'study_title', header: 'Title approved', width: proportional(2, { minWidth: 160 }),
       renderCell: (x) => (
         <VStack gap={0.5}>
-          <Text type="body">{x.study_title}</Text>
+          <Text type="body">{stagingLabel(x.study_title)}</Text>
           {x.study_title_source === 'inferred' && <Text type="supporting" color="secondary">Title at that time; titles were not kept per version then</Text>}
         </VStack>
       ),

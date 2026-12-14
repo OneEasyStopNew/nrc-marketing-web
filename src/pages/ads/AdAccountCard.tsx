@@ -31,6 +31,7 @@ import { ProblemText } from '@/pages/publications/publishParts';
 import { AccountBadge, QueryState, accountWord, useSimTools } from '@/pages/shared/ui';
 import { adAccountProblem, adsFailedMessage, adsSetPath, metaStatusText, paymentNotice, spendText } from './adAccountRules';
 import { adAccountKey, useAdSocialSets, useAdsConnection, useSetAdAccount } from './useAdAccount';
+import { Person } from '@/lib/people';
 
 /**
  * The Meta ad account of a social set (NRC-51, API PR #55), live in every build. An administrator
@@ -238,7 +239,7 @@ function SetAdAccount({ set, primary }: { set: SocialSetRead; primary: boolean }
         <MetadataListItem label="Can run ads">{a.capabilities.can_deliver ? 'Yes' : 'No'}</MetadataListItem>
         <MetadataListItem label="Permissions">{a.permissions.length ? a.permissions.join(', ') : 'None'}</MetadataListItem>
         {a.missing_permissions.length > 0 && <MetadataListItem label="Missing permissions">{a.missing_permissions.join(', ')}</MetadataListItem>}
-        <MetadataListItem label="Connected">{a.connected_by} · {fmtDateTime(a.connected_at)}</MetadataListItem>
+        <MetadataListItem label="Connected"><Person id={a.connected_by} /> · {fmtDateTime(a.connected_at)}</MetadataListItem>
         <MetadataListItem label="Last checked with Meta">{a.last_checked_at ? fmtDateTime(a.last_checked_at) : 'Not checked yet'}</MetadataListItem>
         <MetadataListItem label="Access expires">{a.expires_at ? fmtDateTime(a.expires_at) : 'Meta did not say'}</MetadataListItem>
         {a.disconnected_at && <MetadataListItem label="Disconnected">{fmtDateTime(a.disconnected_at)}</MetadataListItem>}

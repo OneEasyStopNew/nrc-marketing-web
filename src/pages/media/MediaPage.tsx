@@ -38,6 +38,7 @@ import { useWorkspaceMutation } from '@/pages/shared/queries';
 import { InDevelopment, InDevelopmentDialog, QueryState, fmtBytes, useInDevelopment } from '@/pages/shared/ui';
 import { AUTHORIZATION, IDENTIFIABLE_WORD, UPLOAD_STATE, authorizationBlocks, mediaDraftHref, mediaName, mediaSource, videoLength } from './mediaLabels';
 import { ReleaseQuestions } from './ReleaseQuestions';
+import { Person } from '@/lib/people';
 import { NO_RELEASE_ANSWERS, authorizationOf, releaseErrors, type ReleaseAnswers } from './releaseRules';
 import { UPLOAD_STEP_WORD, useMediaUpload, useUploadLimits, useUploads } from './useUploads';
 
@@ -163,7 +164,7 @@ function MediaTile({ m, index, onOpen }: { m: MediaItem; index: number; onOpen: 
         <VStack gap={1}>
           <Text type="body" weight="semibold" maxLines={1}>{mediaName(m)}</Text>
           <Text type="supporting" color="secondary" maxLines={1}>
-            {m.video ? `Video · ${videoLength(m.video.duration_ms)} · ` : ''}{author(m)} · <Timestamp value={m.created_at} format="relative" type="supporting" color="secondary" />
+            {m.video ? `Video · ${videoLength(m.video.duration_ms)} · ` : ''}<Person id={m.created_by} name={m.created_by_name} /> · <Timestamp value={m.created_at} format="relative" type="supporting" color="secondary" />
           </Text>
           {m.authorization && release && authorizationBlocks(m.authorization.status) && (
             <HStack><Badge variant={release.tone}>{release.word}</Badge></HStack>
@@ -183,7 +184,7 @@ function mediaColumns(onOpen: (m: MediaItem) => void): TableColumn<MediaItem>[] 
       renderCell: (m) => (m.authorization ? <Badge variant={AUTHORIZATION[m.authorization.status].tone}>{AUTHORIZATION[m.authorization.status].word}</Badge> : <Text type="body" color="secondary">Not needed</Text>),
     },
     { key: 'width_px', header: 'Size', width: pixel(160), renderCell: (m) => `${m.video ? `${videoLength(m.video.duration_ms)} · ` : ''}${m.width_px}×${m.height_px} · ${fmtBytes(m.size_bytes)}` },
-    { key: 'created_by', header: 'Made by', width: pixel(180), renderCell: (m) => author(m) },
+    { key: 'created_by', header: 'Made by', width: pixel(180), renderCell: (m) => <Person id={m.created_by} name={m.created_by_name} /> },
     { key: 'created_at', header: 'Made', width: pixel(160), renderCell: (m) => <Timestamp value={m.created_at} format="relative" /> },
   ];
 }
