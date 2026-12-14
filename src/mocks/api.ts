@@ -26,6 +26,8 @@ import { fitForInstagram } from './instagramCopy';
 import { coveredAccounts, MAX_APPROVAL_ACCOUNTS, type ApprovalManifestRead, type ApprovalRead, type ChannelAccountRead, type EffectiveApproval } from '@/api/approvals';
 import type { PublicationRead } from '@/api/publications';
 import { zonedToUtc } from './publishing';
+import nrc9 from '@/api/__fixtures__/validations.nrc9.json';
+import nrc10VideoModels from '@/api/__fixtures__/videoModels.nrc10.json';
 import { formatImage } from './postFormats';
 
 /**
@@ -313,8 +315,8 @@ const ROUTES: Record<string, Handler> = {
     }
     const c = store(req).get(body.creative_id ?? '');
     if (c?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'This draft does not exist or is not available to you.');
-    if (body.input_kind !== 'brief' && body.input_kind !== 'text' && body.input_kind !== 'image') {
-      return fieldsProblem([{ loc: ['body', 'input_kind'], msg: "Input should be 'brief', 'text' or 'image'", type: 'enum' }]);
+    if (body.input_kind !== 'brief' && body.input_kind !== 'text' && body.input_kind !== 'image' && body.input_kind !== 'video') {
+      return fieldsProblem([{ loc: ['body', 'input_kind'], msg: "Input should be 'brief', 'text', 'image' or 'video'", type: 'enum' }]);
     }
     if (body.creative_version !== c.version) {
       return problem(409, 'VERSION_CONFLICT', 'The creative changed since you loaded it. Reload and validate the latest version.', false, { current_version: c.version });
@@ -325,6 +327,10 @@ const ROUTES: Record<string, Handler> = {
     const inputKind = body.input_kind;
     if (inputKind === 'image' && !findAsset(req, body.asset_id ?? '')) {
       return fieldsProblem([{ loc: ['body', 'asset_id'], msg: 'Send the asset_id of an image of this draft.', type: 'value_error' }]);
+    }
+    // NRC-9 (Firoz's branch): a video of the draft's study; a 404 for one that is not, as the API does.
+    if (inputKind === 'video' && !body.asset_id) {
+      return fieldsProblem([{ loc: ['body', 'asset_id'], msg: 'Send the asset_id of a video of this study.', type: 'missing' }]);
     }
     const run = makeRun(req, c, inputKind, body.asset_id ?? null);
     const id = run.final.validation_run_id;
@@ -412,7 +418,7 @@ const ROUTES: Record<string, Handler> = {
     const c = run?.tenant_id === req.tenantId ? store(req).get(run.creative_id) : undefined;
     if (!run || !c) return problem(404, 'NOT_FOUND', 'This validation run does not exist or is not available to you.');
     const read = readRun(run, c);
-    if (read.state !== 'SUCCEEDED' || read.input_kind === 'image') {
+    if (read.state !== 'SUCCEEDED' || read.input_kind === 'image' || read.input_kind === 'video') {
       return problem(404, 'CONTEXT_NOT_AVAILABLE', 'No policy context was stored for this validation run.');
     }
     const rules = req.data.VALIDATION_RULES;
@@ -500,6 +506,12 @@ const ROUTES: Record<string, Handler> = {
     return denied ?? json(200, { items: req.data.GENERATION_MODELS ?? [] });
   },
 
+  /** NRC-10 (Firoz's API PR #108, not merged): the PR's own sample list, synthetic but for the model names and prices. */
+  'GET /video-models': (req) => {
+    const denied = needCap(req, 'creative:read');
+    return denied ?? json(200, nrc10VideoModels.video_models.body);
+  },
+
   'GET /creatives/:id/generation-eligibility': (req) => {
     const denied = needCap(req, 'creative:read');
     if (denied) return denied;
@@ -527,6 +539,7 @@ const ROUTES: Record<string, Handler> = {
     if (c.post_format === 'text') return problem(409, 'GENERATION_NOT_ELIGIBLE', 'A text post has no image to generate.', false, { reason: 'FORMAT_NOT_ALLOWED' });
     const e = eligibilityOf(req, c, body.creative_version);
     if (!e.eligible) return problem(409, 'GENERATION_NOT_ELIGIBLE', e.message, false, { reason: e.reason });
+    if (body.kind === 'video_generation') return startVideoJob(req, c, key, payload);
     // API main: only `model` is taken (extra fields such as image_text are refused). The model must
     // be enabled; a text-in-image model needs the version's saved words; the brief (plus those
     // words, for that model) must fit the model's limit.
@@ -567,9 +580,9 @@ const ROUTES: Record<string, Handler> = {
     const job = mockServer.jobs().get(req.params.id);
     if (job?.tenant_id !== req.tenantId) return problem(404, 'NOT_FOUND', 'This job does not exist or is not available to you.');
     const read = readJob(job);
-    // The finished picture becomes the draft's image.
+    // The finished picture becomes the draft's image. A video does not: posts are image formats until the API says how a clip joins one.
     const c = store(req).get(job.creative_id);
-    if (read.state === 'SUCCEEDED' && c && c.asset_id !== job.asset.asset_id && c.version === job.creative_version) {
+    if (read.state === 'SUCCEEDED' && job.kind !== 'video_generation' && c && c.asset_id !== job.asset.asset_id && c.version === job.creative_version) {
       c.asset_id = job.asset.asset_id;
       mockServer.saveCreatives();
     }
@@ -644,7 +657,7 @@ const ROUTES: Record<string, Handler> = {
     const finished = [
       // As the API: the version the image was made for, which stays the same after later edits.
       ...req.data.ASSETS.filter((a) => a.tenant_id === req.tenantId).map((a) => ({ a, version: madeForVersion(creatives, a.asset_id) })),
-      ...[...mockServer.jobs().values()].filter((j) => j.tenant_id === req.tenantId && jobMadeImage(j)).map((j) => ({ a: j.asset, version: j.creative_version })),
+      ...[...mockServer.jobs().values()].filter((j) => j.tenant_id === req.tenantId && j.kind !== 'video_generation' && jobMadeImage(j)).map((j) => ({ a: j.asset, version: j.creative_version })),
     ];
     const generated = finished.flatMap(({ a, version }) => {
       const c = creatives.find((x) => x.id === a.creative_id);
@@ -665,7 +678,7 @@ const ROUTES: Record<string, Handler> = {
         kind: a.mime_type.startsWith('video/') ? 'video' as const : 'image' as const,
         video: a.mime_type.startsWith('video/') ? { duration_ms: 24_000, frame_rate: 30, container: 'mp4', video_codec: 'h264', audio_codec: 'aac', has_audio: true, inspector: 'simulation', inspector_version: '1' } : null,
         created_by: u.created_by, created_by_name: displayName(req, u.created_by),
-        download_url: placeholderImage(a.width_px, a.height_px, u.name, 'Simulation upload'), download_url_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+        download_url: storedFile(a.asset_id) ?? placeholderImage(a.width_px, a.height_px, u.name, 'Simulation upload'), download_url_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
       };
     });
     const kind = req.query.get('kind');
@@ -1750,7 +1763,7 @@ function applyEdit(c: MockCreative, prompt: string, caption: string | null, imag
 /** Strips the internal tenant_id and sends the ETag header. */
 function versioned(req: MockRequest, status: number, c: MockCreative, headers: Record<string, string> = {}) {
   const { tenant_id: _tenant, history: _history, ...rest } = c;
-  const creative: Creative = { ...rest, ...briefFieldsOf(c), current_version: c.version, validation_runs: runsFor(req, c).map((r) => summaryOf(readRun(r, c))) };
+  const creative: Creative = { ...rest, ...briefFieldsOf(c), current_version: c.version, validation_runs: ownPartRuns(runsFor(req, c).map((r) => readRun(r, c))) };
   return json(status, creative, { ETag: etagOf(c), ...headers });
 }
 
@@ -1764,7 +1777,7 @@ function olderVersion(req: MockRequest, c: MockCreative, v: NonNullable<MockCrea
   const { created_by_name: _name, created_at: savedAt, ...saved } = v;
   const creative: Creative = {
     ...rest, ...briefFieldsOf(c), ...saved, current_version: c.version, updated_at: savedAt,
-    validation_runs: runsFor(req, c).filter((r) => r.final.creative_version === v.version).map((r) => summaryOf(readRun(r, c))),
+    validation_runs: ownPartRuns(runsFor(req, c).filter((r) => r.final.creative_version === v.version).map((r) => readRun(r, c))),
   };
   return json(200, creative, { ETag: etagOf(c) });
 }
@@ -1804,8 +1817,8 @@ const textOfKind = (c: MockCreative, kind: MockTextKind): string =>
 
 const KIND_WORD: Record<MockTextKind, string> = { brief: 'brief', text: 'caption', image_text: 'text on the image' };
 
-function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'image', assetId: string | null): MockValidationRun {
-  const text = inputKind === 'image' ? '' : textOfKind(c, inputKind);
+function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'image' | 'video', assetId: string | null): MockValidationRun {
+  const text = inputKind === 'image' || inputKind === 'video' ? '' : textOfKind(c, inputKind);
   const failure = mockServer.nextValidationFailure;
   mockServer.nextValidationFailure = null;
   const lowOcr = inputKind === 'image' && mockServer.nextImageLowOcr;
@@ -1826,6 +1839,7 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
     : lowOcr ? IMAGE_LOW_OCR_RESULT
     : regions ? IMAGE_REGIONS_RESULT
     : inputKind === 'image' ? IMAGE_RESULT
+    : inputKind === 'video' ? VIDEO_RESULT
       // A few words on an image are never "too short to assess": only the phrase rules apply to them.
       : evaluate(text, inputKind === 'image_text' ? req.data.VALIDATION_RULES.filter((r) => r.check.kind === 'phrases') : req.data.VALIDATION_RULES);
   const run: MockValidationRun = {
@@ -1833,7 +1847,7 @@ function makeRun(req: MockRequest, c: MockCreative, inputKind: MockTextKind | 'i
     final: {
       validation_run_id: id, job_id: `sim-job-${id.slice(8)}`, input_kind: inputKind,
       creative_version: c.version, state: failure ? 'FAILED' : 'SUCCEEDED', is_current: true,
-      evaluated_at: null, input_hash: `sim-${text.length}`, asset_id: inputKind === 'image' ? assetId : null,
+      evaluated_at: null, input_hash: `sim-${text.length}`, asset_id: inputKind === 'image' || inputKind === 'video' ? assetId : null,
       study_snapshot_version: c.study_snapshot_version, policy_bundle_version: req.data.POLICY_BUNDLE_VERSION,
       ...result,
       // "Needs IRB" (NRC-66, API #121): checked on finished text runs only, as #121 does for brief and caption.
@@ -1930,6 +1944,12 @@ function readTextSet(req: MockRequest, set: MockTextSet, c: MockCreative) {
   };
 }
 
+/** A draft lists its own parts' checks; a video check (NRC-9) is read on its own page. */
+const ownPartRuns = (runs: ValidationRunRead[]) => runs.flatMap((r) => {
+  const s = summaryOf(r);
+  return s.input_kind === 'video' ? [] : [{ ...s, input_kind: s.input_kind }];
+});
+
 const summaryOf = (r: ValidationRunRead) => ({
   validation_run_id: r.validation_run_id, input_kind: r.input_kind, creative_version: r.creative_version,
   state: r.state, outcome: r.outcome, is_current: r.is_current, evaluated_at: r.evaluated_at,
@@ -1955,7 +1975,7 @@ const isAdmin = (req: MockRequest): boolean => !!req.tenantId && (req.user.grant
 /** A library file of this tenant and who added it: a generated image or a finished upload. */
 function libraryFile(req: MockRequest, assetId: string): { asset_id: string; created_by: string } | null {
   const creatives = [...store(req).values()].filter((c) => c.tenant_id === req.tenantId);
-  const made = [...req.data.ASSETS.filter((a) => a.tenant_id === req.tenantId), ...[...mockServer.jobs().values()].filter((j) => j.tenant_id === req.tenantId && jobMadeImage(j)).map((j) => j.asset)]
+  const made = [...req.data.ASSETS.filter((a) => a.tenant_id === req.tenantId), ...[...mockServer.jobs().values()].filter((j) => j.tenant_id === req.tenantId && j.kind !== 'video_generation' && jobMadeImage(j)).map((j) => j.asset)]
     .find((a) => a.asset_id === assetId);
   const maker = made && creatives.find((c) => c.id === made.creative_id);
   if (made && maker) return { asset_id: assetId, created_by: maker.created_by };
@@ -2015,6 +2035,12 @@ const POLICY_AUDIT: Record<BundleCommand, PolicyAuditAction> = {
  */
 const SIM_STORAGE = '/__sim/storage/';
 const simStored = new Set<string>();
+/** The files sent to simulation storage, as links that live only in this tab, so an uploaded video plays back. */
+const simFiles = new Map<string, string>();
+/** The sample files of the local dummy data (SAMPLE_FILES), by asset id. */
+let sampleFiles: Record<string, string> = {};
+/** The stored file of an upload when the simulation has it; otherwise a picture standing in for it. */
+const storedFile = (assetId: string): string | undefined => simFiles.get(assetId) ?? sampleFiles[assetId];
 const simStorageTarget = (uploadId: string) => ({
   url: `${API_PREFIX}${SIM_STORAGE}${uploadId}`, method: 'PUT' as const, headers: { 'Content-Type': 'application/octet-stream' },
   expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
@@ -2902,9 +2928,65 @@ const JOB_DONE_MS = 3200;
 const JOB_CANCEL_MS = 1200;
 
 /** The job ran to the end without being stopped, so its placeholder picture exists. */
+/**
+ * POST /creative-jobs for a video (NRC-10), checked in the order of PR #108's check_options:
+ * length and shape are required, then the model's lengths, sound and shapes, then the per-clip
+ * cost cap. It ends with the sample video of the local dummy data.
+ */
+function startVideoJob(req: MockRequest, c: { id: string; tenant_id: string; version: number }, key: string, payload: string): Response {
+  const b = req.body as { model?: string; duration_seconds?: number | null; aspect_ratio?: string | null; audio?: boolean | null };
+  const list = nrc10VideoModels.video_models.body;
+  const invalid = (message: string, details: Record<string, unknown>) => problem(422, 'GENERATION_REQUEST_INVALID', message, false, details);
+  const model = b.model ? list.items.find((m) => m.model === b.model) : list.items.find((m) => m.is_default);
+  if (!model) return invalid('This model is not enabled.', { reason: 'MODEL_NOT_ENABLED' });
+  if (b.duration_seconds == null) return invalid('A video needs duration_seconds.', { reason: 'VIDEO_OPTION_MISSING', field: 'duration_seconds' });
+  if (b.aspect_ratio == null) return invalid('A video needs aspect_ratio.', { reason: 'VIDEO_OPTION_MISSING', field: 'aspect_ratio' });
+  const s = model.duration.allowed_seconds;
+  const lengthOk = model.duration.is_fixed_list ? s.includes(b.duration_seconds) : b.duration_seconds >= (s[0] ?? 0) && b.duration_seconds <= (s[s.length - 1] ?? 0);
+  if (!lengthOk) return invalid('This model does not make clips of that length.', { reason: 'DURATION_NOT_ALLOWED', allowed_seconds: s });
+  const audio = !!b.audio;
+  if (audio && model.audio === 'none') return invalid('This model cannot add sound.', { reason: 'AUDIO_NOT_SUPPORTED' });
+  if (!model.aspect_ratios.includes(b.aspect_ratio)) return invalid('This model does not offer that aspect ratio.', { reason: 'ASPECT_RATIO_NOT_SUPPORTED', aspect_ratios: model.aspect_ratios });
+  const perSecond = Number(audio ? model.usd_per_second_with_audio : model.usd_per_second);
+  if (perSecond * b.duration_seconds > Number(list.max_cost_usd_per_clip)) {
+    return invalid('This clip would cost more than the per-clip limit.', { reason: 'COST_ABOVE_LIMIT', max_seconds: audio ? model.max_seconds_under_cap_with_audio : model.max_seconds_under_cap });
+  }
+  const id = crypto.randomUUID();
+  const suffix = id.slice(0, 8);
+  const [w, h] = b.aspect_ratio === '16:9' ? [1280, 720] : b.aspect_ratio === '1:1' ? [720, 720] : [720, 1280];
+  const assetId = `sim-video-${suffix}`;
+  // The clip plays back as the local sample video, when the dummy data has one.
+  const sample = Object.values(sampleFiles)[0];
+  if (sample) simFiles.set(assetId, sample);
+  const job: MockJob = {
+    job_id: id, tenant_id: c.tenant_id, creative_id: c.id, creative_version: c.version, started_ms: Date.now(),
+    kind: 'video_generation', video: { duration_seconds: b.duration_seconds, aspect_ratio: b.aspect_ratio, audio },
+    asset: {
+      tenant_id: c.tenant_id, asset_id: assetId, creative_id: c.id, origin: 'generated', mime_type: 'video/mp4',
+      width_px: w, height_px: h, size_bytes: 1_934_305, checksum_sha256: suffix.padEnd(64, '0'), provider: 'simulation', model: model.model,
+      created_at: new Date(Date.now() + JOB_DONE_MS).toISOString(),
+    },
+  };
+  mockServer.jobs().set(id, job);
+  mockServer.saveJobs();
+  mockServer.idempotency.set(`${req.tenantId}:job:${key}`, { payload, id });
+  return json(202, { job_id: id, state: 'QUEUED' });
+}
+
 const jobMadeImage = (j: MockJob): boolean => j.cancel_requested_ms === undefined && Date.now() - j.started_ms >= JOB_DONE_MS;
 
+/** The clip's options on a job read (PR #108): null on image jobs. */
+const clipOf = (j: MockJob) => ({
+  duration_seconds: j.video?.duration_seconds ?? null, audio: j.video ? j.video.audio : null, aspect_ratio: j.video?.aspect_ratio ?? null,
+});
+// The generated JobKind lists image_generation only until PR #108 merges; the web reads kind as text.
+const kindOf = (j: MockJob) => (j.kind ?? 'image_generation') as Schemas['JobRead']['kind'];
+
 function readJob(j: MockJob): Schemas['JobRead'] {
+  return { ...readJobBase(j), kind: kindOf(j), ...clipOf(j) };
+}
+
+function readJobBase(j: MockJob): Schemas['JobRead'] {
   const t = Date.now() - j.started_ms;
   if (j.cancel_requested_ms !== undefined) {
     const confirmed = Date.now() - j.cancel_requested_ms >= JOB_CANCEL_MS;
@@ -2961,6 +3043,12 @@ function eligibilityOf(req: MockRequest, c: MockCreative, version = c.version): 
  * inspected; the simulation lets images pass so the steps after validation
  * (such as sending the post for review) can be tried.
  */
+/** A video run's result: Firoz's own sample (contracts/examples/nrc9.json, a spoken claim at 0:04 and an unexamined stretch). */
+const VIDEO_RESULT: Pick<ValidationRunRead, 'outcome' | 'gates' | 'rule_results' | 'findings' | 'coverage_gaps' | 'video_coverage'> = (() => {
+  const b = nrc9.video_validation_run_fail_spoken_claim.body as unknown as ValidationRunRead;
+  return { outcome: b.outcome, gates: b.gates, rule_results: b.rule_results, findings: b.findings, coverage_gaps: b.coverage_gaps, video_coverage: b.video_coverage };
+})();
+
 const IMAGE_RESULT: Pick<ValidationRunRead, 'outcome' | 'gates' | 'rule_results' | 'findings' | 'coverage_gaps'> = {
   outcome: 'PASS',
   gates: [{ gate: 'media', outcome: 'PASS' }],
@@ -3010,7 +3098,7 @@ function assetRead(a: MockAsset) {
   const { tenant_id: _tenant, ...asset } = a;
   return {
     ...asset,
-    download_url: placeholderImage(a.width_px, a.height_px, undefined, a.origin === 'uploaded' ? 'Not a real uploaded image' : undefined),
+    download_url: storedFile(a.asset_id) ?? placeholderImage(a.width_px, a.height_px, undefined, a.origin === 'uploaded' ? 'Not a real uploaded image' : undefined),
     download_url_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
   };
 }
@@ -3276,14 +3364,18 @@ export const mockFetch: typeof fetch = async (input, init) => {
   const method = (init?.method ?? 'GET').toUpperCase();
   const headers = new Headers(init?.headers);
 
-  // A file sent to simulation storage: like a signed address, it needs no token. Nothing is kept but the arrival.
+  // A file sent to simulation storage: like a signed address, it needs no token. The file is kept in this tab only.
   if (method === 'PUT' && path.startsWith(SIM_STORAGE)) {
-    simStored.add(decodeURIComponent(path.slice(SIM_STORAGE.length)));
+    const id = decodeURIComponent(path.slice(SIM_STORAGE.length));
+    simStored.add(id);
+    if (init?.body instanceof Blob) simFiles.set(id, URL.createObjectURL(init.body));
     return new Response(null, { status: 200 });
   }
 
   const token = headers.get('Authorization')?.replace(/^Bearer /, '') ?? '';
   const data = await loadMockData();
+  // Full addresses: the page draws only full links, never a relative path.
+  sampleFiles = Object.fromEntries(Object.entries(data?.SAMPLE_FILES ?? {}).map(([id, path]) => [id, new URL(path, window.location.origin).href]));
   if (!data) return problem(503, 'MOCK_DATA_MISSING', `Simulation needs local dummy data in ${MOCK_DATA_PATH}.`);
   const user = data.USERS.find((u) => u.id === mockServer.userFor(token));
   if (!user) return problem(401, 'UNAUTHENTICATED', 'Sign in again.');

@@ -30,7 +30,7 @@ export const isAppPath = (dest: string): boolean => dest.startsWith('/') && !des
 const LOCAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1']);
 
 export interface ImageSrcRules {
-  /** The simulation's `data:image/` placeholders. */
+  /** The simulation's `data:image/` placeholders and the files it keeps in the tab (`blob:` links of this page). */
   allowDataImage: boolean;
   /** http links to localhost / 127.0.0.1, for a dev build talking to the local S3. */
   allowLocalHttp: boolean;
@@ -51,6 +51,8 @@ export function safeImageSrc(src: string, { allowDataImage, allowLocalHttp }: Im
   }
   if (url.protocol === 'https:') return src;
   if (allowDataImage && url.protocol === 'data:' && src.startsWith('data:image/')) return src;
+  // A file the simulation kept in this tab (an uploaded video): a blob link of this page only.
+  if (allowDataImage && url.protocol === 'blob:' && url.origin === globalThis.location?.origin) return src;
   if (allowLocalHttp && url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname)) return src;
   return null;
 }

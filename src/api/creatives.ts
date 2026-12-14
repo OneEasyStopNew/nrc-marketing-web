@@ -3,7 +3,7 @@ import { http, requestWithMeta } from './http';
 import { isApiError } from './errors';
 import * as S from './schemas.gen';
 import { ChannelOption, LanguageOption, type Channel, type Language, type PostFormatKind } from './session';
-import { InputKind, type ValidationInputKind } from './validations';
+import { InputKind, RunKind, type ValidationInputKind } from './validations';
 
 /**
  * Creative briefs (drafts), per the backend's NRC-2 contract. Responses are
@@ -40,11 +40,19 @@ export interface BriefText {
  * out of date. Whether the image may be generated comes from
  * GET /creatives/{id}/generation-eligibility, never from a local badge.
  */
-const RunSummarySchema = S.ValidationRunSummary.extend({ input_kind: InputKind });
+/**
+ * Firoz's NRC-9 adds video checks to the same list. They are read (an unknown kind must not break
+ * the draft) and left out here: the draft's checklist is brief, caption, text on the image and image.
+ */
+const AnyRunSummary = S.ValidationRunSummary.extend({ input_kind: RunKind });
+const DraftRuns = z.array(AnyRunSummary).transform((runs) => runs.flatMap((r) => {
+  const kind = InputKind.safeParse(r.input_kind);
+  return kind.success ? [{ ...r, input_kind: kind.data }] : [];
+}));
 /** image_text: Dinesh's NRC-2 (pull requests #32 and #35, not merged); absent from today's API. */
 const ImageTextField = z.string().nullable().optional();
 const CreativeSchema = S.CreativeRead.extend({
-  language: LanguageOption, channel: ChannelOption, image_text: ImageTextField, validation_runs: z.array(RunSummarySchema).optional(),
+  language: LanguageOption, channel: ChannelOption, image_text: ImageTextField, validation_runs: DraftRuns.optional(),
   // Dinesh's PR 82; an API from before it leaves it out (the app reads `version` and the ETag).
   current_version: z.number().int().optional(),
 });
@@ -52,7 +60,7 @@ const CreativeVersionSchema = S.CreativeVersionRead.extend({ language: LanguageO
 const VersionPageSchema = S.CreativeVersionPage.extend({ items: z.array(CreativeVersionSchema) });
 export type CreativeVersion = z.infer<typeof CreativeVersionSchema>;
 export type Creative = z.infer<typeof CreativeSchema>;
-export type ValidationRunSummary = z.infer<typeof RunSummarySchema>;
+export type ValidationRunSummary = z.output<typeof DraftRuns>[number];
 export type ValidationKind = ValidationInputKind;
 export type CreativeVersionPage = z.infer<typeof VersionPageSchema>;
 export type GenerationEligibility = S.GenerationEligibility;

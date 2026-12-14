@@ -4,7 +4,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useSession } from '@/auth/AuthProvider';
 import type { Creative } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
-import { isTerminal, newValidationKey, validationsApi, type ValidationContext, type ValidationInputKind, type ValidationRun } from '@/api/validations';
+import { isTerminal, newValidationKey, validationsApi, type RunKind, type ValidationContext, type ValidationRun } from '@/api/validations';
 import { useToast } from '@/components/ui/Toast';
 import { rememberRun } from './knownRuns';
 import { startFailure } from './startFailure';
@@ -57,9 +57,9 @@ export function useValidationContext(runId: string | null | undefined, enabled: 
 
 /** Starting a validation run, and which kind is starting right now. */
 export interface StartValidation {
-  start: (creative: Creative, inputKind?: ValidationInputKind, assetId?: string | null) => Promise<void>;
+  start: (creative: Creative, inputKind?: RunKind, assetId?: string | null) => Promise<void>;
   starting: boolean;
-  startingKind: ValidationInputKind | null;
+  startingKind: RunKind | null;
 }
 
 /** Starts a run for a saved version and opens its results. */
@@ -67,15 +67,15 @@ export function useStartValidation(): StartValidation {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { context } = useSession();
-  const [startingKind, setStartingKind] = useState<ValidationInputKind | null>(null);
+  const [startingKind, setStartingKind] = useState<RunKind | null>(null);
   /** Same key when the same request is retried; a new one for anything else. */
   const pending = useRef<{ body: string; key: string } | null>(null);
 
   /** `assetId` is needed for an image run: it names the exact image to check. */
-  const start = async (creative: Creative, inputKind: ValidationInputKind = 'brief', assetId?: string | null) => {
+  const start = async (creative: Creative, inputKind: RunKind = 'brief', assetId?: string | null) => {
     const body = {
       creative_id: creative.id, creative_version: creative.version, input_kind: inputKind,
-      ...(inputKind === 'image' && assetId ? { asset_id: assetId } : {}),
+      ...((inputKind === 'image' || inputKind === 'video') && assetId ? { asset_id: assetId } : {}),
     };
     const sig = JSON.stringify(body);
     if (pending.current?.body !== sig) pending.current = { body: sig, key: newValidationKey() };
@@ -83,7 +83,8 @@ export function useStartValidation(): StartValidation {
     try {
       const accepted = await validationsApi.start(body, pending.current.key);
       pending.current = null;
-      rememberRun(context.tenant.tenant_id, creative.id, {
+      // A video check is not one of the draft's own parts, so it is not remembered as one.
+      if (inputKind !== 'video') rememberRun(context.tenant.tenant_id, creative.id, {
         id: accepted.validation_run_id, kind: inputKind, version: creative.version, asset_id: assetId ?? null,
       });
       void navigate(`/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(accepted.validation_run_id)}`);
