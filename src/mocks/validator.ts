@@ -75,3 +75,21 @@ function findAll(text: string, phrase: string): S['TextSpan'][] {
   }
   return out;
 }
+
+/**
+ * The pretend "Needs IRB" check (NRC-66, shaped like API #121's irb_flag): a visibly fake
+ * product name under a visibly fake rule. Advisory only, as in #121: it never changes the outcome.
+ */
+export const SIM_IRB_PHRASE = 'Zorvelex';
+export function simIrbFlag(text: string): S['IrbFlag'] {
+  const terms = findAll(text, SIM_IRB_PHRASE).map((span) => ({
+    text: [...text].slice(span.start, span.end).join(''), span, source: 'BUNDLE_RULE' as const, rule_id: 'SIM-IRB-01', rule_version: 1,
+  }));
+  return { needed: terms.length > 0, reasons: terms.length ? ['TERM_FOUND'] : [], terms };
+}
+
+/** #121's rule for a set of runs: yes if any says yes, no only when every run was checked. */
+export function anyIrbNeeded(flags: (S['IrbFlag'] | null | undefined)[]): boolean | null {
+  if (flags.some((f) => f?.needed)) return true;
+  return flags.length > 0 && flags.every((f) => f != null) ? false : null;
+}

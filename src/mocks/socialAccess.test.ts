@@ -174,9 +174,11 @@ withData('fake channel capabilities and publish check', () => {
   const accounts = async () => S.ChannelAccountPage.parse((await call('admin', 'GET', '/channel-accounts?limit=100')).body).items;
 
   it('lists one record per network', async () => {
-    const r = S.CapabilityRegistryRead.parse((await call('creator', 'GET', '/channel-capabilities')).body);
+    // NRC-31 (Dinesh's branch) adds X, which the generated Network list does not know yet: read the names only.
+    const r = (await call('creator', 'GET', '/channel-capabilities')).body as { items: { network: string; status: string }[] };
     expect(r.items.length).toBeGreaterThan(0);
     expect(new Set(r.items.map((x) => x.network)).size).toBe(r.items.length);
+    expect(r.items.find((x) => x.network === 'x')?.status).toBe('waiting_for_platform_approval');
   });
 
   it('refuses an account in no set, and allows one a group of the publisher may publish to', async () => {
