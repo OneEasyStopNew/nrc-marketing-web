@@ -21806,23 +21806,10 @@
             "title": "Expected Sequence",
             "description": "latest_sequence from the manifest the reviewer looked at."
           },
-          "channel_account_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "type": "array",
-                "maxItems": 10,
-                "minItems": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Channel Account Ids",
-            "description": "NRC-68, instead of channel_account_id: every account the approval covers, the same list, in the same order, the manifest was loaded with. One id is the same as channel_account_id. Never both."
+          "creative_kind": {
+            "$ref": "#/components/schemas/CreativeKind",
+            "description": "client_creative: creative_id is a validation-only creative (/client-creatives, NRC-40), approved on its validation report.",
+            "default": "creative"
           },
           "post_for_ad": {
             "type": "boolean",
@@ -21840,6 +21827,24 @@
               }
             ],
             "description": "Optional IRB approval of the ad. Only with post_for_ad true."
+          },
+          "channel_account_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 10,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Account Ids",
+            "description": "NRC-68, instead of channel_account_id: every account the approval covers, the same list, in the same order, the manifest was loaded with. One id is the same as channel_account_id. Never both."
           }
         },
         "additionalProperties": false,
@@ -21930,11 +21935,12 @@
             "type": "string",
             "enum": [
               "approval-manifest-v1",
+              "approval-manifest-client-v1",
               "approval-manifest-v2"
             ],
             "title": "Manifest Schema",
-            "description": "approval-manifest-v1 for one account (or none yet); approval-manifest-v2 only when it covers two or more accounts (placement.channel_accounts).",
-            "default": "approval-manifest-v1"
+            "default": "approval-manifest-v1",
+            "description": "approval-manifest-v1 for one account (or none yet); approval-manifest-v2 only when it covers two or more accounts (placement.channel_accounts)."
           },
           "creative": {
             "$ref": "#/components/schemas/ManifestCreative"
@@ -21984,7 +21990,18 @@
             },
             "type": "array",
             "title": "Media Authorizations",
-            "description": "Usage authorizations of uploaded media in the version: the upload behind an attached image (POST /creatives/{id}/media). Empty for a generated image."
+            "description": "Usage authorizations of uploaded media in the version: the upload behind an attached image (POST /creatives/{id}/media), or each upload of a validation-only version. Empty for a generated image."
+          },
+          "validation_report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManifestValidationReport"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "approval-manifest-client-v1 only: the report the version is approved on (null while it has none). Absent from approval-manifest-v1."
           }
         },
         "type": "object",
@@ -22051,6 +22068,11 @@
             "type": "integer",
             "title": "Latest Sequence",
             "description": "Sequence of the latest decision on the creative (0: none). Send it as expected_sequence."
+          },
+          "creative_kind": {
+            "$ref": "#/components/schemas/CreativeKind",
+            "description": "Which creative creative_id names.",
+            "default": "creative"
           },
           "irb_needed": {
             "anyOf": [
@@ -22394,14 +22416,10 @@
             "title": "Invalidations",
             "description": "Recorded evidence of why it went stale, oldest first."
           },
-          "channel_account_ids": {
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "type": "array",
-            "title": "Channel Account Ids",
-            "description": "Every account this decision covers, in the manifest's order: one for a single-account approval, empty when the manifest named none."
+          "creative_kind": {
+            "$ref": "#/components/schemas/CreativeKind",
+            "description": "Which creative creative_id names.",
+            "default": "creative"
           },
           "post_for_ad": {
             "type": "boolean",
@@ -22418,6 +22436,15 @@
               }
             ],
             "description": "IRB approval details recorded by the reviewer; null when none were given."
+          },
+          "channel_account_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Channel Account Ids",
+            "description": "Every account this decision covers, in the manifest's order: one for a single-account approval, empty when the manifest named none."
           }
         },
         "type": "object",
@@ -24042,7 +24069,8 @@
             "$ref": "#/components/schemas/ContentStatus"
           },
           "approval_status": {
-            "$ref": "#/components/schemas/ApprovalStatus"
+            "$ref": "#/components/schemas/ApprovalStatus",
+            "description": "Always NOT_REQUESTED: read GET /client-creatives/{id}/approvals (effective) for the approval state of the current version."
           },
           "latest_report": {
             "anyOf": [
@@ -24340,6 +24368,48 @@
             },
             "type": "array",
             "title": "Coverage Gaps"
+          },
+          "media_checks": {
+            "items": {
+              "$ref": "#/components/schemas/MediaCheck"
+            },
+            "type": "array",
+            "title": "Media Checks",
+            "description": "Per media item results (image: one per image, carousel order). The component's outcome is the strictest of them."
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id",
+            "description": "Caption: the NRC-7 caption validation job that runs the model check of its semantic rules, while it runs or once it stopped. Null when no model check was needed."
+          },
+          "validation_run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validation Run Id",
+            "description": "Caption: the stored NRC-7 caption validation run it reports. Set when COMPLETED from a worker run."
+          },
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/RuleOverride"
+            },
+            "type": "array",
+            "title": "Overrides",
+            "description": "Rule results a recorded product decision overrode (the NRC-40 disclosure decision: a disclosure rule approved for the caption or the image, found elsewhere in the content). Each keeps the original result, reason and findings; they no longer count in the outcome."
           }
         },
         "type": "object",
@@ -28362,8 +28432,16 @@
       "ManifestContent": {
         "properties": {
           "prompt": {
-            "type": "string",
-            "title": "Prompt"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt",
+            "description": "The generation prompt; null for a validation-only creative (nothing is generated)."
           },
           "caption": {
             "anyOf": [
@@ -28595,12 +28673,27 @@
             "title": "Study Id"
           },
           "snapshot_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Snapshot Id"
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Id",
+            "description": "The approved snapshot the version was written against. Null only for a validation-only version made while the study had none (it can't be approved)."
           },
           "snapshot_version": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Snapshot Version"
           }
         },
@@ -32270,6 +32363,11 @@
               "4c1f000000000000000000000000000000000000000000000000000000000000"
             ]
           },
+          "channel_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Channel Account Id"
+          },
           "content_type": {
             "$ref": "#/components/schemas/PublicationContentType"
           },
@@ -32304,10 +32402,10 @@
             "title": "Asset Ids",
             "description": "multi_image only: the approved media in the order they are shown. The account's network sets how many it takes (capabilities: min_items, max_items)."
           },
-          "channel_account_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Channel Account Id"
+          "creative_kind": {
+            "$ref": "#/components/schemas/CreativeKind",
+            "description": "client_creative: creative_id is a validation-only creative (/client-creatives, NRC-40) approved with creative_kind client_creative.",
+            "default": "creative"
           }
         },
         "additionalProperties": false,
@@ -32415,6 +32513,11 @@
             },
             "type": "array",
             "title": "Channels"
+          },
+          "creative_kind": {
+            "$ref": "#/components/schemas/CreativeKind",
+            "description": "Which creative creative_id names: client_creative for a validation-only post (NRC-40).",
+            "default": "creative"
           }
         },
         "type": "object",
@@ -32470,19 +32573,6 @@
             "type": "string",
             "format": "uuid",
             "title": "Publication Id"
-          },
-          "batch_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Batch Id",
-            "description": "NRC-68: the batch it was created in (POST /publication-batches); null for a publication created on its own."
           },
           "creative_id": {
             "type": "string",
@@ -32696,6 +32786,24 @@
             },
             "type": "array",
             "title": "Attempts"
+          },
+          "creative_kind": {
+            "$ref": "#/components/schemas/CreativeKind",
+            "description": "Which creative creative_id names.",
+            "default": "creative"
+          },
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id",
+            "description": "NRC-68: the batch it was created in (POST /publication-batches); null for a publication created on its own."
           }
         },
         "type": "object",
@@ -33032,19 +33140,6 @@
             "format": "uuid",
             "title": "Publication Id"
           },
-          "batch_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Batch Id",
-            "description": "NRC-68: the batch it was created in (POST /publication-batches); null for a publication created on its own."
-          },
           "creative_id": {
             "type": "string",
             "format": "uuid",
@@ -33238,6 +33333,24 @@
               }
             ],
             "title": "Cancelled At"
+          },
+          "creative_kind": {
+            "$ref": "#/components/schemas/CreativeKind",
+            "description": "Which creative creative_id names.",
+            "default": "creative"
+          },
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id",
+            "description": "NRC-68: the batch it was created in (POST /publication-batches); null for a publication created on its own."
           }
         },
         "type": "object",
@@ -38623,74 +38736,44 @@
         ],
         "title": "BudgetType"
       },
-      "PublicationBatchCreate": {
+      "CreativeKind": {
+        "type": "string",
+        "enum": [
+          "creative",
+          "client_creative"
+        ],
+        "title": "CreativeKind",
+        "description": "Which creative an approval or publication is for, and so which table creative_id names."
+      },
+      "ManifestValidationReport": {
         "properties": {
-          "publish_now": {
+          "report_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Report Id"
+          },
+          "content_sha256": {
+            "type": "string",
+            "title": "Content Sha256"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ExecutionState"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ready_for_approval": {
             "type": "boolean",
-            "title": "Publish Now"
+            "title": "Ready For Approval"
           },
-          "scheduled_local_time": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scheduled Local Time",
-            "description": "Wall-clock time without offset, e.g. 2026-12-10T09:30:00.",
-            "examples": [
-              "2026-12-10T09:30:00"
-            ]
-          },
-          "timezone": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64,
-                "pattern": "^[A-Za-z][A-Za-z0-9_+-]{0,30}(/[A-Za-z0-9_+-]{1,30}){0,2}$",
-                "description": "IANA time zone, e.g. America/New_York.",
-                "examples": [
-                  "America/New_York"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Timezone"
-          },
-          "creative_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Creative Id"
-          },
-          "creative_version": {
-            "type": "integer",
-            "minimum": 1.0,
-            "title": "Creative Version"
-          },
-          "approval_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Approval Id",
-            "description": "The NRC-12 approval of this exact version."
-          },
-          "approval_manifest_hash": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Approval Manifest Hash",
-            "description": "manifest_sha256 of that approval; dispatch refuses any other.",
-            "examples": [
-              "4c1f000000000000000000000000000000000000000000000000000000000000"
-            ]
-          },
-          "content_type": {
-            "$ref": "#/components/schemas/PublicationContentType"
-          },
-          "asset_id": {
+          "policy_bundle_id": {
             "anyOf": [
               {
                 "type": "string",
@@ -38700,135 +38783,230 @@
                 "type": "null"
               }
             ],
-            "title": "Asset Id",
-            "description": "The approved image or video of an image, short_video or story post."
+            "title": "Policy Bundle Id"
           },
-          "asset_ids": {
+          "policy_bundle_version": {
             "anyOf": [
               {
-                "items": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "type": "array",
-                "maxItems": 20,
-                "minItems": 2
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Asset Ids",
-            "description": "multi_image only: the approved media in the order they are shown. The account's network sets how many it takes (capabilities: min_items, max_items)."
+            "title": "Policy Bundle Version"
           },
-          "channel_account_ids": {
+          "study_snapshot_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Study Snapshot Version"
+          },
+          "validation_run_ids": {
             "items": {
               "type": "string",
               "format": "uuid"
             },
             "type": "array",
-            "maxItems": 10,
-            "minItems": 1,
-            "title": "Channel Account Ids",
-            "description": "The accounts to post to, each covered by the approval. One publication is created per account, in this order. No repeats."
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "publish_now",
-          "creative_id",
-          "creative_version",
-          "approval_id",
-          "approval_manifest_hash",
-          "content_type",
-          "channel_account_ids"
-        ],
-        "title": "PublicationBatchCreate",
-        "description": "Everything POST /publications takes, with a list of accounts instead of one."
-      },
-      "ManifestAccount": {
-        "properties": {
-          "channel_account_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Channel Account Id"
-          },
-          "channel": {
-            "$ref": "#/components/schemas/Channel",
-            "description": "The account's network. An Instagram image draft may also cover Facebook Pages; a Facebook draft never covers Instagram accounts."
+            "title": "Validation Run Ids",
+            "description": "The stored NRC-7 caption and NRC-8 image runs the report used, sorted."
           }
         },
         "type": "object",
         "required": [
-          "channel_account_id",
-          "channel"
+          "report_id",
+          "content_sha256",
+          "state",
+          "outcome",
+          "ready_for_approval",
+          "policy_bundle_id",
+          "policy_bundle_version",
+          "study_snapshot_version",
+          "validation_run_ids"
         ],
-        "title": "ManifestAccount",
-        "description": "One channel account a multi-account approval covers (approval-manifest-v2 only)."
+        "title": "ManifestValidationReport",
+        "description": "The validation report a validation-only version is approved on (NRC-40): the newest valid\nreport of the version that checked exactly what the version holds (content hash and pins)."
       },
-      "PublicationBatchRead": {
+      "MediaCheck": {
         "properties": {
-          "batch_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Batch Id"
-          },
-          "creative_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Creative Id"
-          },
-          "creative_version": {
+          "position": {
             "type": "integer",
-            "title": "Creative Version"
+            "title": "Position"
           },
-          "approval_id": {
+          "asset_id": {
             "type": "string",
             "format": "uuid",
-            "title": "Approval Id"
+            "title": "Asset Id"
           },
-          "created_by": {
+          "storage_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storage Version Id",
+            "description": "The stored object version (S3 version id) that is pinned. Null when storage kept no version; such content is never ready for approval (STORAGE_VERSION_MISSING)."
+          },
+          "checksum_sha256": {
             "type": "string",
-            "title": "Created By"
+            "title": "Checksum Sha256"
           },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
+          "status": {
+            "$ref": "#/components/schemas/ComponentStatus"
           },
-          "items": {
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only when status is COMPLETED."
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id",
+            "description": "The NRC-8 image validation job while it runs, or that failed."
+          },
+          "validation_run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validation Run Id",
+            "description": "The stored NRC-8 image validation run, pinned to this asset, storage version and checksum. Set when COMPLETED."
+          },
+          "ocr_engine_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr Engine Version",
+            "description": "The engine that read the image's text."
+          },
+          "rule_results": {
             "items": {
-              "$ref": "#/components/schemas/PublicationSummary"
+              "$ref": "#/components/schemas/RuleResult"
             },
             "type": "array",
-            "title": "Items",
-            "description": "One publication per account, in request order. Each has its own state, version and retry (POST /publications/{id}/retry)."
+            "title": "Rule Results"
           },
-          "counts": {
-            "additionalProperties": {
-              "type": "integer"
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
             },
-            "propertyNames": {
-              "$ref": "#/components/schemas/PublicationState"
+            "type": "array",
+            "title": "Findings",
+            "description": "Text read from the image is evidence here: offending_excerpt, with image_region and region_source ocr (or model_estimate for a vision finding)."
+          },
+          "coverage_gaps": {
+            "items": {
+              "$ref": "#/components/schemas/CoverageGap"
             },
-            "type": "object",
-            "title": "Counts",
-            "description": "How many items are in each state; every state is listed, zero included."
+            "type": "array",
+            "title": "Coverage Gaps"
+          },
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/RuleOverride"
+            },
+            "type": "array",
+            "title": "Overrides",
+            "description": "Rule results a recorded product decision overrode (the NRC-40 disclosure decision: a disclosure rule approved for the caption or the image, found elsewhere in the content). Each keeps the original result, reason and findings; they no longer count in the outcome."
           }
         },
         "type": "object",
         "required": [
-          "batch_id",
-          "creative_id",
-          "creative_version",
-          "approval_id",
-          "created_by",
-          "created_at",
-          "items",
-          "counts"
+          "position",
+          "asset_id",
+          "storage_version_id",
+          "checksum_sha256",
+          "status",
+          "outcome"
         ],
-        "title": "PublicationBatchRead"
+        "title": "MediaCheck",
+        "description": "One media item's own check inside a component: each image of the content, by position."
+      },
+      "RuleOverride": {
+        "properties": {
+          "rule_id": {
+            "type": "string",
+            "title": "Rule Id"
+          },
+          "original_result": {
+            "$ref": "#/components/schemas/RuleResultValue"
+          },
+          "original_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Reason"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "type": "array",
+            "title": "Findings",
+            "description": "The component's own findings for this rule."
+          },
+          "decision": {
+            "type": "string",
+            "title": "Decision",
+            "description": "The recorded decision, with a link to where it is kept."
+          }
+        },
+        "type": "object",
+        "required": [
+          "rule_id",
+          "original_result",
+          "decision"
+        ],
+        "title": "RuleOverride",
+        "description": "A component's own rule result that a recorded product decision overrode, kept as evidence.\n\nThe rule's entry in rule_results holds the result after the override; this holds what the\ncomponent itself reported, with its findings, and the decision that allowed the override."
       },
       "IrbFlag": {
         "properties": {
@@ -39118,6 +39296,213 @@
           "already_connected"
         ],
         "title": "XProfileCandidate"
+      },
+      "PublicationBatchCreate": {
+        "properties": {
+          "publish_now": {
+            "type": "boolean",
+            "title": "Publish Now"
+          },
+          "scheduled_local_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled Local Time",
+            "description": "Wall-clock time without offset, e.g. 2026-12-10T09:30:00.",
+            "examples": [
+              "2026-12-10T09:30:00"
+            ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[A-Za-z][A-Za-z0-9_+-]{0,30}(/[A-Za-z0-9_+-]{1,30}){0,2}$",
+                "description": "IANA time zone, e.g. America/New_York.",
+                "examples": [
+                  "America/New_York"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "creative_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Creative Id"
+          },
+          "creative_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Creative Version"
+          },
+          "approval_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Approval Id",
+            "description": "The NRC-12 approval of this exact version."
+          },
+          "approval_manifest_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Approval Manifest Hash",
+            "description": "manifest_sha256 of that approval; dispatch refuses any other.",
+            "examples": [
+              "4c1f000000000000000000000000000000000000000000000000000000000000"
+            ]
+          },
+          "content_type": {
+            "$ref": "#/components/schemas/PublicationContentType"
+          },
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id",
+            "description": "The approved image or video of an image, short_video or story post."
+          },
+          "asset_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 20,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Ids",
+            "description": "multi_image only: the approved media in the order they are shown. The account's network sets how many it takes (capabilities: min_items, max_items)."
+          },
+          "channel_account_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Channel Account Ids",
+            "description": "The accounts to post to, each covered by the approval. One publication is created per account, in this order. No repeats."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "publish_now",
+          "creative_id",
+          "creative_version",
+          "approval_id",
+          "approval_manifest_hash",
+          "content_type",
+          "channel_account_ids"
+        ],
+        "title": "PublicationBatchCreate",
+        "description": "Everything POST /publications takes, with a list of accounts instead of one."
+      },
+      "ManifestAccount": {
+        "properties": {
+          "channel_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Channel Account Id"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel",
+            "description": "The account's network. An Instagram image draft may also cover Facebook Pages; a Facebook draft never covers Instagram accounts."
+          }
+        },
+        "type": "object",
+        "required": [
+          "channel_account_id",
+          "channel"
+        ],
+        "title": "ManifestAccount",
+        "description": "One channel account a multi-account approval covers (approval-manifest-v2 only)."
+      },
+      "PublicationBatchRead": {
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Batch Id"
+          },
+          "creative_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Creative Id"
+          },
+          "creative_version": {
+            "type": "integer",
+            "title": "Creative Version"
+          },
+          "approval_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Approval Id"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicationSummary"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "One publication per account, in request order. Each has its own state, version and retry (POST /publications/{id}/retry)."
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/PublicationState"
+            },
+            "type": "object",
+            "title": "Counts",
+            "description": "How many items are in each state; every state is listed, zero included."
+          }
+        },
+        "type": "object",
+        "required": [
+          "batch_id",
+          "creative_id",
+          "creative_version",
+          "approval_id",
+          "created_by",
+          "created_at",
+          "items",
+          "counts"
+        ],
+        "title": "PublicationBatchRead"
       }
     },
     "securitySchemes": {

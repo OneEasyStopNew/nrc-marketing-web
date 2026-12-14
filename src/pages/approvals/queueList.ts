@@ -46,4 +46,8 @@ export function approvalQueryOf(o: {
  * The review page of a post (NRC-12), opened by the post's id. A queue entry's own id is not an
  * address: one waiting for its first decision is '<creative_id>:v<version>' (POST /approvals/search).
  */
-export const reviewHref = (creativeId: string): string => `/marketing/approvals/post/${encodeURIComponent(creativeId)}`;
+export const reviewHref = (creativeId: string, kind: 'creative' | 'client_creative' = 'creative'): string =>
+  `/marketing/approvals/${kind === 'client_creative' ? 'client-post' : 'post'}/${encodeURIComponent(creativeId)}`;
+/** Publishing one approved post; a checked client post has its own address (API #99). */
+export const publishHref = (creativeId: string, kind: 'creative' | 'client_creative' = 'creative'): string =>
+  `/marketing/publications/publish/${kind === 'client_creative' ? 'client/' : ''}${encodeURIComponent(creativeId)}`;
