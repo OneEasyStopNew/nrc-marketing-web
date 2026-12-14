@@ -57,6 +57,14 @@ export const IN_DEVELOPMENT = {
    */
   analytics: false,
   /**
+   * The figures Dinesh's API PR #101 (NRC-45, not merged) adds to Dashboards: approved and
+   * published counts and Meta engagement per network, day and post on Social posts, image checks
+   * on Validation, and the cost per usable image on Image generation. The page reads #101's
+   * shapes either way (api/analytics.ts), so an API with #101 never breaks it; while true, real
+   * builds keep today's view. #101 is in API main (batch 2b, #130) and on staging from 12 Dec.
+   */
+  engagement: false,
+  /**
    * Choosing the image model and "Text in image" (NRC-21): GET /generation-models
    * (Firoz, NRC-10 #24) and image_text on the creative (Dinesh, NRC-2 #32/#35) are in API main.
    */
@@ -93,9 +101,9 @@ export const IN_DEVELOPMENT = {
    * The "Needs IRB" notice (NRC-66) on a check result and on the approval review page. Reads
    * irb_flag on a validation run and irb_needed / irb_flags on the approval manifest, from
    * Firoz's API #121 (NRC-67, open). Every field is optional, so today's API still loads.
-   * Set to false when #121 is merged and deployed.
+   * #121 is on API main and staging (batch 1, #128, 12 Dec).
    */
-  needsIrb: true,
+  needsIrb: false,
   /**
    * "Post for ad?" and the IRB details on the review page (NRC-12): Dinesh's API #81. The API
    * refuses fields it does not know (422), so until #81 ships, real builds do not ask. Set to false
