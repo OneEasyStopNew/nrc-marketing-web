@@ -42,6 +42,8 @@ interface AuthValue {
   /** Back to the organisation chooser; drops every cached answer from the current tenant. */
   switchTenant: () => void;
   retry: () => void;
+  /** Reads /context again, e.g. after a study was added, so pickers list it. Keeps the current one if it fails. */
+  reloadContext: () => Promise<void>;
   /** Usability only. The API rechecks every request. */
   can: (capability: Capability) => boolean;
   simulation?: SimulationControls;
@@ -258,6 +260,13 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
 
   const retry = useCallback(() => { void loadSession(); }, [loadSession]);
 
+  const reloadContext = useCallback(async () => {
+    try {
+      const context = await sessionApi.context();
+      setStatus((s) => (s.kind === 'ready' ? { ...s, context } : s));
+    } catch { /* the current context stays; the next sign-in reads it again */ }
+  }, []);
+
   // Simulation controls are kept in state when the provider is created, so render never reads a ref.
   const value = useMemo<AuthValue>(() => ({
     status,
@@ -267,9 +276,10 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     chooseTenant,
     switchTenant,
     retry,
+    reloadContext,
     can: (c) => status.kind === 'ready' && status.context.capabilities.includes(c),
     simulation,
-  }), [status, signIn, signOut, chooseTenant, switchTenant, retry, simulation]);
+  }), [status, signIn, signOut, chooseTenant, switchTenant, retry, reloadContext, simulation]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Capability } from '@/api/session';
-import { NAV, mayOpen, menuItems } from './nav';
+import { NAV, capabilityOf, mayOpen, menuItems } from './nav';
 
 /**
  * The side menu (7 Dec 2026 demo): a real build hides the sections with no backend yet
@@ -25,8 +25,15 @@ describe('menuItems', () => {
 
   it('still shows only what the person may open', () => {
     const creator = (c: Capability) => c === 'creative:read' || c === 'creative:write';
-    expect(names(menuItems(creator, false))).toEqual(['Create post', 'Validation', 'Media', 'Studies', 'Rules', 'Usage and balance']);
-    expect(names(menuItems(creator, true))).toEqual(['Create post', 'Validation', 'Media', 'Studies', 'Rules', 'Usage and balance']);
+    // studyAdmin is live (API #94), so Studies is for admins only, in real builds and in the simulation (NRC-73).
+    expect(names(menuItems(creator, false))).toEqual(['Create post', 'Validation', 'Media', 'Rules', 'Usage and balance']);
+    expect(names(menuItems(creator, true))).toEqual(['Create post', 'Validation', 'Media', 'Rules', 'Usage and balance']);
+  });
+
+  it('opens Studies to admins only now that studyAdmin is live (NRC-73)', () => {
+    const studies = NAV.find((i) => i.name === 'Studies');
+    expect(studies && capabilityOf(studies, false)).toBe('membership:manage');
+    expect(studies && capabilityOf(studies, true)).toBe('membership:manage');
   });
 
   it('shows Dashboards only with analytics:read, as API main grants it', () => {
@@ -44,7 +51,7 @@ describe('menuItems', () => {
 
   it('still shows Ads and Connected accounts to a publisher', () => {
     const publisher = (c: Capability) => ['creative:read', 'publication:manage', 'analytics:read'].includes(c);
-    expect(names(menuItems(publisher, false))).toEqual(['Validation', 'Media', 'Studies', 'Rules', 'Publications', 'Ads', 'Connected accounts', 'Dashboards', 'Usage and balance']);
+    expect(names(menuItems(publisher, false))).toEqual(['Validation', 'Media', 'Rules', 'Publications', 'Ads', 'Connected accounts', 'Dashboards', 'Usage and balance']);
   });
 });
 

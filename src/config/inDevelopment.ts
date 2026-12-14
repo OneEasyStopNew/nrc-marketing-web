@@ -111,6 +111,14 @@ export const IN_DEVELOPMENT = {
    */
   studySearch: true,
   /**
+   * Adding, editing and importing studies (NRC-73) on Dinesh's API PR #94 (NRC-72):
+   * POST /studies, /studies/{id}/snapshots, /studies/import and GET /studies/imports, admins only
+   * (membership:manage). Live: the Studies page is the admins' page, as NRC-73 says ("a creator or
+   * reviewer login does not see the Studies page"); everyone still picks studies on Create post.
+   * #94 is in API #133 (batch 3b), going to staging on 14 Dec.
+   */
+  studyAdmin: false,
+  /**
    * "Check a video" in the video step and the video results (NRC-19 on Firoz's NRC-9, API PR #110,
    * in API main since 14 Dec). An API without #110 refuses input_kind video (422). Set to false in
    * the deploy that puts #110 on staging.

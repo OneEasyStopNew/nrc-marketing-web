@@ -14,8 +14,8 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 
-test('a creator sees each study, whether it takes drafts, its approved facts and their versions', async ({ page }) => {
-  await signInAt(page, '/marketing/studies', 'creator');
+test('an admin sees each study, whether it takes drafts, its approved facts and their versions', async ({ page }) => {
+  await signInAt(page, '/marketing/studies', 'admin');
   await expect(page.getByRole('heading', { level: 1, name: 'Studies' })).toBeVisible();
   const table = page.locator('[data-tour="studies-list"]');
   await expect(table.getByText('Study A (simulation)')).toBeVisible();
@@ -44,7 +44,7 @@ test('the studies list has a search, an availability filter, an order and a tota
     if (info.project.name === 'mobile' && !(await control.isVisible())) await page.getByRole('button', { name: 'Filters', exact: true }).click();
     return control;
   };
-  await signInAt(page, '/marketing/studies', 'creator');
+  await signInAt(page, '/marketing/studies', 'admin');
   const table = page.locator('[data-tour="studies-list"]');
   await expect(seen(page, /^Showing 1–\d+ of \d+ studies$/)).toBeVisible();
 
@@ -71,7 +71,7 @@ test('the studies list has a search, an availability filter, an order and a tota
 });
 
 test('a closed study says it takes no new drafts', async ({ page }) => {
-  await signInAt(page, '/marketing/studies', 'creator');
+  await signInAt(page, '/marketing/studies', 'admin');
   await page.getByRole('button', { name: /^Open Study B/ }).click();
   await expect(seen(page, 'Takes no new drafts')).toBeVisible();
 });
