@@ -7,6 +7,10 @@ describe('the return address of a Threads, TikTok, LinkedIn or YouTube login', (
     expect(networkReturnFromUrl('?tiktok_connection=c2&tiktok_connect=confirm_account')).toEqual({ network: 'tiktok', connectionId: 'c2', outcome: 'confirm_account' });
     expect(networkReturnFromUrl('?linkedin_connection=c3&linkedin_connect=select_accounts')).toEqual({ network: 'linkedin', connectionId: 'c3', outcome: 'select_accounts' });
     expect(networkReturnFromUrl('?youtube_connection=c4&youtube_connect=select_channel')).toEqual({ network: 'youtube', connectionId: 'c4', outcome: 'select_channel' });
+    // X (NRC-71, API PR #97): the connection id is a UUID.
+    expect(networkReturnFromUrl('?x_connection=a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c61&x_connect=confirm_account'))
+      .toEqual({ network: 'x', connectionId: 'a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c61', outcome: 'confirm_account' });
+    expect(networkReturnFromUrl('?x_connection=c5&x_connect=failed&reason=account_mismatch')).toEqual({ network: 'x', connectionId: 'c5', outcome: 'failed', reason: 'account_mismatch' });
   });
 
   it('reads a reconnect and a failure with its reason', () => {
