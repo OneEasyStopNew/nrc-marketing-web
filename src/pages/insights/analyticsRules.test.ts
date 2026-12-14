@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultWindow, durationText, rateText, sourceText, spendParts } from './analyticsRules';
+import { defaultWindow, durationText, postFigure, rateText, sourceText, spendParts, totalText } from './analyticsRules';
 
 describe('defaultWindow', () => {
   it('is the last 30 days, today included, in the viewer\'s own days', () => {
@@ -44,5 +44,21 @@ describe('spendParts', () => {
   });
   it('shows money still reserved only when there is some', () => {
     expect(spendParts({ provider_reported_usd: '0.000000', estimate_only_usd: '0.000000', reserved_usd: '0.120000' }).reserved).toBe('$0.12');
+  });
+});
+
+describe('engagement figures (API PR #101)', () => {
+  it('writes a missing figure as Not available with its reason, never 0', () => {
+    expect(postFigure({ value: null, unit: 'count', reason: 'DATA_DELAYED' })).toEqual({ text: 'Not available', note: 'The network has not reported it yet' });
+    expect(postFigure({ value: null, unit: 'count', reason: 'SOMETHING_NEW' })).toEqual({ text: 'Not available', note: 'Not available' });
+    expect(postFigure({ value: 0, unit: 'count', reason: null })).toEqual({ text: '0' });
+    expect(postFigure({ value: 3120, unit: 'count', reason: null })).toEqual({ text: '3,120' });
+    expect(postFigure({ value: 95000, unit: 'milliseconds', reason: null })).toEqual({ text: '1 min 35 s' });
+  });
+
+  it('never adds up reach, and says when no post reported a figure', () => {
+    expect(totalText({ additive: false, total: null, unit: 'count', posts_reporting: 2, posts_unavailable: 0 }).text).toBe('Not added up');
+    expect(totalText({ additive: true, total: null, unit: 'count', posts_reporting: 0, posts_unavailable: 2 })).toEqual({ text: 'Not available', note: 'No post reported it' });
+    expect(totalText({ additive: true, total: 2800, unit: 'count', posts_reporting: 2, posts_unavailable: 1 })).toEqual({ text: '2,800', note: 'From 2 posts; 1 without it' });
   });
 });

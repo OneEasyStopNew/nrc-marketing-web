@@ -11170,6 +11170,29 @@
             "description": "The channel account the post goes to."
           },
           {
+            "name": "channel_account_ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "maxItems": 10
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "NRC-68, instead of channel_account_id: repeat it for every account the post goes to (up to 10, no repeats). One id is the same as channel_account_id. Never both.",
+              "title": "Channel Account Ids"
+            },
+            "description": "NRC-68, instead of channel_account_id: repeat it for every account the post goes to (up to 10, no repeats). One id is the same as channel_account_id. Never both."
+          },
+          {
             "name": "X-Tenant-Id",
             "in": "header",
             "required": true,
@@ -18870,6 +18893,747 @@
           }
         }
       }
+    },
+    "/v1/marketing/publication-batches": {
+      "post": {
+        "tags": [
+          "publications"
+        ],
+        "summary": "Publish one approved version to several accounts at once",
+        "description": "NRC-68. Takes what POST /publications takes, with channel_account_ids (1 to 10, no repeats, each covered by the approval) instead of channel_account_id. Every account is checked first, as POST /publications checks one; if any fails, nothing is created and the answer is 409 PUBLICATION_BATCH_NOT_ALLOWED with details.accounts listing every failing account (channel_account_id, reason, message), so the user can drop them and send again. Otherwise it records one normal publication per account in one transaction and answers with the batch (Location: the batch). Each publication then goes its own way: its own state, outcome and retry (POST /publications/{id}/retry); a failure on one account never resends to another. A retry with the same Idempotency-Key and body returns the original batch with Idempotent-Replayed: true.",
+        "operationId": "create_publication_batch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "description": "New value per intended command; resend the same value only when retrying it.",
+              "title": "Idempotency-Key"
+            },
+            "description": "New value per intended command; resend the same value only when retrying it."
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Tenant to act in. Access is checked against your current membership.",
+              "title": "X-Tenant-Id"
+            },
+            "description": "Tenant to act in. Access is checked against your current membership."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationBatchCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationBatchRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the tenant, or role not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid fields; see details.fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Creative not found or not visible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PUBLICATION_BATCH_NOT_ALLOWED (details.accounts: [{channel_account_id, reason, message, publication_id?}]; reason is a BatchRefusalReason such as ACCOUNT_NOT_COVERED, or a publication BlockReason such as APPROVAL_NOT_FRESH), or IDEMPOTENCY_KEY_REUSED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/marketing/publication-batches/{batch_id}": {
+      "get": {
+        "tags": [
+          "publications"
+        ],
+        "summary": "A batch with every publication's current state",
+        "description": "NRC-68. items keep the request order; counts says how many are in each state. Poll it after POST /publication-batches, or open each publication for its attempts. Only the publications you can see are listed and counted.",
+        "operationId": "get_publication_batch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Tenant to act in. Access is checked against your current membership.",
+              "title": "X-Tenant-Id"
+            },
+            "description": "Tenant to act in. Access is checked against your current membership."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationBatchRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the tenant, or role not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid fields; see details.fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Batch not found or not visible to you.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/marketing/integrations/x/connect": {
+      "post": {
+        "tags": [
+          "x"
+        ],
+        "summary": "Start an X login to connect an X account",
+        "description": "Send the browser to authorization_url (OAuth 2.0 with PKCE). X returns it to this API, which redirects to return_path with ?x_connection=<id>&x_connect=confirm_account (or failed). Then read the connection and confirm the account it shows.",
+        "operationId": "start_x_connect",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Tenant to act in. Access is checked against your current membership.",
+              "title": "X-Tenant-Id"
+            },
+            "description": "Tenant to act in. Access is checked against your current membership."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/XConnectStart"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/XConnectStarted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the tenant, or role not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid fields; see details.fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "X is not configured here (waiting for platform access).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/marketing/integrations/x/connections/{connection_id}": {
+      "get": {
+        "tags": [
+          "x"
+        ],
+        "summary": "The X account a finished login can bind",
+        "description": "Only the admin who started the login can read it.",
+        "operationId": "get_x_connection",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Connection Id"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Tenant to act in. Access is checked against your current membership.",
+              "title": "X-Tenant-Id"
+            },
+            "description": "Tenant to act in. Access is checked against your current membership."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/XConnectionRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the tenant, or role not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid fields; see details.fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/v1/marketing/integrations/x/connections/{connection_id}/confirm": {
+      "post": {
+        "tags": [
+          "x"
+        ],
+        "summary": "Bind the X account the admin confirmed",
+        "description": "Nothing is bound without this step. x_user_id must be the account the login returned. A login binds once.",
+        "operationId": "confirm_x_account",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Connection Id"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Tenant to act in. Access is checked against your current membership.",
+              "title": "X-Tenant-Id"
+            },
+            "description": "Tenant to act in. Access is checked against your current membership."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/XConfirmRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelAccountRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the tenant, or role not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid fields; see details.fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Login closed, another account, or SOCIAL_LIMIT_REACHED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "X did not answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "X is not configured here (waiting for platform access).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/marketing/integrations/x/accounts/{account_id}/reconnect": {
+      "post": {
+        "tags": [
+          "x"
+        ],
+        "summary": "Start an X login that refreshes one account",
+        "description": "Same browser flow as connect; the callback refreshes this account directly when the same X account logs in (x_connect=reconnected), otherwise failed with reason account_mismatch.",
+        "operationId": "reconnect_x_account",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Tenant to act in. Access is checked against your current membership.",
+              "title": "X-Tenant-Id"
+            },
+            "description": "Tenant to act in. Access is checked against your current membership."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/XConnectStart"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/XConnectStarted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the tenant, or role not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid fields; see details.fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "501": {
+            "description": "X is not configured here (waiting for platform access).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/marketing/integrations/x/accounts/{account_id}/check": {
+      "post": {
+        "tags": [
+          "x"
+        ],
+        "summary": "Ask X for the account's access and permissions now",
+        "description": "Refreshes the token (X rotates it) and reads the account. Marks the account REVOKED when X no longer accepts it.",
+        "operationId": "check_x_account",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Tenant to act in. Access is checked against your current membership.",
+              "title": "X-Tenant-Id"
+            },
+            "description": "Tenant to act in. Access is checked against your current membership."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelAccountRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the tenant, or role not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid fields; see details.fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "description": "X did not answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "X is not configured here (waiting for platform access).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -19351,7 +20115,8 @@
           "threads",
           "tiktok",
           "linkedin",
-          "youtube"
+          "youtube",
+          "x"
         ],
         "title": "AccountChannel"
       },
@@ -20937,6 +21702,19 @@
               }
             ],
             "title": "Rule Id"
+          },
+          "channel_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Account Id",
+            "description": "The account this blocker is about (ACCOUNT_FORMAT_NOT_SUPPORTED, CHANNEL_RULES_NOT_CHECKED); null when it concerns the draft itself."
           }
         },
         "type": "object",
@@ -20985,7 +21763,7 @@
               }
             ],
             "title": "Channel Account Id",
-            "description": "The channel account the reviewer approves the post for: the same one the manifest was loaded with. Required for APPROVE."
+            "description": "The channel account the reviewer approves the post for: the same one the manifest was loaded with. Required for APPROVE, unless channel_account_ids is sent."
           },
           "decision": {
             "$ref": "#/components/schemas/ApprovalDecision"
@@ -21027,6 +21805,24 @@
             "minimum": 0.0,
             "title": "Expected Sequence",
             "description": "latest_sequence from the manifest the reviewer looked at."
+          },
+          "channel_account_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 10,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Account Ids",
+            "description": "NRC-68, instead of channel_account_id: every account the approval covers, the same list, in the same order, the manifest was loaded with. One id is the same as channel_account_id. Never both."
           },
           "post_for_ad": {
             "type": "boolean",
@@ -21132,8 +21928,12 @@
         "properties": {
           "manifest_schema": {
             "type": "string",
-            "const": "approval-manifest-v1",
+            "enum": [
+              "approval-manifest-v1",
+              "approval-manifest-v2"
+            ],
             "title": "Manifest Schema",
+            "description": "approval-manifest-v1 for one account (or none yet); approval-manifest-v2 only when it covers two or more accounts (placement.channel_accounts).",
             "default": "approval-manifest-v1"
           },
           "creative": {
@@ -21251,6 +22051,26 @@
             "type": "integer",
             "title": "Latest Sequence",
             "description": "Sequence of the latest decision on the creative (0: none). Send it as expected_sequence."
+          },
+          "irb_needed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Irb Needed",
+            "description": "\"Needs IRB\" (NRC-67): true when any required run carries the flag. A notice beside approvable: it never blocks, adds no adjudication and is not part of the manifest hash. Null when no required run has been checked for it."
+          },
+          "irb_flags": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewIrbFlag"
+            },
+            "type": "array",
+            "title": "Irb Flags",
+            "description": "The flag of each required run, with the words found, for the review screen."
           }
         },
         "type": "object",
@@ -21573,6 +22393,15 @@
             "type": "array",
             "title": "Invalidations",
             "description": "Recorded evidence of why it went stale, oldest first."
+          },
+          "channel_account_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Channel Account Ids",
+            "description": "Every account this decision covers, in the manifest's order: one for a single-account approval, empty when the manifest named none."
           },
           "post_for_ad": {
             "type": "boolean",
@@ -22248,7 +23077,9 @@
           "MEDIA_AUTHORIZATION_MISSING",
           "MEDIA_AUTHORIZATION_EXPIRED",
           "MEDIA_CHANNEL_NOT_PERMITTED",
-          "PLACEMENT_MISSING"
+          "PLACEMENT_MISSING",
+          "ACCOUNT_FORMAT_NOT_SUPPORTED",
+          "CHANNEL_RULES_NOT_CHECKED"
         ],
         "title": "BlockerCode"
       },
@@ -23122,7 +23953,8 @@
         "enum": [
           "deterministic",
           "semantic",
-          "manual_attestation"
+          "manual_attestation",
+          "irb_flag"
         ],
         "title": "CheckType",
         "description": "What makes the final decision for a rule: code alone, or the model after a phrase check."
@@ -27639,7 +28471,8 @@
       "ManifestPlacement": {
         "properties": {
           "channel": {
-            "$ref": "#/components/schemas/Channel"
+            "$ref": "#/components/schemas/Channel",
+            "description": "The network the draft was made and checked for."
           },
           "post_format": {
             "$ref": "#/components/schemas/PostFormat"
@@ -27655,7 +28488,24 @@
               }
             ],
             "title": "Channel Account Id",
-            "description": "The account the post goes to, as chosen by the reviewer. Required to approve; null in a manifest asked for without one."
+            "description": "The account the post goes to, as chosen by the reviewer. Required to approve; null in a manifest asked for without one, and null in approval-manifest-v2 (see channel_accounts)."
+          },
+          "channel_accounts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ManifestAccount"
+                },
+                "type": "array",
+                "maxItems": 10,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Accounts",
+            "description": "approval-manifest-v2 only: every account the approval covers, in the order the reviewer chose them. Absent (not null) from a single-account manifest, so its canonical JSON and hash stay as in v1."
           },
           "audience": {
             "anyOf": [
@@ -31396,11 +32246,6 @@
               "4c1f000000000000000000000000000000000000000000000000000000000000"
             ]
           },
-          "channel_account_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Channel Account Id"
-          },
           "content_type": {
             "$ref": "#/components/schemas/PublicationContentType"
           },
@@ -31434,6 +32279,11 @@
             ],
             "title": "Asset Ids",
             "description": "multi_image only: the approved media in the order they are shown. The account's network sets how many it takes (capabilities: min_items, max_items)."
+          },
+          "channel_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Channel Account Id"
           }
         },
         "additionalProperties": false,
@@ -31444,8 +32294,8 @@
           "creative_version",
           "approval_id",
           "approval_manifest_hash",
-          "channel_account_id",
-          "content_type"
+          "content_type",
+          "channel_account_id"
         ],
         "title": "PublicationCreate"
       },
@@ -31596,6 +32446,19 @@
             "type": "string",
             "format": "uuid",
             "title": "Publication Id"
+          },
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id",
+            "description": "NRC-68: the batch it was created in (POST /publication-batches); null for a publication created on its own."
           },
           "creative_id": {
             "type": "string",
@@ -31814,6 +32677,7 @@
         "type": "object",
         "required": [
           "publication_id",
+          "batch_id",
           "creative_id",
           "creative_version",
           "approval_id",
@@ -32144,6 +33008,19 @@
             "format": "uuid",
             "title": "Publication Id"
           },
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id",
+            "description": "NRC-68: the batch it was created in (POST /publication-batches); null for a publication created on its own."
+          },
           "creative_id": {
             "type": "string",
             "format": "uuid",
@@ -32342,6 +33219,7 @@
         "type": "object",
         "required": [
           "publication_id",
+          "batch_id",
           "creative_id",
           "creative_version",
           "approval_id",
@@ -34580,6 +35458,35 @@
               }
             ],
             "title": "Contact Url"
+          },
+          "sponsor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sponsor",
+            "description": "The study's sponsor, as the source gives it."
+          },
+          "irb_terms": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Irb Terms",
+            "description": "Names of the study's own product or laboratory that need IRB review."
+          },
+          "irb_review_every_post": {
+            "type": "boolean",
+            "title": "Irb Review Every Post",
+            "description": "The sponsor wants IRB review of every post of this study.",
+            "default": false
           }
         },
         "type": "object",
@@ -35271,6 +36178,18 @@
           },
           "suggestions": {
             "$ref": "#/components/schemas/TextSuggestions"
+          },
+          "irb_needed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Irb Needed",
+            "description": "True when any field has an IRB flag (see each field's irb_flag for the words); false when every field was checked and none has; null when no field has been checked for it yet."
           }
         },
         "type": "object",
@@ -37229,6 +38148,17 @@
             },
             "type": "array",
             "title": "Coverage Gaps"
+          },
+          "irb_flag": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IrbFlag"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\"Needs IRB\" notice (NRC-67): a review flag beside the outcome, never a result or a blocker. Null until the run finishes, and for a run stored before the flag existed (never checked, not 'no')."
           }
         },
         "type": "object",
@@ -37656,6 +38586,502 @@
           "NONE"
         ],
         "title": "BudgetType"
+      },
+      "PublicationBatchCreate": {
+        "properties": {
+          "publish_now": {
+            "type": "boolean",
+            "title": "Publish Now"
+          },
+          "scheduled_local_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled Local Time",
+            "description": "Wall-clock time without offset, e.g. 2026-12-10T09:30:00.",
+            "examples": [
+              "2026-12-10T09:30:00"
+            ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[A-Za-z][A-Za-z0-9_+-]{0,30}(/[A-Za-z0-9_+-]{1,30}){0,2}$",
+                "description": "IANA time zone, e.g. America/New_York.",
+                "examples": [
+                  "America/New_York"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "creative_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Creative Id"
+          },
+          "creative_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Creative Version"
+          },
+          "approval_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Approval Id",
+            "description": "The NRC-12 approval of this exact version."
+          },
+          "approval_manifest_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Approval Manifest Hash",
+            "description": "manifest_sha256 of that approval; dispatch refuses any other.",
+            "examples": [
+              "4c1f000000000000000000000000000000000000000000000000000000000000"
+            ]
+          },
+          "content_type": {
+            "$ref": "#/components/schemas/PublicationContentType"
+          },
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id",
+            "description": "The approved image or video of an image, short_video or story post."
+          },
+          "asset_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 20,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Ids",
+            "description": "multi_image only: the approved media in the order they are shown. The account's network sets how many it takes (capabilities: min_items, max_items)."
+          },
+          "channel_account_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Channel Account Ids",
+            "description": "The accounts to post to, each covered by the approval. One publication is created per account, in this order. No repeats."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "publish_now",
+          "creative_id",
+          "creative_version",
+          "approval_id",
+          "approval_manifest_hash",
+          "content_type",
+          "channel_account_ids"
+        ],
+        "title": "PublicationBatchCreate",
+        "description": "Everything POST /publications takes, with a list of accounts instead of one."
+      },
+      "ManifestAccount": {
+        "properties": {
+          "channel_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Channel Account Id"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel",
+            "description": "The account's network. An Instagram image draft may also cover Facebook Pages; a Facebook draft never covers Instagram accounts."
+          }
+        },
+        "type": "object",
+        "required": [
+          "channel_account_id",
+          "channel"
+        ],
+        "title": "ManifestAccount",
+        "description": "One channel account a multi-account approval covers (approval-manifest-v2 only)."
+      },
+      "PublicationBatchRead": {
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Batch Id"
+          },
+          "creative_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Creative Id"
+          },
+          "creative_version": {
+            "type": "integer",
+            "title": "Creative Version"
+          },
+          "approval_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Approval Id"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicationSummary"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "One publication per account, in request order. Each has its own state, version and retry (POST /publications/{id}/retry)."
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/PublicationState"
+            },
+            "type": "object",
+            "title": "Counts",
+            "description": "How many items are in each state; every state is listed, zero included."
+          }
+        },
+        "type": "object",
+        "required": [
+          "batch_id",
+          "creative_id",
+          "creative_version",
+          "approval_id",
+          "created_by",
+          "created_at",
+          "items",
+          "counts"
+        ],
+        "title": "PublicationBatchRead"
+      },
+      "IrbFlag": {
+        "properties": {
+          "needed": {
+            "type": "boolean",
+            "title": "Needed"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/IrbReason"
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/IrbTerm"
+            },
+            "type": "array",
+            "title": "Terms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "needed",
+          "reasons",
+          "terms"
+        ],
+        "title": "IrbFlag",
+        "description": "\"Needs IRB\": a notice beside the outcome. It never changes the outcome or blocks."
+      },
+      "IrbReason": {
+        "type": "string",
+        "enum": [
+          "TERM_FOUND",
+          "STUDY_SETTING"
+        ],
+        "title": "IrbReason"
+      },
+      "IrbTerm": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "The words as they appear in the text."
+          },
+          "span": {
+            "$ref": "#/components/schemas/TextSpan"
+          },
+          "source": {
+            "$ref": "#/components/schemas/IrbTermSource"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Id",
+            "description": "Set when source is BUNDLE_RULE."
+          },
+          "rule_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "span",
+          "source"
+        ],
+        "title": "IrbTerm"
+      },
+      "IrbTermSource": {
+        "type": "string",
+        "enum": [
+          "BUNDLE_RULE",
+          "STUDY_SPONSOR",
+          "STUDY_TERM"
+        ],
+        "title": "IrbTermSource"
+      },
+      "ReviewIrbFlag": {
+        "properties": {
+          "input_kind": {
+            "$ref": "#/components/schemas/ValidationInputKind"
+          },
+          "validation_run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Validation Run Id"
+          },
+          "irb_flag": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IrbFlag"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run's flag; null for a run stored before the flag existed."
+          }
+        },
+        "type": "object",
+        "required": [
+          "input_kind",
+          "validation_run_id",
+          "irb_flag"
+        ],
+        "title": "ReviewIrbFlag"
+      },
+      "XConnectStart": {
+        "properties": {
+          "return_path": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^(/[A-Za-z0-9_-]+)*/?$",
+            "title": "Return Path",
+            "description": "Web app path to land on after X, e.g. /accounts. Paths only, no hosts.",
+            "default": "/accounts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "XConnectStart"
+      },
+      "XConnectStarted": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Connection Id"
+          },
+          "authorization_url": {
+            "type": "string",
+            "title": "Authorization Url",
+            "description": "Send the browser here (top-level navigation)."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "connection_id",
+          "authorization_url",
+          "expires_at"
+        ],
+        "title": "XConnectStarted"
+      },
+      "XConnectionRead": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Connection Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/XConnectStatus",
+            "description": "WAITING_FOR_X until X returns, AWAITING_SELECTION while the admin confirms the profile, then COMPLETED or FAILED."
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code",
+            "description": "Set when status is FAILED: login_cancelled, state_expired, x_error, no_refresh_token, account_mismatch or account_limit_reached."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/XProfileCandidate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The X account the login returned, while AWAITING_SELECTION."
+          }
+        },
+        "type": "object",
+        "required": [
+          "connection_id",
+          "status",
+          "error_code",
+          "expires_at",
+          "profile"
+        ],
+        "title": "XConnectionRead"
+      },
+      "XConfirmRequest": {
+        "properties": {
+          "x_user_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,32}$",
+            "title": "X User Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "x_user_id"
+        ],
+        "title": "XConfirmRequest"
+      },
+      "XConnectStatus": {
+        "type": "string",
+        "enum": [
+          "WAITING_FOR_X",
+          "AWAITING_SELECTION",
+          "COMPLETED",
+          "FAILED"
+        ],
+        "title": "XConnectStatus"
+      },
+      "XProfileCandidate": {
+        "properties": {
+          "x_user_id": {
+            "type": "string",
+            "title": "X User Id"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "description": "The @handle, without the @."
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "can_publish": {
+            "type": "boolean",
+            "title": "Can Publish",
+            "description": "False when a required permission was declined."
+          },
+          "missing_permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Permissions"
+          },
+          "already_connected": {
+            "type": "boolean",
+            "title": "Already Connected",
+            "description": "Already connected in this workspace."
+          }
+        },
+        "type": "object",
+        "required": [
+          "x_user_id",
+          "username",
+          "name",
+          "can_publish",
+          "missing_permissions",
+          "already_connected"
+        ],
+        "title": "XProfileCandidate"
       }
     },
     "securitySchemes": {
