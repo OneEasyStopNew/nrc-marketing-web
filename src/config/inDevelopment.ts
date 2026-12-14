@@ -5,8 +5,11 @@
  * stays in place. Set an entry to false when the feature is planned.
  */
 export const IN_DEVELOPMENT = {
-  /** Role dashboards and recent activity on Home: in no ticket. */
-  dashboards: true,
+  /**
+   * Role dashboards and recent activity on Home. Shown in real builds from 15 Dec 2026 (Praneeth:
+   * what is built on Home has to show on staging). Was hidden from 11 Nov as in no ticket.
+   */
+  dashboards: false,
   /** Team page, inviting people and changing roles: in no ticket. */
   team: true,
   /**
@@ -24,7 +27,8 @@ export const IN_DEVELOPMENT = {
    * Publications list itself runs on the backend's GET /publications (API main e51d4a8) and is
    * not behind this flag.
    */
-  publishingPlanner: true,
+  // Shown in real builds from 15 Dec 2026 (Praneeth: every built change has to show on staging).
+  publishingPlanner: false,
   /** Connected accounts (NRC-13, in API main): the Meta connect flow is live. */
   accounts: false,
   /**
@@ -109,7 +113,8 @@ export const IN_DEVELOPMENT = {
    * takes only cursor and limit. While true, real builds keep the plain paged list; the
    * simulation runs the filters. Set to false when the endpoint is live.
    */
-  studySearch: true,
+  // Shown in real builds from 15 Dec 2026 (Praneeth: every built change has to show on staging).
+  studySearch: false,
   /**
    * Adding, editing and importing studies (NRC-73) on Dinesh's API PR #94 (NRC-72):
    * POST /studies, /studies/{id}/snapshots, /studies/import and GET /studies/imports, admins only
