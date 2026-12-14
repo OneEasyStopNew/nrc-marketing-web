@@ -25,14 +25,14 @@ describe('menuItems', () => {
 
   it('still shows only what the person may open', () => {
     const creator = (c: Capability) => c === 'creative:read' || c === 'creative:write';
-    expect(names(menuItems(creator, false))).toEqual(['Create post', 'Validation', 'Media', 'Studies', 'Rules']);
-    // The simulation has the studyAdmin feature live, so Studies is for admins only there (NRC-73).
+    // studyAdmin is live (API #94), so Studies is for admins only, in real builds and in the simulation (NRC-73).
+    expect(names(menuItems(creator, false))).toEqual(['Create post', 'Validation', 'Media', 'Rules']);
     expect(names(menuItems(creator, true))).toEqual(['Create post', 'Validation', 'Media', 'Rules', 'Usage and balance']);
   });
 
-  it('keeps Studies for every reader until studyAdmin is live, then for admins only (NRC-73)', () => {
+  it('opens Studies to admins only now that studyAdmin is live (NRC-73)', () => {
     const studies = NAV.find((i) => i.name === 'Studies');
-    expect(studies && capabilityOf(studies, false)).toBe('creative:read');
+    expect(studies && capabilityOf(studies, false)).toBe('membership:manage');
     expect(studies && capabilityOf(studies, true)).toBe('membership:manage');
   });
 
@@ -51,7 +51,7 @@ describe('menuItems', () => {
 
   it('still shows Ads and Connected accounts to a publisher', () => {
     const publisher = (c: Capability) => ['creative:read', 'publication:manage', 'analytics:read'].includes(c);
-    expect(names(menuItems(publisher, false))).toEqual(['Validation', 'Media', 'Studies', 'Rules', 'Publications', 'Ads', 'Connected accounts', 'Dashboards']);
+    expect(names(menuItems(publisher, false))).toEqual(['Validation', 'Media', 'Rules', 'Publications', 'Ads', 'Connected accounts', 'Dashboards']);
   });
 });
 
