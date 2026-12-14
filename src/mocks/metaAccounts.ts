@@ -2,7 +2,7 @@ import type { Capability } from '@/api/session';
 import type { Schemas } from '@/api/schemas.gen';
 import type { SocialAccount } from '@/api/workspace';
 import type { DummyUser, MockChannelMeta, MockData, MockMetaConnection, MockWorkspace } from './types';
-import { saveWorkspaces, workspaceFor } from './server';
+import { mockServer, saveWorkspaces, workspaceFor } from './server';
 
 /**
  * Fake connected accounts and the Meta connect flow (NRC-13). The accounts are the workspace's
@@ -267,7 +267,7 @@ export const META_ROUTES: Record<string, (req: MetaRequest) => Response> = {
     if (denied) return denied;
     const ws = wsOf(req);
     const meta = metaOf(ws);
-    const all = ws.accounts.filter(isApiChannel).map((a) => toRead(a, meta)).sort(order);
+    const all = mockServer.hideChannelAccounts ? [] : ws.accounts.filter(isApiChannel).map((a) => toRead(a, meta)).sort(order);
     const cursor = req.query.get('cursor');
     const start = cursor === null ? 0 : cursor.startsWith(CURSOR) && /^\d+$/.test(cursor.slice(CURSOR.length)) ? Number(cursor.slice(CURSOR.length)) : -1;
     if (start < 0 || start > all.length) return notFound();
