@@ -26,7 +26,7 @@ import { StudyFacts } from '@/pages/create/parts';
 import { useMembers } from '@/pages/shared/queries';
 import { QueryState, useInDevelopment } from '@/pages/shared/ui';
 import { STUDY_ORDERS, studiesQuery, type StudyOrder } from './studyList';
-import { AVAILABILITY, changedBy, recruitmentWindow, sitesText } from './studyRules';
+import { AVAILABILITY, changedBy, missingWordingText, publishState, recruitmentWindow, sitesText } from './studyRules';
 import { ImportDrawer, StudyFormDrawer } from './StudyAdmin';
 
 /**
@@ -102,7 +102,16 @@ return [
       </VStack>
     ),
   },
-  { key: 'availability', header: 'Availability', width: pixel(170), renderCell: (s) => <Badge variant={AVAILABILITY[s.availability].variant}>{AVAILABILITY[s.availability].word}</Badge> },
+  {
+    key: 'availability', header: 'Availability', width: pixel(190),
+    renderCell: (s) => (
+      <VStack gap={1}>
+        <Badge variant={AVAILABILITY[s.availability].variant}>{AVAILABILITY[s.availability].word}</Badge>
+        {s.internal_draft && <Badge variant="blocked">Internal draft</Badge>}
+        {s.internal_draft && <Text type="supporting" color="secondary">{s.missing_wording?.length ? `Missing: ${missingWordingText(s.missing_wording)}` : 'Approved wording missing'}</Text>}
+      </VStack>
+    ),
+  },
   {
     key: 'sites', header: 'Sites', width: proportional(2, { minWidth: 150 }),
     renderCell: (s) => <Text type="body">{s.latest_snapshot ? sitesText(s.latest_snapshot.facts.sites) : 'None given'}</Text>,
@@ -225,6 +234,9 @@ function StudyDrawer({ studyId, onClose, onEdit }: { studyId: string; onClose: (
       <QueryState query={study} what="this study">
         {(s) => (
           <VStack gap={6}>
+            {!publishState(s).canPublish && (
+              <Alert tone="blocked" title="Internal draft: restricted">{publishState(s).reason}</Alert>
+            )}
             {!AVAILABILITY[s.availability].takesDrafts && (
               <Alert tone="waiting" title="Takes no new drafts">
                 {s.availability === 'no_approved_snapshot'

@@ -43,7 +43,7 @@ function keyOf(s: MockStudy): string {
 }
 
 /** The #94 checks the form cannot make sure of, as field messages. */
-function refused(w: StudySnapshotWrite): string[] {
+function refused(w: StudySnapshotWrite, allowDraft = false): string[] {
   const out: string[] = [];
   const f = w.facts;
   if (!w.title?.trim()) out.push('title: Field required');
@@ -52,7 +52,7 @@ function refused(w: StudySnapshotWrite): string[] {
   if (!f?.eligibility_summary?.trim()) out.push('facts.eligibility_summary: Field required');
   if ((f?.eligibility_summary ?? '').length > 1000) out.push('facts.eligibility_summary: at most 1000 characters');
   if (!f?.sites?.length || f.sites.length > 50) out.push('facts.sites: List should have 1 to 50 items');
-  if (!f?.approved_claims?.length || f.approved_claims.length > 50) out.push('facts.approved_claims: List should have at least 1 item after validation, not 0');
+  if ((!allowDraft && !f?.approved_claims?.length) || (f?.approved_claims?.length ?? 0) > 50) out.push('facts.approved_claims: List should have at least 1 item after validation, not 0');
   if ((f?.required_disclosures?.length ?? 0) > 20) out.push('facts.required_disclosures: at most 20 items');
   for (const x of [...(f?.approved_claims ?? []), ...(f?.required_disclosures ?? [])]) if (!WORDING_KEY.test(x.key) || !x.text.trim()) out.push(`wording '${x.key}': a key and a text are needed`);
   for (const a of [f?.min_age, f?.max_age]) if (a != null && (!Number.isInteger(a) || a < 0 || a > 120)) out.push('facts age: a whole number from 0 to 120');
@@ -177,19 +177,24 @@ function importCsv(req: MetaRequest): Response {
         protocol_number: at(r, 'protocol_number').trim() || null, sponsor: at(r, 'sponsor').trim() || null,
       },
     };
-    const reasons = refused(w);
+    const reasons = refused(w, true);
     if (!external || !SAFE_REF.test(external)) reasons.unshift('external_ref: the study reference is needed');
     if (status !== 'recruiting' && status !== 'closed') reasons.push("recruitment_status: use 'recruiting' or 'closed'");
     const base = { row: i + 2, external_ref: external || null, title: title || null };
-    if (reasons.length) { rows.push({ ...base, result: 'refused', version: null, study_id: null, reasons }); return; }
+    if (reasons.length) { rows.push({ ...base, result: 'refused', version: null, study_id: null, internal_draft: false, missing_wording: [], reasons }); return; }
+    // API #94: no approved claims or no required disclosures saves as an internal draft.
+    const missing_wording: ('approved_claims' | 'required_disclosures')[] = [];
+    if (!w.facts.approved_claims.length) missing_wording.push('approved_claims');
+    if (!w.facts.required_disclosures.length) missing_wording.push('required_disclosures');
+    const draft = { internal_draft: missing_wording.length > 0, missing_wording };
     const existing = studiesOf(req).find((s) => s.study_external_ref === external);
     if (existing) {
       const r2 = saveNext(req, existing, w, false, 'import');
-      rows.push({ ...base, result: r2.result, version: r2.version, study_id: existing.study_id, reasons: [] });
+      rows.push({ ...base, result: r2.result, version: r2.version, study_id: existing.study_id, ...draft, reasons: [] });
       if (r2.result === 'new_version') plans.push(() => { saveNext(req, existing, w, true, 'import'); });
     } else {
       const studyId = crypto.randomUUID();
-      rows.push({ ...base, result: 'created', version: 1, study_id: commit ? studyId : null, reasons: [] });
+      rows.push({ ...base, result: 'created', version: 1, study_id: commit ? studyId : null, ...draft, reasons: [] });
       plans.push(() => { studiesOf(req).push(snapshotOf(w, studyId, external, 1, { by: req.user.user_id, via: 'import' })); });
     }
   });
@@ -203,7 +208,7 @@ function importCsv(req: MetaRequest): Response {
       created: count('created'), new_version: count('new_version'), unchanged: count('unchanged'), refused: count('refused'), refused_whole: !saved });
     RUNS.set(req.tenantId ?? '', runs);
   }
-  const report: StudyImportReport = { committed: saved, file_sha256: sha, created: count('created'), new_version: count('new_version'), unchanged: count('unchanged'), refused: count('refused'), rows };
+  const report: StudyImportReport = { committed: saved, file_sha256: sha, created: count('created'), new_version: count('new_version'), unchanged: count('unchanged'), refused: count('refused'), internal_drafts: rows.filter((r) => r.internal_draft).length, rows };
   return json(200, report);
 }
 

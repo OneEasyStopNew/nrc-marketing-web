@@ -36,8 +36,12 @@ function studiesOf(req: MetaRequest): StudySnapshot[] {
   return (req.data.STUDIES[req.tenantId ?? ''] ?? []).map(studyWire);
 }
 
-function studyRead(s: StudySnapshot): Schemas['StudyRead'] {
-  return { study_id: s.study_id, title: s.study_title, external_ref: s.study_external_ref, availability: availabilityOf(s, new Date()), latest_snapshot: s };
+function studyRead(s: StudySnapshot): Schemas['StudyRead'] & { internal_draft: boolean; missing_wording: ('approved_claims' | 'required_disclosures')[] } {
+  const missing_wording: ('approved_claims' | 'required_disclosures')[] = [];
+  if (!s.facts.approved_claims.length) missing_wording.push('approved_claims');
+  if (!s.facts.required_disclosures.length) missing_wording.push('required_disclosures');
+  return { study_id: s.study_id, title: s.study_title, external_ref: s.study_external_ref, availability: availabilityOf(s, new Date()), latest_snapshot: s,
+    internal_draft: missing_wording.length > 0, missing_wording };
 }
 
 /** Every version of a study's snapshot, newest first. */

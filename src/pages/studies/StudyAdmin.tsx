@@ -20,6 +20,7 @@ import { Drawer } from '@/components/ui/Overlay';
 import { Selector } from '@/components/ui/Selector';
 import { useToast } from '@/components/ui/Toast';
 import { QueryState } from '@/pages/shared/ui';
+import { missingWordingText } from './studyRules';
 import {
   IMPORT_COLUMNS, IMPORT_RESULT, LIMITS, emptyForm, fileRejectedLines, formFrom, nextKey, savedText, toWrite,
   type FormErrors, type StudyForm, type WordingRow,
@@ -369,24 +370,36 @@ function ImportReport({ report }: { report: StudyImportReport }): ReactElement {
             <Badge variant={IMPORT_RESULT[r.result].variant}>{IMPORT_RESULT[r.result].word}</Badge>
             {r.version != null && r.result !== 'refused' && <Text type="supporting" color="secondary">{`Version ${r.version}`}</Text>}
           </HStack>
+          {r.internal_draft && r.result !== 'refused' && (
+            <>
+              <Badge variant="blocked">Internal draft</Badge>
+              <Text type="supporting" color="secondary">{`${r.missing_wording?.length ? `Missing: ${missingWordingText(r.missing_wording)}` : 'Approved wording missing'}. Cannot be published until corrected.`}</Text>
+            </>
+          )}
           {r.reasons.map((x) => <Text key={x} type="supporting" color="secondary">{x}</Text>)}
         </VStack>
       ),
     },
   ];
   const nothing = report.created + report.new_version === 0;
+  const drafts = report.internal_drafts ?? report.rows.filter((r) => r.internal_draft && r.result !== 'refused').length;
   return (
     <VStack gap={4}>
       {report.committed
-        ? <Alert tone="done" title="Saved">{`${report.created} new studies and ${report.new_version} new versions were saved. ${report.unchanged} rows were unchanged. Creators can pick the new studies on Create post.`}</Alert>
+        ? <Alert tone="done" title="Saved">{`${report.created} new studies and ${report.new_version} new versions were saved. ${report.unchanged} rows were unchanged. Creators can pick the new studies on Create post${drafts > 0 ? ', except the internal drafts' : ''}.`}</Alert>
         : report.refused > 0
           ? <Alert tone="blocked" title={report.refused === 1 ? '1 row is refused' : `${report.refused} rows are refused`}>Nothing will be saved. Fix the refused rows in your file, export it again and check the new file.</Alert>
           : nothing
             ? <Alert tone="info" title="Nothing to save">Every row matches the latest version of its study.</Alert>
             : <Alert tone="info" title="Ready to save">Nothing is saved until you confirm.</Alert>}
+      {drafts > 0 && (
+        <Alert tone="waiting" title={drafts === 1 ? '1 internal draft' : `${drafts} internal drafts`}>
+          {`${report.committed ? 'These studies were saved' : 'These studies would be saved'} as internal drafts. They stay restricted: no posts can be generated, published or advertised until a new version adds the missing wording.`}
+        </Alert>
+      )}
       <Heading level={3}>{report.committed ? 'What was saved' : 'What the file would do'}</Heading>
       <Text type="supporting" color="secondary">
-        {`${report.created} new, ${report.new_version} new versions, ${report.unchanged} unchanged, ${report.refused} refused.`}
+        {`${report.created} new, ${report.new_version} new versions, ${report.unchanged} unchanged, ${report.refused} refused${drafts > 0 ? `, ${drafts} internal drafts` : ''}.`}
       </Text>
       <Selector label="Show" width="100%" hasClear placeholder="All rows" value={only}
         options={(Object.keys(IMPORT_RESULT) as StudyImportRow['result'][]).map((k) => ({ value: k, label: IMPORT_RESULT[k].word }))}

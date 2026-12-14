@@ -19,7 +19,19 @@ export const RecordedFields = {
   recorded_via: z.enum(['script', 'api', 'import']).nullable().optional(),
 };
 const StudySnapshotListed = S.StudySnapshotRead.extend(RecordedFields);
-const StudyListed = S.StudyRead.extend({ latest_snapshot: StudySnapshotListed.nullable() });
+
+/**
+ * Internal drafts (API #94, option B): an imported study with no approved claims or no required
+ * disclosures is saved, but it cannot generate, publish or advertise (STUDY_NOT_READY) until a new
+ * version brings both. Optional, so an older API without them still reads: then nothing is flagged.
+ */
+export const StudyWordingMissing = z.enum(['approved_claims', 'required_disclosures']);
+export type StudyWordingMissing = z.infer<typeof StudyWordingMissing>;
+export const DraftFields = {
+  internal_draft: z.boolean().optional(),
+  missing_wording: z.array(StudyWordingMissing).optional(),
+};
+const StudyListed = S.StudyRead.extend({ latest_snapshot: StudySnapshotListed.nullable(), ...DraftFields });
 export type StudyRead = z.infer<typeof StudyListed>;
 const StudyListPage = z.object({ items: z.array(StudyListed), next_cursor: z.string().nullable() });
 export type StudyAvailability = S.StudyAvailability;
@@ -33,8 +45,8 @@ export type StudySnapshotRead = S.StudySnapshotRead;
  */
 export type StudySort = S.StudySearchQuery['sort'];
 export type StudySearchQuery = S.StudySearchQuery;
-export const StudySearchPage = S.StudySearchPage;
-export type StudySearchPage = S.StudySearchPage;
+export const StudySearchPage = S.StudySearchPage.extend({ items: z.array(StudyListed) });
+export type StudySearchPage = z.infer<typeof StudySearchPage>;
 
 /*
  * Adding, editing and importing studies (NRC-73 screen) on Dinesh's API PR #94 (NRC-72,
@@ -99,6 +111,9 @@ export const StudyImportRow = z.object({
   result: z.enum(['created', 'new_version', 'unchanged', 'refused']),
   version: z.number().int().nullable(),
   study_id: z.string().nullable(),
+  /** API #94: saved (or would be saved) as an internal draft. Absent from an older API: read as false. */
+  internal_draft: z.boolean().optional(),
+  missing_wording: z.array(StudyWordingMissing).optional(),
   reasons: z.array(z.string()),
 });
 export type StudyImportRow = z.infer<typeof StudyImportRow>;
@@ -109,6 +124,8 @@ export const StudyImportReport = z.object({
   new_version: z.number().int(),
   unchanged: z.number().int(),
   refused: z.number().int(),
+  /** How many rows are internal drafts (also counted in created, new_version or unchanged). */
+  internal_drafts: z.number().int().optional(),
   rows: z.array(StudyImportRow),
 });
 export type StudyImportReport = z.infer<typeof StudyImportReport>;
@@ -148,15 +165,17 @@ export const MAX_IMPORT_CHARS = 1_000_000;
 export const StudyFactsRead = S.StudyFacts.extend({ protocol_number: z.string().nullable().optional(), sponsor: z.string().nullable().optional() });
 export const StudySnapshotFull = S.StudySnapshotRead.extend({ facts: StudyFactsRead });
 export type StudySnapshotFull = z.infer<typeof StudySnapshotFull>;
-const StudyReadFull = S.StudyRead.extend({ latest_snapshot: StudySnapshotFull.nullable() });
+const StudyReadFull = S.StudyRead.extend({ latest_snapshot: StudySnapshotFull.nullable(), ...DraftFields });
+
+const StudyReadWithDraft = S.StudyRead.extend(DraftFields);
 
 export const studiesApi = {
   list: async (q: { cursor?: string; limit?: number } = {}, signal?: AbortSignal): Promise<z.infer<typeof StudyListPage>> =>
     http.get('/studies', StudyListPage, { query: { cursor: q.cursor, limit: q.limit }, signal }),
   search: async (query: StudySearchQuery, signal?: AbortSignal): Promise<StudySearchPage> =>
     http.post('/studies/search', StudySearchPage, query, { signal }),
-  get: async (studyId: string, signal?: AbortSignal): Promise<S.StudyRead> =>
-    http.get(`/studies/${encodeURIComponent(studyId)}`, S.StudyRead, { signal }),
+  get: async (studyId: string, signal?: AbortSignal): Promise<z.infer<typeof StudyReadWithDraft>> =>
+    http.get(`/studies/${encodeURIComponent(studyId)}`, StudyReadWithDraft, { signal }),
   snapshots: async (studyId: string, q: { cursor?: number; limit?: number } = {}, signal?: AbortSignal): Promise<S.StudySnapshotPage> =>
     http.get(`/studies/${encodeURIComponent(studyId)}/snapshots`, S.StudySnapshotPage, { query: { cursor: q.cursor, limit: q.limit }, signal }),
   /** The study with protocol number and sponsor, for the edit form (#94). */
