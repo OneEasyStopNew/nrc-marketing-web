@@ -231,7 +231,7 @@ function SetAdAccount({ set, primary }: { set: SocialSetRead; primary: boolean }
       </HStack>
       {a.state_reason && <Text type="supporting">{a.state_reason}</Text>}
       {problemBox}
-      <MetadataList columns={2} aria-label="Ad account details">
+      <MetadataList columns={2} aria-label="Ad account details" data-details="strong">
         <MetadataListItem label="Ad account id">{a.ad_account_id}</MetadataListItem>
         <MetadataListItem label="Business portfolio">{a.business_name ?? 'None'}</MetadataListItem>
         <MetadataListItem label="Meta status">{metaStatusText(a)}</MetadataListItem>
