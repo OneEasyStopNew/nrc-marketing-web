@@ -145,10 +145,9 @@ describe('The side panel on a new post', () => {
 });
 
 describe('Media: Image or Video (NRC-10)', () => {
-  it('is not offered in a real build until PR #108 ships', () => {
+  it('is offered in a real build now that PR #108 is on staging', () => {
     show('st-a');
-    expect(screen.queryByRole('radiogroup', { name: 'Media' })).toBeNull();
-    expect(screen.getByRole('heading', { name: /Image/ })).toBeTruthy();
+    expect(screen.getByRole('radiogroup', { name: 'Media' })).toBeTruthy();
   });
 
   it('starts on Image with the text question; Video drops it and step 4 becomes Video', () => {
