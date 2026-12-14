@@ -65,7 +65,7 @@ describe('the backend samples', () => {
 describe('adRunsApi', () => {
   const body: S.AdRunCreate = {
     publication_id: 'b2e4c6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d',
-    audience: { site_key: 'doral', radius_miles: 15, age_min: 40, age_max: 65 },
+    audience: { site_key: 'doral', radius_miles: 15, age_min: 40, age_max: 64 },
     budget_type: 'DAILY', budget_amount: 2000, start_at: '2026-12-15T14:00:00Z', end_at: '2026-12-22T14:00:00Z', campaign_code: null,
   };
 
@@ -168,6 +168,15 @@ describe('studyAdSettingsApi', () => {
     await studyAdSettingsApi.put(STUDY, body, 2);
     expect(calls.map((c) => [c.method, c.headers['If-Match']])).toEqual([['PUT', undefined], ['PUT', '"2"']]);
     expect(calls[0].body).toEqual(body);
+  });
+
+  it('reads and writes a study with no IRB number (NRC-65, IRB optional)', async () => {
+    reply(200, { ...runs.study_ad_settings.body, irb_number: null });
+    const s = await studyAdSettingsApi.get(STUDY);
+    expect(s.irb_number).toBeNull();
+    reply(200, { ...runs.study_ad_settings.body, irb_number: null });
+    await studyAdSettingsApi.put(STUDY, { irb_number: null, monthly_spend_cap: 150000, currency: 'USD' }, 2);
+    expect(calls.at(-1)?.body).toEqual({ irb_number: null, monthly_spend_cap: 150000, currency: 'USD' });
   });
 });
 

@@ -3,7 +3,7 @@ import { useSession } from '@/auth/AuthProvider';
 import {
   adControlsApi, adRunsApi, adSpendApi, studyAdSettingsApi,
   type AdCampaignPage, type AdControls, type AdPage, type AdRun, type AdRunPage, type AdRunQuery, type AdSpendSummary,
-  type SpendPageQuery, type SpendWindow, type StudyAdSettings,
+  type AdRunResults, type SpendPageQuery, type SpendWindow, type StudyAdSettings,
 } from '@/api/adRuns';
 import type { AdRunEventList } from '@/api/schemas.gen';
 import { stillSettling } from './adRunRules';
@@ -37,6 +37,12 @@ export function useAdRun(id: string): UseQueryResult<AdRun> {
 export function useAdRunEvents(id: string): UseQueryResult<AdRunEventList> {
   const t = useTenant();
   return useQuery({ queryKey: ['ads', t, 'run', id, 'events'], queryFn: ({ signal }) => adRunsApi.events(id, signal) });
+}
+
+/** What the run's ad brought in (NRC-63, PR #86). A 404 (an API before #86) is not retried. */
+export function useAdRunResults(id: string): UseQueryResult<AdRunResults> {
+  const t = useTenant();
+  return useQuery({ queryKey: ['ads', t, 'run', id, 'results'], queryFn: ({ signal }) => adRunsApi.results(id, signal), retry: false });
 }
 
 /** A study's IRB number and monthly cap. A 404 means none are set yet, so it is not retried. */

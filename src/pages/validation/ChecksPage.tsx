@@ -15,6 +15,8 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Alert, EmptyState, PageHeader, SkeletonRows } from '@/components/ui/Misc';
+import { needsIrb } from '@/pages/shared/irb';
+import { useInDevelopment } from '@/pages/shared/ui';
 import { useToast } from '@/components/ui/Toast';
 import { readyForImage, tabOrder, withChosen, type TextResult } from './checksFlow';
 import { useStartChecks, useTextSet } from './useChecks';
@@ -57,6 +59,7 @@ export function ChecksWorkspace(): ReactElement {
   const [params, setParams] = useSearchParams();
   const { context } = useSession();
   const { can } = useAuth();
+  const irbOn = !useInDevelopment('needsIrb');
   const set = useTextSet(textId);
   const imageRun = useValidationRun(imageId);
   // The same cache entry as one run's page: never a copy taken while a run was still going.
@@ -81,7 +84,9 @@ export function ChecksWorkspace(): ReactElement {
     if (!set.data) return { kind: 'loading' };
     const run = set.data.fields.find((f) => f.input_kind === k);
     if (run) return { kind: 'run', run };
-    return set.data.not_provided.includes(k) ? { kind: 'not-given' } : { kind: 'loading' };
+    // NRC-57: a finished set with no run for this part never had it (a draft with no text on the
+    // image), so it is "Not given", not "Loading" forever.
+    return set.data.not_provided.includes(k) || isTerminal(set.data.state) ? { kind: 'not-given' } : { kind: 'loading' };
   };
   const states = Object.fromEntries(KINDS.map((k) => [k, stateOf(k)])) as Record<ValidationInputKind, TabState>;
   const order = tabOrder(Object.fromEntries(KINDS.map((k) => [k, states[k].kind === 'not-given'])) as Record<ValidationInputKind, boolean>);
@@ -182,7 +187,7 @@ export function ChecksWorkspace(): ReactElement {
     <VStack gap={6}>
       {header(
         inView ? undefined : version ? `Version ${version}: every check of this version, together.` : undefined,
-        inView ? <VerdictLine run={inView} stale={staleRun(inView)} />
+        inView ? <VerdictLine run={inView} stale={staleRun(inView)} irb={irbOn && needsIrb(inView.irb_flag)} />
           // Nothing is known about the check in view yet: say so in the same moving text a running check uses.
           : current.kind === 'loading' ? <Text type="large"><span className="live-text">Loading the checks…</span></Text> : undefined,
       )}

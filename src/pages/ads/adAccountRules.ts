@@ -1,5 +1,5 @@
 import { isApiError } from '@/api/errors';
-import type { SocialSetAdAccountRead } from '@/api/adAccounts';
+import type { AdAccountPayment, SocialSetAdAccountRead } from '@/api/adAccounts';
 import { accountProblem, type AccountProblem } from '@/pages/accounts/accountRules';
 
 /**
@@ -78,4 +78,49 @@ const words = (name: string): string => {
 export function metaStatusText(a: Pick<SocialSetAdAccountRead, 'account_status_name' | 'disable_reason' | 'disable_reason_name'>): string {
   const status = a.account_status_name === 'UNKNOWN' ? 'Not known' : words(a.account_status_name);
   return a.disable_reason !== 0 ? `${status} · reason: ${words(a.disable_reason_name).toLowerCase()}` : status;
+}
+
+/**
+ * Meta's billing settings, only when the address is https on facebook.com (Prabhu's PR 84 sends
+ * business.facebook.com/billing_hub/...). Anything else is not offered as a link.
+ */
+export function billingLink(url: unknown): string | null {
+  if (typeof url !== 'string') return null;
+  try {
+    const u = new URL(url);
+    const host = u.hostname.toLowerCase();
+    return u.protocol === 'https:' && (host === 'facebook.com' || host.endsWith('.facebook.com')) ? u.href : null;
+  } catch { return null; }
+}
+
+const PAYMENT_TITLE: Record<Exclude<AdAccountPayment['state'], 'OK'>, string> = {
+  PAYMENT_FAILED: 'Meta could not take the payment',
+  UNDER_REVIEW: 'Meta is reviewing this ad account',
+  DISABLED: 'Meta disabled this ad account',
+  CLOSED: 'This ad account is closed',
+  UNKNOWN: 'Meta did not say if ads can be paid for',
+};
+
+export interface PaymentNotice { tone: 'blocked' | 'waiting'; title: string; text: string; billing: string | null }
+
+/**
+ * What the ad account card says about money: nothing when payments are fine and the limit is far
+ * away; a warning near the spending limit (80% or more); a block when Meta will not deliver.
+ * Ads cannot be turned on while blocked; pausing still works.
+ */
+export function paymentNotice(p: AdAccountPayment | null, currency: string, locale?: string): PaymentNotice | null {
+  if (!p) return null;
+  const billing = billingLink(p.billing_url);
+  if (p.state === 'OK') {
+    if (!p.near_cap) return null;
+    const left = p.remaining_before_cap == null ? '' : ` ${moneyFromBasicUnits(Math.max(0, p.remaining_before_cap), currency, locale)} left.`;
+    return {
+      tone: 'waiting', title: 'Close to the account spending limit', billing,
+      text: `${p.cap_used_pct ?? 80}% of the limit set in Meta is spent.${left} When it is reached, Meta pauses every ad of this account. Raise the limit in Meta's billing settings.`,
+    };
+  }
+  const fallback = p.state === 'UNKNOWN'
+    ? 'Check the account in Meta before turning ads on.'
+    : 'Ads cannot be turned on until this is fixed in Meta. Pausing still works.';
+  return { tone: p.state === 'UNKNOWN' ? 'waiting' : 'blocked', title: PAYMENT_TITLE[p.state], text: p.message ?? fallback, billing };
 }

@@ -20,7 +20,7 @@ export function loginTarget(address: string, appOrigin: string): string | null {
 export type LoginNetwork = 'meta' | Network;
 
 /** The name of the login each network uses. YouTube logs in with Google. */
-export const LOGIN_NAME: Record<LoginNetwork, string> = { meta: 'Meta', threads: 'Threads', tiktok: 'TikTok', linkedin: 'LinkedIn', youtube: 'Google' };
+export const LOGIN_NAME: Record<LoginNetwork, string> = { meta: 'Meta', threads: 'Threads', tiktok: 'TikTok', linkedin: 'LinkedIn', youtube: 'Google', x: 'X' };
 
 const FAILED: Record<string, (who: string) => string> = {
   login_cancelled: (who) => `The ${who} login was cancelled, so nothing was connected. Start again with Connect an account when you are ready.`,
@@ -30,6 +30,8 @@ const FAILED: Record<string, (who: string) => string> = {
   account_not_offered: () => 'The login did not include the account you wanted to reconnect. Nothing changed. Start Reconnect again and allow that account.',
   account_disconnected: () => 'The account was disconnected while the login was open, so nothing was reconnected. Start Reconnect again if you still want it.',
   account_limit_reached: () => 'The organisation has reached its limit of connected accounts, so nothing was connected. Disconnect one, or ask an administrator to raise the limit.',
+  no_refresh_token: (who) => `${who} did not give lasting access, so nothing was connected. Start again and allow every permission ${who} asks for.`,
+  x_error: (who) => `${who} did not complete the login. Nothing was connected. Try again; if it fails again, tell the team and give the reference.`,
   account_mismatch: (who) => `That login was for another ${who} account than the one being reconnected. Nothing was reconnected. Start Reconnect again and log in as that account.`,
 };
 
@@ -50,11 +52,11 @@ export function returnedMessage(outcome: 'reconnected'): string {
 export interface AccountProblem { message: string; reference?: string }
 
 /** What to tell the person when a request is refused. A 403 is shown, never a sign-out. */
-export function accountProblem(e: unknown): AccountProblem {
+export function accountProblem(e: unknown, network: LoginNetwork = 'meta'): AccountProblem {
   if (!isApiError(e)) return { message: 'That did not work and nothing was changed. Try again.', reference: undefined };
   const reference = e.requestId;
   if (e.status === 403) return { message: 'Your role cannot do this. Ask an administrator who manages members.', reference };
-  if (e.status === 501) return { message: `${e.message} Nothing was changed. Ask the team to finish setting up the Meta app.`, reference };
+  if (e.status === 501) return { message: `${e.message} Nothing was changed. Ask the team to finish setting up the ${LOGIN_NAME[network]} app.`, reference };
   if (e.status === 503) return { message: `${e.message} Nothing was changed. Try again in a moment.`, reference };
   return { message: e.message, reference };
 }

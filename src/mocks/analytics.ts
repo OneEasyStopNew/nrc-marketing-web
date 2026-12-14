@@ -3,13 +3,16 @@ import type { Attempt } from '@/api/usage';
 import type { MockCreative, MockValidationRun } from './types';
 import { json, needCap, problem, type MetaRequest } from './metaAccounts';
 import { mockServer } from './server';
+import type { SocialAnalytics } from '@/api/analytics';
+import nrc45 from '@/api/__fixtures__/analytics.nrc45.json';
 
 /**
  * Fake analytics (API main, app/services/analytics/*): GET /analytics/generation, /validation and
  * /social. Every route needs analytics:read; provider spend also needs spend:read. Dates are local
  * days in the viewer's time zone, to_date inclusive, at most 366 days. Image jobs are the usage
- * attempts in dummy data; validation figures are the fake server's runs. Social is unavailable
- * section by section, with the tickets it waits on, as on main.
+ * attempts in dummy data; validation figures are the fake server's runs. Social answers as Dinesh's
+ * API PR #101 (NRC-45) does: approvals, publications and Meta engagement come from #101's own
+ * synthetic sample (posts of 1 to 7 Dec 2026), shown when the dates hold that week.
  */
 
 type Req = MetaRequest;
@@ -274,25 +277,31 @@ const CHANNEL_CAPABILITIES: Schemas['ChannelCapability'][] = [
   },
 ];
 
+/** #101's own sample answer (contracts/examples/analytics.json, "social"): a closed week, 1 to 7 Dec 2026. */
+const SAMPLE = nrc45.social.body as unknown as SocialAnalytics;
+const SAMPLE_FROM = '2026-12-01';
+const SAMPLE_TO = '2026-12-07';
+
 function social(req: Req): Response {
   const s = scopeOf(req, 'analytics:read');
   if (s instanceof Response) return s;
   const src = (source: Schemas['AnalyticsSource'], reason: Schemas['UnavailableReason'], message: string, ...depends_on: string[]): Schemas['UnavailableSource'] =>
     ({ status: 'unavailable', source, reason, message, depends_on });
-  const body: Schemas['SocialAnalytics'] = {
+  // The sample week counts only when the chosen dates hold all of it; otherwise nothing was published.
+  const holds = s.window.from_date <= SAMPLE_FROM && s.window.to_date >= SAMPLE_TO;
+  const empty: SocialAnalytics['engagement'] = { status: 'available', networks_collected: ['facebook', 'instagram'], posts_total: 0, posts: [], by_account: [], by_network: [], by_day: [] };
+  const body: SocialAnalytics = {
     window: s.window,
     sources: [
-      src('approvals', 'DEPENDENCY_NOT_BUILT', 'Approvals are not stored yet.', 'NRC-12'),
-      src('publications', 'DEPENDENCY_NOT_BUILT', 'Publications are not stored yet.', 'NRC-14', 'NRC-15'),
-      src('social_insights', 'PROVIDER_ACCESS_PENDING', 'No connector collects post insights yet.', 'NRC-14', 'NRC-15'),
+      ...SAMPLE.sources.filter((x) => x.source !== 'usage_ledger').map((x) => ({ ...x, as_of: s.window.as_of })),
       src('usage_ledger', 'DEPENDENCY_NOT_BUILT', 'Per-post usage needs the usage ledger.', 'NRC-42'),
     ],
-    approvals: unavailable('DEPENDENCY_NOT_BUILT', 'Approved counts come from version-bound approvals.', 'NRC-12'),
-    publications: unavailable('DEPENDENCY_NOT_BUILT', 'Published, failed and unknown publication counts come from the publishing framework. Scheduled, processing, manual-handoff and unknown posts will not count as published.', 'NRC-14', 'NRC-15'),
-    engagement: unavailable('PROVIDER_ACCESS_PENDING', 'Post insights need a connected account with insights permission on each network; see channel_capabilities for what each network can provide.', 'NRC-14', 'NRC-15'),
+    approvals: holds ? SAMPLE.approvals : { status: 'available', approved: 0, approved_creatives: 0, fresh: 0, rejected: 0, changes_requested: 0 },
+    publications: holds ? SAMPLE.publications : { status: 'available', published: 0, published_by_network: [], simulated: 0, unknown: 0, in_progress: 0, failed: 0 },
+    engagement: holds ? SAMPLE.engagement : empty,
     per_post_usage: unavailable('DEPENDENCY_NOT_BUILT', 'Generation usage and confirmed charges per post come from the usage ledger.', 'NRC-42'),
-    cost_per_published_post: unavailable('DEPENDENCY_NOT_BUILT', 'Needs confirmed publications and per-post usage, with a reused asset charged once.', 'NRC-42', 'NRC-14', 'NRC-15'),
-    channel_capabilities: CHANNEL_CAPABILITIES.map((c) => ({ ...c, metrics: c.metrics.map((x) => ({ ...x })) })),
+    cost_per_published_post: unavailable('DEPENDENCY_NOT_BUILT', 'Needs per-post usage, with a reused asset charged once.', 'NRC-42'),
+    channel_capabilities: CHANNEL_CAPABILITIES.map((c) => ({ ...c, collecting: true, metrics: c.metrics.map((x) => ({ ...x })) })),
   };
   return json(200, body);
 }
