@@ -64,6 +64,12 @@ export const IN_DEVELOPMENT = {
    */
   analytics: false,
   /**
+   * Export on Dashboards (NRC-46): one file of all three reports, built in the background, on
+   * Dinesh's API PR #114 (NRC-45, not merged): POST /analytics/exports, GET /{id}, GET /{id}/download
+   * (api/analyticsExports.ts). Set to false when #114 is in API main.
+   */
+  analyticsExport: true,
+  /**
    * The figures Dinesh's API PR #101 (NRC-45, not merged) adds to Dashboards: approved and
    * published counts and Meta engagement per network, day and post on Social posts, image checks
    * on Validation, and the cost per usable image on Image generation. The page reads #101's
