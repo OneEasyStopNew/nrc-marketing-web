@@ -33,7 +33,8 @@ test('Approvals: a post opened from Decided goes back to Decided, by Back and by
   await tab(page, /^Decided/).click();
   await expect(page).toHaveURL(/\/marketing\/approvals\?view=decided$/);
 
-  const post = page.getByRole('link', { name: 'sim-cr-0001 · version 3' });
+  // A post is named by its study and version in the list, so it is found by the post its link opens.
+  const post = page.locator('a[href*="/sim-cr-0001"]').first();
   // The browser's Back button.
   await post.click();
   await expect(page).toHaveURL(/\/marketing\/approvals\/post\/sim-cr-0001$/);

@@ -1,3 +1,4 @@
+import { postName } from '@/pages/shared/postLabel';
 import { SIMULATION_BUILD } from '@/config/env';
 import { menuItems } from '@/config/nav';
 import { reviewHref } from '@/pages/approvals/queueList';
@@ -83,6 +84,7 @@ export default function Home(): ReactElement {
   const roles = context.roles;
   const has = (r: (typeof roles)[number]) => roles.includes(r) || roles.includes('admin');
   const first = me.display_name.split(' ')[0];
+  const activityHidden = useInDevelopment('homeActivity');
 
   return (
     <VStack gap={10} data-rise="">
@@ -110,7 +112,7 @@ export default function Home(): ReactElement {
           {has('reviewer') && can('approval:decide') && <ReviewerDashboard />}
           {(has('policy_admin') || has('policy_approver')) && rulebooks && <PolicyDashboard />}
           {has('publisher') && can('publication:manage') && <PublisherDashboard />}
-          {can('creative:read') && <RecentActivity />}
+          {can('creative:read') && !activityHidden && <RecentActivity />}
         </>
       )}
     </VStack>
@@ -298,7 +300,7 @@ const approvalColumns: TableColumn<ApprovalRequest>[] = [
     key: 'caption', header: 'Post', width: proportional(3, { minWidth: 240 }),
     renderCell: (a) => (
       <VStack gap={0.5}>
-        <Link href={reviewHref(a.creative_id)}>{a.creative_id} · version {a.creative_version}</Link>
+        <Link href={reviewHref(a.creative_id)}>{postName(a.study_title, a.creative_id, a.creative_version)}</Link>
         <Text type="supporting" color="secondary" maxLines={1}>{a.caption}</Text>
       </VStack>
     ),
@@ -368,7 +370,8 @@ function PublisherDashboard() {
   const upcoming = usePublicationSearch({ view: 'upcoming', sort: 'publish_at', direction: 'asc', ...FIRST });
   const attention = usePublicationSearch({ view: 'attention', sort: 'publish_at', direction: 'desc', ...FIRST });
   const published = usePublicationSearch({ state: ['PUBLISHED'], publish_from: weekAgo, publish_to: today, sort: 'publish_at', direction: 'desc', ...FIRST });
-  const accounts = useAccounts();
+  const accountsHidden = useInDevelopment('homeAccounts');
+  const accounts = useAccounts(!accountsHidden);
   const accountsNeedingWork = (accounts.data ?? []).filter((a) => !['CONNECTED', 'TEST_ONLY'].includes(a.state));
   return (
     <VStack gap={6}>
@@ -383,8 +386,8 @@ function PublisherDashboard() {
                 <StatCard label="Scheduled" value={loaded(upcoming.data?.total)} />
                 <StatCard label="Need attention" value={loaded(upcoming.data && (upcoming.data.counts.attention ?? 0))} note="Failed, partial or not confirmed" />
                 <StatCard label="Published, last 7 days" value={loaded(published.data?.total)} />
-                <StatCard label="Accounts to fix" value={accounts.isSuccess ? accountsNeedingWork.length : '—'} note="Expired or missing permission"
-                  info={TERMS.home.accountsToFix.meaning} />
+                {!accountsHidden && <StatCard label="Accounts to fix" value={accounts.isSuccess ? accountsNeedingWork.length : '—'} note="Expired or missing permission"
+                  info={TERMS.home.accountsToFix.meaning} />}
               </Tiles>
               <StripCard title="Posts by state" unit="posts" info="Scheduled posts, posts that need attention, and posts published in the last 7 days." items={[
                 { label: 'Scheduled', value: upcoming.data?.total, todo: 'posts are scheduled', note: 'Waiting for their time to publish', href: '/marketing/publications/planner', linkLabel: 'Open scheduled posts' },
@@ -427,7 +430,7 @@ function PublicationList({ rows }: { rows: Publication[] }) {
     <List hasDividers>
       {rows.map((p) => (
         <ListItem key={p.publication_id}
-          label={`${p.creative_id} · v${p.creative_version}`}
+          label={postName(p.study_title, p.creative_id, p.creative_version)}
           startContent={<HStack gap={1}>{[...new Set(p.channels.map((c) => c.channel))].map((ch) => <PlatformLogo key={ch} platform={ch} size={16} />)}</HStack>}
           description={`${p.channels.map((c) => c.account_name).join(', ')} · ${p.publish_at ? `${p.publish_at.replace('T', ' ')} ${p.timezone}` : 'As soon as possible'}`}
           endContent={<PublicationBadge value={p.state} />} />
@@ -457,6 +460,8 @@ function AccountWarnings({ rows }: { rows: SocialAccount[] }) {
 /* ---------- Administrator ---------- */
 
 function AdminOverview() {
+  // The team list (GET /members) is not in the API yet (404 on staging, 15 Dec 2026). The team number and
+  // graph stay on the page (Praneeth, 15 Dec 2026: the backend will add it) and say so until it answers.
   const members = useMembers();
   // Totals from the first page of each list, never the whole list.
   const drafts = useDraftSearch({ sort: 'updated_at', direction: 'desc', ...FIRST });
@@ -469,13 +474,13 @@ function AdminOverview() {
       <SectionTitle data-tour="org-overview" title="Organisation overview" description="People, work in progress and publishing across this organisation."
         actions={<Button variant="secondary" href="/marketing/team">Manage team</Button>} />
       <Tiles>
-        <StatCard label="Active members" value={count(members.data, (m) => m.status === 'ACTIVE')} note={members.data ? `${members.data.filter((m) => m.status === 'INVITED').length} invited` : undefined} />
+        <StatCard label="Active members" value={count(members.data, (m) => m.status === 'ACTIVE')} note={members.data ? `${members.data.filter((m) => m.status === 'INVITED').length} invited` : members.isError ? 'Not available yet' : undefined} />
         <StatCard label="Drafts" value={loaded(drafts.data?.total)} />
         <StatCard label="Waiting for review" value={loaded(approvals.data?.total)} />
         <StatCard label="Scheduled posts" value={loaded(pubs.data?.total)} />
       </Tiles>
       <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={3}>
-        <StateChart title="Team members" info="People in this organisation, by whether they can sign in yet." items={[
+        <StateChart title="Team members" info="People in this organisation, by whether they can sign in yet." empty={members.isError ? 'The team list is not available yet.' : undefined} items={[
           { label: 'Active', value: members.data?.filter((m) => m.status === 'ACTIVE').length, tone: 'good' },
           { label: 'Invited', value: members.data?.filter((m) => m.status === 'INVITED').length, tone: 'waiting' },
           { label: 'Suspended', value: members.data?.filter((m) => m.status === 'SUSPENDED').length, tone: 'bad' },

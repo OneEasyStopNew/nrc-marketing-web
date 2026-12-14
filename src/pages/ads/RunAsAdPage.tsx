@@ -1,3 +1,4 @@
+import { publicationName } from '@/pages/publications/publishRules';
 import { useMemo, useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -153,7 +154,7 @@ function postColumns(live: boolean, onChoose: (id: string) => void): TableColumn
       key: 'creative_id', header: 'Post', width: proportional(3, { minWidth: 240 }),
       renderCell: (p) => (
         <VStack gap={0.5}>
-          <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{`${p.creative_id} · version ${p.creative_version}`}</Link>
+          <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{publicationName(p)}</Link>
           <Text type="supporting" color="secondary">{whyNot(p, live) ?? 'Can run as an ad'}</Text>
         </VStack>
       ),
@@ -218,7 +219,7 @@ function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled
         <CardBody>
           <VStack gap={3}>
             <MetadataList aria-label="Chosen post">
-              <MetadataListItem label="Post">{`${post.creative_id} · version ${post.creative_version}`}</MetadataListItem>
+              <MetadataListItem label="Post">{publicationName(post)}</MetadataListItem>
               <MetadataListItem label="Published">{post.published_at ? fmtDateTime(post.published_at) : '–'}</MetadataListItem>
             </MetadataList>
             <HStack gap={3} vAlign="center" wrap="wrap">

@@ -1,3 +1,4 @@
+import { shortId } from '@/pages/publications/publishRules';
 import { useSearchParams } from 'react-router-dom';
 import { useUrlFilters } from '@/lib/urlState';
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
@@ -656,7 +657,7 @@ function attemptColumns(): TableColumn<Attempt>[] {
       key: 'creative_id', header: 'Post', width: proportional(2, { minWidth: 160 }),
       renderCell: (a) => (
         <VStack gap={0.5} hAlign="start">
-          <Link href={postHref(a)}>{a.creative_id} · version {a.creative_version}</Link>
+          <Link href={postHref(a)}>{`Post ${shortId(a.creative_id)} · version ${a.creative_version}`}</Link>
           <Text type="supporting" color="secondary" wordBreak="break-word">{a.workflow === 'VALIDATION_ONLY' ? 'AI fix of a client post' : 'Create with AI'} · {OUTCOME_LABEL[a.outcome]}</Text>
         </VStack>
       ),

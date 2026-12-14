@@ -1,3 +1,4 @@
+import { postName } from '@/pages/shared/postLabel';
 import { useState, type ReactElement } from 'react';
 import { Card as AxCard } from '@astryxdesign/core/Card';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
@@ -28,7 +29,7 @@ export function ChosenPost({ approval }: { approval: ApprovalRequest }): ReactEl
   const assetId = creative.data?.creative.asset_id ?? undefined;
   const format = context.post_formats[0];
   const alt = imageAltForBrief(approval.prompt);
-  const name = `${approval.creative_id} · version ${approval.creative_version}`;
+  const name = postName(approval.study_title, approval.creative_id, approval.creative_version);
 
   return (
     <AxCard padding={3} aria-label={`Chosen post ${name}`}>

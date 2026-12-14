@@ -79,14 +79,14 @@ describe('menuTree', () => {
   it('groups the menu: daily work first, setup last, and Create post is not a row', () => {
     expect(tree(false)).toEqual([
       'Content: Posts, Media',
-      'Publishing: Needs approval, Scheduled and published',
+      'Publishing: Needs approval, Calendar, Scheduled and published',
       'Ads',
       'Analytics: Content generation, Compliance checks, Social posts',
       'Settings: Studies, Rulebook, Connected accounts, Ad accounts, Social sets, Billing and usage, Billing alerts',
     ]);
   });
 
-  it('adds Calendar and Team in the simulation', () => {
+  it('shows Calendar in every build and adds Team in the simulation', () => {
     expect(tree(true)[1]).toBe('Publishing: Needs approval, Calendar, Scheduled and published');
     expect(tree(true)[4]).toContain('Team');
   });

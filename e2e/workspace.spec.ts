@@ -55,7 +55,7 @@ test('a reviewer opens a post from the queue; a reason is required to send it ba
   await expect(h1(page)).toHaveText('Needs approval');
   // Reviews have no due date yet (due_at is always null), so the queue has no Due column.
   await expect(page.getByRole('columnheader', { name: /^Due/ })).toHaveCount(0);
-  await page.getByRole('link', { name: 'sim-cr-0005 · version 4' }).click();
+  await page.locator('a[href*="/sim-cr-0005"]').first().click();
   await expect(page).toHaveURL(/\/marketing\/approvals\/post\/sim-cr-0005$/);
   await expect(h1(page)).toHaveText('Review post');
 
@@ -68,7 +68,7 @@ test('a reviewer opens a post from the queue; a reason is required to send it ba
 
   await (await navLink(page, 'Needs approval')).click();
   await page.getByRole('tab', { name: /Decided/ }).click();
-  await expect(page.getByRole('row').filter({ hasText: 'sim-cr-0005 · version 4' }).getByText('Changes requested', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('row').filter({ has: page.locator('a[href*="/sim-cr-0005"]') }).getByText('Changes requested', { exact: true }).first()).toBeVisible();
 });
 
 test('nobody can approve their own post', async ({ page }) => {
