@@ -194,7 +194,7 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
           <section aria-label="Post preview">
             <PostPreview tenantName={context.tenant.name} caption={ready.approval.manifest.content.caption ?? ''} full
               format={context.post_formats.find((f) => f.post_format === ready.approval.manifest.placement.post_format) ?? context.post_formats[0]}
-              image={ready.approval.manifest.asset ? { assetId: ready.approval.manifest.asset.asset_id, alt: imageAltForBrief(ready.approval.manifest.content.prompt) } : undefined} />
+              image={ready.approval.manifest.asset && contentTypeOf(ready.approval.manifest) !== 'text' ? { assetId: ready.approval.manifest.asset.asset_id, alt: imageAltForBrief(ready.approval.manifest.content.prompt) } : undefined} />
           </section>
           <VStack gap={6}>
             <section aria-label="What will be published"><Card>

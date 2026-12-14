@@ -541,6 +541,18 @@ describe('PostReview with several images', () => {
     expect(isOff(approve())).toBe(true);
   });
 
+  // #53 review (Vishnu): the screen shows what is sent. A text post goes out with no images
+  // (publishRules.contentTypeOf), so a manifest that still lists images shows none of them.
+  it('shows no images for a text post, even when its manifest lists some', async () => {
+    const body = nrc32.manifest_carousel_image_not_validated.body;
+    manifest = { ...body, manifest: { ...body.manifest, placement: { ...body.manifest.placement, post_format: 'text' } } };
+    show(`?account=${body.manifest.placement.channel_account_id}`);
+    await screen.findByText(/Preview:/);
+    expect(screen.queryByRole('region', { name: 'Images in this post' })).toBeNull();
+    expect(screen.queryByText('3 images, in order')).toBeNull();
+    expect(screen.getByText(/Text post/)).toBeTruthy();
+  });
+
   it('marks an account that cannot take several images as not available', async () => {
     const body = nrc32.manifest_carousel_image_not_validated.body;
     const account = body.manifest.placement.channel_account_id;

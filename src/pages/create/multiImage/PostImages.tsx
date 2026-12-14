@@ -13,7 +13,8 @@ import { imageCheck } from './multiImageRules';
 /**
  * The images of a multi-image post, in the order they are shown (manifest.assets, API #100), each
  * with its own image check and what blocks it. On the review page this is what the reviewer
- * approves; on the publish page it is what goes out, in this order. Nothing for a one-image post.
+ * approves; on the publish page it is what goes out, in this order. Nothing for a one-image post,
+ * nor for a text post (API #95): a text post goes out with no images, so none are shown (#53 review).
  */
 export function PostImages({ manifest, creativeId, showChecks = true }: {
   manifest: Pick<ApprovalManifestRead, 'manifest' | 'blockers'>;
@@ -21,7 +22,7 @@ export function PostImages({ manifest, creativeId, showChecks = true }: {
   showChecks?: boolean;
 }): ReactElement | null {
   const assets = manifest.manifest.assets;
-  if (!assets || assets.length < 2) return null;
+  if (!assets || assets.length < 2 || manifest.manifest.placement?.post_format === 'text') return null;
   const alt = imageAltForBrief(manifest.manifest.content.prompt);
   return (
     <section aria-label="Images in this post">
