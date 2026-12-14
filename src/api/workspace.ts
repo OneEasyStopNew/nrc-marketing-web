@@ -332,7 +332,8 @@ const MemberSchema = z.object({
   email: z.string(),
   roles: z.array(z.enum(['creator', 'reviewer', 'policy_admin', 'publisher', 'admin'])),
   status: z.enum(['ACTIVE', 'INVITED', 'SUSPENDED']),
-  mfa: z.boolean(),
+  /** Null when the API does not say (GET /members has no 2-step field yet): never read as "off". */
+  mfa: z.boolean().nullable(),
   last_active_at: isoDateTime.nullable(),
 });
 export type Member = Row<typeof MemberSchema>;
@@ -359,7 +360,7 @@ const toMember = (m: z.infer<typeof MemberReadSchema>): Member => ({
   email: '',
   roles: m.roles.filter((r): r is Member['roles'][number] => ROLES.has(r)),
   status: m.is_active ? 'ACTIVE' : 'SUSPENDED',
-  mfa: false,
+  mfa: null,
   last_active_at: null,
 });
 /** Pages of 100, up to this many people: enough for Home's counts and the Studies "changed by". */
@@ -412,7 +413,8 @@ const ActivityItemSchema = z.object({
   at: isoDateTime,
   actor: z.string(),
   action: z.string(),
-  target: z.string(),
+  // The target starts with the study's name, shown like every other study name.
+  target: z.string().transform(stagingLabel),
   href: z.string().nullable(),
 });
 export type ActivityItem = Row<typeof ActivityItemSchema>;
