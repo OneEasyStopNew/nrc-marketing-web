@@ -20,9 +20,11 @@ const BASE = 'http://api.test/v1/marketing';
 const CREATIVE = '4d2f8b6a-1c3e-4a75-9b08-5e7f1a3c9d02';
 const ACCOUNT = samples.manifest_ready.body.manifest.placement.channel_account_id;
 const toast = vi.fn();
+const auth = vi.hoisted(() => ({ caps: null as string[] | null }));
 vi.mock('@/auth/AuthProvider', () => ({
   useSession: () => ({ me: { user_id: 'reviewer-sam' }, context: { tenant: { tenant_id: 'tenant-1', name: 'Synthetic org' }, post_formats: [] } }),
-  useAuth: () => ({ can: () => true }),
+  // null: every capability. A list: only those.
+  useAuth: () => ({ can: (c: string) => auth.caps === null || auth.caps.includes(c) }),
 }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast }) }));
 // "Post for ad?" waits for API #81 in real builds (config/inDevelopment.ts); these tests run with #81 unless one says otherwise.
@@ -36,7 +38,7 @@ vi.mock('@/pages/create/parts', () => ({ PostPreview: ({ caption }: { caption: s
 
 const server = setupServer();
 beforeAll(() => { server.listen({ onUnhandledRequest: 'error' }); configureHttp({ baseUrl: BASE, fetch: (...a) => fetch(...a), tokens: null, tenantId: null }); });
-afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); flags.postForAdInDev = false; });
+afterEach(() => { server.resetHandlers(); cleanup(); toast.mockClear(); auth.caps = null; flags.postForAdInDev = false; });
 afterAll(() => server.close());
 
 type Body = Record<string, unknown>;
@@ -391,5 +393,34 @@ describe('PostReview', () => {
     const status = await screen.findByRole('region', { name: 'Approval status' });
     await within(status).findByText('Approval expired');
     expect(screen.queryByRole('link', { name: 'Publish this post' })).toBeNull();
+  });
+
+  // NRC-58: an empty account list must say why, instead of leaving an empty dropdown.
+  describe('when no account can be chosen', () => {
+    const noAccounts = () => server.use(mock.get(`${BASE}/channel-accounts`, () => HttpResponse.json({ items: [], next_cursor: null })));
+    const where = () => screen.findByRole('region', { name: 'Where it goes' });
+
+    it('tells a reviewer the two reasons and who fixes them, without a link to a page they cannot open', async () => {
+      auth.caps = ['creative:read', 'approval:decide'];
+      noAccounts();
+      show('');
+      expect(await within(await where()).findByText('No account is available to choose. Either none is connected yet, or every connected account is in a social set your access groups cannot use. An administrator connects accounts and gives groups access to social sets.')).toBeTruthy();
+      expect(within(await where()).queryByRole('link', { name: /Connected accounts/ })).toBeNull();
+    });
+
+    it('tells an administrator nothing is connected yet and links to Connected accounts', async () => {
+      auth.caps = ['creative:read', 'approval:decide', 'membership:manage'];
+      noAccounts();
+      show('');
+      expect(await within(await where()).findByText('No social account is connected yet. Connect a Facebook Page or Instagram account first, then choose it here.')).toBeTruthy();
+      expect(within(await where()).getByRole('link', { name: 'Open Connected accounts' }).getAttribute('href')).toBe('/marketing/integrations');
+    });
+
+    it('says nothing extra while the accounts load or when there are some', async () => {
+      show('');
+      const region = await where();
+      await waitFor(() => expect(within(region).getByText(/An approval covers the account/)).toBeTruthy());
+      await waitFor(() => expect(within(region).queryByText(/No account is available|No social account is connected/)).toBeNull());
+    });
   });
 });
