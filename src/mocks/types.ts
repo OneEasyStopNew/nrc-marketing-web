@@ -252,6 +252,11 @@ export interface MockWorkspace {
   social_sets: SocialSet[];
   accounts: SocialAccount[];
   publications: Publication[];
+  /**
+   * The version of each sample post, by publication id, that moving or cancelling it raises
+   * (If-Match). Left out: every post starts at version 2. Optional so older data.ts files compile.
+   */
+  publication_versions?: Record<string, number>;
   members: Member[];
   activity: ActivityItem[];
   /**

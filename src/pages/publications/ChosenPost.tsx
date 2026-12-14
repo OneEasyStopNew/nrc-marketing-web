@@ -50,7 +50,10 @@ export function ChosenPost({ approval }: { approval: ApprovalRequest }): ReactEl
             <Text type="supporting" color="secondary" maxLines={2}>{approval.caption}</Text>
           </VStack>
         </StackItem>
-        <Button variant="secondary" size="sm" icon="eye" tip="See the whole post as it will read" onClick={() => setOpen(true)}>Preview</Button>
+        {/* Its own item, so the caption gives way and the button keeps its whole word on a narrow window. */}
+        <StackItem>
+          <Button variant="secondary" size="sm" icon="eye" tip="See the whole post as it will read" onClick={() => setOpen(true)}>Preview</Button>
+        </StackItem>
       </HStack>
       {open && (
         <Modal open onClose={() => setOpen(false)} title={`Preview: ${name}`} icon="eye" size="md"

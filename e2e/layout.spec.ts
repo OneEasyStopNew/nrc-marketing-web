@@ -267,15 +267,13 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await page.getByRole('radio', { name: 'Week' }).click();
     await page.getByRole('group', { name: /^\w+day, \w{3} \d+$/ }).first().waitFor();
   } },
-  { name: 'publications-multichannel', open: async (page) => {
+  { name: 'publications-schedule-chosen', open: async (page) => {
     await signInAt(page, '/marketing/publications/planner', 'publisher');
     await page.getByRole('button', { name: 'Schedule a post' }).click();
-    const d = page.getByRole('dialog');
-    await d.getByRole('combobox', { name: /Approved version/ }).click();
-    await page.getByRole('option', { name: /sim-cr-0001 · version 3/ }).click();
-    await d.getByRole('combobox', { name: /Social set/ }).click();
-    await page.getByRole('option', { name: /Spanish/ }).click();
-    for (const n of [/^nrc_estudios_sim$/, /^NRC Estudios \(simulation\)$/, /Snapchat/]) await d.getByRole('checkbox', { name: n }).check();
+    const box = page.getByRole('dialog').getByRole('combobox', { name: /Approved post/ });
+    await box.click();
+    await box.fill('sim-cr-0003');
+    await page.getByRole('option', { name: /sim-cr-0003/ }).first().click();
     await page.waitForTimeout(400);
   } },
   { name: 'team', open: (page) => signInAt(page, '/marketing/team', 'admin') },
