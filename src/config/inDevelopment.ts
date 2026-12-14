@@ -46,12 +46,13 @@ export const IN_DEVELOPMENT = {
   mediaRemove: false,
   /**
    * Video in the media library (NRC-18): upload, the Videos filter and the player (GET /assets/upload-limits
-   * video_types, VideoInfo). Hidden in real builds until the media worker that processes video is on
-   * (NRC-69, Prabhu; API #118, not merged): before that an accepted MP4 would stay processing forever
-   * (Vishnu's review of web PR #28). Set to false once NRC-69 is live on staging and, there, a real MP4
-   * reaches READY and a bad video is rejected. The simulation shows it already.
+   * video_types, VideoInfo). Needs the media worker that processes video (NRC-69, API #118): without
+   * it an accepted MP4 would stay processing forever (Vishnu's review of web PR #28). Shown from
+   * 15 Dec 2026: #118 is in API main and the staging chart runs the worker at 1 replica
+   * (values-staging.yaml mediaWorker). Still to confirm on staging with this build: a real MP4
+   * reaches READY and a bad video is rejected. Set back to true if an MP4 stays processing.
    */
-  mediaVideo: true,
+  mediaVideo: false,
   /**
    * The list of drafts: POST /creatives/search (API #62, body DraftQuery; there
    * is no GET /creatives, which answers 405). Used by "Your drafts" on Create
