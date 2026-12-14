@@ -179,7 +179,8 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
   const status = effective ? effectiveView(effective) : undefined;
   const placement = m.manifest.placement;
   const format = context.post_formats.find((f) => f.post_format === placement.post_format) ?? context.post_formats[0];
-  const assetId = m.manifest.asset?.asset_id;
+  // A text post (API #95) goes out with no image, so its preview shows none (#53 review).
+  const assetId = placement.post_format === 'text' ? undefined : m.manifest.asset?.asset_id;
   const irbLines = irbOn ? reviewIrbLines(m.irb_needed, m.irb_flags) : null;
   const irbRuns = new Set(irbOn ? (m.irb_flags ?? []).filter((f) => needsIrb(f.irb_flag)).map((f) => f.validation_run_id) : []);
 
@@ -304,7 +305,7 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
             <MetadataList>
               <MetadataListItem label="Post">{`Version ${m.creative_version}`}</MetadataListItem>
               {client && <MetadataListItem label="Kind of post">Checked client post</MetadataListItem>}
-              {(m.manifest.assets?.length ?? 0) > 1 && <MetadataListItem label="Images">{`${m.manifest.assets?.length} images, in order`}</MetadataListItem>}
+              {placement.post_format !== 'text' && (m.manifest.assets?.length ?? 0) > 1 && <MetadataListItem label="Images">{`${m.manifest.assets?.length} images, in order`}</MetadataListItem>}
               <MetadataListItem label="Placement">{`${placement.channel === 'facebook' ? 'Facebook' : placement.channel} · ${placement.post_format === 'text' ? 'Text post' : placement.post_format.replace('_', ' ')}`}</MetadataListItem>
               {covered.length > 1 && <MetadataListItem label="Accounts">{covered.map(nameOf).join(', ')}</MetadataListItem>}
               <MetadataListItem label="Study">{m.manifest.study.snapshot_version == null ? 'No approved study snapshot' : `Study snapshot version ${m.manifest.study.snapshot_version}`}</MetadataListItem>
