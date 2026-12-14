@@ -1,7 +1,8 @@
-import type { AdControls, AdRun } from '@/api/adRuns';
+import type { AdControls, AdRun, Recruitment } from '@/api/adRuns';
 import { isApiError } from '@/api/errors';
 import type { Capability } from '@/api/session';
 import type { BadgeVariant } from '@/components/ui/Badge';
+import { billingLink } from './adAccountRules';
 
 /**
  * Words and checks for running a post as a Meta ad (NRC-55 on the backend's NRC-52 and NRC-54).
@@ -67,12 +68,87 @@ const PAUSE_WORD: Record<NonNullable<AdRun['pause_reason']>, string> = {
   RECRUITMENT_ENDED: 'Paused: the study stopped recruiting',
 };
 
-export function runStateLook(r: Pick<AdRun, 'state' | 'pause_reason' | 'activated_at'>): { label: string; variant: BadgeVariant } {
+/**
+ * A lost Meta answer leaves the run UNKNOWN with a code naming the step Meta did not confirm
+ * (API main, app/services/ad_runs.py); reconcile settles it. OUTCOME_UNKNOWN is the lost answer
+ * while creating. A code not listed here keeps the general words.
+ */
+const UNCONFIRMED: Record<string, { label: string; title: string; text: string }> = {
+  // Dinesh's fix/NRC-52-unconfirmed-compensating-pause (docs/ads.md): the API's worker retries the pause.
+  PAUSE_UNCONFIRMED: {
+    label: 'Pause requested',
+    title: 'Pause requested, may still be spending until Meta confirms',
+    text: 'NRC keeps sending the pause until Meta confirms it, and this page updates by itself. Pause again sends it once more now.',
+  },
+  ACTIVATION_UNCONFIRMED: {
+    label: 'Activation not confirmed',
+    title: 'Meta did not confirm the activation',
+    text: 'The ad may already be running. Check with Meta looks it up and never sends it twice. Pause stops it either way.',
+  },
+  BUDGET_UNCONFIRMED: {
+    label: 'Budget change not confirmed',
+    title: 'Meta did not confirm the budget change',
+    text: 'Meta may still be using the old budget. Check with Meta looks it up and never sends the change twice.',
+  },
+  // API PR #96: Meta refused the stop for good; the worker stops retrying and a person has to act.
+  PAUSE_REFUSED: {
+    label: 'Pause refused',
+    title: 'Meta refused the pause, the ad may still be spending',
+    text: 'Meta refused the pause, so the ad may still be spending. NRC does not retry it by itself.',
+  },
+};
+
+/** The heading and the next step for an UNKNOWN run, by its state code. */
+export function unknownWords(code: string | null): { title: string; text: string } {
+  const known = code ? UNCONFIRMED[code] : undefined;
+  return known ? { title: known.title, text: known.text } : { title: "Meta's answer was lost", text: 'Check with Meta looks the ad up again and never sends it twice.' };
+}
+
+/** The notice of an UNKNOWN run: a refused pause needs a person (operator_action), the others wait on Meta. */
+export function unknownNotice(r: Pick<AdRun, 'state_code' | 'state_message' | 'operator_action'>): { tone: 'waiting' | 'blocked'; title: string; text: string } {
+  if (r.operator_action === 'PAUSE_IN_ADS_MANAGER' || r.state_code === 'PAUSE_REFUSED') {
+    const words = UNCONFIRMED.PAUSE_REFUSED;
+    return {
+      tone: 'blocked',
+      title: r.operator_action === 'PAUSE_IN_ADS_MANAGER' ? 'Pause this ad in Meta Ads Manager, then press Pause again' : words.title,
+      // The API's message says what to do and ends with Meta's reason: shown as it is.
+      text: r.state_message ?? words.text,
+    };
+  }
+  const w = unknownWords(r.state_code ?? null);
+  // For an unconfirmed pause the API's message explains the retry; for the others it is Meta's answer.
+  return { tone: 'waiting', title: w.title, text: w.text + (r.state_message && r.state_code !== 'PAUSE_UNCONFIRMED' ? ` Meta's last answer: ${r.state_message}.` : '') };
+}
+
+/**
+ * Meta has not settled a change yet, so the run is read again until it has: while creating, while a
+ * change is in flight, and while a pause is unconfirmed (refreshed until PAUSED, docs/ads.md).
+ */
+export const stillSettling = (r: Pick<AdRun, 'state' | 'state_code' | 'pending_operation'>): boolean =>
+  r.state === 'CREATING' || !!r.pending_operation || (r.state === 'UNKNOWN' && r.state_code === 'PAUSE_UNCONFIRMED');
+
+/**
+ * Something on Meta may be delivering: the API always accepts Pause then. API #96 says so itself
+ * (may_be_spending), and that answer is used when it is sent. An API before #96 does not send it, so
+ * it is worked out: a lost or refused pause after a lost activation leaves activated_at null, and the
+ * ad may still deliver.
+ */
+const MAY_DELIVER_CODES = new Set(['ACTIVATION_UNCONFIRMED', 'PAUSE_UNCONFIRMED', 'PAUSE_REFUSED']);
+const mayDeliver = (r: Pick<AdRun, 'state' | 'state_code' | 'activated_at' | 'may_be_spending'>): boolean =>
+  typeof r.may_be_spending === 'boolean'
+    ? r.may_be_spending
+    : r.state === 'ACTIVE' || (r.state === 'UNKNOWN' && (!!r.activated_at || MAY_DELIVER_CODES.has(r.state_code ?? '')));
+
+export function runStateLook(r: Pick<AdRun, 'state' | 'pause_reason' | 'activated_at'> & { state_code?: string | null; may_be_spending?: boolean }): { label: string; variant: BadgeVariant } {
   switch (r.state) {
     case 'ACTIVE': return { label: 'Running', variant: 'done' };
     case 'CREATING': return { label: 'Being created', variant: 'waiting' };
     case 'FAILED': return { label: 'Failed', variant: 'blocked' };
-    case 'UNKNOWN': return { label: 'Outcome not known', variant: 'waiting' };
+    case 'UNKNOWN': {
+      const named = r.state_code ? UNCONFIRMED[r.state_code]?.label : undefined;
+      if (r.state_code === 'PAUSE_REFUSED') return { label: named ?? 'Pause refused', variant: 'blocked' };
+      return { label: named ?? (r.may_be_spending ? 'May still be spending' : 'Outcome not known'), variant: 'waiting' };
+    }
     case 'PAUSED':
       if (!r.activated_at && !r.pause_reason) return { label: 'Paused, waiting for activation', variant: 'waiting' };
       return { label: PAUSE_WORD[r.pause_reason ?? 'MANUAL'], variant: 'neutral' };
@@ -100,7 +176,7 @@ export function runActions(r: AdRun, controls: AdControls, v: Viewer): Record<Ru
   return {
     activate: free && r.state === 'PAUSED' && !r.activated_at && second,
     resume: free && r.state === 'PAUSED' && !!r.activated_at && second,
-    pause: on && r.state === 'ACTIVE' && (publisher || approver),
+    pause: on && mayDeliver(r) && (publisher || approver),
     retry: free && r.state === 'FAILED' && publisher,
     reconcile: on && r.state === 'UNKNOWN' && publisher,
     requestBudget: free && (r.state === 'ACTIVE' || r.state === 'PAUSED') && !pending && publisher,
@@ -124,14 +200,25 @@ const TITLE: Record<string, string> = {
   AD_RUN_EXISTS: 'This post already runs as an ad',
   AD_INPUT_INVALID: 'Check the audience, budget and dates',
   META_REFUSED: 'Meta refused the change',
+  AD_ACCOUNT_NOT_READY: 'The ad account cannot run ads now',
   NOT_IMPLEMENTED: 'Ads are switched off here',
   PRECONDITION_REQUIRED: 'Reload the ad and try again',
+  // NRC-63 (API PR #86): the apply link of a study or a post.
+  APPLY_LINK_NOT_ALLOWED: 'This apply link is not on an allowed site',
+  APPLY_LINK_NEEDS_IMAGE_POST: 'A post with its own link must be text or one image to run as a link ad',
+  MEDIA_STORAGE_UNAVAILABLE: 'The post image could not be read for Meta',
 };
 
 interface CapDetails { month?: string; cap?: number; committed?: number; requested?: number; currency?: string }
 
+/** Activate or resume refused while a stop is open (API #96: 409 AD_RUN_STATE_CONFLICT, details.state_code). */
+const STOP_OPEN: Record<string, string> = {
+  PAUSE_UNCONFIRMED: 'Meta has not confirmed the last pause',
+  PAUSE_REFUSED: 'Meta refused the last pause',
+};
+
 /** A refused ad command: a title, the server's own words (with the figures of a cap refusal) and the reference. */
-export function adRunProblem(e: unknown): { title: string; text: string; reference?: string } {
+export function adRunProblem(e: unknown): { title: string; text: string; reference?: string; billing?: string } {
   if (!isApiError(e)) return { title: 'The change was not made', text: 'Try again in a moment.' };
   let text = e.message;
   if (e.code === 'SPEND_CAP_EXCEEDED') {
@@ -140,5 +227,36 @@ export function adRunProblem(e: unknown): { title: string; text: string; referen
       text += ` Cap for ${d.month ?? 'this month'}: ${fmtCents(d.cap, d.currency)}. Already committed: ${fmtCents(d.committed, d.currency)}. This asks for ${fmtCents(d.requested, d.currency)}.`;
     }
   }
-  return { title: TITLE[e.code] ?? (e.status === 501 ? TITLE.NOT_IMPLEMENTED : 'The change was not made'), text, reference: e.requestId };
+  if (e.code === 'AD_RUN_STATE_CONFLICT') {
+    const code = (e.details as { state_code?: unknown } | undefined)?.state_code;
+    const stop = typeof code === 'string' ? STOP_OPEN[code] : undefined;
+    if (stop) return { title: stop, text: `${text} Nothing was activated.`, reference: e.requestId };
+  }
+  // AD_ACCOUNT_NOT_READY (PR 84) carries billing_url when the fix is a payment in Meta.
+  const billing = e.code === 'AD_ACCOUNT_NOT_READY' ? billingLink((e.details as { billing_url?: unknown } | undefined)?.billing_url) : null;
+  return {
+    title: TITLE[e.code] ?? (e.status === 501 ? TITLE.NOT_IMPLEMENTED : 'The change was not made'), text, reference: e.requestId,
+    ...(billing ? { billing } : {}),
+  };
+}
+
+/* ---------- Results (NRC-63, API PR #86) ---------- */
+
+/** Clicks per impression as a percent with one decimal ("1.4%"), or a dash before any impression. */
+export const clickRate = (clicks: number, impressions: number): string =>
+  impressions > 0 ? `${(Math.round((clicks / impressions) * 1000) / 10).toFixed(1)}%` : '–';
+
+/**
+ * Enrolled people (NRC-54): the count once NRC's figures are reported; until recruitment is live the
+ * API answers NOT_REPORTED (Dinesh, 10 Dec), and an older API sends nothing. An empty count is never 0.
+ */
+export function enrolledWords(r: Recruitment): string {
+  return r?.status === 'REPORTED' && r.enrolled != null ? r.enrolled.toLocaleString('en-US') : 'Shown once recruitment is live';
+}
+
+/** "10 Dec to 11 Dec" for the synced days, or one day when they are the same. */
+export function syncedDays(first: string | null, last: string | null): string | null {
+  if (!first || !last) return null;
+  const day = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
+  return first === last ? day(first) : `${day(first)} to ${day(last)}`;
 }

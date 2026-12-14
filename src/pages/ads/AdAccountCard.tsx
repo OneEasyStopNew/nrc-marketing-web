@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
@@ -11,6 +12,7 @@ import {
   adAccountsApi, type AdAccountFacts, type AdAccountHealthRead, type MetaAdsConnectionRead, type SocialSetAdAccountRead, type SocialSetRead,
 } from '@/api/adAccounts';
 import { newConnectKey } from '@/api/channelAccounts';
+import { http } from '@/api/http';
 import { isApiError } from '@/api/errors';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -25,8 +27,8 @@ import { fmtDateTime } from '@/lib/utils';
 import type { AccountProblem } from '@/pages/accounts/accountRules';
 import { loginTarget } from '@/pages/accounts/accountRules';
 import { ProblemText } from '@/pages/publications/publishParts';
-import { AccountBadge, QueryState, accountWord } from '@/pages/shared/ui';
-import { adAccountProblem, adsFailedMessage, adsSetPath, metaStatusText, spendText } from './adAccountRules';
+import { AccountBadge, QueryState, accountWord, useSimTools } from '@/pages/shared/ui';
+import { adAccountProblem, adsFailedMessage, adsSetPath, metaStatusText, paymentNotice, spendText } from './adAccountRules';
 import { adAccountKey, useAdSocialSets, useAdsConnection, useSetAdAccount } from './useAdAccount';
 
 /**
@@ -92,11 +94,35 @@ function AdminAdAccount({ setId, primary }: { setId?: string; primary: boolean }
               {page.next_cursor && <Text type="supporting" color="secondary">Showing the first {items.length} social sets.</Text>}
               {returned && fromAddress && <Returned returned={returned} set={fromAddress} onDone={() => setReturned(null)} />}
               <SetAdAccount key={set.id} set={set} primary={primary} />
+              <PaymentSimTools setId={set.id} />
             </VStack>
           );
         }}
       </QueryState>
     </Card>
+  );
+}
+
+/** Simulation only (?simtools=1): the payment state Meta reports (API PR 84), to see each warning. */
+function PaymentSimTools({ setId }: { setId: string }): ReactElement | null {
+  const simTools = useSimTools();
+  const { context } = useSession();
+  const client = useQueryClient();
+  if (!simTools) return null;
+  const set = async (mode: 'OK' | 'NEAR_CAP' | 'PAYMENT_FAILED' | null) => {
+    await http.post('/__sim/ad-account-payment', z.unknown(), { mode });
+    await client.invalidateQueries({ queryKey: adAccountKey(context.tenant.tenant_id, setId) });
+  };
+  return (
+    <VStack gap={2}>
+      <Text type="label">Simulation tools</Text>
+      <HStack gap={2} wrap="wrap">
+        <Button size="sm" variant="ghost" onClick={() => void set('PAYMENT_FAILED')}>Make Meta report a failed payment</Button>
+        <Button size="sm" variant="ghost" onClick={() => void set('NEAR_CAP')}>Make the spending limit nearly reached</Button>
+        <Button size="sm" variant="ghost" onClick={() => void set('OK')}>Payments fine</Button>
+        <Button size="sm" variant="ghost" onClick={() => void set(null)}>API before PR 84</Button>
+      </HStack>
+    </VStack>
   );
 }
 
@@ -220,6 +246,7 @@ function SetAdAccount({ set, primary }: { set: SocialSetRead; primary: boolean }
           <VStack gap={1}>{a.capabilities.reasons.map((r) => <Text key={r} type="body">{r}</Text>)}</VStack>
         </Alert>
       )}
+      {!gone && <PaymentAlert account={a} />}
       {health && <HealthResult health={health} />}
       <HStack gap={2} vAlign="center" wrap="wrap">
         {gone ? connectButton('Connect ad account') : (
@@ -236,6 +263,19 @@ function SetAdAccount({ set, primary }: { set: SocialSetRead; primary: boolean }
         description="Marketing forgets this ad account's Meta access. It stays listed as Disconnected. Nothing changes on Meta: ads and campaigns there are not touched. To use it again, connect it again."
         actionLabel="Disconnect" isActionLoading={disconnect.isPending} onAction={() => doDisconnect()} />
     </VStack>
+  );
+}
+
+/** Meta's payment state and spending limit (API PR 84). Nothing shows while all is fine. */
+function PaymentAlert({ account }: { account: SocialSetAdAccountRead }): ReactElement | null {
+  const n = paymentNotice(account.payment, account.currency);
+  if (!n) return null;
+  return (
+    <Alert tone={n.tone} title={n.title}
+      action={n.billing ? <Button size="sm" variant="secondary" endIcon="link" href={n.billing} target="_blank" rel="noopener noreferrer"
+        tip="Opens Meta's billing settings in a new tab. Payment methods and limits are managed there.">Open Meta billing</Button> : undefined}>
+      {n.text}
+    </Alert>
   );
 }
 
