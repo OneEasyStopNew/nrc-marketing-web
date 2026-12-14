@@ -48,7 +48,8 @@ export const setTenant = (tenantId: string | null): void => configureHttp({ tena
 
 export const TENANT_HEADER = 'X-Tenant-Id';
 
-type Query = Record<string, string | number | boolean | null | undefined>;
+/** A list is sent as the same parameter once per item (`a=1&a=2`), as FastAPI reads a list. */
+type Query = Record<string, string | number | boolean | null | undefined | readonly string[]>;
 
 export interface RequestOptions {
   query?: Query;
@@ -63,7 +64,8 @@ export interface RequestOptions {
 function url(path: string, query?: Query) {
   const qs = new URLSearchParams();
   Object.entries(query ?? {}).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    if (Array.isArray(v)) v.forEach((item: string) => qs.append(k, item));
+    else if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
   });
   const s = qs.toString();
   return `${cfg.baseUrl}${path}${s ? `?${s}` : ''}`;

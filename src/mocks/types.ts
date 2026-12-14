@@ -3,7 +3,7 @@ import type { CreativeVersion } from '@/api/creatives';
 import type { Schemas } from '@/api/schemas.gen';
 import type { ValidationRun } from '@/api/validations';
 import type { Creative } from '@/api/creatives';
-import type { Attempt, Balance, PriceList } from '@/api/usage';
+import type { Attempt, Balance, BillingAlert, PriceList } from '@/api/usage';
 import type { GenerationModel } from '@/api/generationModels';
 import type { ActivityItem, ApprovalRequest, MediaAsset, Member, Publication, SocialAccount, SocialChannel, SocialSet } from '@/api/workspace';
 
@@ -18,6 +18,8 @@ import type { ActivityItem, ApprovalRequest, MediaAsset, Member, Publication, So
 export interface Grant {
   roles: Schemas['Role'][];
   capabilities: Capability[];
+  /** NRC-65: this tenant runs in one-person mode (an operator setting in the real API). */
+  one_person_mode?: boolean;
 }
 
 export interface DummyUser {
@@ -125,8 +127,8 @@ type StudyAdded = 'study_title_source' | 'recruitment_starts_at' | 'recruitment_
 export type MockStudy = Omit<StudySnapshot, 'facts' | StudyAdded> & Partial<Pick<StudySnapshot, StudyAdded>> & {
   facts: Omit<StudySnapshot['facts'], ApprovedRecords> & Partial<Pick<StudySnapshot['facts'], ApprovedRecords>>;
 };
-/** A post format in dummy data: link_fields and refused_fields are optional and served as []; mime_type defaults by channel. */
-type PostFormatAdded = 'link_fields' | 'refused_fields' | 'mime_type';
+/** A post format in dummy data: link_fields and refused_fields are optional and served as []; mime_type defaults by channel; has_image is false for text only (postFormats.ts). */
+type PostFormatAdded = 'link_fields' | 'refused_fields' | 'mime_type' | 'has_image';
 export type MockPostFormat = Omit<PostFormat, PostFormatAdded> & Partial<Pick<PostFormat, PostFormatAdded>>;
 
 export interface MockData {
@@ -224,7 +226,8 @@ export interface MockAds {
   social_set_id: string;
   /** Site key to its label: the backend's ADS_SITE_PRESETS (no endpoint lists them). */
   site_presets: Record<string, string>;
-  runs: Schemas['AdRunRead'][];
+  /** Without may_be_spending and operator_action: the fake server works them out when it answers, as API #96 does. */
+  runs: Omit<Schemas['AdRunRead'], 'may_be_spending' | 'operator_action'>[];
   study_settings: Schemas['StudyAdSettingsRead'][];
   /** Spend reports of any set with an ad account; days outside `summary.daily` read as not synced. */
   spend: { summary: Schemas['AdSpendSummaryRead']; campaigns: Schemas['AdCampaignRead'][]; ads: Schemas['AdRead'][] };
@@ -234,6 +237,10 @@ export interface MockAds {
 export interface MockUsage {
   balance: Balance;
   attempts: OmitKnown<Attempt, never>[];
+  /** Billing alerts (API #122). Left out: the open ones are worked out from the balance. */
+  alerts?: BillingAlert[];
+  /** Who set the monthly allocation, and when (API #122). */
+  allocation_set?: { by: string; at: string };
 }
 
 /**

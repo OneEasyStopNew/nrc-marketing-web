@@ -3,6 +3,8 @@ import { stagingLabel } from '@/lib/utils';
 import { ApiError, isApiError } from './errors';
 import { http, requestWithMeta } from './http';
 import * as S from './schemas.gen';
+// Read like the publications page: a missing batch_id (an API before #93) reads as null.
+import { PublicationReadSchema } from './publications';
 
 /**
  * Media, rules, approvals, publications, social accounts and team members.
@@ -463,15 +465,15 @@ export const workspaceApi: WorkspaceApi = {
   searchPublications: (query, signal) => http.post('/publications/search', PublicationPageSchema, query, { signal }),
   schedule: async (body) => (await requestWithMeta('POST', '/publications', PublicationSchema, { body, idempotencyKey: newKey('publish') })).data,
   pinPublication: async (publicationId, signal) => {
-    const p = await http.get(`/publications/${id(publicationId)}`, S.PublicationRead, { signal });
+    const p = await http.get(`/publications/${id(publicationId)}`, PublicationReadSchema, { signal });
     return { version: p.version, publish_at: p.scheduled_local_time, timezone: p.timezone };
   },
   // The answer is a PublicationRead, not a planner row; the planner reloads its list after.
-  cancelPublication: async (publicationId, version) => { await changePublication(publicationId, version, 'cancel', S.PublicationRead); },
+  cancelPublication: async (publicationId, version) => { await changePublication(publicationId, version, 'cancel', PublicationReadSchema); },
   // The contract's PublicationReschedule: wall time with seconds, no offset; the answer is a PublicationRead.
   reschedule: async (publicationId, version, publishAt, timezone) => {
     const local = publishAt.length === 16 ? `${publishAt}:00` : publishAt;
-    const p = await changePublication(publicationId, version, 'reschedule', S.PublicationRead, { publish_now: false, scheduled_local_time: local, timezone });
+    const p = await changePublication(publicationId, version, 'reschedule', PublicationReadSchema, { publish_now: false, scheduled_local_time: local, timezone });
     return { publish_at: p.scheduled_local_time, timezone: p.timezone ?? timezone, version: p.version };
   },
 

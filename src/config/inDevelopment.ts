@@ -54,10 +54,10 @@ export const IN_DEVELOPMENT = {
    */
   draftList: false,
   /**
-   * Usage and balance (NRC-44). The endpoints are a frontend proposal
-   * (api/usage.ts) until Firoz's NRC-42/NRC-43 exist. Set to false when they are live.
+   * Usage and balance (NRC-44) on Firoz's NRC-42/NRC-43 (API #83 and #122). Live: both are in
+   * API main and on staging (batches 3b and 3c, 14 Dec).
    */
-  usage: true,
+  usage: false,
   /**
    * Dashboards (NRC-46). Live on Dinesh's analytics API (NRC-45): /analytics/generation,
    * /validation and /social (api/analytics.ts).
@@ -111,6 +111,18 @@ export const IN_DEVELOPMENT = {
    */
   studySearch: true,
   /**
+   * Approve and publish a checked client post (NRC-40 "Check an existing post", Dinesh's API #99):
+   * GET /client-creatives/{id}/approval-manifest and /approvals, and creative_kind client_creative
+   * on POST /approvals and POST /publications. #99 is in API #133 (batch 3b), going to staging on 14 Dec.
+   */
+  clientApproval: false,
+  /**
+   * One post to several accounts (NRC-68): one approval for up to 10 accounts and one publish that
+   * makes a publication per account (Dinesh's API PR #93). #93 is on staging (14 Dec), so real
+   * builds now offer several accounts.
+   */
+  multiAccount: false,
+  /**
    * The "Needs IRB" notice (NRC-66) on a check result and on the approval review page. Reads
    * irb_flag on a validation run and irb_needed / irb_flags on the approval manifest, from
    * Firoz's API #121 (NRC-67, open). Every field is optional, so today's API still loads.
@@ -123,6 +135,19 @@ export const IN_DEVELOPMENT = {
    * in the deploy that ships API #81 with this web build (Vishnu's review of web PR #23).
    */
   postForAd: true,
+  /**
+   * The study's apply page on Ads, where an ad sends people, and the ad's results (NRC-55 on
+   * Dinesh's NRC-63, API PR #86, not merged). Vishnu (9 Dec): stays hidden until the matched build
+   * passes the link, no-link and rejected-host checks on staging. Set to false then.
+   */
+  applyLink: true,
+  /**
+   * The IRB number as optional in Study ad settings (NRC-65, Dinesh's API #90). An API before #90
+   * refuses a cap saved without an IRB number, so until #90 ships, real builds keep it required
+   * and never send it blank (Vishnu's review of web PR #27). Set to false in the deploy that
+   * ships API #90 with this web build.
+   */
+  optionalIrb: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;

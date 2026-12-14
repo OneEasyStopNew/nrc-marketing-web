@@ -1,10 +1,12 @@
+import { postLabel } from '../shared/postLabel';
 import { platformName } from '@/components/ui/PlatformLogo';
 import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DateInput } from '@astryxdesign/core/DateInput';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Link } from '@astryxdesign/core/Link';
+import { MultiSelector } from '@astryxdesign/core/MultiSelector';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
@@ -14,7 +16,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { z } from 'zod';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { http } from '@/api/http';
-import { approvalsApi, newApprovalKey, type ApprovalManifestRead, type ApprovalRead, type ChannelAccountRead } from '@/api/approvals';
+import { approvalsApi, coveredAccounts, MAX_APPROVAL_ACCOUNTS, newApprovalKey, type ApprovalCreate, type ApprovalManifestRead, type ApprovalRead, type ChannelAccountRead, type CreativeKind } from '@/api/approvals';
 import { isApiError } from '@/api/errors';
 import type * as S from '@/api/schemas.gen';
 import { Badge } from '@/components/ui/Badge';
@@ -30,10 +32,11 @@ import { listHref } from '@/lib/urlState';
 import { fmtDateTime } from '@/lib/utils';
 import { PostPreview } from '@/pages/create/parts';
 import NoPermission from '@/pages/NoPermission';
-import { QueryState, ValidationBadge, accountWord, useInDevelopment, useSimTools } from '@/pages/shared/ui';
+import { InDevelopment, QueryState, ValidationBadge, accountWord, useInDevelopment, useSimTools } from '@/pages/shared/ui';
 import { IrbBadge, IrbNotice } from '@/pages/shared/IrbNotice';
 import { needsIrb, reviewIrbLines } from '@/pages/shared/irb';
 import { DecisionBar } from './DecisionBar';
+import { publishHref } from './queueList';
 import { adNotSaved, answerKey, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, IRB_LIMITS, MIN_GAP_NOTE_CHARS, NO_AD, staleWord, todayUtc, type AdAnswer, type Answers, type GapNotes } from './reviewRules';
 
 /**
@@ -42,11 +45,18 @@ import { adNotSaved, answerKey, approveGate, buildDecision, decisionProblem, eff
  * account the post goes to (an approval covers that account only), reads exactly what would be
  * published (the approval manifest), answers what needs a person, and records one decision bound
  * to that manifest. The account is kept in the address (?account=) so the link can be shared.
+ * A checked client post ("Check an existing post", NRC-40 on API #99) is reviewed the same way at
+ * /marketing/approvals/client-post/:creativeId: its checks are one validation report, and it has no brief.
+ * With NRC-68 (API #93) one approval covers up to 10 accounts, each kept as its own ?account=.
  */
-export default function PostReview(): ReactElement {
+export default function PostReview({ kind = 'creative' }: { kind?: CreativeKind }): ReactElement {
   const { can } = useAuth();
+  const clientHidden = useInDevelopment('clientApproval');
   if (!can('approval:decide')) return <NoPermission section="Approvals" />;
-  return <Review />;
+  if (kind === 'client_creative' && clientHidden) {
+    return <InDevelopment feature="Approving a checked post" description="Approving and publishing a post you checked with Check an existing post is being built and will be available soon." />;
+  }
+  return <Review kind={kind} />;
 }
 
 const DECISION_WORD: Record<S.ApprovalDecision, [string, 'done' | 'blocked']> = {
@@ -97,15 +107,19 @@ function AccountsSimTools({ queryKey }: { queryKey: unknown[] }): ReactElement |
   );
 }
 
-function Review(): ReactElement {
+function Review({ kind }: { kind: CreativeKind }): ReactElement {
   const { creativeId = '' } = useParams();
+  const client = kind === 'client_creative';
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
-  const accountId = params.get('account') ?? '';
+  // Several accounts wait for API #93 in real builds (config/inDevelopment.ts): one account then.
+  const multi = !useInDevelopment('multiAccount');
+  const asked = [...new Set(params.getAll('account').filter(Boolean))];
+  const accountIds = multi ? asked.slice(0, MAX_APPROVAL_ACCOUNTS) : asked.slice(0, 1);
   const { context, me } = useSession();
   const tenant = context.tenant.tenant_id;
   const { toast } = useToast();
-  const client = useQueryClient();
+  const queries = useQueryClient();
   const [answers, setAnswers] = useState<Answers>({});
   const [notes, setNotes] = useState<GapNotes>({});
   const [ad, setAd] = useState<AdAnswer>(NO_AD);
@@ -123,28 +137,30 @@ function Review(): ReactElement {
     queryKey: ['review', tenant, 'accounts'],
     queryFn: ({ signal }) => approvalsApi.channelAccounts({ limit: 100 }, signal),
   });
-  const manifestKey = ['review', tenant, 'manifest', creativeId, accountId];
+  const manifestKey = ['review', tenant, 'manifest', kind, creativeId, ...accountIds];
   const manifest = useQuery({
     queryKey: manifestKey,
-    queryFn: ({ signal }) => approvalsApi.manifest(creativeId, { channelAccountId: accountId || undefined }, signal),
+    queryFn: ({ signal }) => approvalsApi.manifest(creativeId, { channelAccountIds: accountIds, kind }, signal),
+    // Choosing another account keeps the page (and the open account list) while the new manifest loads.
+    placeholderData: keepPreviousData,
   });
-  const historyKey = ['review', tenant, 'history', creativeId];
+  const historyKey = ['review', tenant, 'history', kind, creativeId];
   const history = useInfiniteQuery({
     queryKey: historyKey,
-    queryFn: ({ pageParam, signal }) => approvalsApi.history(creativeId, { cursor: pageParam, limit: 20 }, signal),
+    queryFn: ({ pageParam, signal }) => approvalsApi.history(creativeId, { cursor: pageParam, limit: 20, kind }, signal),
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
-  const reload = () => Promise.all([client.invalidateQueries({ queryKey: manifestKey }), client.invalidateQueries({ queryKey: historyKey })]);
+  const reload = () => Promise.all([queries.invalidateQueries({ queryKey: manifestKey }), queries.invalidateQueries({ queryKey: historyKey })]);
 
-  const decide = useMutation({ mutationFn: (v: { body: S.ApprovalCreate; key: string }) => approvalsApi.decide(v.body, v.key) });
+  const decide = useMutation({ mutationFn: (v: { body: ApprovalCreate; key: string }) => approvalsApi.decide(v.body, v.key) });
 
   const m = manifest.data;
   if (!m) {
     const gone = manifest.isError && isApiError(manifest.error) && (manifest.error.kind === 'not_found' || manifest.error.kind === 'forbidden');
     return (
       <VStack gap={8}>
-        <PageHeader title="Review post" crumbs={[{ label: 'Approvals', to: '/marketing/approvals' }, { label: creativeId, mono: true }]} />
+        <PageHeader title="Review post" crumbs={[{ label: 'Approvals', to: '/marketing/approvals' }, { label: postLabel(creativeId) }]} />
         {gone
           ? <EmptyState icon="search" title="Post not found" description="It does not exist, or it is not available to you in this organisation." />
           : <QueryState query={manifest} what="the post">{() => null}</QueryState>}
@@ -152,7 +168,9 @@ function Review(): ReactElement {
     );
   }
 
-  const gate = approveGate(m, answers, me.user_id, notes, adNow);
+  const gate = approveGate(m, answers, me.user_id, notes, adNow, context.acts_alone);
+  /** The manifest on screen is for the accounts chosen before: nothing may be decided on it. */
+  const loadingAccounts = manifest.isPlaceholderData;
   const effective = history.data?.pages[0]?.effective;
   const decisions = history.data?.pages.flatMap((p) => p.items) ?? [];
   const status = effective ? effectiveView(effective) : undefined;
@@ -162,11 +180,16 @@ function Review(): ReactElement {
   const irbLines = irbOn ? reviewIrbLines(m.irb_needed, m.irb_flags) : null;
   const irbRuns = new Set(irbOn ? (m.irb_flags ?? []).filter((f) => needsIrb(f.irb_flag)).map((f) => f.validation_run_id) : []);
 
-  const pick = (id: string | null) => {
+  const pick = (ids: string[]) => {
     setProblem(null);
     setAdLost(false);
-    setParams(id ? { account: id } : {}, { replace: true });
+    setParams(new URLSearchParams(ids.slice(0, MAX_APPROVAL_ACCOUNTS).map((id) => ['account', id])), { replace: true });
   };
+  const accountOptions = (accounts.data?.items ?? []).map((a) => ({ value: a.id, label: accountLabel(a) }));
+  const nameOf = (id: string): string => accounts.data?.items.find((a) => a.id === id)?.name ?? 'This account';
+  /** Blockers about one account (#93): the reviewer can drop that account and approve the rest. */
+  const accountBlockers = m.blockers.filter((b) => !!b.channel_account_id && accountIds.includes(b.channel_account_id));
+  const covered = coveredAccounts(m.manifest);
 
   /** Records the decision. The same Idempotency-Key is kept while the same decision is retried. */
   const record = async (d: S.ApprovalDecision, reason: string): Promise<void> => {
@@ -184,7 +207,7 @@ function Review(): ReactElement {
       setAd(NO_AD);
       await reload();
       // The queue, the drafts list and the activity read the same decision.
-      for (const k of ['approvals', 'drafts', 'activity']) void client.invalidateQueries({ queryKey: ['ws', tenant, k] });
+      for (const k of ['approvals', 'drafts', 'activity']) void queries.invalidateQueries({ queryKey: ['ws', tenant, k] });
       // Never a plain success when the ad answer was dropped: the warning below says what to do.
       if (lost) { setAdLost(true); return; }
       toast(d === 'APPROVE' ? `Version ${m.creative_version} approved` : d === 'REJECT' ? 'Post rejected' : 'Changes requested', 'done',
@@ -199,7 +222,7 @@ function Review(): ReactElement {
   return (
     <VStack gap={6}>
       <PageHeader title="Review post"
-        crumbs={[{ label: 'Approvals', to: '/marketing/approvals' }, { label: creativeId, mono: true }]}
+        crumbs={[{ label: 'Approvals', to: '/marketing/approvals' }, { label: postLabel(creativeId, m.creative_version) }]}
         badge={status && <Badge variant={status.tone}>{status.word}</Badge>}
         actions={<Button variant="secondary" href={listHref('/marketing/approvals')}>Back to the queue</Button>}
         description="You are deciding on exactly what is shown here. Any later edit makes the decision out of date." />
@@ -215,7 +238,7 @@ function Review(): ReactElement {
               {status.reasons.filter((r) => r !== status.word).map((r) => <Text key={r} type="body">{r}</Text>)}
               <Text type="supporting" color="secondary">{status.next}</Text>
               {effective?.state === 'APPROVED' && effective.fresh && can('publication:manage') && (
-                <div><Button variant="secondary" size="sm" icon="send" href={`/marketing/publications/publish/${encodeURIComponent(creativeId)}`}>Publish this post</Button></div>
+                <div><Button variant="secondary" size="sm" icon="send" href={publishHref(creativeId, kind)}>Publish this post</Button></div>
               )}
               {effective?.blockers.map((b, i) => <Text key={i} type="supporting" color="secondary">{b.message}</Text>)}
             </VStack>
@@ -226,13 +249,33 @@ function Review(): ReactElement {
       <section aria-label="Where it goes">
         <Card>
           <Heading level={3}>Where it goes</Heading>
-          <Selector label="Channel account" width="100%" placeholder="Choose the account this post goes to" hasClear
-            value={accountId || null} isDisabled={accounts.isPending}
-            options={(accounts.data?.items ?? []).map((a) => ({ value: a.id, label: accountLabel(a) }))}
-            onChange={(v) => pick(v ?? null)} />
+          {multi ? (
+            <MultiSelector label="Channel accounts" width="100%" placeholder="Choose the accounts this post goes to" hasClear
+              triggerDisplay="badges" hasSearch={accountOptions.length > 15} presentation="adaptive"
+              value={accountIds} isDisabled={accounts.isPending} options={accountOptions}
+              onChange={(v) => pick(v)} />
+          ) : (
+            <Selector label="Channel account" width="100%" placeholder="Choose the account this post goes to" hasClear
+              value={accountIds[0] ?? null} isDisabled={accounts.isPending} options={accountOptions}
+              onChange={(v) => pick(v ? [v] : [])} />
+          )}
           {accounts.isError && <Text type="supporting" color="secondary">The accounts could not be loaded. Reload the page.</Text>}
           {accounts.isSuccess && accounts.data.items.length === 0 && <NoAccounts admin={can('membership:manage')} />}
-          <Text type="supporting" color="secondary">An approval covers the account you choose here, and no other.</Text>
+          {accountBlockers.map((b) => (
+            <HStack key={`${b.code}:${b.channel_account_id}`} gap={3} vAlign="center" wrap="wrap">
+              {/* Icon and message stay together; on a narrow screen only the Drop button moves down. */}
+              <StackItem size="fill">
+                <HStack gap={3} vAlign="center">
+                  <Icon name="alert-circle" size={16} color="warning" />
+                  <StackItem size="fill"><Text type="body">{`${nameOf(b.channel_account_id!)}: ${b.message}`}</Text></StackItem>
+                </HStack>
+              </StackItem>
+              <Button variant="secondary" size="sm" onClick={() => pick(accountIds.filter((id) => id !== b.channel_account_id))}>{`Drop ${nameOf(b.channel_account_id!)}`}</Button>
+            </HStack>
+          ))}
+          <Text type="supporting" color="secondary">
+            {multi ? `An approval covers the accounts you choose here, up to ${MAX_APPROVAL_ACCOUNTS}, and no others.` : 'An approval covers the account you choose here, and no other.'}
+          </Text>
         </Card>
       </section>
       <AccountsSimTools queryKey={['review', tenant, 'accounts']} />
@@ -249,27 +292,32 @@ function Review(): ReactElement {
       <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={6}>
         <section aria-label="Post preview">
           <PostPreview tenantName={context.tenant.name} caption={m.manifest.content.caption ?? ''} format={format} full
-            image={assetId ? { assetId, alt: imageAltForBrief(m.manifest.content.prompt) } : undefined} />
+            image={assetId ? { assetId, alt: client ? 'Image uploaded for the checked post' : imageAltForBrief(m.manifest.content.prompt) } : undefined} />
         </section>
         <VStack gap={6}>
           <Card aria-label="What you are approving">
             <Heading level={3}>What you are approving</Heading>
             <MetadataList>
               <MetadataListItem label="Post">{`Version ${m.creative_version}`}</MetadataListItem>
-              <MetadataListItem label="Placement">{`${placement.channel === 'facebook' ? 'Facebook' : placement.channel} · ${placement.post_format.replace('_', ' ')}`}</MetadataListItem>
-              <MetadataListItem label="Study">{`Study snapshot version ${m.manifest.study.snapshot_version}`}</MetadataListItem>
+              {client && <MetadataListItem label="Kind of post">Checked client post</MetadataListItem>}
+              <MetadataListItem label="Placement">{`${placement.channel === 'facebook' ? 'Facebook' : placement.channel} · ${placement.post_format === 'text' ? 'Text post' : placement.post_format.replace('_', ' ')}`}</MetadataListItem>
+              {covered.length > 1 && <MetadataListItem label="Accounts">{covered.map(nameOf).join(', ')}</MetadataListItem>}
+              <MetadataListItem label="Study">{m.manifest.study.snapshot_version == null ? 'No approved study snapshot' : `Study snapshot version ${m.manifest.study.snapshot_version}`}</MetadataListItem>
               <MetadataListItem label="Rules">{m.manifest.policy ? `Policy version ${m.manifest.policy.version}` : 'No policy recorded'}</MetadataListItem>
               <MetadataListItem label="Written by">{m.manifest.creative.authors.join(', ') || '—'}</MetadataListItem>
             </MetadataList>
-            <VStack gap={1}>
-              <Text type="supporting" color="secondary">Brief</Text>
-              <Text type="body" wordBreak="break-word">{m.manifest.content.prompt}</Text>
-            </VStack>
+            {/* A checked client post has no brief: nothing was generated (prompt is null, API #99). */}
+            {m.manifest.content.prompt && (
+              <VStack gap={1}>
+                <Text type="supporting" color="secondary">Brief</Text>
+                <Text type="body" wordBreak="break-word">{m.manifest.content.prompt}</Text>
+              </VStack>
+            )}
           </Card>
           <section aria-label="Checks">
             <Card>
               <Heading level={3}>Checks</Heading>
-              {m.manifest.validation_runs.length === 0 && <Text type="body" color="secondary">No checks have been run on this version.</Text>}
+              {client ? <ClientChecks manifest={m} creativeId={creativeId} /> : m.manifest.validation_runs.length === 0 && <Text type="body" color="secondary">No checks have been run on this version.</Text>}
               <VStack gap={3}>
                 {m.manifest.validation_runs.map((r) => (
                   <HStack key={r.validation_run_id} gap={3} vAlign="center" wrap="wrap">
@@ -298,8 +346,8 @@ function Review(): ReactElement {
             {`The approval of version ${m.creative_version} is on file, but the service did not keep "Post for ad" or the IRB details. Do not run this post as an ad. Ask an admin to check that the service is up to date.`}
           </Alert>
         )}
-        <DecisionBar version={m.creative_version} canApprove={gate.canApprove} approveBlockedWhy={gate.why}
-          blocked={false} busy={decide.isPending} onSubmit={record} />
+        <DecisionBar version={m.creative_version} canApprove={gate.canApprove && !loadingAccounts} approveBlockedWhy={gate.why}
+          blocked={loadingAccounts} busy={decide.isPending} onSubmit={record} />
       </Card>
 
       <section aria-label="Decision history">
@@ -314,6 +362,19 @@ function Review(): ReactElement {
         </Card>
       </section>
     </VStack>
+  );
+}
+
+/** A checked client post's checks: the one validation report of the version (API #99), and where to read it. */
+function ClientChecks({ manifest: m, creativeId }: { manifest: ApprovalManifestRead; creativeId: string }): ReactElement {
+  const r = m.manifest.validation_report;
+  if (!r) return <Text type="body" color="secondary">This version has no validation report yet. The creator checks the post first.</Text>;
+  return (
+    <HStack gap={3} vAlign="center" wrap="wrap">
+      <StackItem size="fill"><Text type="body">Validation report</Text></StackItem>
+      <ValidationBadge value={r.outcome ?? 'RUNNING'} />
+      <Link href={`/marketing/create/check/${encodeURIComponent(creativeId)}`}>Evidence</Link>
+    </HStack>
   );
 }
 
@@ -399,6 +460,9 @@ function DecisionRow({ d }: { d: ApprovalRead }): ReactElement {
         <Text type="supporting" color="secondary">{`Version ${d.creative_version}`}</Text>
       </HStack>
       <Text type="body">{d.approver_name ?? d.approver_sub}</Text>
+      {d.permission_policy.self_approved && (
+        <Text type="supporting" color="secondary">Approved by the same person who wrote it (one-person mode)</Text>
+      )}
       <Text type="supporting" color="secondary">
         {`${fmtDateTime(d.created_at)}${d.expires_at && d.decision === 'APPROVE' ? ` · valid until ${fmtDateTime(d.expires_at)}` : ''}`}
       </Text>

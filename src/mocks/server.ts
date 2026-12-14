@@ -30,6 +30,8 @@ export const mockServer = {
   nextImageRegions: false,
   /** NRC-58: GET /channel-accounts lists no account while this is on, so the empty Channel account dropdown can be seen. */
   hideChannelAccounts: false,
+  /** NRC-62 (API PR 84): the payment state every ad account read reports; null = the API before PR 84 (no payment field). */
+  adAccountPayment: null as null | 'OK' | 'NEAR_CAP' | 'PAYMENT_FAILED',
   /** Set by the simulation tools: how the next image requests are answered, one entry per request. */
   nextImageLinks: [] as ('expired' | 'unavailable' | 'other-organisation')[],
   /** Create requests already handled: `${tenant}:${Idempotency-Key}` â†’ payload and the draft it made. */
@@ -40,6 +42,8 @@ export const mockServer = {
   seededApprovals: new Set<string>(),
   /** Publications (NRC-14) by tenant, newest first; each keeps the Idempotency-Key and payload that made it so a retry replays it. */
   publications: new Map<string, { key: string | null; payload: string | null; pub: PublicationRead }[]>(),
+  /** Publication batches (NRC-68, API PR #93) by `${tenant}:${batch_id}`; each keeps its Idempotency-Key and payload so a retry replays it. */
+  batches: new Map<string, { key: string; payload: string; batch_id: string; creative_id: string; creative_version: number; approval_id: string; created_by: string; created_at: string; accounts: string[] }>(),
   /** The tenant's publishing pause by tenant. */
   publishingPause: new Map<string, Pick<PublishingControlsRead, 'tenant_paused' | 'reason' | 'changed_by' | 'changed_at'>>(),
 

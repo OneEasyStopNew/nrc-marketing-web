@@ -52,11 +52,16 @@ export const ChannelOption = S.Channel.or(z.string()) as unknown as z.ZodType<S.
 export type Language = z.infer<typeof LanguageOption>;
 export type Channel = z.infer<typeof ChannelOption>;
 export type PostFormatKind = S.PostFormat;
-const PostFormatChoice = S.PostFormatOption.extend({ channel: ChannelOption });
+/**
+ * has_image comes with Dinesh's API #95 (NRC-14 text posts). An API before it does not send it, so it
+ * is read leniently and worked out from the format then: only a text post has no image.
+ */
+const PostFormatChoice = S.PostFormatOption.extend({ channel: ChannelOption, has_image: z.boolean().optional() })
+  .transform((f) => ({ ...f, has_image: f.has_image ?? f.post_format !== 'text' }));
 export type PostFormat = z.infer<typeof PostFormatChoice>;
 
-/** The post formats Create post can make today. A video Reel (short_video, API #110) is not offered until it is built. */
-const COMPOSABLE_FORMATS: readonly string[] = ['feed_image', 'story_image'];
+/** The post formats Create post can make today, including a Facebook text post. A video Reel (short_video, API #110) is not offered until it is built. */
+const COMPOSABLE_FORMATS: readonly string[] = ['feed_image', 'story_image', 'text'];
 /**
  * The formats /context offers, keeping only the ones Create post can make on a channel this web
  * knows. A new format or channel in the list is left out, so it never fails the whole context.
@@ -78,13 +83,25 @@ export interface MarketingContext {
   post_formats: PostFormat[];
   /** The rule set validation uses in this tenant; null when it has none. */
   active_policy: S.PolicySummary | null;
+  /** One-person mode is on in this tenant (NRC-65; an operator turns it on). */
+  one_person_mode: boolean;
+  /** One-person mode is on and this login holds every capability: it may approve and activate its own work. */
+  acts_alone: boolean;
 }
 
 /* ---------- Wire shapes ---------- */
 
+/**
+ * One-person mode (NRC-65, API PR #89) adds one_person_mode and acts_alone to /context and to each
+ * /me membership. An API from before it sends neither: read both as false, so this build can go
+ * out before the API without breaking sign-in.
+ */
+const ONE_PERSON = { one_person_mode: z.boolean().default(false), acts_alone: z.boolean().default(false) };
+
 /** ContextRead, with the proposed languages and channels allowed (see Language). */
-export const ContextWireSchema = S.ContextRead.extend({ languages: z.array(LanguageOption), post_formats: PostFormatChoices });
-export type MeWire = S.MeRead;
+export const ContextWireSchema = S.ContextRead.extend({ languages: z.array(LanguageOption), post_formats: PostFormatChoices, ...ONE_PERSON });
+export const MeWireSchema = S.MeRead.extend({ memberships: z.array(S.TenantMembershipRead.extend(ONE_PERSON)) });
+export type MeWire = z.infer<typeof MeWireSchema>;
 export type ContextWire = z.infer<typeof ContextWireSchema>;
 
 /** Display details from the identity provider's ID token. */
@@ -101,7 +118,7 @@ export const SESSION_CODES = {
 
 export const sessionApi = {
   me: async (profile: Profile, signal?: AbortSignal): Promise<Me> => {
-    const w = await http.get('/me', S.MeRead, { signal });
+    const w = await http.get('/me', MeWireSchema, { signal });
     return {
       user_id: w.sub,
       username: w.username,
@@ -122,6 +139,8 @@ export const sessionApi = {
       languages: w.languages,
       post_formats: w.post_formats,
       active_policy: w.active_policy ? { ...w.active_policy, name: stagingLabel(w.active_policy.name) } : null,
+      one_person_mode: w.one_person_mode,
+      acts_alone: w.acts_alone,
     };
   },
 };

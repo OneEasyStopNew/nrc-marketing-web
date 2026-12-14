@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/errors';
 import type * as S from '@/api/schemas.gen';
+import type { PublicationRead } from '@/api/publications';
 import approvals from '@/api/__fixtures__/approvals.nrc12.json';
 import samples from '@/api/__fixtures__/publications.nrc49.json';
 import {
-  BLOCKED_EXPIRED, actionsFor, buildCreate, buildReschedule, publicationBlocked, publicationName, publicationStatus, publishCheckWord, publishProblem, publishableApproval, reconcileProblem, scheduleProblem,
+  BLOCKED_EXPIRED, actionsFor, approvedAccounts, buildBatch, buildCreate, refusalWord, buildReschedule, publicationBlocked, publicationName, publicationStatus, publishCheckWord, publishProblem, publishableApproval, reconcileProblem, scheduleProblem,
 } from './publishRules';
 
 const history = (over: Partial<S.ApprovalHistory['effective']> = {}): S.ApprovalHistory => {
@@ -15,7 +16,7 @@ const history = (over: Partial<S.ApprovalHistory['effective']> = {}): S.Approval
     effective: { ...h.effective, state: 'APPROVED', approval_id: first.approval_id, decision_version: first.creative_version, fresh: true, stale_reasons: [], next_action: 'DISPATCH', blockers: [], ...over },
   };
 };
-const pub = (over: Partial<S.PublicationRead> = {}): S.PublicationRead => ({ ...(samples.publication_scheduled.body as S.PublicationRead), ...over });
+const pub = (over: Partial<PublicationRead> = {}): PublicationRead => ({ ...(samples.publication_scheduled.body as Omit<PublicationRead, 'batch_id'>), batch_id: null, ...over });
 const err = (status: number, code: string, details?: unknown, message = 'Server words.') =>
   new ApiError(status, { code, message, request_id: 'req-abc123', details });
 
@@ -40,6 +41,12 @@ describe('the exact words for an expired approval', () => {
       .toBe('Blocked: The time passed while publishing was paused. Nothing was sent to Meta.');
     expect(publicationBlocked(pub({ state: 'PUBLISHED' }))).toBeNull();
     expect(publishProblem(err(409, 'PUBLICATION_NOT_ALLOWED', { reason: 'APPROVAL_PLACEMENT_MISMATCH', fields: ['channel_account_id'] })).expired).toBe(false);
+  });
+
+  it('says what to do when the kind of post does not fit the draft (CONTENT_TYPE_MISMATCH, API #95)', () => {
+    const p = publishProblem(err(409, 'PUBLICATION_NOT_ALLOWED', { reason: 'CONTENT_TYPE_MISMATCH', content_type: 'image', post_format: 'text' }));
+    expect(p.message).toBe('Blocked: the kind of post did not fit the draft (a text post goes out as text, and only a text post does). Nothing was sent to Meta. Reload the page, then try again.');
+    expect(p.reload).toBe(true);
   });
 
   it('says the post changed when the approval is stale for another reason', () => {
@@ -123,6 +130,15 @@ describe('buildCreate and buildReschedule', () => {
 
   it('a post with no image is a text post with no asset', () => {
     const b = buildCreate({ ...a, manifest: { ...a.manifest, asset: null } }, { when: 'now' });
+    expect(b.content_type).toBe('text');
+    expect(b.asset_id).toBeUndefined();
+  });
+
+  // Dinesh's API #95 (NRC-14): a text post goes out as content_type text with no asset_id.
+  it('a text post is sent as text with no asset, by its post format', () => {
+    // Even with an asset on the manifest, the post format decides: a text post never sends one.
+    const text = { ...a, manifest: { ...a.manifest, placement: { ...a.manifest.placement, post_format: 'text' as const } } };
+    const b = buildCreate(text, { when: 'now' });
     expect(b.content_type).toBe('text');
     expect(b.asset_id).toBeUndefined();
   });
@@ -212,5 +228,36 @@ describe('publicationName', () => {
     const name = (content_type: S.ContentType) => publicationName({ creative_id: 'x', creative_version: 1, content_type });
     expect(name('multi_image')).toBe('Several images post x · version 1');
     expect(name('short_video')).toBe('Short video post x · version 1');
+  });
+});
+
+describe('one publish to several accounts (NRC-68, API #93)', () => {
+  const ok = publishableApproval(history());
+  if (!ok.ok) throw new Error('fixture');
+  const one = ok.approval;
+  const both = {
+    ...one, channel_account_ids: ['acc-a', 'acc-b'],
+    manifest: { ...one.manifest, placement: { ...one.manifest.placement, channel_account_id: null, channel_accounts: [{ channel_account_id: 'acc-a', channel: 'facebook' as const }, { channel_account_id: 'acc-b', channel: 'facebook' as const }] } },
+  };
+
+  it('reads the approved accounts from the decision, else from the manifest, in order', () => {
+    expect(approvedAccounts(both)).toEqual(['acc-a', 'acc-b']);
+    expect(approvedAccounts({ ...both, channel_account_ids: undefined })).toEqual(['acc-a', 'acc-b']);
+    expect(approvedAccounts(one)).toEqual([one.manifest.placement.channel_account_id]);
+  });
+
+  it('sends the publish body with the account list instead of one account, less the ones left out', () => {
+    const b = buildBatch(both, { when: 'now' });
+    expect(b).toMatchObject({ publish_now: true, approval_id: one.approval_id, approval_manifest_hash: one.manifest_sha256, channel_account_ids: ['acc-a', 'acc-b'] });
+    expect(b).not.toHaveProperty('channel_account_id');
+    expect(buildBatch(both, { when: 'now' }, ['acc-a']).channel_account_ids).toEqual(['acc-b']);
+    expect(() => buildBatch(both, { when: 'now' }, ['acc-a', 'acc-b'])).toThrow();
+  });
+
+  it('says why an account was refused: the API\'s words first, plain words when it sent none', () => {
+    expect(refusalWord({ reason: 'ACCOUNT_NOT_COVERED', message: 'Server words.' })).toBe('Server words.');
+    expect(refusalWord({ reason: 'ACCOUNT_NOT_COVERED', message: ' ' })).toBe('The approval does not cover this account.');
+    expect(refusalWord({ reason: 'APPROVAL_NOT_FRESH', message: 'x' })).toBe(BLOCKED_EXPIRED);
+    expect(refusalWord({ reason: 'SOMETHING_NEW', message: '' })).toBe('This account cannot take the post.');
   });
 });
