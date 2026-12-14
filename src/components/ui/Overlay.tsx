@@ -14,8 +14,10 @@ const SIZES = { md: 480, lg: 560, xl: 820 };
  * sides and 24px between the heading and the first field. Fields inside fill the pop-up's width,
  * so no empty strip is left on the right; pick the size (480, 560, 820) that fits the content.
  */
-export function Modal({ open, onClose, title, subtitle, icon, regulatory, children, footer, size = 'md', readOnlyBody }: {
-  open: boolean; onClose: () => void; title: ReactNode; subtitle?: ReactNode; icon?: IconName; regulatory?: boolean; children: ReactNode; footer?: ReactNode; size?: keyof typeof SIZES;
+export function Modal({ open, onClose, title, subtitle, icon, lead, regulatory, children, footer, size = 'md', readOnlyBody }: {
+  open: boolean; onClose: () => void; title: ReactNode; subtitle?: ReactNode; icon?: IconName;
+  /** Shown before the title in place of `icon`, e.g. a platform logo (like CardHead's `lead`). */
+  lead?: ReactNode; regulatory?: boolean; children: ReactNode; footer?: ReactNode; size?: keyof typeof SIZES;
   /** A long body with no button or link: keyboard users can focus it and scroll with the arrow keys (axe scrollable-region-focusable). */
   readOnlyBody?: boolean;
 }): ReactElement {
@@ -23,7 +25,7 @@ export function Modal({ open, onClose, title, subtitle, icon, regulatory, childr
   return (
     <Dialog isOpen={open} onOpenChange={close} width={SIZES[size]} maxHeight="92dvh" purpose={regulatory ? 'required' : 'info'}>
       <Layout padding={6}
-        header={<DialogHeader title={title} subtitle={subtitle} startContent={icon || regulatory ? <Icon name={icon ?? 'shield'} color={regulatory ? 'purple' : undefined} /> : undefined} onOpenChange={close} />}
+        header={<DialogHeader title={title} subtitle={subtitle} startContent={lead ?? (icon || regulatory ? <Icon name={icon ?? 'shield'} color={regulatory ? 'purple' : undefined} /> : undefined)} onOpenChange={close} />}
         content={<LayoutContent padding={6} tabIndex={readOnlyBody ? 0 : undefined}>{children}</LayoutContent>}
         footer={footer ? <LayoutFooter hasDivider><HStack gap={2} hAlign="end" vAlign="center" wrap="wrap">{footer}</HStack></LayoutFooter> : undefined}
       />

@@ -1,5 +1,5 @@
 import { useId, type SVGProps, type ReactElement } from 'react';
-import { siFacebook, siInstagram, siPinterest, siSnapchat, siThreads, siTiktok, siX, siYoutube, type SimpleIcon } from 'simple-icons';
+import { siFacebook, siInstagram, siMeta, siPinterest, siSnapchat, siThreads, siTiktok, siX, siYoutube, type SimpleIcon } from 'simple-icons';
 import { GlobeAltIcon } from '@heroicons/react/24/outline';
 import { Icon as AxIcon, type IconType } from '@astryxdesign/core/Icon';
 import { HStack } from '@astryxdesign/core/Layout';
@@ -58,6 +58,16 @@ const MARK: Record<Platform, IconType> = {
   facebook: simple(siFacebook), instagram: InstagramMark, threads: simple(siThreads), tiktok: simple(siTiktok),
   linkedin: LinkedInMark, youtube: simple(siYoutube), pinterest: simple(siPinterest), snapchat: simple(siSnapchat), x: simple(siX),
 };
+
+/**
+ * Meta's own mark (Simple Icons, unaltered, in Meta blue), for what belongs to Meta itself and
+ * not to one of its networks: the Meta ad account and the Meta ads login. Meta is not a place
+ * posts go to, so it is not in `Platform`.
+ */
+const MetaMark = simple(siMeta);
+export function MetaLogo({ size = 24, decorative }: { size?: 16 | 20 | 24; decorative?: boolean }): ReactElement {
+  return <AxIcon icon={MetaMark} size={({ 16: 'sm', 20: 'md', 24: 'lg' } as const)[size]} label={decorative ? undefined : 'Meta'} />;
+}
 
 /** A platform's mark as an Astryx icon type, for menu rows that take an icon. */
 export const platformMark = (platform: Platform): IconType => MARK[platform] ?? GlobeAltIcon;
