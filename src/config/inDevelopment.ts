@@ -54,10 +54,10 @@ export const IN_DEVELOPMENT = {
    */
   draftList: false,
   /**
-   * Usage and balance (NRC-44). The endpoints are a frontend proposal
-   * (api/usage.ts) until Firoz's NRC-42/NRC-43 exist. Set to false when they are live.
+   * Usage and balance (NRC-44) on Firoz's NRC-42/NRC-43 (API #83 and #122). Live: both are in
+   * API main and on staging (batches 3b and 3c, 14 Dec).
    */
-  usage: true,
+  usage: false,
   /**
    * Dashboards (NRC-46). Live on Dinesh's analytics API (NRC-45): /analytics/generation,
    * /validation and /social (api/analytics.ts).
