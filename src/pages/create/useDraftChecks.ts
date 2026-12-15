@@ -254,14 +254,25 @@ export function useGeneration(creative: Creative | undefined): Generation {
     ?? (forCurrent && job.state === 'SUCCEEDED' && !isVideoJob(job) ? job.result_asset_id : null)
     ?? pkg.data?.image.asset_id
     ?? null;
-  const asset = useAsset(fileId);
+  const file = useAsset(fileId);
   // The newest file of a version can be a generated clip (NRC-10): the API names it in asset_id
   // like an image. It is the version's video then, never its image, so the image step, the image
   // check and the image preview are not given it.
-  const fileIsVideo = !!fileId && !!asset.data?.mime_type.startsWith('video/');
-  const assetId = fileIsVideo ? null : fileId;
-  const videoAssetId = fileIsVideo ? fileId
-    : (forCurrent && job.state === 'SUCCEEDED' && isVideoJob(job) ? job.result_asset_id ?? null : null);
+  const fileIsVideo = !!fileId && !!file.data?.mime_type.startsWith('video/');
+  // A clip this tab has just made is newer than the file the draft named when it was read (the
+  // draft is not read again when a job ends). It is the version's video from then on, so the
+  // check and the preview follow the clip on screen, not the one before it. A stored job that
+  // ended before the named file was made is older (another tab generated since) and changes nothing.
+  const clipJob = forCurrent && job.state === 'SUCCEEDED' && isVideoJob(job) ? job : undefined;
+  const jobClipId = clipJob?.result_asset_id ?? null;
+  const fileMadeAt = file.data ? Date.parse(file.data.created_at) : NaN;
+  const jobEndedAt = clipJob?.completed_at ? Date.parse(clipJob.completed_at) : NaN;
+  const jobClipIsNewest = !!jobClipId && jobClipId !== fileId
+    && (!fileId || !(fileMadeAt > jobEndedAt));
+  const assetId = fileIsVideo || jobClipIsNewest ? null : fileId;
+  const videoAssetId = jobClipIsNewest ? jobClipId : fileIsVideo ? fileId : null;
+  // What the image step draws: the image of the version, never a clip.
+  const asset = useAsset(assetId ?? fileId);
 
   const succeeded = forCurrent && job.state === 'SUCCEEDED';
   const creativeId = creative?.id;
