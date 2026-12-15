@@ -81,3 +81,18 @@ export function configProblem(): string | null {
   if (!COGNITO.domain.startsWith('https://')) return 'VITE_COGNITO_DOMAIN must start with https://.';
   return null;
 }
+
+/**
+ * What this build was made from (vite.config.ts): the short commit and the UTC day it was built.
+ * "dev" in `npm run dev`. Shown in the page footer so a screen can be matched to a deploy.
+ */
+export const BUILD_ID: string = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev';
+export const BUILD_DATE: string = typeof __BUILD_DATE__ === 'string' ? __BUILD_DATE__ : '';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "Build a0a13c1 · 15 Dec 2026"; the day is left out when it is missing or not a date. */
+export function buildLabel(id: string, date: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
+  return m && month ? `Build ${id} · ${Number(m[3])} ${month} ${m[1]}` : `Build ${id}`;
+}
