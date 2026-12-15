@@ -1,21 +1,29 @@
 ---
 title: How to see what image generation produced and cost
-description: The Content generation view of Analytics: attempts, usable images and what they cost.
+description: Jobs, success rate, typical time and cost per usable image, for the dates you choose.
 type: tutorial
 updated: December 15, 2026
-related: [how-to-see-compliance-check-results, how-to-see-what-ai-generation-cost]
+related: [how-to-see-what-ai-generation-cost, how-to-see-compliance-check-results]
 ---
 
-Open **Analytics > Content generation**. Set the dates and the study at the top; every view follows them:
+Open **Analytics > Content generation**. **From**, **To** and **Study** set what is counted. Days are in your time zone, and **Download CSV** saves the figures:
 
-![The Analytics date and study filters](../../images/analytics-dates.png)
+![Analytics with the dates, the study and the Content generation tab](../../images/s-analytics-generation-top.png)
 
-The tiles show the main figures, such as attempts, usable images and what they cost. A figure the system does not have says why and is never shown as 0.
+The tiles show **Image jobs**, **Success rate**, **Images made** and **Typical time**. Below them:
 
-## Terms
+![Cost from the provider, Estimated cost and Cost per usable image](../../images/s-analytics-generation-cost.png)
 
-- **Billed** is what the provider confirmed. Estimates for attempts not billed yet are kept apart.
-- **Usable output** is an image or video used in a post. Rejected, replaced and discarded attempts still cost money but are not counted here.
-- **Cost per published post** counts each post once, however many accounts it went to.
+- **Cost from the provider**: what the provider stated.
+- **Estimated cost**: the price worked out for jobs without a stated cost.
+- **Cost per usable image**: the cost divided by the images that passed their check.
 
-Use the download button to save the figures as a CSV file.
+**Jobs per day** shows made, failed and running jobs for each day:
+
+![Jobs per day as a chart, with the Chart and Table switch marked](../../images/s-analytics-chart.png)
+
+Click **Table** to read the same figures as rows:
+
+![Jobs per day as a table](../../images/s-analytics-table.png)
+
+**Can still change** next to **Updated** means today's figures are not final yet.

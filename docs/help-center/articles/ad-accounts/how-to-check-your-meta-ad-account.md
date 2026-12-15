@@ -1,19 +1,19 @@
 ---
 title: How to check your Meta ad account
-description: See whether the ad account can run ads, what it has spent and when it was last checked.
+description: The ad account each social set runs ads from, its status, spend and permissions.
 type: tutorial
 updated: December 15, 2026
-related: [how-to-run-a-post-as-an-ad, how-to-set-a-studys-ad-limits]
+related: [how-to-set-a-studys-ad-limits, how-to-run-a-post-as-an-ad]
 ---
 
-Go to **Settings > Ad accounts**. The **Meta ad account** card shows the account each social set runs ads from:
+**Settings > Ad accounts** shows the Meta ad account each social set runs ads from:
 
-![The Meta ad account card with its status and details](../../images/ad-account-card.png)
+![The Meta ad account card with its status, spend, permissions and who connected it](../../images/s-adaccounts-top.png)
 
-- **Meta status** and **Can run ads** say whether ads can run now.
-- **Spend** shows what it has spent and its spending cap.
-- **Currency and time zone** decide the days on the Ads page.
-- **Permissions** are what the person who connected it allowed.
-- **Last checked with Meta** shows when it was read. **Check now** reads it again.
+- **Meta status**: **Active** when Meta allows the account to run ads.
+- **Spend**: what it spent and its spending cap on Meta.
+- **Currency and time zone**: used for budgets and for the days in **Spend and results**.
+- **Can run ads**: **Yes** when everything needed is in place.
+- **Permissions**: what the app may do on the account.
 
-**Connect another ad account** adds one. **Disconnect** stops ads from it.
+**Check now** reads the account again from Meta. Under the card, **Study ad settings** holds each study's limits. See [How to set a study's ad limits](#a-how-to-set-a-studys-ad-limits).

@@ -1,22 +1,20 @@
 ---
 title: How a rulebook version becomes active
-description: The steps from a draft rulebook to the one every post is checked against.
-type: overview
+description: Every rulebook version, from draft to review to active, and only one active at a time.
+type: concept
 updated: December 15, 2026
-related: [how-to-read-the-rulebook, what-do-the-roles-mean]
+related: [how-to-read-the-rulebook, how-to-read-your-check-results, what-are-approved-facts-claims-and-disclosures]
 ---
 
-Only one rulebook version is active at a time. A new version goes through these statuses:
+Click **Rulebooks** on the Rulebook page to see every version. Only one is active at a time; the others are drafts, waiting for review, or kept as history:
 
-1. **Draft**: a policy administrator writes or changes the rules.
-2. **In review**: sent for approval.
-3. **Approved**: a policy approver approves what the rules mean.
-4. **Building** and **Ready to activate**: the version is prepared for checking.
-5. **Active**: a policy administrator activates it. New checks use it from then on.
+![Other versions with In review, Draft and Retired](../../images/s-rulebooks-versions.png)
 
-A version can also be **Rejected**, and an old one is **Retired** when a new one becomes active.
+| Status | Meaning |
+| --- | --- |
+| **Draft** | Being prepared. Not used for checks |
+| **In review** | Waiting for a policy approver |
+| **Active** | Used for every new check |
+| **Retired** | Was active before. Kept so older checks can be read |
 
-On **Rulebooks**, open a version to see **Journey to active** (who did each step and when), its rules, **Checks** (problems that block approval or activation) and **History**.
-
-> [!NOTE]
-> The person who approves a version's meaning is not the one who activates it, unless the organisation runs in one-person mode.
+New checks use the active version. A result always says which version it was checked against.

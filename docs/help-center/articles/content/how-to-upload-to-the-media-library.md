@@ -1,27 +1,30 @@
 ---
 title: How to upload an image to the media library
-description: Add your own picture to the library, with the study and whether a person can be identified in it.
+description: Add your own image or video, choose its study and say if a person can be identified in it.
 type: tutorial
 updated: December 15, 2026
-related: [what-does-release-mean, how-to-check-a-post-you-already-have]
+related: [what-does-release-mean, how-to-browse-the-media-library, how-to-check-a-post-you-already-have]
 ---
 
-**Content > Media** holds the images generated for posts and the files your team uploads, newest first.
+## 1. Open Upload
 
-![The Media page with Upload, the type filter and the layout switch numbered](../../images/media-library.png)
+On **Content > Media**, click **Upload** at the top right. The **Upload media** window opens:
 
-1. **Upload** adds a file from your computer.
-2. **All**, **Images** and **Videos** filter the library.
-3. **Grid** and **Table** switch the layout. **Search this page** finds a file by draft, file name or person.
+![Upload media with the file, the study and the person question numbered](../../images/s-media-upload.png)
 
-## Upload a file
-
-Click **Upload**:
-
-![The Upload media dialog with the file, the study and the person question numbered](../../images/media-upload.png)
-
-1. **File**: choose the image or MP4 video.
+1. **File**: click **Choose file** and pick the image or video.
 2. **Study**: the study the file is for.
-3. **Can a person be identified in it?**: answer **No**, **Yes** or **Not sure**. A person who can be identified needs a release on record. See [What does "Release" mean?](what-does-release-mean.md).
+3. **Can a person be identified in it?**: **No**, **Yes** or **Not sure**.
 
-Click **Upload**. The file waits under the files being checked until the server has scanned and inspected it. A refused file stays there with the reason.
+## 2. Give the release when a person can be identified
+
+If you answer **Yes**, **Release reference** appears. Type the reference of the signed release for that person:
+
+![Yes chosen, and the Release reference field shown](../../images/s-media-upload-yes.png)
+
+## 3. Upload
+
+Click **Upload**. The file is checked and then shows in the library.
+
+> [!IMPORTANT]
+> A file with an identifiable person and no valid release cannot be approved or published.

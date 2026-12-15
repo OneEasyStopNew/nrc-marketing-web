@@ -1,19 +1,19 @@
 ---
 title: How to read the rulebook
-description: The Rulebook page shows the active policy and every rule posts are checked against.
+description: What a rule card shows, and how to find a rule by its ID, wording or severity.
 type: tutorial
 updated: December 15, 2026
 related: [how-a-rulebook-version-becomes-active, how-to-read-your-check-results]
 ---
 
-**Settings > Rulebook** shows the policy in use. It is read-only.
+**Settings > Rulebook** shows the active policy that every brief, caption and image is checked against. It is read-only.
 
-![The Rulebook page title and the Rulebooks button](../../images/rulebook-page.png)
+Under **Rules in this policy**, **Search rules** finds a rule by its ID, wording or clause. **Severity** and **Mandatory** filter the list. Each rule has a card:
 
-- **Active policy** shows its name, version, who approved it and when, and how many rules it has. New checks use this version.
-- **Rules in this policy** lists each rule with its ID, its wording, how serious it is (**Critical**, **Major** or **Minor**), whether it is **Mandatory**, the clause it comes from and what it applies to.
-- **Search rules**, **Severity** and **Mandatory** narrow the list.
+![A rule card: No safety or effectiveness claims, Critical and Mandatory](../../images/s-rulebook-rule.png)
 
-A failed mandatory rule fails the check. A failed optional rule needs a person to decide.
-
-**Rulebooks** opens every version, with drafts, reviews and history.
+- The ID and version, such as **REC-01 · rule version 1**.
+- **Critical** and **Mandatory**: a failed mandatory rule fails the check. A failed optional rule needs a person to decide.
+- The rule itself, its **Clause** and **Source document**.
+- **Applies to**: the parts of a post it checks.
+- **Details** opens the full rule.

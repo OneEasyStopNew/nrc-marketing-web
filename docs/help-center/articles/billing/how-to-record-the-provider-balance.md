@@ -1,20 +1,23 @@
 ---
 title: How to record the provider balance
-description: Enter the balance from the image provider's console so Marketing knows what can be spent.
+description: Type the balance or the funds added from the provider console, and set a monthly allocation.
 type: tutorial
 updated: December 15, 2026
 related: [how-to-see-what-ai-generation-cost, how-to-use-billing-alerts]
 ---
 
-When **Balance** says **Not available**, the image provider did not report a balance:
+The image provider does not always report its balance, so you record it here.
 
-![The balance tiles with Record balance and Monthly allocation](../../images/usage-balance.png)
+## Record the balance
 
-Generation may still be refused if funds run out.
+Click **Record balance**. Choose **Console balance** for the balance shown in the provider console, or **Funds added** for money added since the last balance. Type the **Amount (USD)** and an optional **Note**, then click **Record**:
 
-To fix it:
+![Record balance with Console balance and the amount marked](../../images/s-billing-record-balance.png)
 
-1. Open the provider console with the **provider console** link on **Billing and usage** and read the current balance.
-2. Click **Record balance** and enter that figure.
+## Set a monthly allocation
 
-**Can be spent now** then shows the balance less what is reserved, within the monthly allocation. Funds are added in the provider console, not in Marketing.
+Click **Monthly allocation**. It shows what is billed and reserved this month. Type the **Monthly cap (USD)** and click **Save**:
+
+![Monthly allocation with the Monthly cap field marked](../../images/s-billing-allocation.png)
+
+A new generation is refused when its highest price is more than what is left. Checking posts is never capped.

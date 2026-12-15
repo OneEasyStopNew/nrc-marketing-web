@@ -1,23 +1,38 @@
 ---
 title: How to see what AI generation cost
-description: Billing and usage shows the balance, a cost calculator and every paid attempt.
+description: The balance, the cost calculator and every generation attempt, in US dollars.
 type: tutorial
 updated: December 15, 2026
-related: [how-to-record-the-provider-balance, how-to-use-billing-alerts, how-to-generate-the-image]
+related: [how-to-record-the-provider-balance, how-to-see-what-a-draft-cost, how-to-use-billing-alerts]
 ---
 
-Go to **Settings > Billing and usage**. Amounts are in US dollars.
+**Settings > Billing and usage** shows what AI generation cost and what the balance can still make.
 
-![Billing and usage with the balance tiles, Record balance and Monthly allocation numbered](../../images/usage-balance.png)
+## Balance
 
-1. **Balance**, **Reserved** and **Can be spent now**. **Reserved** is held for generations still running.
-2. **Record balance** enters the figure from the provider console.
-3. **Monthly allocation** sets how much this organisation may spend.
+The top tiles show the **Balance**, what is **Reserved** for generations still running, and what **Can be spent now**:
+
+![Balance, Reserved and Can be spent now, with Record balance and Monthly allocation numbered](../../images/s-billing-top.png)
+
+1. **Record balance**: type the balance from the provider's console. See [How to record the provider balance](#a-how-to-record-the-provider-balance).
+2. **Monthly allocation**: a cap on what generations may cost this month.
+
+Funds are added in the provider console, not here.
 
 ## Cost calculator
 
-Choose a model and how many images you need. The cost shows beside it, for example US$0.006 an attempt for Soul 2.
+Pick a **Model** and the **Images needed** to see what a plan costs, and whether the balance covers it:
+
+![The cost calculator result for 10 images](../../images/s-billing-calculator.png)
 
 ## Generation attempts
 
-Every paid generation is listed with its post, model and settings, state and the amount billed. **Download CSV** saves every attempt that matches your filters. Checking posts never costs anything.
+**Generation attempts** totals the attempts, what was billed, refunded and reserved:
+
+![Generation attempts with Attempts, Billed and the totals](../../images/s-billing-attempts.png)
+
+Each attempt is listed with its post and version, whether it was used in the post, and the model and size:
+
+![The list of attempts with the post, version and model](../../images/s-billing-attempts-list.png)
+
+**From**, **To**, **Model** and **Post** filter the list, and **Download CSV** saves it.

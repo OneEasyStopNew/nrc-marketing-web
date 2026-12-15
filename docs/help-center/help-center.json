@@ -55,7 +55,10 @@
             "how-to-create-a-post-with-ai",
             "how-to-generate-the-image",
             "how-to-read-your-check-results",
-            "how-to-check-a-post-you-already-have"
+            "how-to-check-a-post-you-already-have",
+            "how-to-preview-and-download-a-draft",
+            "how-to-see-a-drafts-versions-and-checks",
+            "how-to-see-what-a-draft-cost"
           ]
         },
         {
@@ -77,7 +80,8 @@
           "title": "Tutorials",
           "articles": [
             "how-to-find-a-post",
-            "how-to-upload-to-the-media-library"
+            "how-to-upload-to-the-media-library",
+            "how-to-browse-the-media-library"
           ]
         },
         {
@@ -97,10 +101,13 @@
         {
           "title": "Tutorials",
           "articles": [
+            "how-to-find-posts-waiting-for-approval",
             "how-to-approve-a-post",
             "how-to-approve-an-image-that-needs-your-eyes",
             "how-to-publish-an-approved-post",
+            "how-to-schedule-a-post-for-a-set-time",
             "how-to-use-the-publishing-planner",
+            "how-to-reschedule-or-cancel-a-scheduled-post",
             "how-to-pause-publishing"
           ]
         },
@@ -137,6 +144,12 @@
           "articles": [
             "what-is-the-emergency-stop"
           ]
+        },
+        {
+          "title": "Errors",
+          "articles": [
+            "this-site-is-not-one-of-the-studys-sites"
+          ]
         }
       ]
     },
@@ -165,7 +178,9 @@
         {
           "title": "Tutorials",
           "articles": [
-            "how-to-add-a-study"
+            "how-to-find-and-open-a-study",
+            "how-to-add-a-study",
+            "how-to-import-studies-from-a-csv"
           ]
         },
         {

@@ -8,8 +8,10 @@ related: [how-to-record-the-provider-balance, how-to-see-what-ai-generation-cost
 
 **Settings > Billing alerts** lists warnings about the balance:
 
-![Billing alerts with the search and filters marked](../../images/billing-alerts.png)
+![Billing alerts with the search, State, Kind and Order filters](../../images/s-alerts-empty.png)
 
 - An alert opens when the balance is low, when its figure is old, or when a generation was refused for lack of funds.
 - The hourly usage report opens them.
-- **State**, **Kind** and **Order** narrow the list, and **Search alerts** finds words in an alert.
+- **State** shows open or cleared alerts, **Kind** one kind of alert, and **Search alerts** finds words in them.
+
+When there are none, the page says **No billing alerts**.

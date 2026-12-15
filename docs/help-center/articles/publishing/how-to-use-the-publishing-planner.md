@@ -1,26 +1,50 @@
 ---
 title: How to use the publishing planner
-description: Plan posts on the calendar and follow each account's result.
+description: See upcoming posts, the calendar, results that need attention and the history in one place.
 type: tutorial
 updated: December 15, 2026
-related: [how-to-publish-an-approved-post, what-do-publication-statuses-mean]
+related: [how-to-schedule-a-post-for-a-set-time, how-to-reschedule-or-cancel-a-scheduled-post, what-do-publication-statuses-mean]
 ---
 
-**Publishing > Calendar** opens the publishing planner.
+**Publishing > Calendar** opens the **Publishing planner**.
 
-![The publishing planner tabs and the Schedule a post button numbered](../../images/planner-views.png)
+## Upcoming
 
-1. **Upcoming**, **Calendar**, **Needs attention** and **History** are four views of the same posts. **Needs attention** holds results that failed or are not confirmed.
-2. **Schedule a post** picks an approved version, the accounts and a time.
+The **Upcoming** tab lists posts that are scheduled, with their accounts, time and status:
 
-## The calendar
+![The Upcoming tab with a scheduled post of the Knee Osteoarthritis Pain Study](../../images/s-planner-upcoming.png)
 
-The **Calendar** tab shows posts by day, week or month:
+**Search posts**, **Status**, **Network** and **Publish date** filter the list.
 
-![The calendar month view with the network filter and Day, Week and Month](../../images/planner-calendar.png)
+## Calendar
 
-- Switch between **Day**, **Week** and **Month**, and use **Today** and the arrows to move.
-- The network buttons show one network at a time, or **All**.
+The **Calendar** tab shows posts by **Day**, **Week** or **Month**. **Today** and the arrows move through time, and the network buttons show one network or **All**:
+
+![The calendar in Month view with Day, Week and Month marked](../../images/s-planner-calendar-month.png)
+
+In **Week**, a scheduled post sits at its time. The red line is now:
+
+![The week of 13 to 19 December with a scheduled post on Tuesday 15](../../images/s-planner-calendar-week.png)
+
+Click a post to see its time, caption and account, and to open, reschedule or cancel it:
+
+![A scheduled post open on the calendar with Open post, Reschedule and Cancel schedule](../../images/s-planner-event-popover.png)
+
+Click an empty slot to schedule an approved post there:
+
+![Schedule a post, asking for the approved post](../../images/s-planner-schedule-dialog.png)
+
+## Needs attention
+
+Results that failed or were not confirmed by the network wait here until someone looks at them:
+
+![Needs attention with All results confirmed](../../images/s-planner-attention.png)
+
+## History
+
+Posts that already went out, with their status:
+
+![The History tab with a published post](../../images/s-planner-history.png)
 
 > [!NOTE]
-> Scheduling to several networks at once comes in the next release. Posts to Facebook Pages are published from **Scheduled and published**.
+> Scheduling to several networks at once comes in the next release. The planner says so when you open it.

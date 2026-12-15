@@ -1,24 +1,38 @@
 ---
 title: How to connect a Facebook Page or Instagram account
-description: Connect a social account so approved posts can be published to it.
+description: Connect an account, see what it can publish, and check it with Meta.
 type: tutorial
 updated: December 15, 2026
-related: [what-does-test-only-mean-in-connected-accounts, how-to-give-people-publish-access, how-to-publish-an-approved-post]
+related: [what-does-test-only-mean-in-connected-accounts, how-to-give-people-publish-access]
 ---
 
-Go to **Settings > Connected accounts**:
+**Settings > Connected accounts** shows every account posts can go to.
 
-![Connected accounts with Connect an account and the account card buttons numbered](../../images/accounts-cards.png)
+## Connect an account
 
-1. Click **Connect an account**, pick the network and sign in to it in the window that opens. Then choose which Pages or accounts to connect. The app never sees your password.
-2. **What it can publish**, **Check** and **Reconnect** are on every account card.
-3. **Disconnect** stops publishing to the account.
+Click **Connect an account** and choose the network. You sign in to that network in a new window and choose the Page or account:
 
-## What each button does
+![The Connect an account menu with Facebook Page or Instagram account, Threads, TikTok, LinkedIn and YouTube](../../images/s-accounts-connect-menu.png)
 
-- **What it can publish** shows the kinds of post, the limits and the permissions this account has, as the network states them.
-- **Check** asks the network for the account's current access and shows when it was last checked.
-- **Reconnect** signs in to the network again and refreshes that one account. Use it when an account says it cannot publish.
-- **Disconnect** stops publishing and forgets its access. You confirm first. Posts already live stay live.
+## Read an account card
 
-**What each network supports** at the top lists the networks and the kinds of post each one takes.
+Each card shows the account, whether it can publish, who connected it and when it was last checked with Meta:
+
+![Two account cards with What it can publish, Check and Reconnect marked](../../images/s-accounts-cards.png)
+
+- **What it can publish** lists the kinds of post, the permissions and the limits of this account:
+
+![What the account can publish: availability, kinds of post, permissions and scheduling](../../images/s-accounts-can-publish.png)
+
+- **Check** asks Meta again if the account still works. A message confirms the result:
+
+![The account checked with Meta, with the message at the bottom right](../../images/s-accounts-check.png)
+
+- **Reconnect** signs in again, for example after a password change.
+- **Disconnect** removes the account. Posts to it stop.
+
+## What each network supports
+
+**What each network supports** at the top shows what the app can do on each network, such as the kinds of post and scheduling:
+
+![What each network supports, with Facebook Page](../../images/s-accounts-network-supports.png)
