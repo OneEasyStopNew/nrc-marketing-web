@@ -1,12 +1,16 @@
 import { useState, type ReactElement } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Grid } from '@astryxdesign/core/Grid';
+import { Link as AxLink } from '@astryxdesign/core/Link';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Text } from '@/components/ui/Text';
 import { useSession } from '@/auth/AuthProvider';
 import { useAsset } from '@/api/assets';
 import type { Creative, GenerationEligibility } from '@/api/creatives';
+import { AssetProvenance } from '@/components/media/GeneratedImagePreview';
+import { videoLength } from '@/pages/media/mediaLabels';
+import type { CheckView } from './useDraftChecks';
 import type { Job, JobState, VideoChoice } from '@/api/jobs';
 import { videoModelsApi, type VideoModelList, type VideoRequestProblem } from '@/api/videoModels';
 import { ImageFrame, videoFrameRatio } from '@/components/media/ImageFrame';
@@ -50,7 +54,7 @@ function videoJobWords(state: JobState): { tone: 'waiting' | 'done' | 'blocked' 
  * never the bill; a clip over the per-clip limit cannot be started (the backend refuses it too).
  * The button follows the server's eligibility answer for this exact version, as images do.
  */
-export function VideoGenerationStep({ creative, editing, canGenerate, eligibility, job, active, unsettled, starting, onGenerate, problem, onChoiceChange, canStop, stopping, onStop }: {
+export function VideoGenerationStep({ creative, editing, canGenerate, eligibility, job, active, unsettled, starting, onGenerate, problem, onChoiceChange, canStop, stopping, onStop, clipAssetId, videoCheck, onCheckClip, checkingClip }: {
   creative: Creative;
   editing: boolean;
   canGenerate: boolean;
@@ -66,10 +70,18 @@ export function VideoGenerationStep({ creative, editing, canGenerate, eligibilit
   canStop: boolean;
   stopping: boolean;
   onStop: () => Promise<void>;
+  /** The clip this version already has (the draft was opened again, or the clip was made in another tab). */
+  clipAssetId?: string | null;
+  /** Where the clip's own check stands (frames, speech and the policy), when video checks are on. */
+  videoCheck?: CheckView | undefined;
+  /** Starts the check of the clip shown; absent when this user cannot run it now. */
+  onCheckClip?: (() => void) | undefined;
+  checkingClip?: boolean;
 }): ReactElement {
   const q = useVideoModels(true);
   const [value, setValue] = useState<VideoChoiceValue>(EMPTY_VIDEO_CHOICE);
-  const result = useAsset(job?.state === 'SUCCEEDED' ? job.result_asset_id : null);
+  // The clip of this tab's job when it has finished, else the one the version already has.
+  const result = useAsset((job?.state === 'SUCCEEDED' ? job.result_asset_id : null) ?? clipAssetId ?? null);
 
   if (q.isPending) return <SkeletonRows rows={3} />;
   if (q.isError) return <Alert tone="waiting" title="The video models could not be loaded">Reload the page to try again. Nothing is generated without a model.</Alert>;
@@ -133,9 +145,9 @@ export function VideoGenerationStep({ creative, editing, canGenerate, eligibilit
           Estimated cost about <Text type="code" color="primary">{usd(cost)}</Text> · limit {usd(Number(list.max_cost_usd_per_clip))} a clip
         </Text>
         {/* Blue until a video is made, as "Generate image" is (Praneeth, 10 Dec 2026). */}
-        <Button variant={eligible && job?.state !== 'SUCCEEDED' ? 'primary' : 'secondary'} icon="video" loading={starting} disabled={!eligible || locked || !request}
+        <Button variant={eligible && job?.state !== 'SUCCEEDED' && !video ? 'primary' : 'secondary'} icon="video" loading={starting} disabled={!eligible || locked || !request}
           onClick={() => request && onGenerate(request)}>
-          Generate video
+          {video && !busy ? 'Generate again' : 'Generate video'}
         </Button>
       </HStack>
       {tooDear && (
@@ -160,11 +172,44 @@ export function VideoGenerationStep({ creative, editing, canGenerate, eligibilit
           {job.audio != null && <Badge>{job.audio ? 'With sound' : 'Silent'}</Badge>}
         </HStack>
       )}
+      {/* A clip the version already had when the page opened: no job of this tab says so, so this line does. */}
+      {video && !job && (
+        <Alert tone="done" title="The video is made">It still needs its own check before it is used.</Alert>
+      )}
       {video && (
-        <ImageFrame ratio={videoFrameRatio(video.width_px / video.height_px)} fit="contain">
-          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the API gives no captions file for a generated video yet */}
-          <video src={video.download_url} controls preload="metadata" playsInline aria-label={`Generated video for version ${creative.version}`} />
-        </ImageFrame>
+        <VStack gap={3}>
+          <ImageFrame ratio={videoFrameRatio(video.width_px / video.height_px)} fit="contain">
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the API gives no captions file for a generated video yet */}
+            <video src={video.download_url} controls preload="metadata" playsInline aria-label={`Generated video for version ${creative.version}`} />
+          </ImageFrame>
+          {/* This tab's job already says the length and sound above; a clip from before says them here. */}
+          {!job && video.video && (
+            <HStack gap={2} wrap="wrap">
+              <Badge>{videoLength(video.video.duration_ms)}</Badge>
+              <Badge>{video.video.has_audio ? 'With sound' : 'Silent'}</Badge>
+            </HStack>
+          )}
+          <AssetProvenance asset={video} />
+          {(videoCheck ?? onCheckClip) && (
+            <HStack gap={3} vAlign="center" wrap="wrap" justify="between">
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                <Text type="body" weight="semibold">Video check</Text>
+                {videoCheck && <Badge variant={videoCheck.variant}>{videoCheck.text}</Badge>}
+                {videoCheck?.runId && (
+                  <AxLink href={`/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(videoCheck.runId)}`}>
+                    {videoCheck.inProgress ? 'Follow the running check' : 'Video results'}
+                  </AxLink>
+                )}
+              </HStack>
+              {/* Blue until the clip has a check: it is the next thing to do once the video is made. */}
+              <Button variant={videoCheck?.runId ? 'secondary' : 'primary'} icon="shield" loading={checkingClip}
+                disabled={!onCheckClip || editing || busy || !!videoCheck?.inProgress}
+                tip="Reads the frames and listens to the speech, then checks both against the policy" onClick={onCheckClip}>
+                {videoCheck?.runId ? 'Check this video again' : 'Check this video'}
+              </Button>
+            </HStack>
+          )}
+        </VStack>
       )}
       {job?.state === 'SUCCEEDED' && !job.result_asset_id && (
         <Text type="supporting" color="secondary">The video service finished, but the API does not name the video yet.</Text>

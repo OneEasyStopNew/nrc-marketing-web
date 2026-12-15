@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { creativesApi } from './creatives';
+import { creativesApi, currentVideoValidation } from './creatives';
 import { configureHttp } from './http';
 import { validationsApi } from './validations';
 import samples from './__fixtures__/validations.nrc9.json';
@@ -27,7 +27,7 @@ describe('video runs on NRC-9 (Firoz)', () => {
     expect(r.findings[0].video).toMatchObject({ start_ms: 4200, end_ms: 6100, source: 'AUDIO' });
     expect(r.video_coverage?.sampling_note).toBeTruthy();
   });
-  it('keeps a draft readable when its list of checks has a video check, and leaves that one out', async () => {
+  it('keeps a draft readable when its list of checks has a video check, and keeps that one apart from the draft\'s own checks', async () => {
     const brief = { validation_run_id: 'b1', input_kind: 'brief', creative_version: 3, state: 'SUCCEEDED', outcome: 'PASS', is_current: true, evaluated_at: null };
     answer({
       headline: null, call_to_action: null, destination_url: null, site: null, audience: null, visual_instructions: null,
@@ -35,9 +35,13 @@ describe('video runs on NRC-9 (Firoz)', () => {
       original_prompt: 'Synthetic prompt', current_prompt: 'Synthetic prompt', caption: null, language: 'en', channel: 'facebook',
       post_format: 'feed_image', study_snapshot_id: 'snap-0001', study_snapshot_version: 2, asset_id: null, created_by: 'user-1',
       created_at: '2026-11-12T09:00:00Z', updated_at: '2026-11-12T09:30:00Z',
-      validation_runs: [brief, { ...brief, validation_run_id: 'v1', input_kind: 'video', outcome: 'FAIL' }],
+      validation_runs: [brief, { ...brief, validation_run_id: 'v1', input_kind: 'video', outcome: 'FAIL', asset_id: 'clip-1' }],
     });
     const { creative } = await creativesApi.get('cccccccc-0000-4000-8000-000000000001');
     expect(creative.validation_runs?.map((r) => r.validation_run_id)).toEqual(['b1']);
+    // The clip's check is read for the Video line of the draft: only for this exact clip and version.
+    expect(creative.video_runs?.map((r) => r.validation_run_id)).toEqual(['v1']);
+    expect(currentVideoValidation(creative, 'clip-1')?.outcome).toBe('FAIL');
+    expect(currentVideoValidation(creative, 'another-clip')).toBeUndefined();
   });
 });

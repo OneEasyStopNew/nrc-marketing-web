@@ -131,11 +131,11 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   const models = useGenerationModels(!useInDevelopment('modelChoice') && !!gen.startedWith);
   const startedModel = gen.startedWith && (models.data?.find((m) => m.model === gen.startedWith?.model)?.label ?? gen.startedWith.model);
   const asset = gen.asset;
-  const { checks, eligibility } = useDraftChecks(creative, editing, gen.assetId);
+  const { checks, eligibility } = useDraftChecks(creative, editing, gen.assetId, gen.videoAssetId);
   // The side panel opens step by step (the "Create post flow" prototype, 3 Dec 2026): the preview
   // only once Generate image is clicked, or when the draft already has an image or a running job.
   const [generateClicked, setGenerateClicked] = useState(false);
-  const previewOpen = generateClicked || !!gen.assetId || gen.active || gen.starting;
+  const previewOpen = generateClicked || !!gen.assetId || !!gen.videoAssetId || gen.active || gen.starting;
   // A picture that arrives after a job this page watched is revealed: the glass slides away.
   const [reveal, setReveal] = useState(false);
   const wasGenerating = useRef(false);
@@ -169,14 +169,16 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   // One "Validate version" for the brief, caption and image (NRC-7 one click) while it is in development.
   const oneClickInDev = useInDevelopment('oneClickValidation');
   const videoChecks = !useInDevelopment('videoValidation');
-  // Image or Video (step 3, NRC-10). A video job of this version brings the page back on Video.
+  // Image or Video (step 3, NRC-10). A video job of this version, or a version whose file is already
+  // a generated clip (a draft opened again, or in another tab), brings the page back on Video.
   const videoOn = !useInDevelopment('videoGeneration');
   const [media, setMedia] = useState<PostMedia>('image');
   const videoJob = gen.job?.kind === 'video_generation';
-  const [seenVideoJob, setSeenVideoJob] = useState(false);
-  if (videoJob !== seenVideoJob) {
-    setSeenVideoJob(videoJob);
-    if (videoJob) setMedia('video');
+  const hasVideo = videoJob || !!gen.videoAssetId;
+  const [seenVideo, setSeenVideo] = useState(false);
+  if (hasVideo !== seenVideo) {
+    setSeenVideo(hasVideo);
+    if (hasVideo) setMedia('video');
   }
   const isVideo = videoOn && media === 'video';
   const checksStart = useStartChecks();
@@ -451,14 +453,18 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               eligibility={eligibility} job={videoJob ? gen.job : undefined} active={gen.active} unsettled={gen.unsettled}
               starting={gen.starting} onGenerate={(choice) => void gen.start(choice)}
               problem={gen.videoProblem} onChoiceChange={gen.clearRequestProblem}
-              canStop={gen.canStop} stopping={gen.stopping} onStop={gen.stop} />
+              canStop={gen.canStop} stopping={gen.stopping} onStop={gen.stop}
+              clipAssetId={gen.videoAssetId} videoCheck={videoChecks ? checks.find((c) => c.kind === 'video') : undefined}
+              onCheckClip={videoChecks && can('validation:run') && !disabled && ed.state.kind === 'saved' && gen.videoAssetId
+                ? () => void validation.start(creative, 'video', gen.videoAssetId) : undefined}
+              checkingClip={validation.startingKind === 'video'} />
           : isVideo
             ? <Text type="body" color="secondary">The video is generated from the brief after the draft is created and the brief passes validation.</Text>
           : creative
           ? <GenerationStep creative={creative} editing={editing} canGenerate={can('generation:run') && !disabled}
               eligibility={eligibility} job={videoJob ? undefined : gen.job} active={gen.active} unsettled={gen.unsettled}
               pollingStopped={gen.pollingStopped} checking={gen.checking} onCheckAgain={gen.checkAgain}
-              starting={gen.starting} onGenerate={(choice) => { setGenerateClicked(true); setReveal(false); void gen.start(choice); }} image={asset.data}
+              starting={gen.starting} onGenerate={(choice) => { setGenerateClicked(true); setReveal(false); void gen.start(choice); }} image={gen.videoAssetId && !gen.assetId ? undefined : asset.data}
               requestProblem={gen.requestProblem} onChoiceChange={gen.clearRequestProblem}
               canStop={gen.canStop} stopping={gen.stopping} onStop={gen.stop}
               imageCheck={checks.find((c) => c.kind === 'image')} onCharsLeft={setCharsLeft} startedWith={narrow ? startedWords : undefined}
@@ -546,7 +552,10 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
             <PostPreview tenantName={context.tenant.name} caption={ed.text.caption} format={format}
               // A video job is not the post's image: the image preview does not play the generating effect for it.
               generating={(gen.active || gen.starting) && !isVideo && !videoJob} progress={gen.job && !videoJob ? jobProgress(gen.job) : undefined} reveal={reveal}
-              image={gen.assetId ? { assetId: gen.assetId, alt: imageAltForBrief(creative.current_prompt) } : undefined} />
+              // A version whose file is a clip plays it in the same place (GeneratedImagePreview draws a video as a player).
+              image={gen.assetId ?? gen.videoAssetId
+                ? { assetId: (gen.assetId ?? gen.videoAssetId)!, alt: gen.videoAssetId && !gen.assetId ? `Generated video for version ${creative.version}` : imageAltForBrief(creative.current_prompt) }
+                : undefined} />
             <Button variant="secondary" block {...finalPreviewProps}>Open final preview</Button>
           </VStack>
         );
@@ -560,7 +569,9 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
             actions={can('validation:run') && !disabled && ed.state.kind === 'saved' ? {
               brief: { onClick: () => void validation.start(creative, 'brief'), busy: validation.startingKind === 'brief' },
               text: { onClick: () => void validation.start(creative, 'text'), busy: validation.startingKind === 'text', disabled: !creative.caption?.trim() },
-              ...(textPost ? {} : { image: { onClick: () => void validation.start(creative, 'image', gen.assetId), busy: validation.startingKind === 'image', disabled: !gen.assetId } }),
+              ...(textPost ? {}
+                : gen.videoAssetId ? { video: { onClick: () => void validation.start(creative, 'video', gen.videoAssetId), busy: validation.startingKind === 'video' } }
+                : { image: { onClick: () => void validation.start(creative, 'image', gen.assetId), busy: validation.startingKind === 'image', disabled: !gen.assetId } }),
             } : {}}
             review={reviewOn ? reviewView(creative.id, creative.version, editing, reviews.data) : undefined}
             oneClick={oneClickInDev ? undefined : {
@@ -570,6 +581,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               given: [
                 'brief', ...(wordsOn && creative.image_text?.trim() ? ['image_text' as const] : []),
                 ...(creative.caption?.trim() ? ['text' as const] : []), ...(gen.assetId ? ['image' as const] : []),
+                // The clip has its own check, started in the Video step (it reads frames and speech, and takes longer).
+                ...(gen.videoAssetId && videoChecks ? ['video' as const] : []),
               ],
               resultsHref: lastSet?.version === creative.version ? checksPath(creative.id, lastSet) : undefined,
             }} />

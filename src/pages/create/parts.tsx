@@ -417,6 +417,10 @@ function OneClickReadiness({ creative, editing, checks, generation, oneClick, re
           Validate version {creative.version}
         </Button>
         <HStack gap={3} vAlign="center" wrap="wrap">
+          {/* The clip's check is its own run, so its results keep their own link beside the one-click results. */}
+          {oneClick.resultsHref && checks.filter((c) => c.kind === 'video' && c.runId).map((c) => (
+            <AxLink key={c.kind} href={link(c)}>{c.inProgress ? 'Follow the video check' : 'Video results'}</AxLink>
+          ))}
           {oneClick.resultsHref
             ? <AxLink href={oneClick.resultsHref}>View results</AxLink>
             // No one-click check known in this tab: link each run the draft knows.
@@ -475,6 +479,9 @@ export function ReadinessCard({ creative, editing, checks, generation, actions, 
           )}
           {actions.image && (
             <Button variant="secondary" disabled={!!actions.image.disabled || editing} loading={actions.image.busy} onClick={actions.image.onClick}>Check image</Button>
+          )}
+          {actions.video && (
+            <Button variant="secondary" disabled={!!actions.video.disabled || editing} loading={actions.video.busy} onClick={actions.video.onClick}>Check video</Button>
           )}
         </HStack>
         {checks.filter((c) => c.runId).map((c) => (

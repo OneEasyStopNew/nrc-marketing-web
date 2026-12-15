@@ -12,7 +12,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { fmtDateTime } from '@/lib/utils';
-import { ImageFrame } from './ImageFrame';
+import { ImageFrame, videoFrameRatio } from './ImageFrame';
 import { initialRenewal, renewalStep } from './imageRenewal';
 
 /**
@@ -21,6 +21,9 @@ import { initialRenewal, renewalStep } from './imageRenewal';
  * used as the <img> src and nowhere else: never in a link, storage or a log.
  * When the browser cannot draw it (usually an expired link) it fetches a fresh
  * link once; see imageRenewal.ts.
+ *
+ * A draft's file can also be a generated video clip (NRC-10): it is played in the same frame, with
+ * the browser's own controls, instead of being drawn as a picture that cannot load.
  */
 export function GeneratedImagePreview({
   assetId,
@@ -77,6 +80,8 @@ function ImagePreview({
 
   const denied = assetDenied(asset.error);
   const data = denied ? undefined : asset.data;
+  const isVideo = !!data?.mime_type.startsWith('video/');
+  const noun = isVideo ? 'video' : 'image';
   const fullAlt = data && isPlaceholderImage(data) ? `${alt} (placeholder picture)` : alt;
   const unavailable = isApiError(asset.error) && asset.error.kind === 'unavailable';
   const tryAgain = (): void => {
@@ -100,16 +105,31 @@ function ImagePreview({
     frame = unavailable ? (
       <Notice
         icon="warn"
-        title="The image is temporarily unavailable"
-        text="Image storage did not answer. Try again in a minute; the rest of the draft is unchanged."
+        title={`The ${noun} is temporarily unavailable`}
+        text="File storage did not answer. Try again in a minute; the rest of the draft is unchanged."
         action={tryAgain}
       />
     ) : (
       <Notice
         icon="warn"
-        title="The image could not be shown"
+        title={`The ${noun} could not be shown`}
         text="Its link could not be renewed. Try again; the rest of the draft is unchanged."
         action={tryAgain}
+      />
+    );
+  } else if (isVideo) {
+    // The clip plays in place; only its first frames load until Play is pressed.
+    frame = (
+      // eslint-disable-next-line jsx-a11y/media-has-caption -- the API gives no captions file for a generated video yet
+      <video
+        key={renewal.attempt}
+        src={data.download_url}
+        controls
+        preload="metadata"
+        playsInline
+        aria-label={alt}
+        onLoadedMetadata={() => dispatch({ type: 'loaded' })}
+        onError={() => void renew('load_failed')}
       />
     );
   } else {
@@ -134,8 +154,8 @@ function ImagePreview({
         ? 'Renewing the image link'
         : renewal.phase === 'failed' || !data?.download_url
           ? unavailable
-            ? 'The image is temporarily unavailable'
-            : 'The image could not be shown'
+            ? `The ${noun} is temporarily unavailable`
+            : `The ${noun} could not be shown`
           : '';
 
   return (
@@ -146,9 +166,14 @@ function ImagePreview({
         </span>
       </VisuallyHidden>
       {thumbnail ? (
-        <AspectRatio ratio={ratio} fit={drawing ? 'cover' : undefined}>
+        <AspectRatio ratio={ratio} fit={drawing ? (isVideo ? 'contain' : 'cover') : undefined}>
           {frame}
         </AspectRatio>
+      ) : isVideo && data ? (
+        // The clip keeps its own shape (never narrower than 3:4, so the player controls fit) and is drawn whole.
+        <ImageFrame ratio={videoFrameRatio(data.width_px / data.height_px)} fit={drawing ? 'contain' : 'none'}>
+          {frame}
+        </ImageFrame>
       ) : (
         // At most IMAGE_MAX_HEIGHT tall and centred (8 Dec 2026); Preview opens the whole file full screen.
         <ImageFrame ratio={ratio} fit={drawing ? 'cover' : 'none'} preview={data?.download_url && renewal.phase === 'shown' ? { src: data.download_url, alt: fullAlt } : undefined}>

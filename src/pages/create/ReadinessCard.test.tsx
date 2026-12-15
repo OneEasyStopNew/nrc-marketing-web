@@ -13,7 +13,7 @@ afterEach(cleanup);
 const CREATIVE = { id: 'sim-cr-0001', version: 3 } as unknown as Creative;
 const GENERATION = { variant: 'neutral' as const, text: 'Not yet' };
 const check = (kind: CheckView['kind'], patch: Partial<CheckView> = {}): CheckView => ({
-  kind, label: { brief: 'Brief', image_text: 'Text on the image', text: 'Caption', image: 'Image' }[kind], variant: 'neutral', text: 'Not checked', inProgress: false, ...patch,
+  kind, label: { brief: 'Brief', image_text: 'Text on the image', text: 'Caption', image: 'Image', video: 'Video' }[kind], variant: 'neutral', text: 'Not checked', inProgress: false, ...patch,
 });
 const ALL = [check('brief'), check('text'), check('image')];
 
