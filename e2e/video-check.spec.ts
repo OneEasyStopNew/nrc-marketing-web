@@ -15,7 +15,9 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 
-test('a creator checks a study video from Create post and sees each finding at its time, with a player that fits', async ({ page }) => {
+// Skipped (15 Dec 2026): Create with AI no longer offers "Check a video" from Media; uploads belong to
+// "Check a post I already have". The generated clip is checked with "Validate the video" (e2e/video-generation.spec.ts).
+test.skip('a creator checks a study video from Create post and sees each finding at its time, with a player that fits', async ({ page }) => {
   await signInAt(page, '/marketing/create/sim-cr-0001', 'creator');
   // Not under the image: only once the post is a video (Praneeth, 10 Dec 2026).
   await expect(page.getByRole('radiogroup', { name: 'Media' })).toBeVisible();

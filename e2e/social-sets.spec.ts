@@ -75,12 +75,15 @@ test('an access group gets a person and publish on a set', async ({ page }) => {
   await create.getByRole('button', { name: 'Make the group' }).click();
   await page.getByRole('button', { name: `Open ${name}` }).click();
   const dialog = page.getByRole('dialog', { name });
-  await dialog.getByRole('textbox', { name: /^Add a person by their user id/ }).fill('sim-publisher');
+  // A person is found by name and picked; the id goes to the API.
+  const person = dialog.getByRole('combobox', { name: /^Add a person/ });
+  await person.fill('Sim Pub');
+  await page.getByRole('option', { name: 'Sim Publisher' }).click();
   await dialog.getByRole('button', { name: 'Add', exact: true }).first().click();
   await expect(dialog.getByText('Sim Publisher', { exact: true })).toBeVisible();
-  await dialog.getByRole('textbox', { name: /^Add a person by their user id/ }).fill('nobody-here');
-  await dialog.getByRole('button', { name: 'Add', exact: true }).first().click();
-  await expect(dialog.getByText('No active member of this tenant has that id.').first()).toBeVisible();
+  // A name nobody has finds nobody, so nothing can be added by mistake.
+  await person.fill('nobody-here');
+  await expect(page.getByText('Nobody matches.', { exact: false }).first()).toBeVisible();
   await choose(page, 'Give a set', /NRC US \(simulation\)/);
   await choose(page, 'Permission', /Can publish/);
   await dialog.getByRole('button', { name: 'Give', exact: true }).click();

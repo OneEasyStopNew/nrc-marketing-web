@@ -196,7 +196,7 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
   const covered = coveredAccounts(m.manifest);
 
   /** Records the decision. The same Idempotency-Key is kept while the same decision is retried. */
-  const record = async (d: S.ApprovalDecision, reason: string): Promise<void> => {
+  const record = async (d: S.ApprovalDecision, reason: string): Promise<{ reason: string } | void> => {
     const body = buildDecision(m, d, reason, answers, notes, adNow);
     const payload = JSON.stringify(body);
     if (attempt.current?.payload !== payload) attempt.current = { payload, key: newApprovalKey() };
@@ -219,6 +219,8 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
         d === 'APPROVE' ? 'A publisher can now schedule it. Approval is not publication.' : 'The creator sees your reason on the draft.');
     } catch (err) {
       const p = decisionProblem(err);
+      // A refused reason is shown under the reason box, not as a notice (15 Dec 2026).
+      if (p.reason) return { reason: p.reason };
       setProblem(p.message);
       if (p.reload) { attempt.current = null; await reload(); }
     }

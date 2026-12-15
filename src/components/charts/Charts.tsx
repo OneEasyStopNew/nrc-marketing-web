@@ -82,8 +82,25 @@ function Grow({ children }: { children: (motion: Motion) => ReactElement }): Rea
  * Bars per category, stacked when there are several series. `horizontal` lays the categories
  * down the side (long names: models, rules, states); otherwise along the bottom (days).
  */
+/** The height of a bar chart: from its number of rows when the bars lie down, else fixed. */
+const barsHeight = (rows: Row[], horizontal?: boolean): number => (horizontal ? Math.max(160, rows.length * 44 + 60) : 260);
+
+/**
+ * A chart card's body at one height whatever it shows: the chart, its second view, "Loading" or
+ * "nothing here" (Praneeth, 15 Dec 2026: picking a period must not make the card shrink and grow).
+ * A view taller than the chart may still grow it.
+ */
+function Fixed({ height, children }: { height: number; children: ReactNode }): ReactElement {
+  return <VStack minHeight={height} vAlign="center">{children}</VStack>;
+}
+
+/** A message in the middle of a chart card's body. */
+function Message({ children }: { children: ReactNode }): ReactElement {
+  return <HStack hAlign="center"><Text type="body" color="secondary">{children}</Text></HStack>;
+}
+
 export function BarsChart({ rows, series, horizontal, height }: { rows: Row[]; series: Series[]; horizontal?: boolean; height?: number }): ReactElement {
-  const h = height ?? (horizontal ? Math.max(160, rows.length * 44 + 60) : 260);
+  const h = height ?? barsHeight(rows, horizontal);
   const stacked = series.length > 1;
   return (
     <Grow>{(motion) => (
@@ -168,10 +185,18 @@ function saveChartCsv(title: string, rows: Row[], series: Series[], nameHeader: 
 }
 
 /** A card holding one chart, with a Chart / Table switch and an empty state. */
-export function ChartCard({ title, info, rows, series, horizontal, nameHeader = 'Item', empty = 'Nothing for these dates.', tour, actions, children }: {
+export function ChartCard({ title, info, rows, series, horizontal, nameHeader = 'Item', empty = 'Nothing for these dates.', tour, actions, filters, period, compact, loading, children }: {
   title: string; info?: string; rows: Row[]; series: Series[]; horizontal?: boolean; nameHeader?: string; empty?: string; tour?: string;
   /** More controls in the heading row, before the Chart / Table switch. */
   actions?: ReactNode;
+  /** Controls at the top of the card, above the chart, such as the period on Home. Shown even when there is nothing to draw. */
+  filters?: ReactNode;
+  /** A control in the heading row between the download icon and the view switch, such as the Home period. Always shown. */
+  period?: ReactNode;
+  /** No chart icon before the title, so a half-width card keeps its heading on one line. */
+  compact?: boolean;
+  /** The figures are still on their way: "Loading" in the middle, never an empty message. */
+  loading?: boolean;
   /** A line under the chart, such as "Showing 10 of 14". */
   children?: ReactNode;
   icon?: IconName;
@@ -180,16 +205,20 @@ export function ChartCard({ title, info, rows, series, horizontal, nameHeader = 
   const hasData = rows.some((r) => series.some((s) => Number(r[s.key] ?? 0) > 0));
   return (
     <Card data-tour={tour} aria-label={title}>
-      <CardHead title={title} icon="chart" info={info}>
+      <CardHead title={title} icon={compact ? undefined : 'chart'} info={info}>
         {actions}
-        {hasData && <Button variant="ghost" size="sm" icon="dl" iconOnly aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
-          onClick={() => saveChartCsv(title, rows, series, nameHeader)} />}
-        {hasData && <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'chart', label: 'Chart', icon: 'pie' }, { id: 'table', label: 'Table', icon: 'menu' }]} />}
+        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={!hasData} aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
+          onClick={() => saveChartCsv(title, rows, series, nameHeader)} />
+        {period}
+        <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'chart', label: 'Chart', icon: 'pie' }, { id: 'table', label: 'Table', icon: 'menu' }]} />
       </CardHead>
       <CardBody>
-        {!hasData ? <Text type="body" color="secondary">{empty}</Text>
-          : as === 'chart' ? <BarsChart rows={rows} series={series} horizontal={horizontal} />
-            : <RowsTable rows={rows} series={series} nameHeader={nameHeader} />}
+        {filters}
+        <Fixed height={barsHeight(rows, horizontal)}>
+          {loading ? <Message>Loading the figures.</Message> : !hasData ? <Message>{empty}</Message>
+            : as === 'chart' ? <BarsChart rows={rows} series={series} horizontal={horizontal} />
+              : <RowsTable rows={rows} series={series} nameHeader={nameHeader} />}
+        </Fixed>
         {children && <VStack gap={1}>{children}</VStack>}
       </CardBody>
     </Card>
@@ -197,12 +226,12 @@ export function ChartCard({ title, info, rows, series, horizontal, nameHeader = 
 }
 
 /** A count per state (drafts by result, posts by state): one bar each, coloured by what the state means. */
-export function StateChart({ title, info, items, empty = 'Nothing to show yet.', tour }: {
-  title: string; info?: string; tour?: string; empty?: string;
+export function StateChart({ title, info, items, empty = 'Nothing to show yet.', tour, filters, period, compact }: {
+  title: string; info?: string; tour?: string; empty?: string; filters?: ReactNode; period?: ReactNode; compact?: boolean;
   items: { label: string; value: number | undefined; tone: SeriesTone }[];
 }): ReactElement {
   const rows: Row[] = items.map((i) => ({ name: i.label, tone: i.tone, count: i.value ?? 0 }));
-  return <ChartCard title={title} info={info} rows={rows} series={[{ key: 'count', label: 'Count', tone: 'main' }]} horizontal nameHeader="State" empty={empty} tour={tour} />;
+  return <ChartCard title={title} info={info} rows={rows} series={[{ key: 'count', label: 'Count', tone: 'main' }]} horizontal nameHeader="State" empty={empty} tour={tour} filters={filters} period={period} compact={compact} loading={items.every((i) => i.value === undefined)} />;
 }
 
 /** One part of a whole: a count, a few words on what it is, and where to open it. */
@@ -214,13 +243,16 @@ export interface RingItem { label: string; note?: string; value: number | undefi
  * in the middle. The second view is a list, not a table: each part with its count and a link to
  * open it, so every figure is also there as text. Brand blue only, darkest for the outer ring.
  */
-export function RingsCard({ title, info, items, unit = 'in all', empty = 'Nothing to show yet.', tour }: {
-  title: string; info?: string; tour?: string; empty?: string; items: RingItem[];
+export function RingsCard({ title, info, items, unit = 'in all', empty = 'Nothing to show yet.', tour, filters, period, compact }: {
+  title: string; info?: string; tour?: string; empty?: string; filters?: ReactNode; period?: ReactNode; items: RingItem[];
+  /** No chart icon before the title and a view switch of icons only, so the heading stays on one line in a half-width card. */
+  compact?: boolean;
   /** The words under the total, for example "in progress". */
   unit?: string;
 }): ReactElement {
   const [as, setAs] = useState<'rings' | 'list'>('rings');
   const total = items.reduce((n, i) => n + (i.value ?? 0), 0);
+  const loading = items.every((i) => i.value === undefined);
   const rows: Row[] = items.map((i) => ({ name: i.label, count: i.value ?? 0 }));
   const series: Series[] = [{ key: 'count', label: 'Count', tone: 'main' }];
   const share = (v: number | undefined): string => `${Math.round(((v ?? 0) / total) * 100)}%`;
@@ -228,20 +260,22 @@ export function RingsCard({ title, info, items, unit = 'in all', empty = 'Nothin
   const rings = items.map((i, n) => ({ name: i.label, count: i.value ?? 0, fill: BLUES[n % BLUES.length] })).reverse();
   return (
     <Card data-tour={tour} aria-label={title}>
-      <CardHead title={title} icon="chart" info={info}>
-        {total > 0 && <Button variant="ghost" size="sm" icon="dl" iconOnly aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
-          onClick={() => saveChartCsv(title, rows, series, 'State')} />}
-        {total > 0 && <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'rings', label: 'Rings', icon: 'pie' }, { id: 'list', label: 'List', icon: 'menu' }]} />}
+      <CardHead title={title} icon={compact ? undefined : 'chart'} info={info}>
+        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={total <= 0} aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
+          onClick={() => saveChartCsv(title, rows, series, 'State')} />
+        {period}
+        <Seg compact={compact} label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'rings', label: 'Rings', icon: 'pie' }, { id: 'list', label: 'List', icon: 'menu' }]} />
       </CardHead>
       <CardBody>
-        {total <= 0 ? <Text type="body" color="secondary">{empty}</Text> : as === 'rings' ? (
+        {filters}
+        <Fixed height={184}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Message>{empty}</Message> : as === 'rings' ? (
           <Grid columns={{ minWidth: 180, repeat: 'fit' }} gap={4} align="center">
             <Grow>{(motion) => (
             <ResponsiveContainer width="100%" height={184}>
               <RadialBarChart data={rings} innerRadius="46%" outerRadius="100%" startAngle={90} endAngle={-270} barSize={12} role="img" aria-label={`${fmt.format(total)} ${unit}`}>
                 <PolarAngleAxis type="number" domain={[0, total]} tick={false} axisLine={false} />
                 <RadialBar dataKey="count" background={{ fill: 'var(--color-background-muted)' }} cornerRadius={6} {...motion} />
-                <Tooltip {...TIP} cursor={false} formatter={(v) => fmt.format(Number(v))} />
+                <Tooltip {...TIP} cursor={false} labelFormatter={() => ''} formatter={(v, _n, item) => [fmt.format(Number(v)), String((item.payload as { name?: string }).name ?? '')]} />
                 <text x="50%" y="48%" textAnchor="middle" dominantBaseline="central" fill="var(--color-text-primary)" fontSize={22} fontWeight={600}>{fmt.format(total)}</text>
                 <text x="50%" y="48%" dy={18} textAnchor="middle" dominantBaseline="central" fill="var(--color-text-secondary)" fontSize={11}>{unit}</text>
               </RadialBarChart>
@@ -279,7 +313,7 @@ export function RingsCard({ title, info, items, unit = 'in all', empty = 'Nothin
               </VStack>
             ))}
           </VStack>
-        )}
+        )}</Fixed>
       </CardBody>
     </Card>
   );
@@ -301,8 +335,8 @@ export interface Curve { key: string; label: string; total: number | undefined }
  * shows that line alone and dims the others; clicking a name keeps it that way until clicked again.
  * The second view is tiles: each result with its total and share.
  */
-export function CurvesCard({ title, info, curves, days, empty = 'Nothing to show yet.', tour }: {
-  title: string; info?: string; tour?: string; empty?: string; curves: Curve[];
+export function CurvesCard({ title, info, curves, days, empty = 'Nothing to show yet.', tour, filters, period }: {
+  title: string; info?: string; tour?: string; empty?: string; filters?: ReactNode; period?: ReactNode; curves: Curve[];
   /** One row per point in time (`name` is its label, a day or a week) with a number per curve key. Undefined while loading. */
   days: Row[] | undefined;
 }): ReactElement {
@@ -311,18 +345,22 @@ export function CurvesCard({ title, info, curves, days, empty = 'Nothing to show
   const [pinned, setPinned] = useState<string | null>(null);
   const active = hover ?? pinned;
   const total = curves.reduce((n, c) => n + (c.total ?? 0), 0);
+  const loading = curves.every((c) => c.total === undefined);
   const series: Series[] = curves.map((c) => ({ key: c.key, label: c.label, tone: 'main' }));
   const color = (key: string): string => RESULT_COLORS[Math.max(0, curves.findIndex((c) => c.key === key)) % RESULT_COLORS.length];
   const keyOf = (o: { dataKey?: unknown }): string | null => (typeof o.dataKey === 'string' ? o.dataKey : null);
   return (
     <Card data-tour={tour} aria-label={title}>
       <CardHead title={title} icon="chart" info={info}>
-        {total > 0 && days && <Button variant="ghost" size="sm" icon="dl" iconOnly aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
-          onClick={() => saveChartCsv(title, days, series, 'From')} />}
-        {total > 0 && <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'curves', label: 'Curves', icon: 'chart' }, { id: 'tiles', label: 'Tiles', icon: 'columns' }]} />}
+        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={total <= 0 || !days} aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
+          onClick={() => { if (days) saveChartCsv(title, days, series, 'From'); }} />
+        {period}
+        <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'curves', label: 'Curves', icon: 'chart' }, { id: 'tiles', label: 'Tiles', icon: 'columns' }]} />
       </CardHead>
       <CardBody>
-        {total <= 0 ? <Text type="body" color="secondary">{empty}</Text> : as === 'tiles' ? (
+        {filters}
+        {/* Tiles keep their own height (15 Dec 2026); only the curves hold one height. */}
+        <Fixed height={as === 'tiles' ? 0 : 280}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Message>{empty}</Message> : as === 'tiles' ? (
           <Grid columns={{ minWidth: 170 }} gap={3}>
             {curves.map((c) => (
               <AxCard key={c.key} variant="muted" padding={3}>
@@ -337,7 +375,7 @@ export function CurvesCard({ title, info, curves, days, empty = 'Nothing to show
               </AxCard>
             ))}
           </Grid>
-        ) : !days ? <Text type="body" color="secondary">Loading the curves.</Text> : (
+        ) : !days ? <Message>Loading the figures.</Message> : (
           <Grow>{(motion) => (
           <ResponsiveContainer width="100%" height={280}>
             <LineChart data={days} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
@@ -354,14 +392,14 @@ export function CurvesCard({ title, info, curves, days, empty = 'Nothing to show
                   return <span style={{ color: 'var(--color-text-primary)', opacity: active && active !== k ? 0.4 : 1, fontWeight: pinned === k ? 600 : 400 }}>{`${v} ${fmt.format(c?.total ?? 0)}`}</span>;
                 }} />
               {curves.map((c) => (
-                <Line key={c.key} type="monotone" dataKey={c.key} name={c.label} stroke={color(c.key)} dot={false} activeDot={{ r: 4 }} {...motion}
+                <Line key={c.key} type="monotone" dataKey={c.key} name={c.label} stroke={color(c.key)} dot={days.length === 1 ? { r: 4 } : false} activeDot={{ r: 4 }} {...motion}
                   strokeWidth={active === c.key ? 3 : 2} strokeOpacity={active && active !== c.key ? 0.15 : 1}
                   onMouseEnter={() => setHover(c.key)} onMouseLeave={() => setHover(null)} />
               ))}
             </LineChart>
           </ResponsiveContainer>
           )}</Grow>
-        )}
+        )}</Fixed>
       </CardBody>
     </Card>
   );
@@ -388,17 +426,18 @@ export function ColumnsCard({ title, info, items, empty = 'Nothing to show yet.'
 }): ReactElement {
   const [as, setAs] = useState<'share' | 'columns'>('share');
   const total = items.reduce((n, i) => n + (i.value ?? 0), 0);
+  const loading = items.every((i) => i.value === undefined);
   const rows: Row[] = items.map((i) => ({ name: i.label, count: i.value ?? 0 }));
   const series: Series[] = [{ key: 'count', label: 'Count', tone: 'main' }];
   return (
     <Card data-tour={tour} aria-label={title}>
       <CardHead title={title} icon="chart" info={info}>
-        {total > 0 && <Button variant="ghost" size="sm" icon="dl" iconOnly aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
-          onClick={() => saveChartCsv(title, rows, series, 'State')} />}
-        {total > 0 && <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'share', label: 'Share', icon: 'menu' }, { id: 'columns', label: 'Columns', icon: 'chart' }]} />}
+        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={total <= 0} aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
+          onClick={() => saveChartCsv(title, rows, series, 'State')} />
+        <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'share', label: 'Share', icon: 'menu' }, { id: 'columns', label: 'Columns', icon: 'chart' }]} />
       </CardHead>
       <CardBody>
-        {total <= 0 ? <Text type="body" color="secondary">{empty}</Text> : as === 'columns' ? (
+        <Fixed height={200}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Message>{empty}</Message> : as === 'columns' ? (
           <Grow>{(motion) => (
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={rows} margin={{ top: 24, right: 16, bottom: 0, left: 16 }} barCategoryGap="30%">
@@ -423,7 +462,7 @@ export function ColumnsCard({ title, info, items, empty = 'Nothing to show yet.'
               </HStack>
             ))}
           </VStack>
-        )}
+        )}</Fixed>
       </CardBody>
     </Card>
   );
@@ -433,13 +472,14 @@ export function ColumnsCard({ title, info, items, empty = 'Nothing to show yet.'
  * One long strip cut into parts, in steps of the brand blue, with the total above it (Praneeth,
  * 14 Dec 2026: "Posts by state"). The second view, To do, turns each part into a job with a link.
  */
-export function StripCard({ title, info, items, unit, empty = 'Nothing to show yet.', tour }: {
-  title: string; info?: string; tour?: string; empty?: string; items: Part[];
+export function StripCard({ title, info, items, unit, empty = 'Nothing to show yet.', tour, filters, period }: {
+  title: string; info?: string; tour?: string; empty?: string; filters?: ReactNode; period?: ReactNode; items: Part[];
   /** The word after the total, for example "posts". */
   unit: string;
 }): ReactElement {
   const [as, setAs] = useState<'strip' | 'todo'>('strip');
   const total = items.reduce((n, i) => n + (i.value ?? 0), 0);
+  const loading = items.every((i) => i.value === undefined);
   const rows: Row[] = items.map((i) => ({ name: i.label, count: i.value ?? 0 }));
   const series: Series[] = [{ key: 'count', label: 'Count', tone: 'main' }];
   const one: Row[] = [{ name: title, ...Object.fromEntries(items.map((i, n) => [`p${n}`, i.value ?? 0])) }];
@@ -448,12 +488,14 @@ export function StripCard({ title, info, items, unit, empty = 'Nothing to show y
   return (
     <Card data-tour={tour} aria-label={title}>
       <CardHead title={title} icon="chart" info={info}>
-        {total > 0 && <Button variant="ghost" size="sm" icon="dl" iconOnly aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
-          onClick={() => saveChartCsv(title, rows, series, 'State')} />}
-        {total > 0 && <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'strip', label: 'Strip', icon: 'chart' }, { id: 'todo', label: 'To do', icon: 'menu' }]} />}
+        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={total <= 0} aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
+          onClick={() => saveChartCsv(title, rows, series, 'State')} />
+        {period}
+        <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'strip', label: 'Strip', icon: 'chart' }, { id: 'todo', label: 'To do', icon: 'menu' }]} />
       </CardHead>
       <CardBody>
-        {total <= 0 ? <Text type="body" color="secondary">{empty}</Text> : as === 'strip' ? (
+        {filters}
+        <Fixed height={150}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Message>{empty}</Message> : as === 'strip' ? (
           <VStack gap={3}>
             <HStack gap={1.5} vAlign="end">
               <Text type="large" weight="semibold" hasTabularNumbers>{fmt.format(total)}</Text>
@@ -498,7 +540,7 @@ export function StripCard({ title, info, items, unit, empty = 'Nothing to show y
               </VStack>
             ))}
           </VStack>
-        ) : <Text type="body" color="secondary">Nothing to do.</Text>}
+        ) : <Message>Nothing to do.</Message>}</Fixed>
       </CardBody>
     </Card>
   );

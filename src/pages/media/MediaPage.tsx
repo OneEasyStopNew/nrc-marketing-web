@@ -28,7 +28,7 @@ import { Button } from '@/components/ui/Button';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { TERMS } from '@/config/help';
 import { Card, CardHead } from '@/components/ui/Card';
-import { Icon, selectedIcon } from '@/components/ui/Icon';
+import { Icon, selectedIcon, type IconName } from '@/components/ui/Icon';
 import { Alert, EmptyState, ListArea, ListPager, PageHeader } from '@/components/ui/Misc';
 import { DRAWER_WIDTH, Drawer, Modal } from '@/components/ui/Overlay';
 import { Select } from '@/components/ui/Select';
@@ -96,6 +96,8 @@ export default function MediaPage(): ReactElement {
       <PageHeader title="Media" description="Generated images and your team's uploads, newest first."
         actions={can('creative:write') ? <Button variant="primary" icon="up" data-tour="upload-media" tip={mediaVideoInDev ? 'Add an image from your computer to the library' : 'Add an image or video from your computer'} onClick={() => setUploading(true)}>Upload</Button> : undefined} />
 
+      <UploadsNotice />
+
       <VStack gap={4}>
         <HStack gap={3} vAlign="end" wrap="wrap" data-tour="media-filters">
           <SegmentedControl label="Type" value={kind} onChange={(v) => setKind(v as Kind)}>
@@ -136,7 +138,7 @@ export default function MediaPage(): ReactElement {
         </ListArea>
       </VStack>
 
-      {/* Below the library (Praneeth, 15 Dec 2026): at the top it pushed the images down whenever an upload came or went. */}
+      {/* Uploads not in the library yet, and refused ones, under the files (Praneeth, 15 Dec 2026). */}
       <UploadsInProgress />
 
       {open && <MediaDrawer m={open} onClose={() => setOpenId(null)} />}
@@ -282,15 +284,72 @@ function MediaDrawer({ m, onClose }: { m: MediaItem; onClose: () => void }) {
   );
 }
 
+/** How long a refused upload stays listed: the API keeps it, and has no way to dismiss one. */
+const REFUSED_DAYS = 7;
+/** The states of an upload that is still on its way: the server has not finished with it. */
+const ON_ITS_WAY: readonly Upload['status'][] = ['PENDING_UPLOAD', 'QUARANTINED', 'SCANNING'];
+
+/** Uploads still on their way, and the ones that did not make it in the last REFUSED_DAYS. Read once when the page opens: a refused file does not leave the list while someone is looking at it. */
+function useUploadGroups(): { moving: Upload[]; stopped: Upload[] } {
+  const all = useUploads().data ?? [];
+  const [since] = useState(() => Date.now() - REFUSED_DAYS * 24 * 3600 * 1000);
+  return {
+    moving: all.filter((u) => ON_ITS_WAY.includes(u.status)),
+    stopped: all.filter((u) => u.status !== 'READY' && !ON_ITS_WAY.includes(u.status) && Date.parse(u.created_at) >= since),
+  };
+}
+
 /**
- * Uploads that are not in the library: still arriving or being checked, or
- * refused. Shown from the server's list, so a refresh shows the same state.
+ * One line under the header while uploads are on their way or refused (Prabhu's review of #65):
+ * the upload cards sit below the library, so with a full page it is out of view.
+ * The line says what changed without moving the images, and links down to the card.
+ */
+function UploadsNotice(): ReactElement | null {
+  const groups = useUploadGroups();
+  const moving = groups.moving.length;
+  const refused = groups.stopped.length;
+  if (!moving && !refused) return null;
+  // The link goes to the card that needs the person: the refused files first.
+  const target = refused ? 'Uploads not added' : 'Uploads in progress';
+  const parts = [
+    moving ? `${moving} ${moving === 1 ? 'upload' : 'uploads'} being checked` : '',
+    refused ? `${refused} not added` : '',
+  ].filter(Boolean);
+  return (
+    <HStack gap={2} vAlign="center" wrap="wrap" role="status" aria-label="Uploads">
+      <Icon name={refused ? 'alert-circle' : 'clock'} size={16} color={refused ? 'warning' : 'secondary'} />
+      <Text type="body">{parts.join(' · ')}</Text>
+      <Link hasUnderline type="supporting" onClick={() => document.querySelector(`[aria-label="${target}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+        See uploads
+      </Link>
+    </HStack>
+  );
+}
+
+/**
+ * Uploads that are not in the library, from the server's list, so a refresh shows the same state.
+ * Two cards (Praneeth, 15 Dec 2026: a refused file is not "in progress"): uploads still on their way,
+ * and uploads that did not make it (refused, or never sent), for REFUSED_DAYS after they started.
  */
 function UploadsInProgress(): ReactElement | null {
-  const uploads = useUploads();
+  const { moving, stopped } = useUploadGroups();
+  if (!moving.length && !stopped.length) return null;
+  return (
+    <VStack gap={4}>
+      {moving.length > 0 && (
+        <UploadsCard label="Uploads in progress" icon="up" info={TERMS.media.uploads.meaning} rows={moving}
+          line="Files appear in the library once the server has checked them." />
+      )}
+      {stopped.length > 0 && (
+        <UploadsCard label="Uploads not added" icon="warn" rows={stopped}
+          line={`These files were refused or never arrived, so they are not in the library. Upload a corrected file to use it. Each stays listed for ${REFUSED_DAYS} days.`} />
+      )}
+    </VStack>
+  );
+}
+
+function UploadsCard({ label, icon, info, line, rows }: { label: string; icon: IconName; info?: string; line: string; rows: Upload[] }): ReactElement {
   const { context } = useSession();
-  const waiting = (uploads.data ?? []).filter((u) => u.status !== 'READY');
-  if (!waiting.length) return null;
   const studyTitle = (id: string) => context.studies.find((s) => s.study_id === id)?.study_title ?? 'A study you cannot see';
   const columns: TableColumn<Upload>[] = [
     { key: 'name', header: 'File', width: proportional(2, { minWidth: 180 }), renderCell: (u) => <Text type="body" weight="semibold">{u.name}</Text> },
@@ -308,10 +367,10 @@ function UploadsInProgress(): ReactElement | null {
     { key: 'created_at', header: 'Started', width: pixel(140), renderCell: (u) => <Timestamp value={u.created_at} format="relative" /> },
   ];
   return (
-    <Card aria-label="Uploads in progress" data-tour="uploads-progress">
-      <CardHead title="Uploads in progress" icon="up" info={TERMS.media.uploads.meaning} />
-      <Text type="body" color="secondary">Files appear in the library once the server has checked them. Refused files stay here with the reason.</Text>
-      <Table<Upload> data={waiting} columns={columns} idKey="asset_id" density="balanced" dividers="rows" />
+    <Card aria-label={label} data-tour="uploads-progress">
+      <CardHead title={label} icon={icon} info={info} />
+      <Text type="body" color="secondary">{line}</Text>
+      <Table<Upload> data={rows} columns={columns} idKey="asset_id" density="balanced" dividers="rows" />
     </Card>
   );
 }

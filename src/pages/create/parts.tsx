@@ -163,12 +163,14 @@ export function RequiredWording({ texts }: { texts: string[] }): ReactElement | 
 /* ---------- Live preview ---------- */
 
 /** How the post reads, before any image exists. Always a draft for review. */
-export function PostPreview({ tenantName, caption, format, image, full, generating, progress, reveal }: {
+export function PostPreview({ tenantName, caption, format, image, media = 'image', full, generating, progress, reveal }: {
   tenantName: string;
   caption: string;
   format?: PostFormat;
   /** The stored image, once there is one: shown through the API, with its link renewed when it expires. */
   image?: { assetId: string; alt: string; provenance?: boolean };
+  /** What the post will carry, for the words while there is nothing to show yet (15 Dec 2026). */
+  media?: 'image' | 'video';
   /** Final preview: the caption is never shortened. */
   full?: boolean;
   /**
@@ -211,8 +213,10 @@ export function PostPreview({ tenantName, caption, format, image, full, generati
           <ImageFrame ratio={ratio}>
             <Center axis="both" height="100%" padding={6}>
               <VStack gap={2} hAlign="center">
-                <Icon name="img" size={24} color="secondary" />
-                <Text type="supporting" color="secondary" justify="center">{full ? 'No image yet. The image is generated after the brief passes validation.' : 'The image is generated from the brief after it passes validation.'}</Text>
+                <Icon name={media === 'video' ? 'film' : 'img'} size={24} color="secondary" />
+                <Text type="supporting" color="secondary" justify="center">{media === 'video'
+                  ? (full ? 'No video yet. The video is generated after the brief passes validation.' : 'The video is generated from the brief after it passes validation.')
+                  : (full ? 'No image yet. The image is generated after the brief passes validation.' : 'The image is generated from the brief after it passes validation.')}</Text>
               </VStack>
             </Center>
           </ImageFrame>

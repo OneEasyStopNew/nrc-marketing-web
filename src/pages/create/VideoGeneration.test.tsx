@@ -57,14 +57,14 @@ describe('Video step (NRC-10)', () => {
     expect(screen.getAllByText('The video is made').length).toBeGreaterThan(0);
     expect(screen.getByLabelText('Generated video for version 2').getAttribute('src')).toBe(CLIP.download_url);
     expect(screen.getAllByText('Silent').length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Check this video' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Validate the video' }));
     expect(onCheckClip).toHaveBeenCalledTimes(1);
   });
 
   it('offers no clip check before a clip exists', async () => {
     show();
     await generate();
-    expect(screen.queryByRole('button', { name: 'Check this video' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Validate the video' })).toBeNull();
     expect(screen.queryByText('The video is made')).toBeNull();
   });
 

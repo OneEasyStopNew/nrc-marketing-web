@@ -1,11 +1,12 @@
-import { useState, type ReactElement } from 'react';
+import { workspaceApi, type Member } from '@/api/workspace';
+import { useMemo, useState, type ComponentProps, type ReactElement } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@/components/ui/Text';
-import { TextInput } from '@/components/ui/fields';
+import { TextInput, Typeahead } from '@/components/ui/fields';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
@@ -449,23 +450,48 @@ function useGroupChanged() {
   };
 }
 
+/** A person in the "Add a person" box; the member rides along. */
+interface PersonItem { id: string; label: string; auxiliaryData: Member }
+
+/**
+ * The people to add, searched by name on the server as the admin types (GET /members?q=), up to
+ * 20 at a time (Praneeth, 15 Dec 2026: pick by name, search included; the request still sends the
+ * id). People already in the group and people who are not active are left out. A newer search
+ * cancels the one still on its way.
+ */
+function personSource(inGroup: ReadonlySet<string>): NonNullable<ComponentProps<typeof Typeahead<PersonItem>>['searchSource']> {
+  let inFlight: AbortController | null = null;
+  const find = async (q: string): Promise<PersonItem[]> => {
+    inFlight?.abort();
+    const ctrl = new AbortController();
+    inFlight = ctrl;
+    const people = await workspaceApi.searchMembers(q, ctrl.signal);
+    return people.filter((m) => m.status === 'ACTIVE' && !inGroup.has(m.user_id))
+      .map((m) => ({ id: m.user_id, label: m.name, auxiliaryData: m }));
+  };
+  return { search: (q: string) => find(q), bootstrap: () => find(''), cancel: () => inFlight?.abort() };
+}
+
 function GroupMembers({ group }: { group: AccessGroupDetail }): ReactElement {
   const { toast } = useToast();
   const changed = useGroupChanged();
-  const [userSub, setUserSub] = useState('');
+  const [person, setPerson] = useState<PersonItem | null>(null);
+  // Made again only when the group's people change, so someone just added drops out of the list.
+  const memberKey = group.members.map((m) => m.user_sub).join(',');
+  const source = useMemo(() => personSource(new Set(memberKey ? memberKey.split(',') : [])), [memberKey]);
   const [problem, setProblem] = useState<AccessProblem | null>(null);
   const people = useNames(group.members.map((m) => m.user_sub));
   const nameOf = (m: { user_sub: string; display_name: string | null }): string => m.display_name ?? people.get(m.user_sub) ?? m.user_sub;
   const add = useMutation({ mutationFn: (sub: string) => accessGroupsApi.addMember(group.id, sub) });
   const remove = useMutation({ mutationFn: (sub: string) => accessGroupsApi.removeMember(group.id, sub) });
   const doAdd = async () => {
-    const sub = userSub.trim();
+    const sub = person?.id;
     if (!sub) return;
     setProblem(null);
     try {
       const m = await add.mutateAsync(sub);
-      setUserSub(''); changed();
-      toast(`${m.display_name ?? m.user_sub} added to ${group.name}`, 'done');
+      setPerson(null); changed();
+      toast(`${m.display_name ?? person?.label ?? m.user_sub} added to ${group.name}`, 'done');
     } catch (e) { setProblem(accessProblem(e)); }
   };
   const doRemove = async (sub: string, name: string) => {
@@ -479,15 +505,17 @@ function GroupMembers({ group }: { group: AccessGroupDetail }): ReactElement {
   return (
     <VStack gap={4} data-tour="group-members">
       <SectionHead title="People" line="The people in this group."
-        info="People in a group get the view or publish permission the group has on each set. Being in a group never adds a role. Add someone by their sign-in user id." />
+        info="People in a group get the view or publish permission the group has on each set. Being in a group never adds a role. Search for a person by name to add them." />
       <ProblemAlert problem={problem} title="The people did not change" />
       <HStack gap={2} vAlign="end">
         <StackItem size="fill">
-          {/* The API has no list of the organisation's members yet, so the person is added by their sign-in id. */}
-          <TextInput label="Add a person by their user id" width="100%" value={userSub} onChange={setUserSub} placeholder="Their sign-in user id"
-            labelTooltip="The sign-in user id of an active member of this organisation. Being in a group never adds a role." />
+          <Typeahead<PersonItem> label="Add a person" value={person} placeholder="Search by name"
+            labelTooltip="Type part of a name, or open the list, then pick the person. Only active members of this organisation who are not in the group yet are listed."
+            searchSource={source} hasEntriesOnFocus hasClear width="100%"
+            emptySearchText="Nobody matches. Only active members who are not in this group yet are listed."
+            onChange={(v) => { setPerson(v); setProblem(null); }} />
         </StackItem>
-        <Button variant="secondary" icon="plus" disabled={!userSub.trim()} loading={add.isPending} onClick={() => void doAdd()}>Add</Button>
+        <Button variant="secondary" icon="plus" disabled={!person} loading={add.isPending} onClick={() => void doAdd()}>Add</Button>
       </HStack>
       {group.members.length ? (
         <VStack gap={2}>

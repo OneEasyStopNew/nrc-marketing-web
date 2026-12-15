@@ -58,7 +58,8 @@ export function ToastCard({ tone, title, text, more, clampMore = false, action, 
               {below}
             </VStack>
           </StackItem>
-          {action}
+          {/* The action keeps its whole label (15 Dec 2026: "Stop" was cut to "S…"); the message wraps instead. */}
+          {action && <StackItem size="static">{action}</StackItem>}
           <AxButton label="Close" icon={<Icon name="x" />} isIconOnly variant="ghost" size="sm" onClick={onClose} />
         </HStack>
       </Card>

@@ -44,8 +44,8 @@ test('the checklist names what Validate will check, and a missing caption or ima
 
   await page.getByRole('button', { name: 'Validate version 1' }).click();
   await expect(page).toHaveURL(/\/marketing\/validation\/[^/]+\/checks\/[^/]+$/);
-  await expect(page.getByRole('checkbox', { name: 'Caption: Not given' })).toHaveCount(1);
-  await expect(page.getByRole('checkbox', { name: 'Image: Not given', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('checkbox', { name: /^Caption:/ })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: /^Image:/ })).toHaveCount(0);
   await expect(seen(page, 'Finished', { exact: true })).toBeVisible({ timeout: 15_000 });
   // The brief is the card in view, with its result on it.
   await expect(page.getByRole('checkbox', { name: /^Brief: (Passed checks|Failed|Needs review)$/ })).toBeChecked();

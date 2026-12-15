@@ -55,6 +55,15 @@ describe('DecisionBar', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('asks for at least 10 characters, as the API does, before sending back for changes', () => {
+    const onSubmit = bar();
+    fireEvent.click(choice('Request changes'));
+    fireEvent.change(reason(), { target: { value: 'testing' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send back for changes' }));
+    expect(screen.getByText('Write at least 10 characters, so the creator knows what to change (7 so far).')).toBeTruthy();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it('records the decision with the reason the reviewer typed', async () => {
     const onSubmit = bar();
     fireEvent.click(choice('Request changes'));
@@ -85,7 +94,7 @@ describe('DecisionBar', () => {
   it('shows the reason the server refused under the reason box', async () => {
     bar({ onSubmit: vi.fn().mockResolvedValue({ reason: 'The reason is too long.' }) });
     fireEvent.click(choice('Reject'));
-    fireEvent.change(reason(), { target: { value: 'No.' } });
+    fireEvent.change(reason(), { target: { value: 'Not for this study.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Reject post' }));
     expect(await screen.findByText('The reason is too long.')).toBeTruthy();
   });

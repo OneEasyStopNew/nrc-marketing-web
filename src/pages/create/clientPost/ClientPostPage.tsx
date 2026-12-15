@@ -26,7 +26,7 @@ import { useInDevelopment } from '@/pages/shared/ui';
 import { EvidenceText, FindingsList, findingKey } from '@/pages/validation/parts';
 import { formatLabel, languageLabel } from '../parts';
 import { CarouselOrder } from './CarouselOrder';
-import { COMPONENT_WORD, componentLook, reportVerdict } from './clientRules';
+import { COMPONENT_WORD, componentLook, gapLines, reportVerdict } from './clientRules';
 import { Corrections } from './Corrections';
 import { MediaCard } from './MediaCards';
 import { clientCheckReport } from './report';
@@ -198,7 +198,7 @@ function ReportParts({ report }: { report: ClientReport }) {
 
 function PartRow({ c }: { c: ReportComponent }) {
   const look = componentLook(c);
-  const gaps = c.coverage_gaps.map((g) => g.reason);
+  const gaps = gapLines(c.coverage_gaps);
   return (
     <ListItem align="start"
       label={<Text type="body" weight="semibold">{COMPONENT_WORD[c.component]}{c.mandatory ? '' : ' (optional)'}</Text>}
@@ -207,7 +207,7 @@ function PartRow({ c }: { c: ReportComponent }) {
           {c.detail && <Wrap secondary>{c.detail}</Wrap>}
           {c.waits_on && <Wrap secondary>Waits for {c.waits_on}.</Wrap>}
           {c.findings.length > 0 && c.component !== 'caption' && <Wrap secondary>{c.findings.length} {c.findings.length === 1 ? 'finding' : 'findings'}: {c.findings.map((f) => f.rule_id).join(', ')}.</Wrap>}
-          {gaps.length > 0 && <Wrap secondary>Not assessed: {gaps.join(' ')}</Wrap>}
+          {gaps.map((g) => <Wrap key={g} secondary>Not assessed: {g}</Wrap>)}
           {/* Each image's own check (API #99), by its place in the post. */}
           {(c.media_checks ?? []).map((m) => <Wrap key={m.position} secondary>Image {m.position + 1}: {componentLook(m).label.toLowerCase()}.</Wrap>)}
           {(c.overrides ?? []).length > 0 && <Wrap secondary>Allowed by a recorded product decision: {(c.overrides ?? []).map((o) => o.rule_id).join(', ')}.</Wrap>}

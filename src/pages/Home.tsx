@@ -33,6 +33,7 @@ import type { BundleState } from '@/api/policyAdmin';
 import { RULEBOOKS_PATH, rulebookHref } from '@/pages/rules/admin/paths';
 import { useCanReadRulebooks, useRulebookPage } from '@/pages/rules/admin/useRulebooks';
 import { MetaPolicyAlerts } from '@/pages/policyAlerts/MetaPolicyAlerts';
+import { PeriodSelect, periodText, pointsOf, spanOf, usePeriod } from './homePeriod';
 import {
   useAccounts, useActivitySearch, useApprovalSearch, useDraftSpans, useDraftSearch, useMembers, usePublicationSearch,
 } from './shared/queries';
@@ -175,8 +176,15 @@ function CreatorDashboard() {
   const c = drafts.data?.counts;
   // The last 8 weeks, oldest first, for the curves: the drafts last changed in each week, by check result.
   const [weeks] = useState(() => lastWeeks(8));
-  const perWeek = useDraftSpans(mine, weeks);
-  const weekRows = perWeek.every((q) => q.data) ? weeks.map((w, i) => {
+  // The period picked on the chart (15 Dec 2026): Overall keeps the 8 weeks; a day, week or month
+  // counts only the drafts last changed in it, with one point per day (week) or per week (month).
+  const [period, setPeriod] = usePeriod();
+  const span = spanOf(period);
+  const inPeriod = useDraftSearch({ ...mine, updated_from: span?.from, updated_to: span?.to });
+  const pc = span ? inPeriod.data?.counts : c;
+  const points = span ? pointsOf(period) : weeks;
+  const perWeek = useDraftSpans(mine, points);
+  const weekRows = perWeek.every((q) => q.data) ? points.map((w, i) => {
     const n = perWeek[i].data!.counts;
     return { name: w.label, PASS: n.PASS ?? 0, FAIL: n.FAIL ?? 0, NEEDS_REVIEW: n.NEEDS_REVIEW ?? 0, RUNNING: n.RUNNING ?? 0, OPEN: (n.NOT_RUN ?? 0) + (n.STALE ?? 0) };
   }) : undefined;
@@ -196,14 +204,18 @@ function CreatorDashboard() {
                 info={TERMS.home.notValidated.meaning} />
               <StatCard label="Waiting for review" value={loaded(waiting.data?.total)} note="Submitted to a reviewer" />
             </Tiles>
-            <CurvesCard title="Your drafts by check result" empty="No drafts yet."
-              info="Your drafts by the week each was last changed, over the last 8 weeks, split by the result of its last check. Each point is the week starting on that date. The number beside each result counts all your drafts."
+            <CurvesCard title="Your drafts by check result"
+              info={span
+                ? `Your drafts last changed in ${periodText(period)}, split by the result of its last check. Each point is ${period.kind === 'week' ? 'one day' : period.kind === 'month' ? 'the week starting on that date' : 'that day'}. The number beside each result counts the drafts in this period.`
+                : 'Your drafts by the week each was last changed, over the last 8 weeks, split by the result of its last check. Each point is the week starting on that date. The number beside each result counts all your drafts.'}
+              period={<PeriodSelect value={period} onChange={setPeriod} />}
+              empty={span ? 'None of your drafts changed in this period.' : 'No drafts yet.'}
               days={weekRows} curves={[
-                { key: 'PASS', label: 'Passed', total: c?.PASS ?? 0 },
-                { key: 'FAIL', label: 'Failed', total: c?.FAIL ?? 0 },
-                { key: 'NEEDS_REVIEW', label: 'Needs review', total: c?.NEEDS_REVIEW ?? 0 },
-                { key: 'RUNNING', label: 'Checking now', total: c?.RUNNING ?? 0 },
-                { key: 'OPEN', label: 'Not checked or out of date', total: (c?.NOT_RUN ?? 0) + (c?.STALE ?? 0) },
+                { key: 'PASS', label: 'Passed', total: pc && (pc.PASS ?? 0) },
+                { key: 'FAIL', label: 'Failed', total: pc && (pc.FAIL ?? 0) },
+                { key: 'NEEDS_REVIEW', label: 'Needs review', total: pc && (pc.NEEDS_REVIEW ?? 0) },
+                { key: 'RUNNING', label: 'Checking now', total: pc && (pc.RUNNING ?? 0) },
+                { key: 'OPEN', label: 'Not checked or out of date', total: pc && (pc.NOT_RUN ?? 0) + (pc.STALE ?? 0) },
               ]} />
             <Panel title="Continue where you left off">
               {rows.length
@@ -257,6 +269,11 @@ function ReviewerDashboard() {
   const overdue = useApprovalSearch({ ...base, state: ['PENDING'], due_before: now });
   const all = useApprovalSearch(base);
   const decided = useApprovalSearch({ ...base, state: ['APPROVED', 'CHANGES_REQUESTED', 'REJECTED'], decided_from: weekAgo });
+  // The chart's period (15 Dec 2026): Overall is every post sent for review; otherwise those sent in that day, week or month.
+  const [period, setPeriod] = usePeriod();
+  const span = spanOf(period);
+  const inPeriod = useApprovalSearch({ ...base, submitted_from: span?.from, submitted_to: span?.to });
+  const pc = inPeriod.data?.counts;
   return (
     <VStack gap={6}>
       <SectionTitle data-tour="review-queue" title="Review queue" description="Posts waiting for your decision. Only a version that passed its checks can be approved."
@@ -271,12 +288,15 @@ function ReviewerDashboard() {
                 info={TERMS.home.outOfDate.meaning} />
               <StatCard label="Decided this week" value={loaded(decided.data?.total)} />
             </Tiles>
-            <StateChart title="Posts by review state" info="Every post sent for review, by where its review stands." empty="No post was sent for review yet." items={[
-              { label: 'Waiting', value: all.data?.counts.PENDING, tone: 'waiting' },
-              { label: 'Approved', value: all.data?.counts.APPROVED, tone: 'good' },
-              { label: 'Changes requested', value: all.data?.counts.CHANGES_REQUESTED, tone: 'main' },
-              { label: 'Rejected', value: all.data?.counts.REJECTED, tone: 'bad' },
-              { label: 'Out of date', value: all.data?.counts.STALE, tone: 'quiet' },
+            <StateChart title="Posts by review state"
+              info={span ? `Posts sent for review in ${periodText(period)}, by where each review stands now.` : 'Every post sent for review, by where its review stands.'}
+              empty={span ? 'No post was sent for review in this period.' : 'No post was sent for review yet.'}
+              period={<PeriodSelect value={period} onChange={setPeriod} />} items={[
+              { label: 'Waiting', value: pc?.PENDING, tone: 'waiting' },
+              { label: 'Approved', value: pc?.APPROVED, tone: 'good' },
+              { label: 'Changes requested', value: pc?.CHANGES_REQUESTED, tone: 'main' },
+              { label: 'Rejected', value: pc?.REJECTED, tone: 'bad' },
+              { label: 'Out of date', value: pc?.STALE, tone: 'quiet' },
             ]} />
             <Panel title="Next to review">
               {rows.length
@@ -370,6 +390,13 @@ function PublisherDashboard() {
   const upcoming = usePublicationSearch({ view: 'upcoming', sort: 'publish_at', direction: 'asc', ...FIRST });
   const attention = usePublicationSearch({ view: 'attention', sort: 'publish_at', direction: 'desc', ...FIRST });
   const published = usePublicationSearch({ state: ['PUBLISHED'], publish_from: weekAgo, publish_to: today, sort: 'publish_at', direction: 'desc', ...FIRST });
+  // The chart's period (15 Dec 2026): Overall is every post; otherwise posts whose publish time is in that day, week or month.
+  const [period, setPeriod] = usePeriod();
+  const span = spanOf(period);
+  const within = { publish_from: span?.from, publish_to: span?.to };
+  const upcomingIn = usePublicationSearch({ view: 'upcoming', sort: 'publish_at', direction: 'asc', ...FIRST, ...within });
+  const attentionIn = usePublicationSearch({ view: 'attention', sort: 'publish_at', direction: 'desc', ...FIRST, ...within });
+  const publishedIn = usePublicationSearch({ state: ['PUBLISHED'], sort: 'publish_at', direction: 'desc', ...FIRST, ...within });
   const accounts = useAccounts();
   const accountsNeedingWork = (accounts.data ?? []).filter((a) => !['CONNECTED', 'TEST_ONLY'].includes(a.state));
   return (
@@ -388,10 +415,13 @@ function PublisherDashboard() {
                 <StatCard label="Accounts to fix" value={accounts.isSuccess ? accountsNeedingWork.length : '—'} note="Expired or missing permission"
                   info={TERMS.home.accountsToFix.meaning} />
               </Tiles>
-              <StripCard title="Posts by state" unit="posts" info="Scheduled posts, posts that need attention, and posts published in the last 7 days." items={[
-                { label: 'Scheduled', value: upcoming.data?.total, todo: 'posts are scheduled', note: 'Waiting for their time to publish', href: '/marketing/publications/planner', linkLabel: 'Open scheduled posts' },
-                { label: 'Need attention', value: upcoming.data?.counts.attention, todo: 'posts need attention', note: 'Check each one and confirm its result', href: '/marketing/publications/planner?view=attention', linkLabel: 'Open them' },
-                { label: 'Published, last 7 days', value: published.data?.total, todo: 'posts were published in the last 7 days', note: 'Nothing to do', href: '/marketing/publications', linkLabel: 'Open published posts' },
+              <StripCard title="Posts by state" unit="posts"
+                info={span ? `Scheduled posts, posts that need attention, and published posts, with a publish time in ${periodText(period)}.` : 'Every scheduled post, every post that needs attention, and every published post.'}
+                empty={span ? 'No post has a publish time in this period.' : 'Nothing to show yet.'}
+                period={<PeriodSelect value={period} onChange={setPeriod} />} items={[
+                { label: 'Scheduled', value: upcomingIn.data?.total, todo: 'posts are scheduled', note: 'Waiting for their time to publish', href: '/marketing/publications/planner', linkLabel: 'Open scheduled posts' },
+                { label: 'Need attention', value: span ? attentionIn.data?.total : upcomingIn.data?.counts.attention, todo: 'posts need attention', note: 'Check each one and confirm its result', href: '/marketing/publications/planner?view=attention', linkLabel: 'Open them' },
+                { label: 'Published', value: publishedIn.data?.total, todo: 'posts were published', note: 'Nothing to do', href: '/marketing/publications', linkLabel: 'Open published posts' },
               ]} />
               <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={3}>
                 <Panel title="Coming up">
@@ -464,6 +494,13 @@ function AdminOverview() {
   const drafts = useDraftSearch({ sort: 'updated_at', direction: 'desc', ...FIRST });
   const approvals = useApprovalSearch({ state: ['PENDING'], sort: 'due_at', direction: 'asc', ...FIRST });
   const pubs = usePublicationSearch({ state: ['SCHEDULED'], sort: 'publish_at', direction: 'asc', ...FIRST });
+  // The Work in progress period (15 Dec 2026): Overall is everything in progress now; otherwise drafts last
+  // changed, posts sent for review, and posts scheduled to publish in that day, week or month.
+  const [period, setPeriod] = usePeriod();
+  const span = spanOf(period);
+  const draftsIn = useDraftSearch({ sort: 'updated_at', direction: 'desc', ...FIRST, updated_from: span?.from, updated_to: span?.to });
+  const approvalsIn = useApprovalSearch({ state: ['PENDING'], sort: 'due_at', direction: 'asc', ...FIRST, submitted_from: span?.from, submitted_to: span?.to });
+  const pubsIn = usePublicationSearch({ state: ['SCHEDULED'], sort: 'publish_at', direction: 'asc', ...FIRST, publish_from: span?.from, publish_to: span?.to });
   /** A count once the list has loaded; a dash until then (never a made-up zero). */
   const count = <T,>(rows: T[] | undefined, p: (x: T) => boolean = () => true) => (rows ? rows.filter(p).length : '—');
   return (
@@ -477,15 +514,20 @@ function AdminOverview() {
         <StatCard label="Scheduled posts" value={loaded(pubs.data?.total)} />
       </Tiles>
       <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={3}>
-        <StateChart title="Team members" info="People in this organisation, by whether they can sign in yet." items={[
+        <StateChart title="Team members" compact info="People in this organisation, by whether they can sign in yet." items={[
           { label: 'Active', value: members.data?.filter((m) => m.status === 'ACTIVE').length, tone: 'good' },
           { label: 'Invited', value: members.data?.filter((m) => m.status === 'INVITED').length, tone: 'waiting' },
           { label: 'Suspended', value: members.data?.filter((m) => m.status === 'SUSPENDED').length, tone: 'bad' },
         ]} />
-        <RingsCard title="Work in progress" unit="in progress" info="Posts being written, waiting for a reviewer, and scheduled to publish. Each ring fills by its share of all three." items={[
-          { label: 'Drafts', note: 'Being written', value: drafts.data?.total, href: '/marketing/validation?show=all', linkLabel: 'Open drafts' },
-          { label: 'Waiting for review', note: 'With a reviewer', value: approvals.data?.total, href: '/marketing/approvals', linkLabel: 'Open approvals' },
-          { label: 'Scheduled posts', note: 'Ready to publish', value: pubs.data?.total, href: '/marketing/publications', linkLabel: 'Open scheduled posts' },
+        <RingsCard title="Work in progress" unit="in progress" compact
+          info={span
+            ? `Drafts last changed, posts sent for review and still waiting, and posts scheduled to publish, in ${periodText(period)}. Each ring fills by its share of all three.`
+            : 'Posts being written, waiting for a reviewer, and scheduled to publish. Each ring fills by its share of all three.'}
+          empty={span ? 'Nothing in progress in this period.' : 'Nothing to show yet.'}
+          period={<PeriodSelect value={period} onChange={setPeriod} />} items={[
+          { label: 'Drafts', note: 'Being written', value: draftsIn.data?.total, href: '/marketing/validation?show=all', linkLabel: 'Open drafts' },
+          { label: 'Waiting for review', note: 'With a reviewer', value: approvalsIn.data?.total, href: '/marketing/approvals', linkLabel: 'Open approvals' },
+          { label: 'Scheduled posts', note: 'Ready to publish', value: pubsIn.data?.total, href: '/marketing/publications', linkLabel: 'Open scheduled posts' },
         ]} />
       </Grid>
       {members.data && members.data.some((m) => m.mfa === false && m.status === 'ACTIVE') && (

@@ -10,7 +10,7 @@ import { useAuth, useSession } from '@/auth/AuthProvider';
 import { creativesApi, textOf, type Creative } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
 import { suggestionsFor, type TextKind, type TextSetRead } from '@/api/textSets';
-import { isInProgress, isTerminal, type ValidationInputKind, type ValidationRun } from '@/api/validations';
+import { isInProgress, isTerminal, type RunKind, type ValidationRun } from '@/api/validations';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -19,6 +19,7 @@ import { needsIrb } from '@/pages/shared/irb';
 import { useInDevelopment } from '@/pages/shared/ui';
 import { useToast } from '@/components/ui/Toast';
 import { readyForImage, tabOrder, withChosen, type TextResult } from './checksFlow';
+import { rememberedMedia } from '@/lib/draftMedia';
 import { useStartChecks, useTextSet } from './useChecks';
 import { CheckCards, LiveLine, VerdictLine, type CheckCard } from './ResultParts';
 import { verdictSummary } from './resultWords';
@@ -28,8 +29,8 @@ import { checkedTextOf, RunBody } from './ValidationPage';
 /**
  * /marketing/validation/:creativeId/checks/:textId/:imageId? (NRC-7 one click):
  * the brief, caption and image checks of one version on one page, one tab
- * each, in the order a post is written; a part the version does not have is a
- * dimmed "not given" tab at the end, never a pass. The tab in view is kept in
+ * each, in the order a post is written; a part the version does not have gets
+ * no card (15 Dec 2026), never a pass. The tab in view is kept in
  * the address, so a reload keeps it.
  *
  * Fixing happens here, one part after another (3 Dec 2026): "Use this" picks a
@@ -38,13 +39,14 @@ import { checkedTextOf, RunBody } from './ValidationPage';
  * to the draft, where the image is made and validated in turn.
  */
 
-const KINDS: readonly ValidationInputKind[] = ['brief', 'image_text', 'text', 'image'];
-const TAB_LABEL: Record<ValidationInputKind, string> = { brief: 'Brief', image_text: 'Text on the image', text: 'Caption', image: 'Image' };
-const NOT_GIVEN: Record<ValidationInputKind, { title: string; text: string }> = {
+const KINDS: readonly RunKind[] = ['brief', 'image_text', 'text', 'image', 'video'];
+const TAB_LABEL: Record<RunKind, string> = { brief: 'Brief', image_text: 'Text on the image', text: 'Caption', image: 'Image', video: 'Video' };
+const NOT_GIVEN: Record<RunKind, { title: string; text: string }> = {
   brief: { title: 'No brief was given', text: 'This version has no brief, so there was nothing to check.' },
   image_text: { title: 'No text on the image', text: 'This version has no words on the image (No text), so there was nothing to check.' },
   text: { title: 'No caption was given', text: 'This version has no caption, so there was nothing to check. Add one on the draft and validate again to check it.' },
   image: { title: 'No image was checked', text: 'This version had no image when it was validated. Generate one on the draft, then validate again to check it.' },
+  video: { title: 'No video was checked', text: 'This version had no video when it was validated. Generate one on the draft, then validate again to check it.' },
 };
 
 type TabState =
@@ -52,7 +54,7 @@ type TabState =
   | { kind: 'not-given' }
   | { kind: 'run'; run: ValidationRun };
 
-const isKind = (v: string | null): v is ValidationInputKind => !!v && (KINDS as readonly string[]).includes(v);
+const isKind = (v: string | null): v is RunKind => !!v && (KINDS as readonly string[]).includes(v);
 
 export function ChecksWorkspace(): ReactElement {
   const { creativeId = '', textId = null, imageId = null } = useParams();
@@ -76,9 +78,11 @@ export function ChecksWorkspace(): ReactElement {
   const allDone = textDone && imageDone;
   useEffect(() => { if (allDone) void draft.refetch(); }, [allDone]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const stateOf = (k: ValidationInputKind): TabState => {
-    if (k === 'image') {
-      if (!imageId) return { kind: 'not-given' };
+  const stateOf = (k: RunKind): TabState => {
+    if (k === 'image' || k === 'video') {
+      // The media run is an image or a video (15 Dec 2026): the run says which; while it loads, the draft's choice does.
+      const media = imageRun.data?.input_kind ?? (rememberedMedia(creativeId) === 'video' ? 'video' : 'image');
+      if (!imageId || media !== k) return { kind: 'not-given' };
       return imageRun.data ? { kind: 'run', run: imageRun.data } : { kind: 'loading' };
     }
     if (!set.data) return { kind: 'loading' };
@@ -88,11 +92,13 @@ export function ChecksWorkspace(): ReactElement {
     // image), so it is "Not given", not "Loading" forever.
     return set.data.not_provided.includes(k) || isTerminal(set.data.state) ? { kind: 'not-given' } : { kind: 'loading' };
   };
-  const states = Object.fromEntries(KINDS.map((k) => [k, stateOf(k)])) as Record<ValidationInputKind, TabState>;
-  const order = tabOrder(Object.fromEntries(KINDS.map((k) => [k, states[k].kind === 'not-given'])) as Record<ValidationInputKind, boolean>);
+  const states = Object.fromEntries(KINDS.map((k) => [k, stateOf(k)])) as Record<RunKind, TabState>;
+  const order = tabOrder(Object.fromEntries(KINDS.map((k) => [k, states[k].kind === 'not-given'])) as Record<RunKind, boolean>);
+  // A part this version does not have gets no card at all (Praneeth, 15 Dec 2026), only the parts sent for validation.
+  const shown = order.filter((k) => states[k].kind !== 'not-given');
   const asked = params.get('tab');
-  const tab: ValidationInputKind = isKind(asked) ? asked : order[0];
-  const choose = (k: ValidationInputKind) => setParams((p) => { p.set('tab', k); return p; }, { replace: true });
+  const tab: RunKind = isKind(asked) && shown.includes(asked) ? asked : shown[0] ?? order[0];
+  const choose = (k: RunKind) => setParams((p) => { p.set('tab', k); return p; }, { replace: true });
 
   // Validate again from here when the draft moved on, or when a check could not finish.
   const again = useStartChecks();
@@ -146,7 +152,10 @@ export function ChecksWorkspace(): ReactElement {
       actions={(
         <>
           <Button variant="secondary" href={draftLink}>Back to the draft</Button>
-          {nextIsImage && <Button variant="primary" icon="img" href={draftLink}>Go back and generate image</Button>}
+          {/* The draft's own choice of Image or Video (lib/draftMedia, 15 Dec 2026): a video draft goes back to generate its video. */}
+          {nextIsImage && (creative && rememberedMedia(creative.id) === 'video'
+            ? <Button variant="primary" icon="video" href={draftLink}>Go back and generate video</Button>
+            : <Button variant="primary" icon="img" href={draftLink}>Go back and generate image</Button>)}
           {creative && canValidate && (stale || didNotFinish) && (
             <Button variant="primary" icon="shield" data-tour="revalidate" loading={again.starting} onClick={() => void again.start(creative, imageOfVersion)}>
               Validate version {creative.version}
@@ -194,7 +203,7 @@ export function ChecksWorkspace(): ReactElement {
       <VisuallyHidden><span role="status" aria-live="polite">{allDone ? 'Validation finished' : 'Validation is running'}</span></VisuallyHidden>
 
       <VStack gap={2}>
-        <CheckCards cards={order.map((k) => cardOf(k, states[k], staleRun))} value={tab} onChoose={choose} />
+        <CheckCards cards={shown.map((k) => cardOf(k, states[k], staleRun))} value={tab} onChoose={choose} />
         {/* A slim moving line while any check is still going. */}
         {!allDone && <LiveLine label="Validation is running" />}
       </VStack>
@@ -207,7 +216,7 @@ export function ChecksWorkspace(): ReactElement {
       )}
       {current.kind === 'run' && creative && (
         <VStack gap={6} key={tab}>
-          {tab !== 'image' && set.data && (
+          {tab !== 'image' && tab !== 'video' && set.data && (
             <SuggestionCard set={set.data} kind={tab} run={current.run} creative={creative} canEdit={can('creative:write')}
               chosen={chosen[tab] ?? null} validate={validateChosen}
               onChoose={(c) => setChosen((all) => ({ ...all, [tab]: c }))}
@@ -225,7 +234,7 @@ export function ChecksWorkspace(): ReactElement {
  * icon. A part the version does not have is "Not given", never a pass; a run
  * that waits its turn is "Queued", and only a run in progress is "Checking…".
  */
-function cardOf(kind: ValidationInputKind, state: TabState, isStale: (r: ValidationRun) => boolean): CheckCard {
+function cardOf(kind: RunKind, state: TabState, isStale: (r: ValidationRun) => boolean): CheckCard {
   const label = TAB_LABEL[kind];
   if (state.kind === 'loading') return { kind, label, mark: 'loading', word: 'Loading' };
   if (state.kind === 'not-given') return { kind, label, mark: 'not-given', word: 'Not given' };

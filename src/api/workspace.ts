@@ -253,6 +253,11 @@ const PublicationSchema = z.object({
   timezone: z.string(),
   state: PublicationState,
   state_reason: z.string().nullable(),
+  /**
+   * When the network confirmed the post. Asked of the search on 15 Dec 2026: the backend stores it
+   * (and GET /publications/{id} returns it) but POST /publications/search does not send it yet.
+   */
+  published_at: isoDateTime.nullable().optional(),
   created_by: z.string(),
   created_at: isoDateTime,
   channels: z.array(z.object({
@@ -365,6 +370,18 @@ const toMember = (m: z.infer<typeof MemberReadSchema>): Member => ({
 });
 /** Pages of 100, up to this many people: enough for Home's counts and the Studies "changed by". */
 const MAX_MEMBER_PAGES = 10;
+
+/**
+ * People whose name (or id) matches `q`, one page of up to 20, for a pick-by-name box
+ * (GET /members?q=, API #142). The simulation answers the whole list, so it is narrowed here.
+ */
+async function searchMembers(q: string, signal?: AbortSignal): Promise<Member[]> {
+  const text = q.trim();
+  const answer = await http.get('/members', MembersAnswer, { query: { ...(text ? { q: text } : {}), page: 1, page_size: 20 }, signal });
+  if (!Array.isArray(answer)) return answer.items.map(toMember);
+  const low = text.toLowerCase();
+  return answer.filter((m) => !low || m.name.toLowerCase().includes(low) || m.user_id.toLowerCase().includes(low)).slice(0, 20);
+}
 
 async function allMembers(signal?: AbortSignal): Promise<Member[]> {
   const out: Member[] = [];
@@ -480,6 +497,8 @@ export interface WorkspaceApi {
   /** Moves the version the person saw (If-Match); answers the new wall time and the new version. */
   reschedule(id: string, version: number, publishAt: string, timezone: string): Promise<Pick<Publication, 'publish_at' | 'timezone'> & { version: number }>;
   members(signal?: AbortSignal): Promise<Member[]>;
+  /** People matching a name, for a pick-by-name box: up to 20. */
+  searchMembers(q: string, signal?: AbortSignal): Promise<Member[]>;
   invite(body: { name: string; email: string; roles: Member['roles'] }): Promise<Member>;
   updateRoles(id: string, roles: Member['roles']): Promise<Member>;
 }
@@ -550,6 +569,7 @@ export const workspaceApi: WorkspaceApi = {
   },
 
   members: allMembers,
+  searchMembers,
   invite: async (body) => (await requestWithMeta('POST', '/members', MemberSchema, { body, idempotencyKey: newKey('invite') })).data,
   updateRoles: (userId, roles) => http.patch(`/members/${id(userId)}`, MemberSchema, { roles }),
 };

@@ -205,7 +205,8 @@ export function VideoGenerationStep({ creative, editing, canGenerate, eligibilit
               <Button variant={videoCheck?.runId ? 'secondary' : 'primary'} icon="shield" loading={checkingClip}
                 disabled={!onCheckClip || editing || busy || !!videoCheck?.inProgress}
                 tip="Reads the frames and listens to the speech, then checks both against the policy" onClick={onCheckClip}>
-                {videoCheck?.runId ? 'Check this video again' : 'Check this video'}
+                {/* Named like "Validate the image" (Praneeth, 15 Dec 2026). */}
+                {videoCheck?.runId ? 'Validate the video again' : 'Validate the video'}
               </Button>
             </HStack>
           )}

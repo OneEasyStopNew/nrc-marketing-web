@@ -5,7 +5,7 @@ import { useSession } from '@/auth/AuthProvider';
 import type { Creative } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
 import { newTextSetKey, textSetsApi, type TextSetRead } from '@/api/textSets';
-import { isTerminal, newValidationKey, validationsApi, type ValidationInputKind } from '@/api/validations';
+import { isTerminal, newValidationKey, validationsApi, type RunKind } from '@/api/validations';
 import { useToast } from '@/components/ui/Toast';
 import { checksPath, rememberCheckSet, rememberRun } from './knownRuns';
 import { startFailure } from './startFailure';
@@ -31,7 +31,8 @@ export function useTextSet(id: string | null | undefined): UseQueryResult<TextSe
 
 export interface StartChecks {
   /** Checks the brief and caption of the saved version, and its image when there is one, then opens the results (on `tab` when given). */
-  start: (creative: Creative, assetId: string | null, tab?: ValidationInputKind) => Promise<void>;
+  /** `media`: what assetId is, an image (the default) or a generated video (15 Dec 2026). */
+  start: (creative: Creative, assetId: string | null, tab?: RunKind, media?: 'image' | 'video') => Promise<void>;
   starting: boolean;
 }
 
@@ -57,7 +58,7 @@ export function useStartChecks(): StartChecks {
     return ref.current.key;
   };
 
-  const start = async (creative: Creative, assetId: string | null, tab?: ValidationInputKind) => {
+  const start = async (creative: Creative, assetId: string | null, tab?: RunKind, media: 'image' | 'video' = 'image') => {
     if (inFlight.current) return;
     inFlight.current = true;
     setStarting(true);
@@ -81,15 +82,15 @@ export function useStartChecks(): StartChecks {
       // The image is checked by its own request; the text results open even if it cannot start.
       let imageRunId: string | null = null;
       if (assetId) {
-        const imageBody = { creative_id: creative.id, creative_version: creative.version, input_kind: 'image' as const, asset_id: assetId };
+        const imageBody = { creative_id: creative.id, creative_version: creative.version, input_kind: media, asset_id: assetId };
         try {
           imageRunId = (await validationsApi.start(imageBody, keyFor(imageKey, JSON.stringify(imageBody), newValidationKey))).validation_run_id;
           imageKey.current = null;
-          rememberRun(tenantId, creative.id, { id: imageRunId, kind: 'image', version: creative.version, asset_id: assetId });
+          if (media === 'image') rememberRun(tenantId, creative.id, { id: imageRunId, kind: 'image', version: creative.version, asset_id: assetId });
         } catch (e) {
           if (!isApiError(e)) throw e;
           const failure = startFailure(e);
-          toast(`The image check did not start: ${failure.title.charAt(0).toLowerCase()}${failure.title.slice(1)}`, failure.tone, failure.detail);
+          toast(`The ${media} check did not start: ${failure.title.charAt(0).toLowerCase()}${failure.title.slice(1)}`, failure.tone, failure.detail);
           if (!e.retryable) imageKey.current = null;
         }
       }

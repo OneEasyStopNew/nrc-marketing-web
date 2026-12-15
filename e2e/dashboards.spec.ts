@@ -25,7 +25,7 @@ const NOVEMBER_ON = '/marketing/insights?from=2026-11-01&to=2026-12-31';
 
 test('an administrator sees image jobs, their outcomes and the provider spend split from estimates', async ({ page }) => {
   await signInAt(page, '/marketing/insights', 'admin');
-  await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Content generation' })).toBeVisible();
   await goTo(page, NOVEMBER_ON);
   // One line says how current the figures are; the detail per source is behind its (i).
   await expect(seen(page, /^Updated /)).toBeVisible();
@@ -43,8 +43,7 @@ test('a publisher, who may not see spend, is told why instead of a zero', async 
 });
 
 test('compliance checks show results by text and say image checks are not counted yet', async ({ page }) => {
-  await signInAt(page, '/marketing/insights', 'admin');
-  await page.getByRole('tab', { name: 'Compliance checks' }).click();
+  await signInAt(page, '/marketing/insights?view=validation', 'admin');
   await expect(seen(page, 'Results by text', { exact: true })).toBeVisible();
   await expect(seen(page, 'Brief', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Not available yet', { exact: true }).first()).toContainText('Image checks are not stored as validation runs yet.');

@@ -13,6 +13,8 @@ import { useAuth, useSession } from '@/auth/AuthProvider';
 import { adRunsApi, newAdRunKey, type AdRunCreate } from '@/api/adRuns';
 import { isApiError } from '@/api/errors';
 import { publicationsApi, type PublicationSummary } from '@/api/publications';
+import { creativesApi } from '@/api/creatives';
+import { postTitle } from '@/lib/postTitle';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardFoot, CardHead } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Form';
@@ -148,13 +150,46 @@ function ChoosePost({ live, onChoose }: { live: boolean; onChoose: (id: string) 
   );
 }
 
+/**
+ * A post's draft, for its study and caption: GET /publications sends only the ids (Praneeth,
+ * 15 Dec 2026: nobody remembers a post id). The same cache entry as the Create post page.
+ */
+function useDraftOf(post: PublicationSummary) {
+  const { context } = useSession();
+  const draft = useQuery({
+    queryKey: ['creative', context.tenant.tenant_id, post.creative_id],
+    queryFn: ({ signal }) => creativesApi.get(post.creative_id, signal),
+    // A validation-only post (NRC-40) is not a draft, so it has no record here.
+    enabled: post.creative_kind !== 'client_creative',
+    staleTime: 5 * 60_000,
+  });
+  const creative = draft.data?.creative;
+  const study = creative && context.studies.find((s) => s.study_id === creative.study_id);
+  return { creative, study, loading: draft.isPending && post.creative_kind !== 'client_creative' };
+}
+
+/** The post by its study's name and version, as the Publishing planner names it; never its id. */
+function PostName({ post }: { post: PublicationSummary }): ReactElement {
+  const { creative, study, loading } = useDraftOf(post);
+  // Main's short name ("Image post 30acc8b8 · version 1") when the draft cannot be read.
+  if (!creative) return <>{loading ? 'Loading the post' : publicationName(post)}</>;
+  return <>{`${postTitle({ study_title: study?.study_title, caption: creative.caption })} · version ${post.creative_version}`}</>;
+}
+
+/** The first line of the post's caption, under its name. */
+function PostCaption({ post }: { post: PublicationSummary }): ReactElement | null {
+  const { creative } = useDraftOf(post);
+  return creative?.caption ? <Text type="supporting" color="secondary" maxLines={1}>{creative.caption}</Text> : null;
+}
+
 function postColumns(live: boolean, onChoose: (id: string) => void): TableColumn<PublicationSummary>[] {
   return [
     {
       key: 'creative_id', header: 'Post', width: proportional(3, { minWidth: 240 }),
       renderCell: (p) => (
         <VStack gap={0.5}>
-          <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{publicationName(p)}</Link>
+          <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}><PostName post={p} /></Link>
+          <PostCaption post={p} />
           <Text type="supporting" color="secondary">{whyNot(p, live) ?? 'Can run as an ad'}</Text>
         </VStack>
       ),
@@ -219,7 +254,7 @@ function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled
         <CardBody>
           <VStack gap={3}>
             <MetadataList aria-label="Chosen post">
-              <MetadataListItem label="Post">{publicationName(post)}</MetadataListItem>
+              <MetadataListItem label="Post"><PostName post={post} /></MetadataListItem>
               <MetadataListItem label="Published">{post.published_at ? fmtDateTime(post.published_at) : '–'}</MetadataListItem>
             </MetadataList>
             <HStack gap={3} vAlign="center" wrap="wrap">

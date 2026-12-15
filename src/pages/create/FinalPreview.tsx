@@ -190,7 +190,8 @@ export default function FinalPreview(): ReactElement {
                   )}
                 </Pair>
                 <Pair k="Policy rules">{fullRun?.policy_bundle_version != null ? `version ${fullRun.policy_bundle_version}` : <Text type="body" color="secondary">Not reported</Text>}</Pair>
-                <Pair k="Image">
+                {/* A generated clip is the version's file too: named Video, not Image (15 Dec 2026). */}
+                <Pair k={image?.mime_type.startsWith('video/') ? 'Video' : 'Image'}>
                   {image
                     ? <AssetProvenance asset={image} />
                     : <Text type="body" color="secondary">{!assetId ? 'None yet' : asset.isPending ? 'Loading' : 'Not available'}</Text>}

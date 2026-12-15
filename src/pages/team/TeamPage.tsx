@@ -51,6 +51,8 @@ const STATUS_BADGE: Record<Member['status'], { label: string; tone: 'done' | 'wa
  */
 export default function TeamPage(): ReactElement {
   const teamInDev = useInDevelopment('team');
+  // The API has the list but not inviting or changing roles yet, so real builds show the team to read only.
+  const viewOnly = useInDevelopment('teamManage');
   // Not fetched while team management is in development: the backend has no /members yet.
   const members = useMembers(!teamInDev);
   // The tab, role, sort and page live in the address; the typed search stays on the page.
@@ -85,12 +87,13 @@ export default function TeamPage(): ReactElement {
       <VStack gap={4}>
         <Tabs<TeamStatus> data-tour="team-tabs" value={filter} onChange={(v) => setFilters({ status: v === 'ACTIVE' ? undefined : v })} tabs={[
           { id: 'ACTIVE', label: 'Active', count: counts.ACTIVE },
-          { id: 'INVITED', label: 'Invited', count: counts.INVITED },
-          { id: 'SUSPENDED', label: 'Suspended', count: counts.SUSPENDED },
+          // The API says only whether a person is active, so real builds have two tabs.
+          ...(viewOnly ? [] : [{ id: 'INVITED' as const, label: 'Invited', count: counts.INVITED }]),
+          { id: 'SUSPENDED', label: viewOnly ? 'Not active' : 'Suspended', count: counts.SUSPENDED },
         ]} />
         <ListFilters data-tour="team-search" active={role ? 1 : 0}
           onClear={filtered ? () => { setSearch(''); setFilters({ role: undefined }); } : undefined}
-          search={<TextInput label="Search people" plain type="search" placeholder="Name or email" value={search} onChange={setSearch} hasClear
+          search={<TextInput label="Search people" plain type="search" placeholder={viewOnly ? 'Name' : 'Name or email'} value={search} onChange={setSearch} hasClear
             startIcon={<Icon name="search" />} />}>
           <Selector label="Role" plain width="100%" value={role ?? null} hasClear placeholder="Any role"
             onChange={(v) => setFilters({ role: isRole(v ?? undefined) ? (v ?? undefined) : undefined })}
@@ -101,13 +104,15 @@ export default function TeamPage(): ReactElement {
             ? (
               <ListArea pageSize={page.page_size}
                 pager={<ListPager page={page.page} pageSize={page.page_size} total={page.total} what="people" onPage={setPage} onPageSize={list.setPageSize} />}>
-                <Table<Member> data-tour="team-list" data={page.items} columns={columns((m) => setDialog(m))} idKey="user_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
+                <Table<Member> data-tour="team-list" data={page.items} columns={columns((m) => setDialog(m), viewOnly)} idKey="user_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
               </ListArea>
             )
             : <EmptyState icon="users" data-tour="team-list" title="Nobody here" description={filtered ? 'Try another search or role.' : undefined} />}
         </QueryState>
       </VStack>
-      {dialog && <MemberDialog member={dialog === 'new' ? null : dialog} onClose={() => setDialog(null)} />}
+      {dialog && (viewOnly && dialog === 'new'
+        ? <InviteInDevelopment onClose={() => setDialog(null)} />
+        : <MemberDialog member={dialog === 'new' ? null : dialog} onClose={() => setDialog(null)} />)}
     </VStack>
   );
 }
@@ -115,8 +120,9 @@ export default function TeamPage(): ReactElement {
 const asTeamSort = (e: { sortKey: string; direction: SortEntry['direction'] } | undefined): SortEntry<TeamSort> | undefined =>
   e && (TEAM_SORTS as readonly string[]).includes(e.sortKey) ? { sortKey: e.sortKey as TeamSort, direction: e.direction } : undefined;
 
-function columns(onEdit: (m: Member) => void): TableColumn<Member>[] {
-  return [
+function columns(onEdit: (m: Member) => void, viewOnly: boolean): TableColumn<Member>[] {
+  // To read only: the API sends no email, two-step sign-in or last-active time, and has no way to change roles.
+  const cols: TableColumn<Member>[] = [
     {
       key: 'name', header: 'Person', width: proportional(2, { minWidth: 220 }), sortable: true,
       renderCell: (m) => (
@@ -124,7 +130,7 @@ function columns(onEdit: (m: Member) => void): TableColumn<Member>[] {
           <Avatar name={m.name} size="sm" />
           <VStack gap={0.5}>
             <Text type="body" weight="semibold">{m.name}</Text>
-            <Text type="supporting" color="secondary">{m.email}</Text>
+            {m.email && <Text type="supporting" color="secondary">{m.email}</Text>}
           </VStack>
         </HStack>
       ),
@@ -134,7 +140,7 @@ function columns(onEdit: (m: Member) => void): TableColumn<Member>[] {
       // One line for every person, main role first, the rest behind Read more, so rows stay the same height (14 Dec 2026).
       renderCell: (m) => <RolesLine roles={roleNames(m.roles)} />,
     },
-    { key: 'status', header: 'Status', width: pixel(110), renderCell: (m) => <Badge variant={STATUS_BADGE[m.status].tone}>{STATUS_BADGE[m.status].label}</Badge> },
+    { key: 'status', header: 'Status', width: pixel(110), renderCell: (m) => <Badge variant={STATUS_BADGE[m.status].tone}>{viewOnly && m.status === 'SUSPENDED' ? 'Not active' : STATUS_BADGE[m.status].label}</Badge> },
     { key: 'mfa', header: <HStack gap={1} vAlign="center">Two-step sign-in<InfoTip text={TERMS.team.twoStep.meaning} label={`What "Two-step sign-in" means`} /></HStack>, width: pixel(140), renderCell: (m) => <Text type="body" color={m.mfa ? 'primary' : 'secondary'}>{m.mfa == null ? 'Not known' : m.mfa ? 'On' : 'Off'}</Text> },
     { key: 'last_active_at', header: 'Last active', width: pixel(130), sortable: true, renderCell: (m) => (m.last_active_at ? <Timestamp value={m.last_active_at} format="relative" type="supporting" color="secondary" /> : <Text type="supporting" color="secondary">Never</Text>) },
     {
@@ -142,6 +148,19 @@ function columns(onEdit: (m: Member) => void): TableColumn<Member>[] {
       renderCell: (m) => <Button variant="ghost" size="sm" data-tour="change-roles" tip="Change what this person may do" aria-label={`Change roles for ${m.name}`} onClick={() => onEdit(m)}>Roles</Button>,
     },
   ];
+  return viewOnly ? cols.filter((c) => !['mfa', 'last_active_at', 'actions'].includes(String(c.key))) : cols;
+}
+
+/**
+ * "Invite someone" while the API cannot invite yet (POST /members, config/inDevelopment.ts teamManage):
+ * the button is there, and its card says the feature is being built (Praneeth, 15 Dec 2026).
+ */
+function InviteInDevelopment({ onClose }: { onClose: () => void }): ReactElement {
+  return (
+    <Modal open onClose={onClose} title="Invite someone" footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+      <InDevelopment feature="Inviting people" description="Inviting someone and choosing their roles is being built and will be available soon. Until then, ask an administrator to add the person." />
+    </Modal>
+  );
 }
 
 function MemberDialog({ member, onClose }: { member: Member | null; onClose: () => void }) {

@@ -1,5 +1,5 @@
 import { Person } from '@/lib/people';
-import { PlatformName } from '@/components/ui/PlatformLogo';
+import { PlatformName, platformName } from '@/components/ui/PlatformLogo';
 import { reviewHref } from '@/pages/approvals/queueList';
 import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import { useParams } from 'react-router-dom';
@@ -194,7 +194,7 @@ function Detail(): ReactElement {
             {p.provider_post_id && <MetadataListItem label="Meta post id">{p.provider_post_id}</MetadataListItem>}
             <MetadataListItem label="Version">{String(p.version)}</MetadataListItem>
           </MetadataList>
-          {p.permalink_url && !p.simulated && <Link href={p.permalink_url}>Open the post on Facebook</Link>}
+          {p.permalink_url && !p.simulated && <Link href={p.permalink_url}>Open the post on {platformName(p.channel)}</Link>}
           {p.permalink_url && p.simulated && <Text type="supporting" color="secondary">The link of a simulated post goes nowhere, so it is not offered.</Text>}
         </Card></section>
 

@@ -139,6 +139,16 @@ describe('decisionProblem', () => {
     return new ApiError(status, b);
   };
 
+  it('puts a refused reason under the reason box, in plain words, never as a notice', () => {
+    const e = new ApiError(422, {
+      code: 'VALIDATION_FAILED', message: 'The request has invalid fields.', request_id: 'req-1',
+      details: { fields: [{ loc: ['body'], msg: 'Value error, reason of at least 10 characters is required for REQUEST_CHANGES', type: 'value_error' }] },
+    });
+    const p = decisionProblem(e);
+    expect(p.reason).toBe('Write at least 10 characters, so the creator knows what to change.');
+    expect(p.reload).toBe(false);
+  });
+
   it('tells the reviewer the post changed and asks for a reload on a manifest mismatch', () => {
     const p = decisionProblem(err(409, 'manifest_mismatch'));
     expect(p.reload).toBe(true);

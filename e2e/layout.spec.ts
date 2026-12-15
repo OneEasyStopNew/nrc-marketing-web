@@ -244,18 +244,6 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await d.getByText('1 row is refused').waitFor();
     await page.waitForTimeout(400);
   } },
-  { name: 'uploaded-image-picker', open: async (page) => {
-    await signInAt(page, '/marketing/create', 'creator');
-    await page.getByRole('combobox', { name: 'Post format' }).click();
-    await page.getByRole('option', { name: /^Instagram · Feed image/ }).click();
-    await page.getByRole('listbox').waitFor({ state: 'hidden' });
-    await page.getByRole('textbox', { name: /^Brief/ }).fill('A bright, empty clinic hallway for a recruitment post (simulation).');
-    await page.getByRole('button', { name: 'Create draft' }).click();
-    await page.getByRole('status').filter({ hasText: 'Saved · version 1' }).waitFor({ timeout: 15_000 });
-    await page.getByRole('button', { name: 'Use an uploaded image' }).click();
-    await page.getByRole('dialog', { name: 'Use an uploaded image' }).getByRole('button', { name: 'Use this image' }).waitFor();
-    await page.waitForTimeout(600);
-  } },
   { name: 'network-support', open: async (page) => {
     await signInAt(page, '/marketing/integrations', 'admin');
     await page.getByRole('button', { name: 'What each network supports' }).click();
@@ -345,13 +333,11 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await page.getByText('Jobs by model').waitFor();
   } },
   { name: 'dashboards-validation', open: async (page) => {
-    await signInAt(page, '/marketing/insights', 'admin');
-    await page.getByRole('tab', { name: 'Compliance checks' }).click();
+    await signInAt(page, '/marketing/insights?view=validation', 'admin');
     await page.getByText('Rules with the most problems').waitFor();
   } },
   { name: 'dashboards-social', open: async (page) => {
-    await signInAt(page, '/marketing/insights', 'admin');
-    await page.getByRole('tab', { name: 'Social posts' }).click();
+    await signInAt(page, '/marketing/insights?view=social', 'admin');
     await page.getByRole('heading', { name: 'What each network reports' }).waitFor();
   } },
   { name: 'dashboards-export-choose', open: async (page) => {

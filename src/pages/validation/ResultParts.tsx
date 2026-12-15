@@ -3,7 +3,7 @@ import { Grid } from '@astryxdesign/core/Grid';
 import { HStack } from '@astryxdesign/core/Layout';
 import { SelectableCard } from '@astryxdesign/core/SelectableCard';
 import { Text } from '@/components/ui/Text';
-import type { ValidationInputKind, ValidationRun } from '@/api/validations';
+import type { RunKind, ValidationRun } from '@/api/validations';
 import { Icon, type IconColor, type IconName } from '@/components/ui/Icon';
 import { IrbBadge } from '@/pages/shared/IrbNotice';
 import { KIND_WORD } from './parts';
@@ -43,7 +43,7 @@ export function VerdictLine({ run, stale, irb = false }: { run: ValidationRun; s
 /* ---------- The three checks of a version, as cards ---------- */
 
 export interface CheckCard {
-  kind: ValidationInputKind;
+  kind: RunKind;
   /** Brief, Caption or Image. */
   label: string;
   /** What the round icon shows: where the check is, or how it ended. */
@@ -65,8 +65,8 @@ const MARK_ICON: Record<CheckCard['mark'], [IconName, IconColor]> = {
  */
 export function CheckCards({ cards, value, onChoose }: {
   cards: CheckCard[];
-  value: ValidationInputKind;
-  onChoose: (kind: ValidationInputKind) => void;
+  value: RunKind;
+  onChoose: (kind: RunKind) => void;
 }): ReactElement {
   return (
     <Grid columns={{ minWidth: 240, repeat: 'fill' }} gap={3} role="group" aria-label="Checks of this version" data-tour="check-cards">

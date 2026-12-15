@@ -47,7 +47,9 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('tab', { name: 'Access groups' }).click();
     await page.getByRole('button', { name: 'Open Publishers (simulation)' }).click();
     const group = page.getByRole('dialog', { name: 'Publishers (simulation)' });
-    await group.getByLabel('Add a person by their user id').fill('sim-admin');
+    // A person is found by name and picked; the id goes to the API.
+    await group.getByRole('combobox', { name: /^Add a person/ }).fill('Sim Admin');
+    await page.getByRole('option', { name: 'Sim Administrator' }).click();
     await group.getByRole('button', { name: 'Add', exact: true }).first().click();
     await expect(group.getByText('Sim Administrator', { exact: true })).toBeVisible();
     await group.getByRole('button', { name: 'Close' }).first().click();

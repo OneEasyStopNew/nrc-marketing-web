@@ -170,8 +170,24 @@ export function buildDecision(m: ApprovalManifestRead, decision: S.ApprovalDecis
 
 const ref = (id?: string): string => (id ? ` Reference ${id}.` : '');
 
-/** What to tell the reviewer when recording a decision fails, and whether to reload the post first. */
-export function decisionProblem(e: unknown): { message: string; reload: boolean } {
+/**
+ * A refusal about the reason, in words for the reason box (15 Dec 2026: shown under the field, not
+ * as a notice). The API words it "Value error, reason of at least 10 characters is required for
+ * REJECT" and points it at the whole body, so the words are matched as well as the field name.
+ */
+function reasonWords(fields: { loc?: unknown[]; msg?: string }[]): string | undefined {
+  const f = fields.find((x) => (x.loc?.includes('reason') ?? false) || /\breason\b/i.test(x.msg ?? ''));
+  if (!f) return undefined;
+  const min = /at least (\d+) characters/i.exec(f.msg ?? '');
+  if (min) return `Write at least ${min[1]} characters, so the creator knows what to change.`;
+  return (f.msg ?? 'Check the reason.').replace(/^Value error,\s*/i, '').replace(/^\w/, (c) => c.toUpperCase());
+}
+
+/**
+ * What to tell the reviewer when recording a decision fails, and whether to reload the post first.
+ * `reason`: the refusal is about the reason, so it goes under the reason box instead of a notice.
+ */
+export function decisionProblem(e: unknown): { message: string; reload: boolean; reason?: string } {
   if (!isApiError(e)) return { message: 'The decision was not recorded. Try again.', reload: false };
   switch (e.code) {
     case 'APPROVAL_MANIFEST_MISMATCH':
@@ -183,7 +199,9 @@ export function decisionProblem(e: unknown): { message: string; reload: boolean 
     case 'AD_DETAILS_CONFLICT':
       return { message: `This approval is already recorded with other ad details, so nothing changed. The history has been loaded again: check what is on file.${ref(e.requestId)}`, reload: true };
     case 'VALIDATION_FAILED': {
-      const fields = (e.details as { fields?: { type?: string }[] } | null | undefined)?.fields ?? [];
+      const fields = (e.details as { fields?: { type?: string; loc?: unknown[]; msg?: string }[] } | null | undefined)?.fields ?? [];
+      const reason = reasonWords(fields);
+      if (reason) return { message: `${reason}${ref(e.requestId)}`, reload: false, reason };
       if (fields.some((f) => f.type === 'irb_date_in_future')) return { message: `${IRB_DATE_WHY}${ref(e.requestId)}`, reload: false };
       // An API from before #81 refuses the ad fields it does not know, and records nothing.
       const unknownAd = (f: { type?: string; loc?: unknown[] }) => f.type === 'extra_forbidden' && ['post_for_ad', 'irb'].includes(String(f.loc?.[1]));

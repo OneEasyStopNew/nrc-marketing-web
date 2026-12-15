@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { Select } from '@/components/ui/Form';
 import { DateInput, TextInput } from '@/components/ui/fields';
-import { ListArea, ListPager, PageHeader, ProgressBar, Tabs } from '@/components/ui/Misc';
+import { ListArea, ListPager, PageHeader, ProgressBar } from '@/components/ui/Misc';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { CATEGORY_TONES, ChartCard, StateChart, type Row, type Series } from '@/components/charts/Charts';
 import { PLATFORM_NAME, PlatformLogo, type Platform } from '@/components/ui/PlatformLogo';
@@ -33,6 +33,13 @@ import { fmtUsd } from '@/api/usage';
 import { defaultWindow, durationText, postFigure, rateText, sourceText, spendParts, totalText, viewerTimeZone } from './analyticsRules';
 
 const VIEWS = ['generation', 'validation', 'social'] as const;
+/** Each view's page title: the name of its item in the side menu. */
+const VIEW_TITLE = { generation: 'Content generation', validation: 'Compliance checks', social: 'Social posts' } as const;
+const VIEW_ABOUT = {
+  generation: 'Image jobs, what they made and what they cost',
+  validation: 'Check results and the rules with the most problems',
+  social: 'Published posts and how people reacted',
+} as const;
 type View = (typeof VIEWS)[number];
 const FILTER_KEYS = ['from', 'to', 'study_id'] as const;
 /** A YYYY-MM-DD date, as the Astryx DateInput reads and writes it. */
@@ -60,7 +67,8 @@ const METRIC_WORD: Record<S.CanonicalMetric, string> = {
 export default function DashboardsPage(): ReactElement {
   const { context } = useSession();
   // The tab and the filters are in the address, so Back and a refresh keep them.
-  const [view, setView] = useUrlChoice<View>('view', 'generation', VIEWS);
+  // The side menu picks the view (Analytics > Content generation, Compliance checks, Social posts), so the page has no tabs of its own (15 Dec 2026).
+  const [view] = useUrlChoice<View>('view', 'generation', VIEWS);
   const [raw, set] = useUrlFilters(FILTER_KEYS, ['from', 'to']);
   const timeZone = useMemo(() => viewerTimeZone(), []);
   const fallback = useMemo(() => defaultWindow(new Date(), timeZone), [timeZone]);
@@ -83,10 +91,10 @@ export default function DashboardsPage(): ReactElement {
 
   return (
     <VStack gap={8}>
-      <PageHeader title="Analytics" description={`Content generation, compliance checks and social posts, for the dates you choose. Days are in your time zone (${timeZone}).`}
+      <PageHeader title={VIEW_TITLE[view]} description={`${VIEW_ABOUT[view]}, for the dates you choose. Days are in your time zone (${timeZone}).`}
         actions={(shown || !exportHidden) ? (
           <HStack gap={2} wrap="wrap">
-            {shown && <Button variant="secondary" icon="dl" data-tour="download-csv" tip="Save the figures on this tab, for the dates and study you chose, as a CSV file." onClick={() => exportCsv(view, shown, query, engagementHidden)}>Download CSV</Button>}
+            {shown && <Button variant="secondary" icon="dl" data-tour="download-csv" tip="Save the figures on this page, for the dates and study you chose, as a CSV file." onClick={() => exportCsv(view, shown, query, engagementHidden)}>Download CSV</Button>}
             {!exportHidden && <AnalyticsExport query={query} />}
           </HStack>
         ) : undefined} />
@@ -101,11 +109,6 @@ export default function DashboardsPage(): ReactElement {
       </Grid>
 
       <VStack gap={4}>
-        <Tabs<View> data-tour="dashboard-tabs" value={view} onChange={setView} tabs={[
-          { id: 'generation', label: 'Content generation' },
-          { id: 'validation', label: 'Compliance checks' },
-          { id: 'social', label: 'Social posts' },
-        ]} />
         <QueryState query={q} what="the dashboards">
           {(d) => (view === 'generation' ? <GenerationView d={d as GenerationAnalytics} />
             : view === 'validation' ? <ValidationView d={d as ValidationAnalytics} /> : <SocialView d={d as SocialAnalytics} />)}
@@ -253,7 +256,8 @@ function ValidationView({ d }: { d: ValidationAnalytics }): ReactElement {
       <VStack gap={3}>
         <HStack gap={2} vAlign="center"><Heading level={3}>Rules with the most problems</Heading><InfoTip label="About rules with the most problems" text="The rules that stopped posts most often. Fix these first to pass more checks." /></HStack>
         {!d.rule_issues.length ? <Text type="body" color="secondary">No rule caused a problem in these dates.</Text> : (
-          <Grid columns={{ minWidth: 260, repeat: 'fit' }} gap={4}>
+          // A list of any length: 'fill' keeps one card at its normal width instead of stretching it across the page (review of #65).
+          <Grid columns={{ minWidth: 260, repeat: 'fill' }} gap={4}>
             {d.rule_issues.map((r) => {
               const total = r.failed + r.needs_review + r.unable_to_assess;
               return (
@@ -400,7 +404,8 @@ function EngagementView({ e }: { e: SocialEngagement }): ReactElement {
       </HStack>
       {!e.posts_total ? <Text type="body" color="secondary">No confirmed post was published in these dates.</Text> : (
         <>
-          <Grid columns={{ minWidth: 300, repeat: 'fit' }} gap={4}>
+          {/* A list of any length: 'fill' keeps one card at its normal width instead of stretching it across the page (review of #65). */}
+          <Grid columns={{ minWidth: 300, repeat: 'fill' }} gap={4}>
             {e.by_network.map((g) => {
               const reported = g.metrics.filter((m) => m.posts_reporting > 0);
               const none = g.metrics.filter((m) => m.posts_reporting === 0).map((m) => METRIC_WORD[m.metric]);

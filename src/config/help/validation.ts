@@ -20,7 +20,7 @@ export const VALIDATION_TOUR: TourStep[] = [
   { target: 'validation-filters', title: 'Find and filter drafts', text: 'Search a brief, a study or a person, or filter by check result, review, study and dates. The tab numbers follow the filters.' },
   { target: 'list-pager', optional: true, title: 'One page at a time', text: 'The list shows 20 drafts a page. Move between pages here, or show 10, 30 or 50 a page.' },
   { target: 'validation-table', optional: true, title: 'One row per draft', text: 'The validation result, the review status and when it changed. Click a row to open its check in a side panel.' },
-  { target: 'check-cards', optional: true, title: 'One card per check', text: 'The brief, the text on the image, the caption and the image each have a card. Click one to read that check.' },
+  { target: 'check-cards', optional: true, title: 'One card per check', text: 'Each part sent for validation has a card: the brief, the caption, and the text on the image and the image when the post has them. Click a card to read that check.' },
   { target: 'result-summary', optional: true, title: 'What was checked', text: 'The version checked, the rules used and the result for each area. A pass here is not an approval.' },
   { target: 'checked-item', optional: true, title: 'The checked text or image', text: 'The exact text or picture that was checked. Marked words belong to a finding.' },
   { target: 'findings', optional: true, title: 'Problems that were found', text: 'Each finding names the rule, says why and often suggests a fix. Use Show in text to jump to the words.' },

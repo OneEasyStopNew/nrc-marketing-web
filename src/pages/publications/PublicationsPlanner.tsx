@@ -1,6 +1,8 @@
 import { useUrlChoice } from '@/lib/urlState';
 import { useEffect, useMemo, useState, type ComponentProps, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { publicationsApi } from '@/api/publications';
 import { useNow } from '@/lib/useNow';
 import { PLATFORM_NAME, PlatformLogo } from '@/components/ui/PlatformLogo';
 import { DateRangeInput, DateTimeInput, TextInput, Typeahead } from '@/components/ui/fields';
@@ -13,13 +15,13 @@ import { Divider } from '@astryxdesign/core/Divider';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { useAuth } from '@/auth/AuthProvider';
+import { useAuth, useSession } from '@/auth/AuthProvider';
 import { fieldMessagesOf, isApiError } from '@/api/errors';
 import { isStaleChange, pinMatchesRow, POST_CHANGED, PUBLICATION_SORTS, SocialChannel, workspaceApi, type ApprovalRequest, type Publication, type PublicationSort, type PublicationView } from '@/api/workspace';
 import { DEFAULT_PAGE_SIZE, useUrlList, type SortEntry } from '@/lib/listState';
 import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
 import { Icon } from '@/components/ui/Icon';
-import { PUB_DATE_KEYS, PUB_FILTER_KEYS, publicationQueryOf, VIEW_STATES } from './pubList';
+import { PUB_DATE_KEYS, PUB_FILTER_KEYS, needsRecordTime, publicationQueryOf, VIEW_STATES, whenShown } from './pubList';
 import { Button } from '@/components/ui/Button';
 import { Alert, EmptyState, ListArea, ListPager, PageHeader, Tabs } from '@/components/ui/Misc';
 import { Drawer, Modal } from '@/components/ui/Overlay';
@@ -176,18 +178,57 @@ function publicationColumns(onOpen: (p: Publication) => void): TableColumn<Publi
     { key: 'channels', header: 'Accounts', width: proportional(2), renderCell: (p) => (
         <VStack gap={1}>
           {p.channels.map((c) => (
-            <HStack key={c.account_id} gap={2} vAlign="center">
+            <HStack key={c.account_id} gap={2} vAlign="center" wrap="wrap">
               <PlatformLogo platform={c.channel} size={16} />
               <Text type="body" maxLines={1}>{c.account_name}</Text>
+              {/* The post on the network, once it confirmed it (15 Dec 2026: the link belongs in the list, not only in the side panel). */}
+              {c.permalink && (
+                <Link href={c.permalink} type="supporting" hasUnderline aria-label={`Open the post on ${PLATFORM_NAME[c.channel]} (${c.account_name})`}>
+                  Open on {PLATFORM_NAME[c.channel]}
+                </Link>
+              )}
             </HStack>
           ))}
         </VStack>
       ) },
-    { key: 'publish_at', header: 'When', width: pixel(200), sortable: true, renderCell: (p) => (p.publish_at
-        ? <VStack gap={0.5}><Text type="body" hasTabularNumbers>{p.publish_at.replace('T', ' ').slice(0, 16)}</Text><Text type="supporting" color="secondary">{p.timezone}</Text></VStack>
-        : <Text type="body">As soon as possible</Text>) },
+    { key: 'publish_at', header: 'When', width: pixel(200), sortable: true, renderCell: (p) => <WhenCell p={p} /> },
     { key: 'state', header: 'Status', width: pixel(160), renderCell: (p) => <PublicationBadge value={p.state} /> },
   ];
+}
+
+/** A post that went out: the date and time the network confirmed it, in this device's time zone. */
+function PublishedAt({ at }: { at: string }): ReactElement {
+  return (
+    <VStack gap={0.5}>
+      <Text type="body" hasTabularNumbers>{fmtDateTime(at)}</Text>
+      <Text type="supporting" color="secondary">Published, your time</Text>
+    </VStack>
+  );
+}
+
+/**
+ * When a post went out, or is set to (Praneeth, 15 Dec 2026: History must show the real date and
+ * time, never "As soon as possible" for a post that already went out). The search does not send
+ * published_at yet, so a published post with no planned time reads it from its own record
+ * (GET /publications/{id}); once the search sends it, that call is no longer made.
+ */
+function WhenCell({ p }: { p: Publication }): ReactElement {
+  const tenant = useSession().context.tenant.tenant_id;
+  const record = useQuery({
+    queryKey: ['publish', tenant, 'publication', p.publication_id],
+    queryFn: ({ signal }) => publicationsApi.get(p.publication_id, signal),
+    enabled: needsRecordTime(p),
+    staleTime: 5 * 60_000,
+  });
+  const w = whenShown(p, record.data, record.isPending);
+  switch (w.kind) {
+    case 'published': return <PublishedAt at={w.at} />;
+    case 'planned': return <VStack gap={0.5}><Text type="body" hasTabularNumbers>{w.time}</Text><Text type="supporting" color="secondary">{w.zone}</Text></VStack>;
+    case 'reading': return <Text type="body" color="secondary">Loading the time</Text>;
+    case 'unknown': return <Text type="body" color="secondary">Published, time not available</Text>;
+    case 'not-sent': return <Text type="body">Not sent</Text>;
+    default: return <Text type="body">As soon as possible</Text>;
+  }
 }
 
 /* ---------- Detail ---------- */
@@ -256,7 +297,7 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
                   <VStack gap={0.5}>
                     <Text type="supporting" color="secondary">{PLATFORM_NAME[c.channel]} · {c.format}</Text>
                     {c.error && <Text type="supporting" wordBreak="break-word">{c.error}</Text>}
-                    {c.permalink && <Link href={c.permalink} target="_blank">View post</Link>}
+                    {c.permalink && <Link href={c.permalink} target="_blank">Open the post on {PLATFORM_NAME[c.channel]}</Link>}
                   </VStack>
                 )}
                 endContent={<PublicationBadge value={c.state} />} />

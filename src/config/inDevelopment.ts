@@ -11,8 +11,17 @@ export const IN_DEVELOPMENT = {
    * GET /channel-accounts (api/workspace.ts connectedAccounts).
    */
   dashboards: false,
-  /** Team page, inviting people and changing roles: in no ticket. */
-  team: true,
+  /**
+   * The Team page. Shown in real builds from 15 Dec 2026 (Praneeth) as a list to read: GET /members
+   * (API #142) gives each person's name, roles and whether they are active.
+   */
+  team: false,
+  /**
+   * Inviting a person and changing roles on the Team page: POST /members and PATCH /members/{id}.
+   * Neither is in the API (#142 has the list and the name lookup only), so real builds show the
+   * list without them. Set to false when both are live.
+   */
+  teamManage: true,
   /**
    * The approvals queue (NRC-23): live on POST /approvals/search (NRC-12, in API main). A row
    * opens the post's review page, where the decision is recorded (POST /approvals).
