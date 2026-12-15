@@ -2,6 +2,27 @@ import { defineConfig } from 'vitest/config';
 import { loadEnv, type ProxyOptions } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
+import { execSync } from 'node:child_process';
+
+/**
+ * What this build was made from, shown in the page footer: the short commit, with "+changes"
+ * when the working tree had uncommitted edits, and the day it was built (UTC). BUILD_SHA wins
+ * when the deploy sets it; without git (a source archive) the id is "unknown". Both are public.
+ */
+function buildInfo(command: string): { id: string; date: string } {
+  const date = new Date().toISOString().slice(0, 10);
+  if (command === 'serve') return { id: 'dev', date };
+  const given = (process.env.BUILD_SHA ?? '').trim();
+  if (/^[0-9a-f]{7,40}$/i.test(given)) return { id: given.slice(0, 7).toLowerCase(), date };
+  try {
+    const git = (args: string) => execSync(`git ${args}`, { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    const sha = git('rev-parse --short=7 HEAD');
+    const dirty = git('status --porcelain --untracked-files=no') !== '';
+    return { id: dirty ? `${sha}+changes` : sha, date };
+  } catch {
+    return { id: 'unknown', date };
+  }
+}
 
 /**
  * VITE_AUTH_MODE=devtoken (`npm run dev` only): API calls go to the same
@@ -59,8 +80,12 @@ function devApiProxy(mode: string): Record<string, ProxyOptions> | undefined {
   };
 }
 
-export default defineConfig(({ mode, command }) => ({
+export default defineConfig(({ mode, command }) => {
+  const build = buildInfo(command);
+  return {
   plugins: [react()],
+  // Compiled into the bundle as plain strings (src/config/env.ts reads them).
+  define: { __BUILD_ID__: JSON.stringify(build.id), __BUILD_DATE__: JSON.stringify(build.date) },
   resolve: {
     alias: { '@': path.resolve(__dirname, 'src') },
   },
@@ -88,4 +113,5 @@ export default defineConfig(({ mode, command }) => ({
     // Ends closed toasts between tests (src/test/setup.ts).
     setupFiles: ['src/test/setup.ts'],
   },
-}));
+};
+});
