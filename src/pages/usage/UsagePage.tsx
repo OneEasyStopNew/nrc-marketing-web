@@ -137,7 +137,7 @@ function BalanceSection({ balance: b }: { balance: Balance }) {
           {fmtUsd(fromMicros(free))} can still be spent, below the {fmtUsd(b.low_threshold)} warning level. Ask an administrator to add funds before large video runs.
         </Alert>
       )}
-      <Grid columns={{ minWidth: 200 }} gap={4} data-tour="usage-balance">
+      <Grid columns={{ minWidth: 200, repeat: 'fit' }} gap={4} data-tour="usage-balance">
         <StatCard label={label} value={b.amount != null ? fmtUsd(b.amount) : 'Not available'}
           note={b.as_of ? `${b.provider} · ${b.source === 'LIVE' ? 'reported' : 'as of'} ${fmtDateTime(b.as_of)}` : b.provider} />
         <StatCard label="Reserved" value={fmtUsd(b.reserved)} note="Held for generations still running; not billed yet."
@@ -604,7 +604,7 @@ function Attempts() {
       <CardBody>
         {totals && (
           <VStack gap={2} aria-label="Totals for the filtered attempts">
-            <Grid columns={{ minWidth: 170 }} gap={3}>
+            <Grid columns={{ minWidth: 170, repeat: 'fit' }} gap={3}>
               {([['Attempts', String(totals.attempts)], ['Billed', fmtUsd(totals.confirmed)], ['Refunded', fmtUsd(totals.refunded)],
                 ['Reserved, not billed yet', fmtUsd(totals.reserved)], ['Estimated before requests', fmtUsd(totals.estimated)]] as const).map(([label, value]) => (
                 <AxCard key={label} variant="muted" padding={3}>
