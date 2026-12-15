@@ -2,12 +2,14 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement 
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { Card as AxCard } from '@astryxdesign/core/Card';
+import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@/components/ui/Text';
 import type { MarketingContext } from '@/api/session';
 import { tourStepsFor, type TourStep } from '@/config/help';
 import { titleFor } from '@/config/nav';
 import { Button } from '@/components/ui/Button';
+import { Icon, iconComponent } from '@/components/ui/Icon';
 import { ProgressBar } from '@/components/ui/Misc';
 
 /** The item a step lights up: the first element with that data-tour name that is on screen. */
@@ -48,24 +50,39 @@ export function placeCard(r: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>,
   return { spot: { ...spot, bottom: Math.max(spot.top, y - GAP) }, at: { x: alongX, y } };
 }
 
+/** Where the help center lives: static pages shipped with the web build (public/help, built from docs/help-center). */
+export const HELP_CENTER_PATH = '/help/index.html';
+
+const HELP_MENU_WIDTH = 300;
+
 /**
- * The Guide button in the top bar. It walks the person through the page they
- * are on, one item at a time, with the steps for their roles (config/help).
- * It never starts by itself and remembers nothing.
+ * The Help menu in the top bar (15 Dec 2026; it was the Guide button). Two choices:
+ * "Page guide" walks the person through the page they are on, one item at a time, with
+ * the steps for their roles (config/help); it never starts by itself and remembers
+ * nothing, and a page without a tour does not offer it. "Help center" opens the how-to
+ * articles in a new tab, so the page they are working on stays as it is.
  */
-export function GuideButton({ roles }: { roles: MarketingContext['roles'] }): ReactElement {
+export function HelpMenu({ roles }: { roles: MarketingContext['roles'] }): ReactElement {
   const { pathname } = useLocation();
   // The page the tour was opened on: moving to another page ends it.
   const [openOn, setOpenOn] = useState<string | null>(null);
-  const button = useRef<HTMLButtonElement>(null);
   const steps = tourStepsFor(pathname, roles);
-  const close = () => { setOpenOn(null); button.current?.focus(); };
+  // Back to the Help button when the tour ends, so the keyboard carries on from there.
+  const close = () => { setOpenOn(null); find('guide')?.focus(); };
+  // A full address, so the link leaves the app's router and the browser opens the static page.
+  const helpCenter = new URL(HELP_CENTER_PATH, window.location.origin).href;
 
   return (
     <>
-      <Button ref={button} variant="ghost" size="sm" icon="info" data-tour="guide" disabled={steps.length === 0}
-        tip={steps.length ? 'Walk through this page, one item at a time' : 'There is no tour for this page yet'}
-        onClick={() => setOpenOn(pathname)}>Guide</Button>
+      <DropdownMenu menuWidth={HELP_MENU_WIDTH} alignment="end"
+        button={{ label: 'Help', children: 'Help', variant: 'ghost', size: 'sm', icon: <Icon name="help" />, 'data-tour': 'guide' }}>
+        {steps.length > 0 && (
+          <DropdownMenuItem icon={iconComponent('cursor')} label="Page guide" description="Walk through this page, one item at a time"
+            onClick={() => setOpenOn(pathname)} />
+        )}
+        <DropdownMenuItem icon={iconComponent('book')} label="Help center" description="How-to articles and answers. Opens in a new tab"
+          href={helpCenter} target="_blank" />
+      </DropdownMenu>
       {openOn === pathname && <PageTour steps={steps} page={titleFor(pathname) || 'Home'} onClose={close} />}
     </>
   );

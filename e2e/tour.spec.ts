@@ -3,8 +3,9 @@ import { tourStepsFor, type Role } from '../src/config/help';
 import { IN_DEVELOPMENT_IN_SIM as IN_DEVELOPMENT, lightTheme, settle, signInAt } from './helpers';
 
 /**
- * The Guide button in the top bar walks the person through the page they are
- * on, one item at a time, with the steps for their roles (config/help).
+ * Help in the top bar has "Page guide", which walks the person through the page they are
+ * on, one item at a time, with the steps for their roles (config/help), and "Help center",
+ * which opens the help pages in a new tab.
  */
 
 test.beforeEach(async ({ page }) => { await lightTheme(page); });
@@ -12,11 +13,16 @@ test.beforeEach(async ({ page }) => { await lightTheme(page); });
 test.use({ reducedMotion: 'reduce' });
 
 const card = (page: Page) => page.getByRole('dialog');
+/** Help, then Page guide: starts the tour of the page. */
+const startGuide = async (page: Page) => {
+  await page.getByRole('button', { name: 'Help' }).click();
+  await page.getByRole('menuitem', { name: /Page guide/ }).click();
+};
 
-test('the Guide button walks an administrator through Connected accounts, and Done or Esc ends it', async ({ page }) => {
+test('Help, Page guide walks an administrator through Connected accounts, and Done or Esc ends it', async ({ page }) => {
   test.skip(IN_DEVELOPMENT.accounts, 'connected accounts are in development (config/inDevelopment.ts)');
   await signInAt(page, '/marketing/integrations', 'admin');
-  await page.getByRole('button', { name: 'Guide' }).click();
+  await startGuide(page);
 
   await expect(card(page).getByRole('heading', { name: 'Connect an account' })).toBeVisible();
   await expect(card(page).getByText('1 of 8', { exact: true })).toBeVisible();
@@ -35,15 +41,19 @@ test('the Guide button walks an administrator through Connected accounts, and Do
   await expect(card(page)).toHaveCount(0);
   await expect(page.locator('[data-tour-layer]')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Guide' }).click();
+  await startGuide(page);
   await expect(card(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(card(page)).toHaveCount(0);
 });
 
-test('a page without a tour has the Guide button greyed out', async ({ page }) => {
+test('a page without a tour offers only the help center', async ({ page }) => {
   await signInAt(page, '/marketing/no-such-page', 'admin');
-  await expect(page.getByRole('button', { name: 'Guide' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Help' }).click();
+  await expect(page.getByRole('menuitem', { name: /Page guide/ })).toHaveCount(0);
+  const helpCenter = page.getByRole('menuitem', { name: /Help center/ });
+  await expect(helpCenter).toHaveAttribute('target', '_blank');
+  await expect(helpCenter).toHaveAttribute('href', /\/help\/index\.html$/);
 });
 
 /** The simulation identities, their roles, and the pages their menu shows. */
@@ -68,7 +78,7 @@ for (const person of PEOPLE) {
       expect(expected.length, 'the page has a tour').toBeGreaterThan(1);
       await signInAt(page, path, person.id);
       if (person.org) { await page.locator('li button', { hasText: person.org }).click(); await settle(page); }
-      await page.getByRole('button', { name: 'Guide' }).click();
+      await startGuide(page);
 
       const shown: string[] = [];
       for (let left = expected.length; left > 0; left -= 1) {

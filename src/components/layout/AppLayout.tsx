@@ -18,7 +18,7 @@ import nrcLogo from '@/assets/nrc-logo.png';
 import nrcLogoDark from '@/assets/nrc-logo-dark.png';
 import { useToast } from '@/components/ui/Toast';
 import type { MarketingContext } from '@/api/session';
-import { GuideButton } from '@/components/layout/PageTour';
+import { HelpMenu } from '@/components/layout/PageTour';
 import { ReadMore } from '@/components/ui/ReadMore';
 import { trackScrollEdges } from '@/components/ui/scrollFade';
 
@@ -194,7 +194,7 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
               />
             )}
             startContent={orgSwitcher}
-            endContent={<HStack gap={2} vAlign="center"><GuideButton roles={context.roles} />{accountMenu}</HStack>}
+            endContent={<HStack gap={2} vAlign="center"><HelpMenu roles={context.roles} />{accountMenu}</HStack>}
           />
         )}
         sideNav={(

@@ -8,6 +8,7 @@ import {
   ExclamationTriangleIcon, EyeIcon, FlagIcon, FunnelIcon, GlobeAltIcon, HomeIcon, InformationCircleIcon, KeyIcon, LinkIcon, LockClosedIcon,
   MagnifyingGlassIcon, MapPinIcon, MegaphoneIcon, PaperAirplaneIcon, PaperClipIcon, PencilIcon, PhoneIcon, PhotoIcon, PlayIcon, PlusIcon, RectangleGroupIcon,
   CheckCircleIcon, ClipboardDocumentListIcon, ExclamationCircleIcon, PencilSquareIcon, XCircleIcon, ShieldCheckIcon, SparklesIcon, StarIcon, StopIcon, TrashIcon, UserIcon, UsersIcon, VideoCameraIcon, XMarkIcon, SpeakerWaveIcon, SpeakerXMarkIcon, FilmIcon,
+  BookOpenIcon, CursorArrowRaysIcon, QuestionMarkCircleIcon,
 } from '@heroicons/react/24/outline';
 import {
   ChartBarIcon as ChartBarSolid, CheckIcon as CheckSolid, CurrencyDollarIcon as CurrencyDollarSolid, DocumentTextIcon as DocumentTextSolid,
@@ -38,6 +39,8 @@ const ICONS = {
   'check-circle': CheckCircleIcon, 'x-circle': XCircleIcon, 'alert-circle': ExclamationCircleIcon,
   // Not assessed, and a check that is running (the results page marks each state with a round icon).
   'minus-circle': MinusCircleIcon, 'dots-circle': EllipsisHorizontalCircleIcon,
+  // The Help menu in the top bar (15 Dec 2026): the menu, the page guide and the help center.
+  help: QuestionMarkCircleIcon, cursor: CursorArrowRaysIcon, book: BookOpenIcon,
 } satisfies Record<string, IconType>;
 
 export type IconName = keyof typeof ICONS;

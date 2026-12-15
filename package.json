@@ -19,6 +19,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "check:build": "node scripts/check-build.mjs",
+    "help:build": "python3 scripts/help-center/build_help_center.py docs/help-center --check && python3 scripts/help-center/build_help_center.py docs/help-center --out public/help && python3 scripts/help-center/brand_patch.py public/help/index.html src/assets/nrc-logo.png",
     "gen:api": "node scripts/gen-api-schemas.mjs"
   },
   "dependencies": {

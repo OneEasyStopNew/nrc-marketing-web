@@ -53,7 +53,7 @@ export const TOURS: Record<string, TourStep[]> = {
 };
 
 /** The last step of every tour: where to start it again. */
-export const AGAIN: TourStep = { target: 'guide', title: 'Take this tour again', text: 'Click Guide at any time to walk through the page you are on.' };
+export const AGAIN: TourStep = { target: 'guide', title: 'Take this tour again', text: 'Click Help, then Page guide, at any time to walk through the page you are on.' };
 
 function tourFor(pathname: string): TourStep[] {
   // Home is only its own address: every other page is under it.
