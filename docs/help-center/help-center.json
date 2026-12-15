@@ -1,0 +1,259 @@
+{
+  "product": "NRC Connect Marketing",
+  "title": "NRC Connect Marketing Help Center",
+  "tagline": "Advice and answers from the NRC Connect team",
+  "accent": "#2E5CD6",
+  "featured": [
+    "how-a-post-goes-from-brief-to-ad",
+    "how-to-create-a-post-with-ai",
+    "how-to-approve-a-post",
+    "how-to-publish-an-approved-post",
+    "how-to-run-a-post-as-an-ad",
+    "what-to-do-when-a-check-needs-review",
+    "blocked-none-of-your-access-groups-may-publish",
+    "how-to-add-a-study"
+  ],
+  "links": [
+    {
+      "label": "Open Marketing",
+      "url": "https://staging.nationalresearchcenters.com/marketing"
+    }
+  ],
+  "collections": [
+    {
+      "id": "getting-started",
+      "title": "Getting Started",
+      "description": "New to NRC Connect Marketing? Start here",
+      "icon": "rocket",
+      "sections": [
+        {
+          "title": "Explained",
+          "articles": [
+            "what-is-nrc-connect-marketing",
+            "how-a-post-goes-from-brief-to-ad",
+            "what-do-the-roles-mean"
+          ]
+        },
+        {
+          "title": "Around the app",
+          "articles": [
+            "how-to-read-your-home-page",
+            "how-to-get-help-in-marketing"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "create-post",
+      "title": "Create post",
+      "description": "Write a post with AI, generate the image and read its checks",
+      "icon": "bolt",
+      "sections": [
+        {
+          "title": "Tutorials",
+          "articles": [
+            "how-to-create-a-post-with-ai",
+            "how-to-generate-the-image",
+            "how-to-read-your-check-results",
+            "how-to-check-a-post-you-already-have"
+          ]
+        },
+        {
+          "title": "Troubleshooting",
+          "articles": [
+            "what-to-do-when-a-check-needs-review",
+            "why-cant-i-choose-video"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "content",
+      "title": "Content",
+      "description": "Find posts and manage the media library",
+      "icon": "doc",
+      "sections": [
+        {
+          "title": "Tutorials",
+          "articles": [
+            "how-to-find-a-post",
+            "how-to-upload-to-the-media-library"
+          ]
+        },
+        {
+          "title": "Terminology",
+          "articles": [
+            "what-does-release-mean"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "publishing",
+      "title": "Publishing",
+      "description": "Approve, schedule and publish posts",
+      "icon": "chat",
+      "sections": [
+        {
+          "title": "Tutorials",
+          "articles": [
+            "how-to-approve-a-post",
+            "how-to-approve-an-image-that-needs-your-eyes",
+            "how-to-publish-an-approved-post",
+            "how-to-use-the-publishing-planner",
+            "how-to-pause-publishing"
+          ]
+        },
+        {
+          "title": "Terminology",
+          "articles": [
+            "what-do-publication-statuses-mean"
+          ]
+        },
+        {
+          "title": "Errors",
+          "articles": [
+            "blocked-none-of-your-access-groups-may-publish"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ads",
+      "title": "Ads",
+      "description": "Run published posts as Meta ads and follow their spend",
+      "icon": "bell",
+      "sections": [
+        {
+          "title": "Tutorials",
+          "articles": [
+            "how-to-run-a-post-as-an-ad",
+            "how-to-set-a-studys-ad-limits",
+            "how-to-read-ad-spend-and-results"
+          ]
+        },
+        {
+          "title": "Terminology",
+          "articles": [
+            "what-is-the-emergency-stop"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "analytics",
+      "title": "Analytics",
+      "description": "Content generation, compliance checks and social posts",
+      "icon": "chart",
+      "sections": [
+        {
+          "title": "Tutorials",
+          "articles": [
+            "how-to-see-compliance-check-results",
+            "how-to-see-how-image-generation-is-doing",
+            "how-to-see-how-your-social-posts-did"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "studies",
+      "title": "Studies",
+      "description": "Add studies and their approved facts",
+      "icon": "search",
+      "sections": [
+        {
+          "title": "Tutorials",
+          "articles": [
+            "how-to-add-a-study"
+          ]
+        },
+        {
+          "title": "Terminology",
+          "articles": [
+            "what-are-approved-facts-claims-and-disclosures"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rulebook",
+      "title": "Rulebook",
+      "description": "The policy every post is checked against",
+      "icon": "shield",
+      "sections": [
+        {
+          "title": "Tutorials",
+          "articles": [
+            "how-to-read-the-rulebook",
+            "how-a-rulebook-version-becomes-active"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "connected-accounts",
+      "title": "Connected accounts",
+      "description": "Connect Facebook Pages and Instagram accounts",
+      "icon": "plug",
+      "sections": [
+        {
+          "title": "Tutorials",
+          "articles": [
+            "how-to-connect-a-facebook-page-or-instagram-account"
+          ]
+        },
+        {
+          "title": "Terminology",
+          "articles": [
+            "what-does-test-only-mean-in-connected-accounts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ad-accounts",
+      "title": "Ad accounts",
+      "description": "The Meta ad account ads are paid from",
+      "icon": "gear",
+      "sections": [
+        {
+          "title": "Tutorials",
+          "articles": [
+            "how-to-check-your-meta-ad-account"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "social-sets",
+      "title": "Social sets",
+      "description": "Who may view or publish to which accounts",
+      "icon": "users",
+      "sections": [
+        {
+          "title": "Tutorials",
+          "articles": [
+            "how-to-give-people-publish-access"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "billing",
+      "title": "Billing and usage",
+      "description": "What AI generation costs, the balance and alerts",
+      "icon": "card",
+      "sections": [
+        {
+          "title": "Tutorials",
+          "articles": [
+            "how-to-see-what-ai-generation-cost",
+            "how-to-record-the-provider-balance",
+            "how-to-use-billing-alerts"
+          ]
+        }
+      ]
+    }
+  ]
+}
