@@ -35,6 +35,7 @@ import { IrbBadge, IrbNotice } from '@/pages/shared/IrbNotice';
 import { needsIrb, reviewIrbLines } from '@/pages/shared/irb';
 import { DecisionBar } from './DecisionBar';
 import { publishHref } from './queueList';
+import { Person } from '@/lib/people';
 import { adNotSaved, answerKey, approveGate, buildDecision, decisionProblem, effectiveView, gapKey, IRB_LIMITS, MIN_GAP_NOTE_CHARS, NO_AD, staleWord, todayUtc, type AdAnswer, type Answers, type GapNotes } from './reviewRules';
 
 /**
@@ -122,6 +123,8 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
   const queries = useQueryClient();
   const [answers, setAnswers] = useState<Answers>({});
   const [notes, setNotes] = useState<GapNotes>({});
+  // The version this reviewer just decided: its emptied notes must not read as a new reason Approve is off.
+  const [decidedVersion, setDecidedVersion] = useState<number | null>(null);
   const [ad, setAd] = useState<AdAnswer>(NO_AD);
   // "Post for ad?" waits for API #81 in real builds (config/inDevelopment.ts): nothing is asked or sent.
   const adInDev = useInDevelopment('postForAd');
@@ -203,6 +206,7 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
       const saved = await decide.mutateAsync({ body, key: attempt.current.key });
       const lost = adNotSaved(body, saved);
       attempt.current = null;
+      setDecidedVersion(m.creative_version);
       setAnswers({});
       setNotes({});
       setAd(NO_AD);
@@ -307,7 +311,7 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
               {covered.length > 1 && <MetadataListItem label="Accounts">{covered.map(nameOf).join(', ')}</MetadataListItem>}
               <MetadataListItem label="Study">{m.manifest.study.snapshot_version == null ? 'No approved study snapshot' : `Study snapshot version ${m.manifest.study.snapshot_version}`}</MetadataListItem>
               <MetadataListItem label="Rules">{m.manifest.policy ? `Policy version ${m.manifest.policy.version}` : 'No policy recorded'}</MetadataListItem>
-              <MetadataListItem label="Written by">{m.manifest.creative.authors.join(', ') || '—'}</MetadataListItem>
+              <MetadataListItem label="Written by">{m.manifest.creative.authors.length ? m.manifest.creative.authors.map((a, i) => <span key={a}>{i > 0 && ', '}<Person id={a} /></span>) : '—'}</MetadataListItem>
             </MetadataList>
             {/* A checked client post has no brief: nothing was generated (prompt is null, API #99). */}
             {m.manifest.content.prompt && (
@@ -351,7 +355,7 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
             {`The approval of version ${m.creative_version} is on file, but the service did not keep "Post for ad" or the IRB details. Do not run this post as an ad. Ask an admin to check that the service is up to date.`}
           </Alert>
         )}
-        <DecisionBar version={m.creative_version} canApprove={gate.canApprove && !loadingAccounts} approveBlockedWhy={gate.why}
+        <DecisionBar version={m.creative_version} canApprove={gate.canApprove && !loadingAccounts} approveBlockedWhy={decidedVersion === m.creative_version ? undefined : gate.why}
           blocked={loadingAccounts} busy={decide.isPending} onSubmit={record} />
       </Card>
 

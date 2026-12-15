@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '@/api/__fixtures__/studies.nrc72.json';
 import { StudyFileRejected, StudyImportReport, StudyImportRunPage, StudySaved } from '@/api/studies';
-import { emptyForm, fileRejectedLines, nextKey, savedText, toWrite, type StudyForm } from './studyAdminRules';
+import { approvedAtOf, emptyForm, fileRejectedLines, nextKey, savedText, toWrite, type StudyForm } from './studyAdminRules';
 
 /** The Studies admin form (NRC-73) checks what API PR #94 (NRC-72) checks, and reads #94's own samples. */
 
@@ -64,5 +64,16 @@ describe("#94's samples", () => {
   it('turn a refused file into plain lines', () => {
     const details = StudyFileRejected.parse((fixture.error_422_study_file_patient_data.body as { details: unknown }).details);
     expect(fileRejectedLines(details)[0]).toMatch(/^Looks like patient data, remove: /);
+  });
+});
+
+describe('approvedAtOf', () => {
+  it('sends midnight UTC for a day that has started in UTC', () => {
+    expect(approvedAtOf('2026-12-14', new Date('2026-12-15T00:10:00Z'))).toBe('2026-12-14T00:00:00Z');
+  });
+
+  it('sends the current time for today when midnight UTC is still ahead (India before 05:30)', () => {
+    const now = new Date('2026-12-14T23:50:00Z'); // 15 Dec, 05:20 IST
+    expect(approvedAtOf('2026-12-15', now)).toBe(now.toISOString());
   });
 });

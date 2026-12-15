@@ -88,6 +88,16 @@ export function nextKey(rows: WordingRow[], prefix: 'claim' | 'disclosure'): str
 
 const sitesOf = (text: string): string[] => text.split(/\r?\n|;/).map((x) => x.trim()).filter(Boolean);
 const midnight = (day: string): string => `${day}T00:00:00Z`;
+
+/**
+ * The approval time sent for an approval day: midnight UTC of that day, or now when that midnight is
+ * still ahead. A day picked in India before 05:30 IST is "today" on screen but tomorrow in UTC, and
+ * the API refuses an approved_at in the future (15 Dec 2026, adding a study at 05:20 IST).
+ */
+export function approvedAtOf(day: string, now: Date = new Date()): string {
+  const at = midnight(day);
+  return Date.parse(at) > now.getTime() ? now.toISOString() : at;
+}
 const optional = (v: string): string | null => (v.trim() ? v.trim() : null);
 
 function age(v: string): number | null | 'bad' {
@@ -154,7 +164,7 @@ export function toWrite(f: StudyForm, today: string): { body: StudySnapshotWrite
         sponsor: optional(f.sponsor),
       },
       approved_by: f.approvedBy.trim(),
-      approved_at: midnight(f.approvedOn),
+      approved_at: approvedAtOf(f.approvedOn),
     },
   };
 }
