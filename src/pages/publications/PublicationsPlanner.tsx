@@ -184,7 +184,7 @@ function publicationColumns(onOpen: (p: Publication) => void): TableColumn<Publi
         </VStack>
       ) },
     { key: 'publish_at', header: 'When', width: pixel(200), sortable: true, renderCell: (p) => (p.publish_at
-        ? <VStack gap={0.5}><Text type="body" hasTabularNumbers>{p.publish_at.replace('T', ' ')}</Text><Text type="supporting" color="secondary">{p.timezone}</Text></VStack>
+        ? <VStack gap={0.5}><Text type="body" hasTabularNumbers>{p.publish_at.replace('T', ' ').slice(0, 16)}</Text><Text type="supporting" color="secondary">{p.timezone}</Text></VStack>
         : <Text type="body">As soon as possible</Text>) },
     { key: 'state', header: 'Status', width: pixel(160), renderCell: (p) => <PublicationBadge value={p.state} /> },
   ];

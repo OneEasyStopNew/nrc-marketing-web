@@ -25,6 +25,7 @@ import { firstPage, newerPage, olderPage, type KeysetPage } from '@/pages/public
 import { QueryState } from '@/pages/shared/ui';
 import { budgetWords, runWindow, toCents } from './adRunRules';
 import { ADS_PATH, AdProblem, runHref } from './parts';
+import { publicationName } from '@/pages/publications/publishRules';
 import { useAdControls, useAdsMutation } from './useAdRuns';
 
 /** A YYYY-MM-DD date, as the Astryx DateInput reads and writes it. */
@@ -153,7 +154,7 @@ function postColumns(live: boolean, onChoose: (id: string) => void): TableColumn
       key: 'creative_id', header: 'Post', width: proportional(3, { minWidth: 240 }),
       renderCell: (p) => (
         <VStack gap={0.5}>
-          <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{`${p.creative_id} · version ${p.creative_version}`}</Link>
+          <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{publicationName(p)}</Link>
           <Text type="supporting" color="secondary">{whyNot(p, live) ?? 'Can run as an ad'}</Text>
         </VStack>
       ),
@@ -218,7 +219,7 @@ function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled
         <CardBody>
           <VStack gap={3}>
             <MetadataList aria-label="Chosen post">
-              <MetadataListItem label="Post">{`${post.creative_id} · version ${post.creative_version}`}</MetadataListItem>
+              <MetadataListItem label="Post">{publicationName(post)}</MetadataListItem>
               <MetadataListItem label="Published">{post.published_at ? fmtDateTime(post.published_at) : '–'}</MetadataListItem>
             </MetadataList>
             <HStack gap={3} vAlign="center" wrap="wrap">
@@ -237,8 +238,8 @@ function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled
               Ads reach people by place and age only: a radius around a study site. Targeting by health condition, or by interests that suggest one, is never allowed.
             </Text>
             <Grid columns={{ minWidth: 200 }} gap={4}>
-              <Input label="Study site" required value={site} onChange={(e) => changed(setSite)(e.target.value)} placeholder="doral"
-                info="The key of the study site, as set up for this organisation. Use small letters, digits and -."
+              <Input label="Study site" required value={site} onChange={(e) => changed(setSite)(e.target.value)} placeholder="e.g. doral"
+                info="The study site's key: its name in small letters, with - between words (Miami (Bird Road) is miami-bird-road). An administrator sets up each site."
                 error={fieldError('site_key') ?? (site.trim() && !SITE_KEY.test(site.trim()) ? 'Use small letters, digits and - only.' : undefined)} />
               <Input label="Radius (miles)" required value={radius} onChange={(e) => changed(setRadius)(e.target.value)}
                 info="How far around the study site the ad can reach, in miles. Enter 1 to 50."

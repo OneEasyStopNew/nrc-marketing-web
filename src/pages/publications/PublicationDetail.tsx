@@ -26,7 +26,7 @@ import { runAsAdHref } from '@/pages/ads/parts';
 import { QueryState } from '@/pages/shared/ui';
 import { PublicationBadge, ProblemText, PublishingControls } from './publishParts';
 import {
-  TIMEZONES, actionsFor, buildReschedule, defaultZone, publicationBlocked, publicationStatus, publishProblem, reconcileProblem, scheduleProblem, type When,
+  TIMEZONES, actionsFor, publicationName, shortId, buildReschedule, defaultZone, publicationBlocked, publicationStatus, publishProblem, reconcileProblem, scheduleProblem, type When,
 } from './publishRules';
 
 /** A local date and time, as the Astryx date-time field reads and writes it. */
@@ -77,7 +77,7 @@ function Detail(): ReactElement {
     const gone = query.isError && isApiError(query.error) && query.error.kind === 'not_found';
     return (
       <VStack gap={8}>
-        <PageHeader title="Publication" crumbs={[{ label: 'Scheduled and published', to: '/marketing/publications' }, { label: publicationId, mono: true }]} />
+        <PageHeader title="Publication" crumbs={[{ label: 'Scheduled and published', to: '/marketing/publications' }, { label: shortId(publicationId), mono: true }]} />
         {gone
           ? <EmptyState icon="search" title="Publication not found" description="It does not exist, or it is not available to you in this organisation." />
           : <QueryState query={query} what="the publication">{() => null}</QueryState>}
@@ -145,7 +145,7 @@ function Detail(): ReactElement {
 
   return (
     <VStack gap={6}>
-      <PageHeader title="Publication" crumbs={[{ label: 'Scheduled and published', to: '/marketing/publications' }, { label: p.publication_id, mono: true }]}
+      <PageHeader title="Publication" crumbs={[{ label: 'Scheduled and published', to: '/marketing/publications' }, { label: publicationName(p) }]}
         badge={<PublicationBadge p={p} />}
         description={`Version ${p.creative_version} of the post, sent to one Facebook Page.`}
         actions={<>{retryButton}{reconcileButton}{rescheduleButton}{cancelButton}{runAsAdButton}</>} />

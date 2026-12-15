@@ -647,7 +647,7 @@ function NetworkSupport({ onClose }: { onClose: () => void }): ReactElement {
                     <MetadataListItem label="Posts a day">{n.daily_post_cap != null ? String(n.daily_post_cap) : notStated}</MetadataListItem>
                     <MetadataListItem label="Scheduling">{SUPPORT_WORD[n.operations.schedule]}</MetadataListItem>
                     <MetadataListItem label="Access lasts">{n.access_expiry}</MetadataListItem>
-                    <MetadataListItem label="Record">{`${n.api_version} · checked ${n.verified_on} · ${n.connector_ticket}`}</MetadataListItem>
+                    <MetadataListItem label="Record">{`${n.api_version} · checked ${n.verified_on}`}</MetadataListItem>
                   </MetadataList>
                   {n.restrictions.map((x) => <Text key={x} type="supporting" color="secondary">{x}</Text>)}
                   </VStack>
@@ -673,7 +673,7 @@ function Capabilities({ account: a, who, onClose }: { account: ChannelAccountRea
           <VStack gap={5}>
             {c.capability_stale && (
               <Alert tone="waiting" title="Connected under an older record">
-                This account was connected under {c.connected_under_version}; the current record is {c.capability_version}. Reconnect it to refresh.
+                What this network allows was checked again after this account was connected. Reconnect it to use the latest check.
               </Alert>
             )}
             <MetadataList columns={2}>

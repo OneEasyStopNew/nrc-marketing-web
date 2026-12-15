@@ -22,7 +22,7 @@ import { useToast } from '@/components/ui/Toast';
 import { QueryState } from '@/pages/shared/ui';
 import { missingWordingText } from './studyRules';
 import {
-  IMPORT_COLUMNS, IMPORT_RESULT, LIMITS, emptyForm, fileRejectedLines, formFrom, nextKey, savedText, toWrite,
+  IMPORT_COLUMNS, IMPORT_RESULT, LIMITS, approvedAtOf, emptyForm, fileRejectedLines, formFrom, nextKey, savedText, toWrite,
   type FormErrors, type StudyForm, type WordingRow,
 } from './studyAdminRules';
 
@@ -199,7 +199,12 @@ function mapApiFields(fields: Record<string, string>): FormErrors {
     approved_by: 'approvedBy', approved_at: 'approvedOn', protocol_number: 'protocolNumber', sponsor: 'sponsor', compensation_statement: 'compensation',
   };
   const out: FormErrors = {};
-  for (const [k, msg] of Object.entries(fields)) out[names[k] ?? 'title'] = msg;
+  for (const [k, raw] of Object.entries(fields)) {
+    // A check across fields arrives on the whole body ("snapshot"); its message names the field.
+    const named = names[k] ?? Object.entries(names).find(([api]) => raw.includes(api))?.[1];
+    const msg = raw.replace(/^Value error, /, '');
+    out[named ?? 'title'] = named === 'approvedOn' && msg.includes('future') ? 'The approval date cannot be in the future.' : msg;
+  }
   return out;
 }
 
@@ -285,7 +290,7 @@ export function ImportDrawer({ onClose }: { onClose: () => void }): ReactElement
       setErrors(e);
       if (Object.keys(e).length || csv == null) return null;
       setRejected(null);
-      return studiesApi.importCsv({ csv, approved_by: approvedBy.trim(), approved_at: `${approvedOn}T00:00:00Z`, commit });
+      return studiesApi.importCsv({ csv, approved_by: approvedBy.trim(), approved_at: approvedAtOf(approvedOn), commit });
     },
     onSuccess: async (r) => {
       if (!r) return;

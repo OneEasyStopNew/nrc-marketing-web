@@ -125,7 +125,7 @@ export default function MediaPage(): ReactElement {
           : (
         <QueryState query={media} what="the media library">
           {() => !rows.length
-            ? <EmptyState icon="img" data-tour="media-files" title={search ? 'No files on this page match' : 'No media yet'} description={search ? 'Try another search, or another page.' : 'Images generated from a brief and checked uploads appear here.'} />
+            ? <EmptyState icon="img" data-tour="media-files" title={search ? 'No files on this page match' : kind === 'video' ? 'No videos yet' : 'No media yet'} description={search ? 'Try another search, or another page.' : kind === 'video' ? 'Videos you upload, and videos made for a post, appear here.' : 'Images generated from a brief and checked uploads appear here.'} />
             : layout === 'grid'
               ? (
                 <Grid columns={{ minWidth: 220, repeat: 'fill' }} gap={4} data-tour="media-files">

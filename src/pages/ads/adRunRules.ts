@@ -217,6 +217,21 @@ const STOP_OPEN: Record<string, string> = {
   PAUSE_REFUSED: 'Meta refused the last pause',
 };
 
+/** The sites to try instead, from the evidence of a site the audience policy refused. */
+export function siteHint(details: unknown): string {
+  const d = details as { rule?: unknown; evidence?: { known_site_keys?: unknown; study_sites?: unknown } } | undefined;
+  const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : []);
+  if (d?.rule === 'SITE_PRESET_UNKNOWN') {
+    const keys = list(d.evidence?.known_site_keys);
+    return keys.length ? ` Sites set up here: ${keys.join(', ')}.` : '';
+  }
+  if (d?.rule === 'SITE_NOT_IN_STUDY') {
+    const sites = list(d.evidence?.study_sites);
+    return sites.length ? ` This study's sites: ${sites.join(', ')}.` : '';
+  }
+  return '';
+}
+
 /** A refused ad command: a title, the server's own words (with the figures of a cap refusal) and the reference. */
 export function adRunProblem(e: unknown): { title: string; text: string; reference?: string; billing?: string } {
   if (!isApiError(e)) return { title: 'The change was not made', text: 'Try again in a moment.' };
@@ -232,6 +247,8 @@ export function adRunProblem(e: unknown): { title: string; text: string; referen
     const stop = typeof code === 'string' ? STOP_OPEN[code] : undefined;
     if (stop) return { title: stop, text: `${text} Nothing was activated.`, reference: e.requestId };
   }
+  // A site refused by the audience policy (API ad_audience): name the sites that would work.
+  if (e.code === 'AD_NOT_ALLOWED') text += siteHint(e.details);
   // AD_ACCOUNT_NOT_READY (PR 84) carries billing_url when the fix is a payment in Meta.
   const billing = e.code === 'AD_ACCOUNT_NOT_READY' ? billingLink((e.details as { billing_url?: unknown } | undefined)?.billing_url) : null;
   return {
