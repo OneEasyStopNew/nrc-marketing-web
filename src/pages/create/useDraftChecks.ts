@@ -3,7 +3,7 @@ import { skipToken, useQuery, useQueryClient, type UseQueryResult } from '@tanst
 import { z } from 'zod';
 import { useSession } from '@/auth/AuthProvider';
 import { useAsset, useDraftExport, type Asset } from '@/api/assets';
-import { creativesApi, currentValidation, latestValidation, type Creative, type GenerationEligibility, type ValidationKind, type ValidationRunSummary } from '@/api/creatives';
+import { creativesApi, currentValidation, currentVideoValidation, latestValidation, type Creative, type GenerationEligibility, type ValidationKind, type ValidationRunSummary } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
 import { cancelProblem, isJobDone, isJobStoppable, isJobUnsettled, isUuid, isVideoChoice, isVideoJob, jobKeys, jobsApi, newJobKey, type ImageChoice, type Job, type VideoChoice } from '@/api/jobs';
 import { videoRequestProblemOf, type VideoRequestProblem } from '@/api/videoModels';
@@ -24,7 +24,8 @@ const eligibilityKeys = {
 /* ---------- The three checks of a draft version ---------- */
 
 export interface CheckView {
-  kind: ValidationKind;
+  /** One of the draft's parts, or `video` for the check of its generated clip. */
+  kind: ValidationKind | 'video';
   label: string;
   variant: 'neutral' | 'done' | 'blocked' | 'waiting' | 'brand';
   text: string;
@@ -36,9 +37,11 @@ export interface CheckView {
   inProgress: boolean;
 }
 
-const LABEL: Record<ValidationKind, string> = { brief: 'Brief', image_text: 'Text on the image', text: 'Caption', image: 'Image' };
+const LABEL: Record<CheckView['kind'], string> = { brief: 'Brief', image_text: 'Text on the image', text: 'Caption', image: 'Image', video: 'Video' };
 
-function view(kind: ValidationKind, current: ValidationRunSummary | undefined, older: ValidationRunSummary | undefined, editing: boolean, eligibility?: GenerationEligibility): CheckView {
+type RunView = Pick<ValidationRunSummary, 'validation_run_id' | 'creative_version' | 'state' | 'outcome'>;
+
+function view(kind: CheckView['kind'], current: RunView | undefined, older: RunView | undefined, editing: boolean, eligibility?: GenerationEligibility): CheckView {
   const base = { kind, label: LABEL[kind] };
   if (editing && (current || older)) {
     return { ...base, variant: 'waiting', text: 'Out of date', note: kind === 'brief' ? 'The brief changed after the last validation.' : 'The draft changed after the last check.', inProgress: false };
@@ -74,7 +77,7 @@ export interface DraftChecks {
   eligibility: UseQueryResult<GenerationEligibility>;
 }
 
-export function useDraftChecks(creative: Creative | undefined, editing: boolean, assetId: string | null): DraftChecks {
+export function useDraftChecks(creative: Creative | undefined, editing: boolean, assetId: string | null, videoAssetId: string | null = null): DraftChecks {
   const { context } = useSession();
   const tenantId = context.tenant.tenant_id;
   const refs = creative ? knownRuns(tenantId, creative.id) : [];
@@ -87,6 +90,13 @@ export function useDraftChecks(creative: Creative | undefined, editing: boolean,
   const text = useValidationRun(refFor('text')?.id);
   const imageText = useValidationRun(refFor('image_text')?.id);
   const image = useValidationRun(refFor('image')?.id);
+  // The check of the draft's own clip: listed by the API once its run is stored, and followed from
+  // the run this tab started until then (a queued check has no stored run yet).
+  const videoFromApi = creative && videoAssetId ? currentVideoValidation(creative, videoAssetId) : undefined;
+  const videoRef = creative && videoAssetId && !videoFromApi
+    ? refs.find((r) => r.kind === 'video' && r.version === creative.version && r.asset_id === videoAssetId)
+    : undefined;
+  const video = useValidationRun(videoRef?.id);
 
   const eligibility = useQuery({
     queryKey: eligibilityKeys.version(tenantId, creative?.id, creative?.version),
@@ -116,6 +126,12 @@ export function useDraftChecks(creative: Creative | undefined, editing: boolean,
         return { ...view(kind, fromApi ?? fetched, older, editing, eligibility.data), runVersion: (fromApi ?? fetched ?? older)?.creative_version };
       })
     : [];
+  // A version whose file is a clip has a Video check in place of the Image one (and no words on a picture).
+  if (creative && videoAssetId) {
+    const run = videoFromApi ?? video.data;
+    const row = { ...view('video', run, undefined, editing), runVersion: run?.creative_version };
+    return { checks: [...checks.filter((c) => c.kind !== 'image' && c.kind !== 'image_text'), row], eligibility };
+  }
 
   return { checks, eligibility };
 }
@@ -173,7 +189,10 @@ export interface Generation {
   stopping: boolean;
   /** The job is still working and has not been asked to stop yet. */
   canStop: boolean;
+  /** The image of the current version; null when its file is a video. */
   assetId: string | null;
+  /** The generated clip of the current version (NRC-10), when its newest file is a video. */
+  videoAssetId: string | null;
   asset: UseQueryResult<Asset>;
   /** True until it is known whether the current version has an image. */
   imagePending: boolean;
@@ -231,11 +250,18 @@ export function useGeneration(creative: Creative | undefined): Generation {
   const pkg = useDraftExport(creative && !creative.asset_id ? creative.id : undefined, creative?.version);
   // A video job's clip is not the post's image (posts are image formats until the API says how a
   // video joins a post), so only an image job's result becomes the version's image.
-  const assetId = creative?.asset_id
+  const fileId = creative?.asset_id
     ?? (forCurrent && job.state === 'SUCCEEDED' && !isVideoJob(job) ? job.result_asset_id : null)
     ?? pkg.data?.image.asset_id
     ?? null;
-  const asset = useAsset(assetId);
+  const asset = useAsset(fileId);
+  // The newest file of a version can be a generated clip (NRC-10): the API names it in asset_id
+  // like an image. It is the version's video then, never its image, so the image step, the image
+  // check and the image preview are not given it.
+  const fileIsVideo = !!fileId && !!asset.data?.mime_type.startsWith('video/');
+  const assetId = fileIsVideo ? null : fileId;
+  const videoAssetId = fileIsVideo ? fileId
+    : (forCurrent && job.state === 'SUCCEEDED' && isVideoJob(job) ? job.result_asset_id ?? null : null);
 
   const succeeded = forCurrent && job.state === 'SUCCEEDED';
   const creativeId = creative?.id;
@@ -331,8 +357,9 @@ export function useGeneration(creative: Creative | undefined): Generation {
     stopping,
     canStop,
     assetId,
+    videoAssetId,
     asset,
     /** True until it is known whether the current version has an image. */
-    imagePending: !!creative && !creative.asset_id && !assetId && pkg.isPending,
+    imagePending: !!creative && !creative.asset_id && !fileId && pkg.isPending,
   };
 }

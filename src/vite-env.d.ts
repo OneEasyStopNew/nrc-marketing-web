@@ -1,5 +1,9 @@
 /// <reference types="vite/client" />
 
+/** Set by vite.config.ts (define): the short commit this build was made from, and its UTC build day. */
+declare const __BUILD_ID__: string;
+declare const __BUILD_DATE__: string;
+
 interface ImportMetaEnv {
   readonly VITE_AUTH_MODE?: string;
   readonly VITE_ALLOW_SIMULATION?: string;

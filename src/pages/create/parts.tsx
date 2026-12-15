@@ -25,7 +25,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardFoot, CardHead } from '@/components/ui/Card';
 import { GeneratedImagePreview } from '@/components/media/GeneratedImagePreview';
-import { ImageFrame, frameWidth, videoFrameRatio } from '@/components/media/ImageFrame';
+import { ImageFrame, frameWidth } from '@/components/media/ImageFrame';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { Modal } from '@/components/ui/Overlay';
 import { fmtDateTime } from '@/lib/utils';
@@ -163,14 +163,12 @@ export function RequiredWording({ texts }: { texts: string[] }): ReactElement | 
 /* ---------- Live preview ---------- */
 
 /** How the post reads, before any image exists. Always a draft for review. */
-export function PostPreview({ tenantName, caption, format, image, video, media = 'image', full, generating, progress, reveal }: {
+export function PostPreview({ tenantName, caption, format, image, media = 'image', full, generating, progress, reveal }: {
   tenantName: string;
   caption: string;
   format?: PostFormat;
   /** The stored image, once there is one: shown through the API, with its link renewed when it expires. */
   image?: { assetId: string; alt: string; provenance?: boolean };
-  /** A generated video: it plays in the preview, with its controls. */
-  video?: { url: string; width: number | null; height: number | null; label: string };
   /** What the post will carry, for the words while there is nothing to show yet (15 Dec 2026). */
   media?: 'image' | 'video';
   /** Final preview: the caption is never shortened. */
@@ -193,16 +191,6 @@ export function PostPreview({ tenantName, caption, format, image, video, media =
     return (
       <PreviewCard tenantName={tenantName} caption={caption} format={format}>
         <GlassImage ratio={ratio} progress={progress} again={!!image} />
-      </PreviewCard>
-    );
-  }
-  if (video) {
-    return (
-      <PreviewCard tenantName={tenantName} caption={caption} format={format}>
-        <ImageFrame ratio={video.width && video.height ? videoFrameRatio(video.width / video.height) : ratio} fit="contain">
-          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the API gives no captions file for a generated video yet */}
-          <video src={video.url} controls preload="metadata" playsInline aria-label={video.label} />
-        </ImageFrame>
       </PreviewCard>
     );
   }
@@ -433,6 +421,10 @@ function OneClickReadiness({ creative, editing, checks, generation, oneClick, re
           Validate version {creative.version}
         </Button>
         <HStack gap={3} vAlign="center" wrap="wrap">
+          {/* The clip's check is its own run, so its results keep their own link beside the one-click results. */}
+          {oneClick.resultsHref && checks.filter((c) => c.kind === 'video' && c.runId).map((c) => (
+            <AxLink key={c.kind} href={link(c)}>{c.inProgress ? 'Follow the video check' : 'Video results'}</AxLink>
+          ))}
           {oneClick.resultsHref
             ? <AxLink href={oneClick.resultsHref}>View results</AxLink>
             // No one-click check known in this tab: link each run the draft knows.
@@ -491,6 +483,9 @@ export function ReadinessCard({ creative, editing, checks, generation, actions, 
           )}
           {actions.image && (
             <Button variant="secondary" disabled={!!actions.image.disabled || editing} loading={actions.image.busy} onClick={actions.image.onClick}>Check image</Button>
+          )}
+          {actions.video && (
+            <Button variant="secondary" disabled={!!actions.video.disabled || editing} loading={actions.video.busy} onClick={actions.video.onClick}>Check video</Button>
           )}
         </HStack>
         {checks.filter((c) => c.runId).map((c) => (

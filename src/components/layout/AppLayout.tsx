@@ -9,7 +9,7 @@ import { Avatar as AxAvatar } from '@astryxdesign/core/Avatar';
 import {
   DropdownMenu, DropdownMenuDivider, DropdownMenuGroup, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem,
 } from '@astryxdesign/core/DropdownMenu';
-import { SIMULATION_BUILD } from '@/config/env';
+import { BUILD_DATE, BUILD_ID, SIMULATION_BUILD, buildLabel } from '@/config/env';
 import { HOME_ITEM, activeItem, menuTree, titleFor, type NavItem } from '@/config/nav';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { useTheme } from '@/context/ThemeContext';
@@ -249,9 +249,13 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
             <LayoutFooter hasDivider padding={0}>
               {/* Same side padding as the page above, so the line starts where the content starts. */}
               <VStack paddingInline={6} paddingBlock={3}>
-                <Text type="supporting" color="secondary">
-                  © {year} National Research Centers · NRC Connect by Octavo Lab AI Technology Solutions
-                </Text>
+                {/* The build on the right says exactly which deploy is on screen (NRC-91). */}
+                <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
+                  <Text type="supporting" color="secondary">
+                    © {year} National Research Centers · NRC Connect by Octavo Lab AI Technology Solutions
+                  </Text>
+                  <Text type="supporting" color="secondary" data-build={BUILD_ID}>{buildLabel(BUILD_ID, BUILD_DATE)}</Text>
+                </HStack>
               </VStack>
             </LayoutFooter>
           )}

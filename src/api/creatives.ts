@@ -41,26 +41,39 @@ export interface BriefText {
  * GET /creatives/{id}/generation-eligibility, never from a local badge.
  */
 /**
- * Firoz's NRC-9 adds video checks to the same list. They are read (an unknown kind must not break
- * the draft) and left out here: the draft's checklist is brief, caption, text on the image and image.
+ * Firoz's NRC-9 adds video checks to the same list. An unknown kind must not break the draft, so
+ * every kind is read. The draft's checklist (brief, caption, text on the image, image) stays in
+ * `validation_runs`; the checks of a video are kept apart in `video_runs`.
  */
 const AnyRunSummary = S.ValidationRunSummary.extend({ input_kind: RunKind });
-const DraftRuns = z.array(AnyRunSummary).transform((runs) => runs.flatMap((r) => {
+type AnyRun = z.infer<typeof AnyRunSummary>;
+const draftRuns = (runs: AnyRun[]) => runs.flatMap((r) => {
   const kind = InputKind.safeParse(r.input_kind);
   return kind.success ? [{ ...r, input_kind: kind.data }] : [];
-}));
+});
+const videoRuns = (runs: AnyRun[]) => runs.flatMap((r) => (r.input_kind === 'video' ? [{ ...r, input_kind: 'video' as const }] : []));
 /** image_text: Dinesh's NRC-2 (pull requests #32 and #35, not merged); absent from today's API. */
 const ImageTextField = z.string().nullable().optional();
-const CreativeSchema = S.CreativeRead.extend({
-  language: LanguageOption, channel: ChannelOption, image_text: ImageTextField, validation_runs: DraftRuns.optional(),
+const CreativeParsed = S.CreativeRead.extend({
+  language: LanguageOption, channel: ChannelOption, image_text: ImageTextField, validation_runs: z.array(AnyRunSummary).optional(),
   // Dinesh's PR 82; an API from before it leaves it out (the app reads `version` and the ETag).
   current_version: z.number().int().optional(),
+});
+export type ValidationRunSummary = ReturnType<typeof draftRuns>[number];
+/** A check of a video (NRC-9): the clip generated for the draft, or an uploaded video of its study. */
+export type VideoRunSummary = ReturnType<typeof videoRuns>[number];
+export type Creative = Omit<z.infer<typeof CreativeParsed>, 'validation_runs'> & {
+  validation_runs?: ValidationRunSummary[] | undefined;
+  /** The newest video check of the version, when it has one. Absent when the API lists no runs. */
+  video_runs?: VideoRunSummary[] | undefined;
+};
+const CreativeSchema = CreativeParsed.transform((c): Creative => {
+  const { validation_runs: runs, ...rest } = c;
+  return runs ? { ...rest, validation_runs: draftRuns(runs), video_runs: videoRuns(runs) } : rest;
 });
 const CreativeVersionSchema = S.CreativeVersionRead.extend({ language: LanguageOption, channel: ChannelOption, image_text: ImageTextField });
 const VersionPageSchema = S.CreativeVersionPage.extend({ items: z.array(CreativeVersionSchema) });
 export type CreativeVersion = z.infer<typeof CreativeVersionSchema>;
-export type Creative = z.infer<typeof CreativeSchema>;
-export type ValidationRunSummary = z.output<typeof DraftRuns>[number];
 export type ValidationKind = ValidationInputKind;
 export type CreativeVersionPage = z.infer<typeof VersionPageSchema>;
 export type GenerationEligibility = S.GenerationEligibility;
@@ -75,6 +88,10 @@ export const currentValidation = (c: Creative, kind?: ValidationKind): Validatio
 /** The newest run for an earlier version, shown as "out of date". */
 export const latestValidation = (c: Creative, kind?: ValidationKind): ValidationRunSummary | undefined =>
   [...ofKind(c, kind)].sort((x, y) => y.creative_version - x.creative_version)[0];
+
+/** The video check that applies to the current version and this exact clip, if any. */
+export const currentVideoValidation = (c: Creative, assetId: string): VideoRunSummary | undefined =>
+  (c.video_runs ?? []).find((r) => r.is_current && r.creative_version === c.version && r.asset_id === assetId);
 
 /**
  * Draft list entry. GET /creatives is not in the contract (config/inDevelopment.ts,
