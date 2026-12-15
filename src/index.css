@@ -409,3 +409,17 @@ body { margin: 0; background: var(--color-background-body); color: var(--color-t
   color: var(--color-text-primary); font-weight: var(--font-weight-semibold);
   padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--color-border);
 }
+
+/* A further exception (agreed 15 Dec 2026): the bell of an empty Billing alerts list rings once as it
+   shows, swinging from its top like a real bell (EmptyState ring, components/ui/Misc.tsx). Still with
+   reduced motion. */
+[data-ring] { display: inline-flex; transform-origin: 50% 8%; animation: bell-ring 1s ease-in-out .2s both; }
+@keyframes bell-ring {
+  0%, 100% { transform: rotate(0); }
+  15% { transform: rotate(16deg); }
+  30% { transform: rotate(-14deg); }
+  45% { transform: rotate(10deg); }
+  60% { transform: rotate(-7deg); }
+  75% { transform: rotate(3deg); }
+}
+@media (prefers-reduced-motion: reduce) { [data-ring] { animation: none; } }

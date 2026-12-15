@@ -10,13 +10,11 @@ import { NAV, activeItem, capabilityOf, mayOpen, menuItems, menuTree, titleFor }
 
 const all = (): boolean => true;
 const names = (items: { name: string }[]) => items.map((i) => i.name);
-const HIDDEN = ['Team'];
 
 describe('menuItems', () => {
-  it('hides Team in a real build, and shows Billing and usage now that API #122 is live', () => {
+  it('shows Team (API #142) and Billing and usage (API #122) in a real build', () => {
     const shown = names(menuItems(all, false));
-    for (const name of HIDDEN) expect(shown).not.toContain(name);
-    expect(shown).toEqual(['Create post', 'Posts', 'Media', 'Needs approval', 'Scheduled and published', 'Ads', 'Analytics', 'Studies', 'Rulebook', 'Connected accounts', 'Social sets', 'Billing and usage']);
+    expect(shown).toEqual(['Create post', 'Posts', 'Media', 'Needs approval', 'Scheduled and published', 'Ads', 'Analytics', 'Studies', 'Rulebook', 'Connected accounts', 'Social sets', 'Team', 'Billing and usage']);
   });
 
   it('lists every section in the simulation', () => {
@@ -46,7 +44,7 @@ describe('menuItems', () => {
   const ADMIN_ONLY = (c: Capability) => ['creative:read', 'membership:manage', 'media:archive', 'analytics:read', 'spend:read'].includes(c);
 
   it('shows Ads and Connected accounts to the admin role alone', () => {
-    expect(names(menuItems(ADMIN_ONLY, false))).toEqual(['Posts', 'Media', 'Ads', 'Analytics', 'Studies', 'Rulebook', 'Connected accounts', 'Social sets', 'Billing and usage']);
+    expect(names(menuItems(ADMIN_ONLY, false))).toEqual(['Posts', 'Media', 'Ads', 'Analytics', 'Studies', 'Rulebook', 'Connected accounts', 'Social sets', 'Team', 'Billing and usage']);
   });
 
   it('still shows Ads and Connected accounts to a publisher', () => {
@@ -82,11 +80,11 @@ describe('menuTree', () => {
       'Publishing: Needs approval, Calendar, Scheduled and published',
       'Ads',
       'Analytics: Content generation, Compliance checks, Social posts',
-      'Settings: Studies, Rulebook, Connected accounts, Ad accounts, Social sets, Billing and usage, Billing alerts',
+      'Settings: Studies, Rulebook, Connected accounts, Ad accounts, Social sets, Team, Billing and usage, Billing alerts',
     ]);
   });
 
-  it('shows Calendar in every build and adds Team in the simulation', () => {
+  it('shows Calendar and Team in the simulation too', () => {
     expect(tree(true)[1]).toBe('Publishing: Needs approval, Calendar, Scheduled and published');
     expect(tree(true)[4]).toContain('Team');
   });

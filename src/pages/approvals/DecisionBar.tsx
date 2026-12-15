@@ -33,6 +33,13 @@ const CHOICES: { value: Decision; label: string; icon: ReactElement; does: strin
 
 interface Errors { decision?: string; reason?: string }
 
+/**
+ * The shortest reason the API takes for Reject and Request changes (MIN_DECISION_REASON_CHARS in
+ * the API's app/schemas/approvals.py). Checked here first, so a short reason gets a clear message
+ * by the field instead of the API's "The request has invalid fields" (15 Dec 2026).
+ */
+export const MIN_DECISION_REASON_CHARS = 10;
+
 export function DecisionBar({ version, canApprove, approveBlockedWhy, blocked, busy, onSubmit }: {
   version: number;
   /** Validation of this version is current and passed. */
@@ -54,6 +61,9 @@ export function DecisionBar({ version, canApprove, approveBlockedWhy, blocked, b
     const e: Errors = {};
     if (!decision) e.decision = 'Choose a decision.';
     else if (decision !== 'APPROVE' && !reason.trim()) e.reason = 'Say what needs to change, so the creator can fix it.';
+    else if (decision !== 'APPROVE' && [...reason.trim()].length < MIN_DECISION_REASON_CHARS) {
+      e.reason = `Write at least ${MIN_DECISION_REASON_CHARS} characters, so the creator knows what to change (${[...reason.trim()].length} so far).`;
+    }
     setErrors(e);
     if (!decision || Object.keys(e).length) return;
     const refused = await onSubmit(decision, reason.trim());
@@ -91,7 +101,7 @@ export function DecisionBar({ version, canApprove, approveBlockedWhy, blocked, b
       </HStack>
       <HStack gap={3} vAlign="end" wrap="wrap">
         <StackItem size="fill">
-          <TextInput label="Reason for the creator" labelTooltip="Tell the creator why, and what to change. Needed for Reject and Request changes, optional for Approve." placeholder={decision === 'APPROVE' ? 'Optional: a note for the creator' : 'Say what needs to change'} value={reason}
+          <TextInput label="Reason for the creator" labelTooltip={`Tell the creator why, and what to change. Needed for Reject and Request changes (at least ${MIN_DECISION_REASON_CHARS} characters), optional for Approve.`} placeholder={decision === 'APPROVE' ? 'Optional: a note for the creator' : 'Say what needs to change'} value={reason}
             onChange={(v) => { setReason(v); setErrors((e) => ({ ...e, reason: undefined })); }}
             isDisabled={blocked} isOptional={decision === 'APPROVE'} isRequired={decision !== null && decision !== 'APPROVE'}
             status={errors.reason ? { type: 'error', message: errors.reason } : undefined} width="100%" />

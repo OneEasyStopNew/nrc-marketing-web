@@ -234,7 +234,9 @@ export function NewClientPost(): ReactElement {
           <Textarea label="Caption" plain rows={5} value={caption} limit={CLIENT_CAPTION_MAX} error={errors.caption}
             onChange={(e) => { setCaption(e.target.value); setErrors((x) => ({ ...x, caption: undefined })); }} />
           <UploadTiles files={files} limit={limit} ratio={ratio} error={errors.files} notes={notes} disabled={saving}
-            onAdd={addFiles} onRemove={removeFile} onMove={(from, to) => setFiles((fs) => moveItem(fs, from, to))} />
+            onAdd={addFiles} onRemove={removeFile} onMove={(from, to) => setFiles((fs) => moveItem(fs, from, to))}
+            // From Media: an upload of this study joins as it is; a one-file post swaps it in.
+            studyId={studyId} onPick={(f) => { setFiles((fs) => (limit === 1 ? [f] : [...fs, f])); setErrors((e) => ({ ...e, files: undefined })); }} />
         </VStack>
       </Step>
 

@@ -28,6 +28,7 @@ import { useSimTools } from '@/pages/shared/ui';
 import { knownRuns } from '@/pages/validation/knownRuns';
 import { useValidationRun } from '@/pages/validation/useValidation';
 import { formatLabel, languageLabel, PostPreview } from './parts';
+import { useGeneration } from './useDraftChecks';
 import { useValidationReport } from './useValidationReport';
 
 /**
@@ -53,7 +54,11 @@ export default function FinalPreview(): ReactElement {
   // The image and the latest check of this exact version: from the draft when the API
   // names them there, else from the review package, else from a run started in this tab.
   const pkg = useDraftExport(creative && !creative.asset_id ? creative.id : undefined, creative?.version);
-  const assetId = creative?.asset_id ?? pkg.data?.image.asset_id ?? null;
+  // A generated video is the result of the draft's video job, not the draft's picture field
+  // (15 Dec 2026: the final preview said "No image yet" for a draft with a video).
+  const gen = useGeneration(creative);
+  const videoId = gen.job?.kind === 'video_generation' && gen.job.state === 'SUCCEEDED' ? gen.job.result_asset_id ?? null : null;
+  const assetId = videoId ?? creative?.asset_id ?? pkg.data?.image.asset_id ?? null;
   const asset = useAsset(assetId);
   // An image the API now refuses is not described from the cache either.
   const image = assetDenied(asset.error) ? undefined : asset.data;
@@ -171,7 +176,10 @@ export default function FinalPreview(): ReactElement {
         <section aria-label="Post preview"><VStack gap={4}>
           {/* Provenance is in "What this preview is", so the image shows without its caption here. */}
           <PostPreview tenantName={context.tenant.name} caption={creative.caption ?? ''} format={format} full
-            image={assetId ? { assetId, alt: imageAltForBrief(creative.current_prompt), provenance: false } : undefined} />
+            // A generated video plays here; it is not a picture (15 Dec 2026).
+            video={asset.data?.mime_type.startsWith('video/') && asset.data.download_url
+              ? { url: asset.data.download_url, width: asset.data.width_px, height: asset.data.height_px, label: `Video of version ${creative.version}` } : undefined}
+            image={assetId && !asset.data?.mime_type.startsWith('video/') ? { assetId, alt: imageAltForBrief(creative.current_prompt), provenance: false } : undefined} />
         </VStack></section>
 
         <VStack gap={4}>
@@ -190,7 +198,7 @@ export default function FinalPreview(): ReactElement {
                   )}
                 </Pair>
                 <Pair k="Policy rules">{fullRun?.policy_bundle_version != null ? `version ${fullRun.policy_bundle_version}` : <Text type="body" color="secondary">Not reported</Text>}</Pair>
-                <Pair k="Image">
+                <Pair k={videoId ? 'Video' : 'Image'}>
                   {image
                     ? <AssetProvenance asset={image} />
                     : <Text type="body" color="secondary">{!assetId ? 'None yet' : asset.isPending ? 'Loading' : 'Not available'}</Text>}

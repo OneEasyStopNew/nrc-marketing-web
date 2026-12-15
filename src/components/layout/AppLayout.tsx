@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AppShell } from '@astryxdesign/core/AppShell';
-import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
+import { SideNav, SideNavCollapseButton, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav';
 import { HStack, Layout, LayoutContent, LayoutFooter, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@/components/ui/Text';
@@ -19,6 +19,7 @@ import { Icon, iconComponent, selectedIcon } from '@/components/ui/Icon';
 import nrcLogo from '@/assets/nrc-logo.png';
 import nrcLogoDark from '@/assets/nrc-logo-dark.png';
 import { useToast } from '@/components/ui/Toast';
+import { Button } from '@/components/ui/Button';
 import type { MarketingContext } from '@/api/session';
 import { HelpMenu } from '@/components/layout/PageTour';
 import { ReadMore } from '@/components/ui/ReadMore';
@@ -209,7 +210,13 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
         sideNav={(
           <Theme theme={sideNavTheme} mode={resolved}>
           <SideNav topContent={can('creative:write') ? createMenu : undefined}
-            collapsible={{ hasButton: true, buttonLabel: folded ? 'Expand sidebar' : 'Collapse sidebar', isCollapsed: folded, onCollapsedChange: setFolded }} resizable={{ defaultWidth: MENU_WIDTH, minWidth: MENU_WIDTH, maxWidth: 260 }} aria-label="Main">
+            collapsible={{ hasButton: false, isCollapsed: folded, onCollapsedChange: setFolded }}
+            // Open, the fold button says "Collapse" beside its arrow (Praneeth, 15 Dec 2026); folded, the rail is
+            // 48px wide, so it is the arrow alone, named "Expand sidebar" for screen readers and on hover.
+            footerIcons={folded
+              ? <SideNavCollapseButton aria-label="Expand sidebar" />
+              // Astryx's own fold button is a 28px square in this row, so the word would not fit in it.
+              : <Button variant="ghost" size="sm" icon="chev-left" onClick={() => setFolded(true)}>Collapse</Button>} resizable={{ defaultWidth: MENU_WIDTH, minWidth: MENU_WIDTH, maxWidth: 260 }} aria-label="Main">
             <SideNavSection title="Overview" isHeaderHidden>
               <SideNavItem label={HOME_ITEM.name} icon={iconComponent(HOME_ITEM.icon)} selectedIcon={selectedIcon(HOME_ITEM.icon)} href={HOME_ITEM.href} isSelected={isActive(HOME_ITEM.href)} />
             </SideNavSection>

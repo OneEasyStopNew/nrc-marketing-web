@@ -51,11 +51,27 @@ export function useGenerationModels(enabled: boolean): UseQueryResult<Generation
   return useQuery({ queryKey: ['generation-models', context.tenant.tenant_id], queryFn: ({ signal }) => generationModelsApi.list(signal), enabled, staleTime: 5 * 60_000 });
 }
 
+/** US dollars with 2 to 4 decimals: "$0.04", "$0.0431". */
+const USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 4 });
+
 /**
- * A model's name in the list. No price: how cost is shown to NRC is on hold until the team
- * decides (Firoz, 4 Dec 2026), so estimated_usd_per_image is not shown anywhere.
+ * What one image costs on a model, from the backend's estimate: "$0.04 an image", or "about $0.04
+ * an image" when the provider's price is not fixed. Nothing when the estimate is not a number.
  */
-export const modelLabel = (m: GenerationModel): string => `${m.label}${m.is_default ? ' · default' : ''}`;
+export function imagePrice(m: Pick<GenerationModel, 'estimated_usd_per_image' | 'price_is_fixed'>): string | null {
+  const n = Number(m.estimated_usd_per_image);
+  if (!m.estimated_usd_per_image || !Number.isFinite(n) || n < 0) return null;
+  return `${m.price_is_fixed ? '' : 'about '}${USD.format(n)} an image`;
+}
+
+/**
+ * A model's name in the list, with what one image costs (Praneeth, 15 Dec 2026: the creator sees
+ * the cost before choosing; this ends the hold on showing cost, Firoz 4 Dec 2026).
+ */
+export const modelLabel = (m: GenerationModel): string => {
+  const price = imagePrice(m);
+  return `${m.label}${m.is_default ? ' · default' : ''}${price ? ` · ${price}` : ''}`;
+};
 
 /**
  * NRC-21, the image step in one row: the image model and the Generate button

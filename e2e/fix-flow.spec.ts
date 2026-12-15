@@ -34,7 +34,7 @@ test('the tabs follow the order a post is written, with the parts not given at t
   await expect(seen(page, 'Finished', { exact: true })).toBeVisible({ timeout: 15_000 });
   const names = await tabs(page).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent ?? ''));
   expect(names.map((n) => n.split(':')[0])).toEqual(['Brief', 'Caption', 'Text on the image', 'Image']);
-  await expect(page.getByRole('checkbox', { name: 'Text on the image: Not given' })).toHaveCount(1);
+  await expect(page.getByRole('checkbox', { name: /^Text on the image:/ })).toHaveCount(0);
 });
 
 test('once the text passed, the page leads back to generate the image, and the image is validated on its own tab', async ({ page }) => {

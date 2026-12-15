@@ -42,8 +42,13 @@ describe('image model choice', () => {
     expect(choiceToRequest(EMPTY_CHOICE, undefined)).toBeNull();
   });
 
-  it('names a model without any dollar estimate (cost display on hold, Firoz 4 Dec 2026)', () => {
-    expect(modelLabel(SOUL)).toBe('Soul 2 · default');
-    expect(modelLabel(STUDIO)).not.toContain('$');
+  it('names a model with what one image costs (15 Dec 2026)', () => {
+    expect(modelLabel(SOUL)).toBe('Soul 2 · default · $0.04 an image');
+    expect(modelLabel(model({ label: 'Studio', estimated_usd_per_image: '0.0431', price_is_fixed: false }))).toBe('Studio · about $0.0431 an image');
+  });
+
+  it('leaves the price out when the estimate is not a number, never showing $NaN', () => {
+    expect(modelLabel(model({ label: 'Studio', estimated_usd_per_image: '' }))).toBe('Studio');
+    expect(modelLabel(model({ label: 'Studio', estimated_usd_per_image: 'n/a' }))).toBe('Studio');
   });
 });

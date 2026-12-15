@@ -1,6 +1,6 @@
 import type { BriefText } from '@/api/creatives';
 import type { TextKind } from '@/api/textSets';
-import type { ValidationInputKind } from '@/api/validations';
+import type { RunKind } from '@/api/validations';
 
 /**
  * The step-by-step fixing on the validation results page (3 Dec 2026): the tabs in the order a
@@ -8,10 +8,10 @@ import type { ValidationInputKind } from '@/api/validations';
  * back to generate the image once the text has passed.
  */
 
-const ORDER: readonly ValidationInputKind[] = ['brief', 'text', 'image_text', 'image'];
+const ORDER: readonly RunKind[] = ['brief', 'text', 'image_text', 'image', 'video'];
 
 /** Brief, Caption, Text on the image, Image; a part the version does not have moves to the end. */
-export function tabOrder(notGiven: Record<ValidationInputKind, boolean>): ValidationInputKind[] {
+export function tabOrder(notGiven: Record<RunKind, boolean>): RunKind[] {
   return [...ORDER.filter((k) => !notGiven[k]), ...ORDER.filter((k) => notGiven[k])];
 }
 

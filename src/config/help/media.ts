@@ -2,7 +2,7 @@ import type { Role, Term, TourStep } from './types';
 
 /** Words on the media page, shown behind its info icons. */
 export const MEDIA_TERMS = {
-  uploads: { term: 'Uploads in progress', meaning: 'Files the server is still receiving or checking, and files it refused. A file joins the library only after the checks pass.' },
+  uploads: { term: 'Uploads in progress', meaning: 'Files the server is still receiving or checking. A file joins the library only after the checks pass. Files it refused are listed under Uploads not added.' },
   release: { term: 'Release', meaning: 'Written permission from a person shown in a file to use their picture. Here it is what the uploader declared; the app does not check the release itself.' },
   releaseStatus: { term: 'Release status', meaning: 'Whether a release is on record for this file. A missing or expired release stops a post that uses the file from being approved or published.' },
 } satisfies Record<string, Term>;

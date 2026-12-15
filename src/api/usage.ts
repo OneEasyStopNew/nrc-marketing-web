@@ -142,6 +142,8 @@ export interface AttemptFilter {
   model?: string;
   creative_id?: string;
   cursor?: string | null;
+  /** Rows a page holds (API default 50, at most 200). */
+  limit?: number;
 }
 
 const qs = (f: AttemptFilter): string => {

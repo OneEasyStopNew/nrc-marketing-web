@@ -1,5 +1,6 @@
+import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { useSearchParams } from 'react-router-dom';
-import { useUrlFilters } from '@/lib/urlState';
+import { useUrlChoice, useUrlFilters } from '@/lib/urlState';
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { DateInput } from '@/components/ui/fields';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -283,6 +284,18 @@ function SetAllocation({ onClose }: { onClose: () => void }) {
 
 /* ---------- Billing alerts ---------- */
 
+/** The space a page of alerts takes (list header and up to 10 rows), so an empty list sits in its middle. */
+const emptyHeight = 44 + 10 * 52;
+
+/** No alerts: the message in the middle of the card, its bell ringing once as it shows (Praneeth, 15 Dec 2026). */
+function AlertsEmpty({ title, description, height }: { title: string; description: string; height: number }): ReactElement {
+  return (
+    <VStack minHeight={height} hAlign="center" vAlign="center">
+      <EmptyState icon="bell" ring title={title} description={description} />
+    </VStack>
+  );
+}
+
 const ALERT_WORDS: Record<string, { label: string; tone: BadgeVariant; text: (a: BillingAlert) => string }> = {
   LOW_BALANCE: { label: 'Low balance', tone: 'waiting', text: (a) => `What was left after running generations fell to ${a.amount ? fmtUsd(a.amount) : 'the warning level'}. Add funds in the provider console, then record the new balance.` },
   STALE_SNAPSHOT: { label: 'Balance figure is old', tone: 'waiting', text: () => 'The console balance was recorded too long ago to trust. Record the figure the provider console shows now.' },
@@ -293,12 +306,19 @@ const alertWords = (a: BillingAlert) => ALERT_WORDS[a.kind] ?? { label: a.kind.r
 
 const ALERT_KEYS = ['alert_state', 'alert_kind', 'alert_q', 'alert_order'] as const;
 
+/** The page sizes each list offers, as words for the address. */
+const ALERT_SIZE_WORDS = ['10', '25', '50'] as const;
+const ATTEMPT_SIZE_WORDS = ['10', '20', '30', '50'] as const;
+
 /** The billing alerts the hourly usage report opens and clears (API #122). Hidden on an API without them. */
 function BillingAlerts() {
   const q = useBillingAlerts();
   const [raw, setRaw] = useUrlFilters(ALERT_KEYS, []);
   const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
+  // The page size is in the address too, so a reload keeps it (as every list does; review of #65).
+  const [sizeWord, setSizeWord] = useUrlChoice('alerts_size', '10', ALERT_SIZE_WORDS);
+  const size = Number(sizeWord);
+  const setSize = (n: number) => setSizeWord(String(n) as (typeof ALERT_SIZE_WORDS)[number]);
   const set = (patch: Partial<Record<(typeof ALERT_KEYS)[number], string | undefined>>) => { setRaw(patch); setPage(1); };
   const columns = useMemo(() => alertColumns(), []);
   if (q.isError && notBuilt(q.error)) return null;
@@ -336,12 +356,12 @@ function BillingAlerts() {
           </Select>
         </Grid>
         <ListArea pageSize={size}
-          pager={<ListPager page={page} pageSize={size} total={rows.length} what="alerts" onPage={setPage} onPageSize={(n) => { setSize(n); setPage(1); }} sizes={[10, 25, 50]} />}>
+          pager={<ListPager page={page} pageSize={size} total={rows.length} what="alerts" onPage={setPage} onPageSize={(n) => { setSize(n); setPage(1); }} sizes={ALERT_SIZE_WORDS.map(Number)} />}>
           <QueryState query={q} what="billing alerts"
-            empty={<EmptyState icon="bell" title="No billing alerts" description="The hourly usage report opens one when the balance is low or old, or a generation was refused for lack of funds." />}>
+            empty={<AlertsEmpty title="No billing alerts" description="The hourly usage report opens one when the balance is low or old, or a generation was refused for lack of funds." height={emptyHeight} />}>
             {() => (shown.length
               ? <Table<BillingAlert> data={shown} columns={columns} idKey="id" density="balanced" dividers="rows" />
-              : <EmptyState icon="bell" title={all.length ? 'No alerts match' : 'No billing alerts'}
+              : <AlertsEmpty title={all.length ? 'No alerts match' : 'No billing alerts'} height={emptyHeight}
                   description={all.length ? 'Change the search or filters to see more.' : 'The hourly usage report opens one when the balance is low or old, or a generation was refused for lack of funds.'} />)}
           </QueryState>
         </ListArea>
@@ -555,23 +575,28 @@ function Attempts() {
   };
   const [exporting, setExporting] = useState(false);
   // GET /usage/attempts pages with a cursor: the cursors of the pages seen so far, for this filter (the first is null).
-  const filterKey = JSON.stringify(filter);
+  // Rows a page holds: 10, 20, 30 or 50 like every list (Praneeth, 15 Dec 2026); the API takes it as limit.
+  // In the address, so a reload or a shared link keeps it (review of #65).
+  const [sizeWord, setSizeWord] = useUrlChoice('attempts_size', String(DEFAULT_PAGE_SIZE) as (typeof ATTEMPT_SIZE_WORDS)[number], ATTEMPT_SIZE_WORDS);
+  const size = Number(sizeWord);
+  const setSize = (n: number) => setSizeWord(String(n) as (typeof ATTEMPT_SIZE_WORDS)[number]);
+  const sized = { ...filter, limit: size };
+  const filterKey = JSON.stringify(sized);
   const [paging, setPaging] = useState<{ key: string; cursors: (string | null)[] }>({ key: filterKey, cursors: [null] });
   const cursors = paging.key === filterKey ? paging.cursors : [null];
-  const first = useAttemptPage(filter, null);
-  const q = useAttemptPage(filter, cursors[cursors.length - 1]);
+  const first = useAttemptPage(sized, null);
+  const q = useAttemptPage(sized, cursors[cursors.length - 1]);
   const rows = q.data?.items ?? [];
   const totals = first.data?.totals;
   const next = q.data?.next_cursor ?? null;
   // Read the next page ahead (same key as when it opens), so Next turns on only when it has rows (14 Dec 2026).
-  const ahead = useAttemptPage(filter, next, next != null);
+  const ahead = useAttemptPage(sized, next, next != null);
   const hasMore = next != null && !ahead.isPlaceholderData && (ahead.data?.items.length ?? 0) > 0;
   const toPage = (n: number) => setPaging({
     key: filterKey,
     cursors: n > cursors.length ? (hasMore && next ? [...cursors, next] : cursors) : cursors.slice(0, Math.max(1, n)),
   });
-  // Every page but the last is as long as the first.
-  const pageSize = first.data?.items.length ?? 0;
+  const pageSize = size;
   const columns = useMemo(() => attemptColumns(), []);
   const models = [...new Map((prices.data?.items ?? []).map((p) => [p.model, p.label])).entries()];
   const set = (patch: Partial<typeof filter>) => setRaw(patch);
@@ -633,10 +658,10 @@ function Attempts() {
           <Input label="Post" plain value={filter.creative_id ?? ''} placeholder="Post ID" onChange={(e) => set({ creative_id: e.target.value.trim() || undefined })} />
         </Grid>
 
-        <ListArea pageSize={pageSize || 10}
-          pager={q.isSuccess && pageSize > 0 ? (
-            <ListPager page={cursors.length} pageSize={pageSize} shown={rows.length} hasMore={hasMore} sizes={[pageSize]} what="attempts"
-              onPage={toPage} onPageSize={() => undefined} />
+        <ListArea pageSize={pageSize}
+          pager={q.isSuccess && rows.length > 0 ? (
+            <ListPager page={cursors.length} pageSize={pageSize} shown={rows.length} hasMore={hasMore} what="attempts"
+              onPage={toPage} onPageSize={setSize} />
           ) : null}>
           <QueryState query={q} what="generation attempts"
             empty={<EmptyState icon="dollar" title="No attempts" description="No paid generation matches these filters. Checking posts never costs anything." />}>

@@ -77,3 +77,13 @@ test('the video inputs in dark mode', async ({ page }, testInfo) => {
   const audit = await auditLayout(page, testInfo, 'video-inputs-dark');
   expect(audit.issues, 'dark layout').toEqual([]);
 });
+
+test('Video chosen before Create draft stays chosen on the new draft (it switched back to Image, 15 Dec 2026)', async ({ page }) => {
+  await signInAt(page, '/marketing/create', 'creator');
+  await page.getByRole('radio', { name: 'Video', exact: true }).check();
+  await page.getByRole('textbox', { name: /^Brief/ }).fill('A calm clinic waiting room for a short recruitment clip (simulation).');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await expect(page).toHaveURL(/\/marketing\/create\/[^/]+$/, { timeout: 15_000 });
+  await expect(page.getByRole('radio', { name: 'Video', exact: true })).toBeChecked();
+  await expect(page.getByRole('heading', { name: /Video/ })).toBeVisible();
+});

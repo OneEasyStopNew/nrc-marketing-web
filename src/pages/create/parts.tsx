@@ -25,7 +25,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardFoot, CardHead } from '@/components/ui/Card';
 import { GeneratedImagePreview } from '@/components/media/GeneratedImagePreview';
-import { ImageFrame, frameWidth } from '@/components/media/ImageFrame';
+import { ImageFrame, frameWidth, videoFrameRatio } from '@/components/media/ImageFrame';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { Modal } from '@/components/ui/Overlay';
 import { fmtDateTime } from '@/lib/utils';
@@ -163,12 +163,16 @@ export function RequiredWording({ texts }: { texts: string[] }): ReactElement | 
 /* ---------- Live preview ---------- */
 
 /** How the post reads, before any image exists. Always a draft for review. */
-export function PostPreview({ tenantName, caption, format, image, full, generating, progress, reveal }: {
+export function PostPreview({ tenantName, caption, format, image, video, media = 'image', full, generating, progress, reveal }: {
   tenantName: string;
   caption: string;
   format?: PostFormat;
   /** The stored image, once there is one: shown through the API, with its link renewed when it expires. */
   image?: { assetId: string; alt: string; provenance?: boolean };
+  /** A generated video: it plays in the preview, with its controls. */
+  video?: { url: string; width: number | null; height: number | null; label: string };
+  /** What the post will carry, for the words while there is nothing to show yet (15 Dec 2026). */
+  media?: 'image' | 'video';
   /** Final preview: the caption is never shortened. */
   full?: boolean;
   /**
@@ -192,6 +196,16 @@ export function PostPreview({ tenantName, caption, format, image, full, generati
       </PreviewCard>
     );
   }
+  if (video) {
+    return (
+      <PreviewCard tenantName={tenantName} caption={caption} format={format}>
+        <ImageFrame ratio={video.width && video.height ? videoFrameRatio(video.width / video.height) : ratio} fit="contain">
+          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the API gives no captions file for a generated video yet */}
+          <video src={video.url} controls preload="metadata" playsInline aria-label={video.label} />
+        </ImageFrame>
+      </PreviewCard>
+    );
+  }
   return (
     <PreviewCard tenantName={tenantName} caption={caption} format={format}>
       {image && reveal
@@ -211,8 +225,10 @@ export function PostPreview({ tenantName, caption, format, image, full, generati
           <ImageFrame ratio={ratio}>
             <Center axis="both" height="100%" padding={6}>
               <VStack gap={2} hAlign="center">
-                <Icon name="img" size={24} color="secondary" />
-                <Text type="supporting" color="secondary" justify="center">{full ? 'No image yet. The image is generated after the brief passes validation.' : 'The image is generated from the brief after it passes validation.'}</Text>
+                <Icon name={media === 'video' ? 'film' : 'img'} size={24} color="secondary" />
+                <Text type="supporting" color="secondary" justify="center">{media === 'video'
+                  ? (full ? 'No video yet. The video is generated after the brief passes validation.' : 'The video is generated from the brief after it passes validation.')
+                  : (full ? 'No image yet. The image is generated after the brief passes validation.' : 'The image is generated from the brief after it passes validation.')}</Text>
               </VStack>
             </Center>
           </ImageFrame>

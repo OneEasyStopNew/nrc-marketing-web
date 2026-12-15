@@ -8,6 +8,7 @@ import { http as mock, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { configureHttp } from '@/api/http';
 import pubs from '@/api/__fixtures__/publications.nrc49.json';
+import creatives from '@/api/__fixtures__/creatives.pr82.json';
 import RunAsAdPage from './RunAsAdPage';
 
 /**
@@ -17,9 +18,11 @@ import RunAsAdPage from './RunAsAdPage';
 
 const BASE = 'http://api.test/v1/marketing';
 const POST = pubs.publication_published.body;
+// The post's draft, for its study and caption (GET /creatives/{id}; the list sends only ids).
+const DRAFT = { ...creatives.creative_edited.body, id: POST.creative_id };
 
 vi.mock('@/auth/AuthProvider', () => ({
-  useSession: () => ({ me: { user_id: 'publisher-1' }, context: { tenant: { tenant_id: 'tenant-1', name: 'Synthetic org' }, studies: [] } }),
+  useSession: () => ({ me: { user_id: 'publisher-1' }, context: { tenant: { tenant_id: 'tenant-1', name: 'Synthetic org' }, studies: [{ study_id: creatives.creative_edited.body.study_id, study_title: 'Blood Pressure Study (synthetic)' }] } }),
   useAuth: () => ({ can: () => true, mode: 'cognito' }),
 }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
@@ -47,6 +50,7 @@ beforeEach(() => {
   server.use(
     mock.get(`${BASE}/ad-controls`, () => HttpResponse.json({ ads_mode: 'test', stopped: false, reason: null, changed_by: null, changed_at: null, pause_results: [] })),
     mock.get(`${BASE}/publications/:id`, () => HttpResponse.json(POST)),
+    mock.get(`${BASE}/creatives/:id`, () => HttpResponse.json(DRAFT, { headers: { ETag: '"v1"' } })),
     mock.post(`${BASE}/ad-runs`, async ({ request }) => { sent.push(await request.json() as Record<string, unknown>); return HttpResponse.json(OUTSIDE_STUDY, { status: 409 }); }),
   );
 });
@@ -115,5 +119,13 @@ describe('Run a post as an ad: ages', () => {
     fireEvent.click(screen.getByRole('button', { name: /Create paused ad/ }));
     expect(await screen.findByText(/This site is not one of the study's sites\./)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Use ages/ })).toBeNull();
+  });
+});
+
+describe('Run a post as an ad: the post by name', () => {
+  it('names the chosen post by its study and version, never by its id (15 Dec 2026)', async () => {
+    show();
+    expect(await screen.findByText(`Blood Pressure Study (synthetic) · version ${POST.creative_version}`)).toBeTruthy();
+    expect(screen.queryByText(new RegExp(POST.creative_id))).toBeNull();
   });
 });

@@ -44,35 +44,35 @@ export function TextArea(props: Tipped<TextAreaProps>): ReactElement {
 }
 
 export function MultiSelector<T extends MultiSelectorOptionType>(props: Tipped<MultiSelectorProps<T>>): ReactElement {
-  return <AxMultiSelector<T> {...(props)} />;
+  return <AxMultiSelector<T> {...fieldProps(props)} />;
 }
 
 export function DateInput(props: Tipped<DateInputProps>): ReactElement {
-  return <AxDateInput {...(props)} />;
+  return <AxDateInput {...fieldProps(props)} />;
 }
 
 export function DateRangeInput(props: Tipped<DateRangeInputProps>): ReactElement {
-  return <AxDateRangeInput {...(props)} />;
+  return <AxDateRangeInput {...fieldProps(props)} />;
 }
 
 export function DateTimeInput(props: Tipped<DateTimeInputProps>): ReactElement {
-  return <AxDateTimeInput {...(props)} />;
+  return <AxDateTimeInput {...fieldProps(props)} />;
 }
 
 export function FileInput(props: Tipped<FileInputProps>): ReactElement {
-  return <AxFileInput {...(props)} />;
+  return <AxFileInput {...fieldProps(props)} />;
 }
 
 export function RadioList(props: Tipped<RadioListProps>): ReactElement {
-  return <AxRadioList {...(props)} />;
+  return <AxRadioList {...fieldProps(props)} />;
 }
 
 export function Switch(props: Tipped<SwitchProps>): ReactElement {
-  return <AxSwitch {...(props)} />;
+  return <AxSwitch {...fieldProps(props)} />;
 }
 
 export function Typeahead<T extends SearchableItem>(props: Tipped<TypeaheadProps<T>>): ReactElement {
-  return <AxTypeahead<T> {...(props)} />;
+  return <AxTypeahead<T> {...fieldProps(props)} />;
 }
 
 export { RadioListItem } from '@astryxdesign/core/RadioList';

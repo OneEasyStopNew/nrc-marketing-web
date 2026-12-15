@@ -1200,6 +1200,8 @@ const ROUTES: Record<string, Handler> = {
         : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This key was used for a different request.');
     }
     if (!['APPROVE', 'REJECT', 'REQUEST_CHANGES'].includes(b.decision ?? '')) return fieldsProblem([{ loc: ['body', 'decision'], msg: 'Choose a decision.', type: 'missing' }]);
+    // As the API (MIN_DECISION_REASON_CHARS): Reject and Request changes need a reason of 10 characters or more.
+    if (b.decision !== 'APPROVE' && ((b as { reason?: string | null }).reason ?? '').trim().length < 10) return fieldsProblem([{ loc: ['body'], msg: `Value error, reason of at least 10 characters is required for ${b.decision}`, type: 'value_error' }]);
     const olderApi = simApprovalsApi();
     if (olderApi === 'before-81') {
       // The real API refuses body fields it does not know (RequestModel, extra="forbid").
@@ -1597,11 +1599,12 @@ const ROUTES: Record<string, Handler> = {
         && (!q.get('to') || a.created_at <= `${q.get('to')}T23:59:59Z`))
       .sort((x, y) => y.created_at.localeCompare(x.created_at));
     const offset = Number(q.get('cursor') ?? 0) || 0;
-    const items = all.slice(offset, offset + USAGE_PAGE);
+    const limit = Math.min(200, Math.max(1, Number(q.get('limit')) || USAGE_PAGE));
+    const items = all.slice(offset, offset + limit);
     const sum = (pick: (a: (typeof all)[number]) => string | null) => sumMoney(all.map(pick).filter((v): v is string => v != null));
     return json(200, {
       items,
-      next_cursor: offset + USAGE_PAGE < all.length ? String(offset + USAGE_PAGE) : null,
+      next_cursor: offset + limit < all.length ? String(offset + limit) : null,
       totals: {
         attempts: all.length,
         estimated: sum((a) => a.estimated),
@@ -2537,6 +2540,8 @@ function clientDecide(req: MockRequest, key: string, b: Partial<Schemas['Approva
     return earlier.payload === JSON.stringify(b) ? json(201, clientRead(req, p, earlier.approval)) : problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This key was used for a different request.');
   }
   if (!['APPROVE', 'REJECT', 'REQUEST_CHANGES'].includes(b.decision ?? '')) return fieldsProblem([{ loc: ['body', 'decision'], msg: 'Choose a decision.', type: 'missing' }]);
+    // As the API (MIN_DECISION_REASON_CHARS): Reject and Request changes need a reason of 10 characters or more.
+    if (b.decision !== 'APPROVE' && ((b as { reason?: string | null }).reason ?? '').trim().length < 10) return fieldsProblem([{ loc: ['body'], msg: `Value error, reason of at least 10 characters is required for ${b.decision}`, type: 'value_error' }]);
   const ad = adDetailsOf(b);
   if (ad instanceof Response) return ad;
   if (p.created_by === req.user.user_id) return problem(403, 'SELF_APPROVAL_NOT_ALLOWED', 'You wrote or uploaded part of this content, so you cannot approve it.');

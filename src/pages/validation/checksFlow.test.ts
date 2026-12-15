@@ -3,11 +3,11 @@ import { readyForImage, tabOrder, withChosen } from './checksFlow';
 
 describe('tabOrder', () => {
   it('puts Brief, Caption, Text on the image, Image in that order', () => {
-    expect(tabOrder({ brief: false, text: false, image_text: false, image: false })).toEqual(['brief', 'text', 'image_text', 'image']);
+    expect(tabOrder({ brief: false, text: false, image_text: false, image: false, video: true })).toEqual(['brief', 'text', 'image_text', 'image', 'video']);
   });
   it('moves the parts that were not given to the end, keeping their order', () => {
-    expect(tabOrder({ brief: false, text: true, image_text: false, image: true })).toEqual(['brief', 'image_text', 'text', 'image']);
-    expect(tabOrder({ brief: false, text: true, image_text: true, image: true })).toEqual(['brief', 'text', 'image_text', 'image']);
+    expect(tabOrder({ brief: false, text: true, image_text: false, image: true, video: true })).toEqual(['brief', 'image_text', 'text', 'image', 'video']);
+    expect(tabOrder({ brief: false, text: true, image_text: true, image: true, video: false })).toEqual(['brief', 'video', 'text', 'image_text', 'image']);
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PublicationState } from '@/api/workspace';
-import { monthRange, publicationQueryOf, VIEW_STATES } from './pubList';
+import { monthRange, needsRecordTime, publicationQueryOf, VIEW_STATES, whenShown } from './pubList';
 
 describe('the Publications tabs', () => {
   it('offer every status in exactly one tab', () => {
@@ -42,5 +42,28 @@ describe('monthRange', () => {
     expect(monthRange('2026-11-14')).toEqual({ from: '2026-11-01', to: '2026-11-30' });
     expect(monthRange('2027-02-03')).toEqual({ from: '2027-02-01', to: '2027-02-28' });
     expect(monthRange('2028-02-10')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
+  });
+});
+
+describe('whenShown (History "When", 15 Dec 2026)', () => {
+  const sent = { state: 'PUBLISHED', publish_at: null, published_at: undefined, timezone: 'UTC' } as const;
+  it('shows the time a post went out, from the search row or else from its own record', () => {
+    expect(whenShown({ ...sent, published_at: '2026-12-15T06:12:00Z' }, undefined, false)).toEqual({ kind: 'published', at: '2026-12-15T06:12:00Z' });
+    expect(whenShown(sent, { published_at: '2026-12-08T18:39:00Z' }, false)).toEqual({ kind: 'published', at: '2026-12-08T18:39:00Z' });
+  });
+  it('never says "As soon as possible" for a post that went out', () => {
+    expect(whenShown(sent, undefined, true)).toEqual({ kind: 'reading' });
+    expect(whenShown(sent, { published_at: null }, false)).toEqual({ kind: 'unknown' });
+  });
+  it('keeps the planned time, says Not sent for a cancelled post, and As soon as possible only for one still waiting', () => {
+    expect(whenShown({ state: 'CANCELLED', publish_at: '2026-12-14T19:28:00', timezone: 'America/New_York' }, undefined, false))
+      .toEqual({ kind: 'planned', time: '2026-12-14 19:28', zone: 'America/New_York' });
+    expect(whenShown({ state: 'CANCELLED', publish_at: null, timezone: 'UTC' }, undefined, false)).toEqual({ kind: 'not-sent' });
+    expect(whenShown({ state: 'QUEUED', publish_at: null, timezone: 'UTC' }, undefined, false)).toEqual({ kind: 'asap' });
+  });
+  it('reads the record only for a sent post with no time at all', () => {
+    expect(needsRecordTime(sent)).toBe(true);
+    expect(needsRecordTime({ ...sent, published_at: '2026-12-15T06:12:00Z' })).toBe(false);
+    expect(needsRecordTime({ state: 'CANCELLED', publish_at: null })).toBe(false);
   });
 });

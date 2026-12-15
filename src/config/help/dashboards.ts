@@ -11,9 +11,8 @@ export const DASHBOARDS_TERMS = {
 
 /** The dashboards page tour, in order. */
 export const DASHBOARDS_TOUR: TourStep[] = [
-  { target: 'download-csv', optional: true, title: 'Download the figures', text: 'Save the figures on the tab you are viewing, for the dates and study you chose, as a CSV file.' },
-  { target: 'dashboard-filters', title: 'Choose what to look at', text: 'Set the dates and a study. Days are in your own time zone. Every tab below follows these filters.' },
-  { target: 'dashboard-tabs', title: 'Three views', text: 'Switch between image generation, validation and social posts.' },
+  { target: 'download-csv', optional: true, title: 'Download the figures', text: 'Save the figures on this page, for the dates and study you chose, as a CSV file.' },
+  { target: 'dashboard-filters', title: 'Choose what to look at', text: 'Set the dates and a study. Days are in your own time zone. Every figure below follows these filters.' },
   { target: 'dashboard-figures', optional: true, title: 'The main figures', text: 'One tile for each key number. A figure the system does not have says why it is not available and is never shown as 0.' },
   { target: 'dashboard-chart', optional: true, title: 'A chart you can read two ways', text: 'Bars show the size at a glance. Switch to Table to read exact values and notes.' },
 ];

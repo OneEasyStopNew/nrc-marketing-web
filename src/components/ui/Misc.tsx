@@ -54,10 +54,11 @@ export function Tabs<T extends string>({ tabs, value, onChange, 'data-tour': tou
 }
 
 /** Segmented control for a view switch. The chosen option shows its icon filled, in the brand blue (14 Dec 2026). */
-export function Seg<T extends string>({ options, value, onChange, label = 'View', 'data-tour': tour }: { options: { id: T; label: string; icon?: IconName }[]; value: T; onChange: (v: T) => void; className?: string; label?: string; 'data-tour'?: string }): ReactElement {
+/** `compact`: icons only, each named for screen readers (a half-width card whose heading row is full, 15 Dec 2026). */
+export function Seg<T extends string>({ options, value, onChange, label = 'View', 'data-tour': tour, compact }: { options: { id: T; label: string; icon?: IconName }[]; value: T; onChange: (v: T) => void; className?: string; label?: string; 'data-tour'?: string; compact?: boolean }): ReactElement {
   return (
-    <SegmentedControl label={label} value={value} onChange={(v) => onChange(v as T)} data-tour={tour}>
-      {options.map((o) => <SegmentedControlItem key={o.id} value={o.id} label={o.label} icon={o.icon ? (o.id === value ? selectedIcon(o.icon) : <Icon name={o.icon} />) : undefined} />)}
+    <SegmentedControl label={label} value={value} onChange={(v) => onChange(v as T)} data-tour={tour} size={compact ? 'sm' : undefined}>
+      {options.map((o) => <SegmentedControlItem key={o.id} value={o.id} label={o.label} isLabelHidden={!!compact && !!o.icon} icon={o.icon ? (o.id === value ? selectedIcon(o.icon) : <Icon name={o.icon} />) : undefined} />)}
     </SegmentedControl>
   );
 }
@@ -98,6 +99,12 @@ export function ListPager({ page, pageSize, total, shown, hasMore, sizes = PAGE_
   onPage: (page: number) => void; onPageSize: (size: number) => void;
 }): ReactElement | null {
   const narrow = useMediaQuery('(max-width: 640px)');
+  // Astryx reports a new page size and then, in the same click, page 1. Both write the address from
+  // the same starting point, so page 1 used to overwrite the new size (it stayed at 20). Every
+  // caller's onPageSize already goes back to page 1, so the page 1 that follows a size change is dropped.
+  const sizing = useRef(false);
+  const changeSize = (n: number) => { sizing.current = true; onPageSize(n); queueMicrotask(() => { sizing.current = false; }); };
+  const changePage = (p: number) => { if (!sizing.current) onPage(p); };
   const counted = total !== undefined;
   if (counted ? total === 0 : !shown && page === 1) return null;
   const first = (page - 1) * pageSize + 1;
@@ -112,12 +119,12 @@ export function ListPager({ page, pageSize, total, shown, hasMore, sizes = PAGE_
         : `Showing ${n(first)}–${n(last)} ${what} · page ${n(page)}${hasMore ? '' : ' · last page'}`}
       </Text>
       {counted
-        ? <Pagination page={page} onChange={onPage} totalItems={total} pageSize={pageSize}
-            pageSizeOptions={[...sizes]} onPageSizeChange={onPageSize}
+        ? <Pagination page={page} onChange={changePage} totalItems={total} pageSize={pageSize}
+            pageSizeOptions={[...sizes]} onPageSizeChange={changeSize}
             variant={narrow ? 'compact' : 'pages'} label={`Pages of ${what}`} />
         // Without a total the API can only step: back, or on to the next page.
-        : <Pagination page={page} onChange={onPage} hasMore={!!hasMore} pageSize={pageSize}
-            pageSizeOptions={[...sizes]} onPageSizeChange={onPageSize}
+        : <Pagination page={page} onChange={changePage} hasMore={!!hasMore} pageSize={pageSize}
+            pageSizeOptions={[...sizes]} onPageSizeChange={changeSize}
             variant="none" label={`Pages of ${what}`} />}
     </HStack>
   );
@@ -154,8 +161,10 @@ export function ListArea({ children, pager, pageSize = 10, minHeight }: {
 /* ---------- Empty state, loading ---------- */
 
 /** Says what happened and what to do next; one action. */
-export function EmptyState({ icon = 'info', title, description, action, kind = 'first', 'data-tour': tour }: {
+export function EmptyState({ icon = 'info', title, description, action, kind = 'first', ring, 'data-tour': tour }: {
   icon?: IconName; title: string; description?: ReactNode; action?: ReactNode; kind?: 'first' | 'none' | 'locked'; className?: string; 'data-tour'?: string;
+  /** The icon rings once when it shows, like a bell (index.css [data-ring]; still with reduced motion). */
+  ring?: boolean;
 }): ReactElement {
   const text = typeof description === 'string';
   const rich = !!description && !text;
@@ -164,7 +173,9 @@ export function EmptyState({ icon = 'info', title, description, action, kind = '
       data-tour={tour}
       title={title}
       description={text ? description : undefined}
-      icon={<Icon name={kind === 'locked' ? 'lock' : icon} size={24} color="secondary" />}
+      icon={ring
+        ? <span data-ring=""><Icon name={kind === 'locked' ? 'lock' : icon} size={24} color="secondary" /></span>
+        : <Icon name={kind === 'locked' ? 'lock' : icon} size={24} color="secondary" />}
       actions={rich || action ? (
         <VStack gap={3} hAlign="center">
           {rich && <Text type="body" color="secondary" justify="center">{description}</Text>}

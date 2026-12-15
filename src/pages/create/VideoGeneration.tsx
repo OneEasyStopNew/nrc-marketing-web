@@ -50,7 +50,7 @@ function videoJobWords(state: JobState): { tone: 'waiting' | 'done' | 'blocked' 
  * never the bill; a clip over the per-clip limit cannot be started (the backend refuses it too).
  * The button follows the server's eligibility answer for this exact version, as images do.
  */
-export function VideoGenerationStep({ creative, editing, canGenerate, eligibility, job, active, unsettled, starting, onGenerate, problem, onChoiceChange, canStop, stopping, onStop }: {
+export function VideoGenerationStep({ creative, editing, canGenerate, eligibility, job, active, unsettled, starting, onGenerate, problem, onChoiceChange, canStop, stopping, onStop, onValidate, validating }: {
   creative: Creative;
   editing: boolean;
   canGenerate: boolean;
@@ -66,6 +66,9 @@ export function VideoGenerationStep({ creative, editing, canGenerate, eligibilit
   canStop: boolean;
   stopping: boolean;
   onStop: () => Promise<void>;
+  /** Validate the generated video, as "Validate the image" does for an image (15 Dec 2026). Absent when it cannot be done. */
+  onValidate?: (assetId: string) => void;
+  validating?: boolean;
 }): ReactElement {
   const q = useVideoModels(true);
   const [value, setValue] = useState<VideoChoiceValue>(EMPTY_VIDEO_CHOICE);
@@ -165,6 +168,11 @@ export function VideoGenerationStep({ creative, editing, canGenerate, eligibilit
           {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the API gives no captions file for a generated video yet */}
           <video src={video.download_url} controls preload="metadata" playsInline aria-label={`Generated video for version ${creative.version}`} />
         </ImageFrame>
+      )}
+      {video && job?.result_asset_id && onValidate && (
+        <HStack>
+          <Button variant="secondary" icon="shield" loading={validating} onClick={() => job.result_asset_id && onValidate(job.result_asset_id)}>Validate the video</Button>
+        </HStack>
       )}
       {job?.state === 'SUCCEEDED' && !job.result_asset_id && (
         <Text type="supporting" color="secondary">The video service finished, but the API does not name the video yet.</Text>

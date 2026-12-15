@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ClientCreative, ClientReport } from '@/api/clientCreatives';
 import ex from '@/api/__fixtures__/clientCreatives.nrc40.json';
-import { componentLook, contentOf, correctionWord, mediaName, reportVerdict, versionWord } from './clientRules';
+import { componentLook, contentOf, correctionWord, gapLines, mediaName, reportVerdict, versionWord } from './clientRules';
 
 const creative = ex.client_creative_created.body as unknown as ClientCreative;
 const blocked = ex.report_blocked_image_not_available.body as unknown as ClientReport;
@@ -89,5 +89,15 @@ describe('versions and media', () => {
   it('names what a correction would change', () => {
     expect(correctionWord('caption')).toBe('Caption');
     expect(correctionWord('image_repair')).toBe('Picture repair');
+  });
+});
+
+describe('gapLines ("Not assessed", 15 Dec 2026)', () => {
+  it('shows a reason once, with the rules it covers, instead of once per rule', () => {
+    const reason = 'The image could not be compared with the caption.';
+    expect(gapLines([{ reason, rule_id: 'R1' }, { reason, rule_id: 'R2' }, { reason, rule_id: 'R2' }]))
+      .toEqual(['The image could not be compared with the caption (rules R1, R2).']);
+    expect(gapLines([{ reason, rule_id: null }, { reason: 'Other reason.', rule_id: 'R9' }]))
+      .toEqual([reason, 'Other reason (rule R9).']);
   });
 });

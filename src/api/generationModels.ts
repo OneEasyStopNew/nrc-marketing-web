@@ -6,8 +6,8 @@ import * as S from './schemas.gen';
  * Image models the organisation may generate with (NRC-21, API main: GET /generation-models;
  * POST /creative-jobs takes `model` only, the words on the image are saved with the version).
  *
- * `estimated_usd_per_image` is read but never shown: how cost is shown to NRC is on hold until
- * the team decides (Firoz, 4 Dec 2026). Gated by config/inDevelopment.ts (modelChoice).
+ * `estimated_usd_per_image` is shown in the Image model list as the cost of one image (15 Dec 2026;
+ * it was on hold since Firoz, 4 Dec 2026). Gated by config/inDevelopment.ts (modelChoice).
  */
 export type GenerationModel = S.GenerationModel;
 

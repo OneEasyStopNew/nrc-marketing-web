@@ -12,7 +12,8 @@ import { isUploadMoving, type Upload } from '@/api/uploads';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { InfoTip } from '@/components/ui/InfoTip';
-import { Alert } from '@/components/ui/Misc';
+import { Alert, Seg } from '@/components/ui/Misc';
+import { MediaChooser } from './MediaChooser';
 import { fmtBytes } from '@/pages/shared/ui';
 import { countLabel, type MediaKind } from './uploadRules';
 
@@ -68,7 +69,7 @@ function statusOf(f: Picked): ReactElement {
  * after them. A click opens the file large (Astryx Lightbox); dragging a tile,
  * or Alt and an arrow key, moves it; Delete removes it.
  */
-export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes, disabled = false, onAdd, onRemove, onMove }: {
+export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes, disabled = false, onAdd, onRemove, onMove, studyId, onPick }: {
   files: Picked[];
   /** How many files the post holds (fileLimit); 1 shows the one file large and centred. */
   limit?: number;
@@ -80,8 +81,15 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
   onAdd: (files: File[]) => void;
   onRemove: (localId: string) => void;
   onMove: (from: number, to: number) => void;
+  /** The post's study, for "From Media". */
+  studyId?: string;
+  /** A file chosen from Media (an upload of this study), added as it is. */
+  onPick?: (file: Picked) => void;
 }): ReactElement {
   const [viewing, setViewing] = useState<number | null>(null);
+  // Where the files come from (Praneeth, 15 Dec 2026): this computer, or the Media library.
+  const [source, setSource] = useState<'computer' | 'media'>('computer');
+  const canPick = !!studyId && !!onPick;
   const dragFrom = useRef<number | null>(null);
   const refocus = useRef<string | null>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
@@ -121,17 +129,29 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
     dragFrom.current = null;
   };
 
+  const fromMedia = canPick && source === 'media';
   return (
     <VStack gap={2}>
-      <HStack gap={2} vAlign="center" hAlign="between">
-        <HStack gap={1} vAlign="center">
-          <Text type="body" weight="medium">Images or video</Text>
-          <InfoTip text={single ? HELP_ONE : HELP} label="About images or video" />
+      {/* One label only (15 Dec 2026): while the drop area shows, it carries "Images or video" itself. */}
+      {(files.length > 0 || fromMedia) && (
+        <HStack gap={2} vAlign="center" hAlign="between">
+          <HStack gap={1} vAlign="center">
+            <Text type="body" weight="medium">Images or video</Text>
+            <InfoTip text={single ? HELP_ONE : HELP} label="About images or video" />
+          </HStack>
+          {files.length > 0 && !single && <Text type="supporting" color="secondary">{countLabel(files.map((f) => f.kind))}</Text>}
         </HStack>
-        {files.length > 0 && !single && <Text type="supporting" color="secondary">{countLabel(files.map((f) => f.kind))}</Text>}
-      </HStack>
+      )}
+      {canPick && (!single || files.length === 0) && room && (
+        <HStack>
+          <Seg label="Where the files come from" value={source} onChange={setSource}
+            options={[{ id: 'computer', label: 'From this computer', icon: 'up' }, { id: 'media', label: 'From Media', icon: 'img' }]} />
+        </HStack>
+      )}
 
-      {files.length === 0 ? (
+      {fromMedia && room && studyId && onPick ? (
+        <MediaChooser studyId={studyId} disabled={disabled} onPick={onPick} />
+      ) : files.length === 0 ? (
         // Several files are let through even for one file, so planAdd keeps the first and says why.
         <FileInput label="Images or video" labelTooltip={single ? 'Add one image or one video of the post.' : `Add up to ${MAX_IMAGES} images, or one video, of the post.`} mode="dropzone" isMultiple accept="image/*,video/*" value={[]} maxSize={PICKER_MAX_BYTES}
           isDisabled={disabled} placeholder={single ? 'Choose a file or drop it here' : 'Choose files or drop them here'}

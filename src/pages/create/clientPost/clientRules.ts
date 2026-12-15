@@ -110,3 +110,18 @@ const TARGET_WORD: Record<CorrectionProposal['target'], string> = {
   video_repair: 'Video repair',
 };
 export const correctionWord = (t: CorrectionProposal['target']): string => TARGET_WORD[t];
+
+/**
+ * "Not assessed" lines of a part, each reason once (15 Dec 2026: one sentence printed 8 to 10 times,
+ * one copy per rule). The rules a reason covers follow it, so nothing is lost: "… (rules R1, R2)".
+ */
+export function gapLines(gaps: readonly { reason: string; rule_id?: string | null }[]): string[] {
+  const byReason = new Map<string, string[]>();
+  for (const g of gaps) {
+    const ids = byReason.get(g.reason) ?? [];
+    if (g.rule_id && !ids.includes(g.rule_id)) ids.push(g.rule_id);
+    byReason.set(g.reason, ids);
+  }
+  return [...byReason].map(([reason, ids]) =>
+    ids.length === 0 ? reason : `${reason.replace(/\.\s*$/, '')} (${ids.length === 1 ? 'rule' : 'rules'} ${ids.join(', ')}).`);
+}

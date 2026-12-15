@@ -33,20 +33,18 @@ import { FindingsToFix, VersionHistory } from './revisions';
 import { applyAll, applyFix, FIELD_NAME, rangesIn, useTextFindings, type Flag, type FixField } from './flagged';
 import { ImageTextQuestion } from './ImageTextQuestion';
 import { MediaQuestion, type PostMedia } from './MediaQuestion';
+import { rememberMedia, rememberedMedia } from '@/lib/draftMedia';
+import { useAsset } from '@/api/assets';
 import { VideoGenerationStep } from './VideoGeneration';
 import { TextFlags } from './TextFlags';
 import { GenerationStep } from './Generation';
 import { modelsFor, useGenerationModels } from './ModelChoice';
 import { useTextLimits } from './useTextLimits';
-import { UseUploadedImage } from './UseUploadedImage';
-import { CheckVideo } from './CheckVideo';
-import { canUseUpload } from './uploadedImageRules';
 import { useInDevelopment, useSimTools } from '@/pages/shared/ui';
 import { PostCost } from '@/pages/usage/PostCost';
 import { useDraftChecks, useGeneration } from './useDraftChecks';
 import { useStartValidation } from '@/pages/validation/useValidation';
 import { useStartChecks } from '@/pages/validation/useChecks';
-import { ImagesInPost } from './multiImage/ImagesInPost';
 import { checksPath, lastCheckSet } from '@/pages/validation/knownRuns';
 import { TERMS } from '@/config/help';
 import { workspaceApi, type ApprovalRequest } from '@/api/workspace';
@@ -135,7 +133,11 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   // The side panel opens step by step (the "Create post flow" prototype, 3 Dec 2026): the preview
   // only once Generate image is clicked, or when the draft already has an image or a running job.
   const [generateClicked, setGenerateClicked] = useState(false);
-  const previewOpen = generateClicked || !!gen.assetId || gen.active || gen.starting;
+  // The generated video, for the preview on the right (15 Dec 2026). The draft's own picture never
+  // counts a video job's clip (useDraftChecks), so the preview reads it from the job here.
+  const madeVideo = gen.job?.kind === 'video_generation' && gen.job.state === 'SUCCEEDED' ? gen.job.result_asset_id ?? null : null;
+  const videoAsset = useAsset(madeVideo);
+  const previewOpen = generateClicked || !!gen.assetId || !!madeVideo || gen.active || gen.starting;
   // A picture that arrives after a job this page watched is revealed: the glass slides away.
   const [reveal, setReveal] = useState(false);
   const wasGenerating = useRef(false);
@@ -145,7 +147,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   }, [gen.active, gen.starting, gen.assetId]);
   // The panel slides in on the new-post page only; a draft opened by its address shows it in place.
   const [slideIn] = useState(() => initial === null);
-  const justCreated = !!(useLocation().state as { justCreated?: boolean } | null)?.justCreated;
+  const arrived = useLocation().state as { justCreated?: boolean; media?: PostMedia } | null;
+  const justCreated = !!arrived?.justCreated;
   // The words the last brief and caption checks flagged, found again in the text as it is now.
   const textFindings = useTextFindings(creative);
   const flagRanges = (field: FixField) => rangesIn(ed.text[field], textFindings[field].flags)
@@ -171,7 +174,11 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   const videoChecks = !useInDevelopment('videoValidation');
   // Image or Video (step 3, NRC-10). A video job of this version brings the page back on Video.
   const videoOn = !useInDevelopment('videoGeneration');
-  const [media, setMedia] = useState<PostMedia>('image');
+  // Image by default. The choice stays with the draft (Praneeth, 15 Dec 2026: Video went back to Image
+  // after Create draft, and after Validate and coming back): it travels to the draft's own address
+  // when the draft is created, and is remembered for the draft on this device (lib/draftMedia).
+  const [media, setMedia] = useState<PostMedia>(() => arrived?.media ?? (creative ? rememberedMedia(creative.id) : undefined) ?? 'image');
+  useEffect(() => { if (creative) rememberMedia(creative.id, media); }, [creative?.id, media]); // eslint-disable-line react-hooks/exhaustive-deps -- the id is what matters
   const videoJob = gen.job?.kind === 'video_generation';
   const [seenVideoJob, setSeenVideoJob] = useState(false);
   if (videoJob !== seenVideoJob) {
@@ -194,8 +201,6 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   // The words on the image (the Create post design): saved with each version and checked with the
   // brief and caption. Simulation only until the backend saves and checks them (inDevelopment.ts).
   const wordsOn = !useInDevelopment('imageTextValidation');
-  // Several images in one post (NRC-32, API #100) while it is in development.
-  const multiImageOn = !useInDevelopment('multiImage');
   const wordModels = useGenerationModels(wordsOn);
   const canHaveWords = !wordModels.data || modelsFor(true, wordModels.data).length > 0;
   const [wantsWords, setWantsWords] = useState(() => !!initial?.creative.image_text);
@@ -303,7 +308,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   // Move to the draft's own address once it exists and the saving effect has played.
   useEffect(() => {
     if (!createdId || !ed.base || opening !== 'no') return;
-    void navigate(`/marketing/create/${encodeURIComponent(createdId)}`, { state: { versioned: ed.base, justCreated: true } });
+    void navigate(`/marketing/create/${encodeURIComponent(createdId)}`, { state: { versioned: ed.base, justCreated: true, media } });
     // Once, when the draft is created: later saves change ed.base and must not navigate again.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see the line above
   }, [createdId, opening]);
@@ -451,7 +456,10 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               eligibility={eligibility} job={videoJob ? gen.job : undefined} active={gen.active} unsettled={gen.unsettled}
               starting={gen.starting} onGenerate={(choice) => void gen.start(choice)}
               problem={gen.videoProblem} onChoiceChange={gen.clearRequestProblem}
-              canStop={gen.canStop} stopping={gen.stopping} onStop={gen.stop} />
+              canStop={gen.canStop} stopping={gen.stopping} onStop={gen.stop}
+              // The brief, caption and video together, on the same results page as for an image (15 Dec 2026).
+              onValidate={videoChecks && can('validation:run') && !disabled && ed.state.kind === 'saved' ? (id) => void checksStart.start(creative, id, 'video', 'video') : undefined}
+              validating={checksStart.starting} />
           : isVideo
             ? <Text type="body" color="secondary">The video is generated from the brief after the draft is created and the brief passes validation.</Text>
           : creative
@@ -467,25 +475,15 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
                 ? () => void checksStart.start(creative, gen.assetId, 'image') : undefined}
               validatingImage={checksStart.starting} />
           : <Text type="body" color="secondary">The image is generated from the brief after the draft is created and the brief passes validation.</Text>}
-        {creative && !isVideo && ed.base && canUseUpload(creative) && can('creative:write') && !disabled && (
-          <UseUploadedImage creative={creative} etag={ed.base.etag} onAttached={ed.adopt}
-            disabled={ed.state.kind !== 'saved' || gen.active || gen.starting} />
-        )}
-        {/* Only in the video step, never under the image (Praneeth, 10 Dec 2026). */}
-        {creative && isVideo && videoChecks && can('validation:run') && !disabled && (
-          <CheckVideo creative={creative} disabled={ed.state.kind !== 'saved'} />
-        )}
+        {/* No "Use an uploaded image" here (Praneeth, 15 Dec 2026): this step generates the image.
+            UseUploadedImage.tsx is kept, unused, in case it comes back. */}
+        {/* Create with AI only makes things (Praneeth, 15 Dec 2026): no "Check a video" from Media here; the
+            generated video has "Validate the video" in its step. Media uploads belong to "Check a post I already have". */}
       </Step>
       )}
 
-      {multiImageOn && creative && ed.base && creative.post_format === 'feed_image' && (
-        <Step n={5} icon="img" title="Images in this post">
-          <ImagesInPost creative={creative} etag={ed.base.etag}
-            canEdit={can('creative:write') && !disabled && ed.state.kind === 'saved' && !gen.active && !gen.starting}
-            onCheck={can('validation:run') && !disabled && ed.state.kind === 'saved' ? (id) => void validation.start(creative, 'image', id) : undefined}
-            checking={validation.starting} />
-        </Step>
-      )}
+      {/* No "Images in this post" here (Praneeth, 15 Dec 2026): it adds pictures from Media, and Create with AI
+          only generates. multiImage/ImagesInPost.tsx is kept, unused, in case it comes back. */}
 
       {!disabled && (
         <CardFoot>
@@ -544,9 +542,15 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
             </HStack>
             {saveAlerts}
             <PostPreview tenantName={context.tenant.name} caption={ed.text.caption} format={format}
-              // A video job is not the post's image: the image preview does not play the generating effect for it.
-              generating={(gen.active || gen.starting) && !isVideo && !videoJob} progress={gen.job && !videoJob ? jobProgress(gen.job) : undefined} reveal={reveal}
-              image={gen.assetId ? { assetId: gen.assetId, alt: imageAltForBrief(creative.current_prompt) } : undefined} />
+              // While a video is made, the preview shows the same "being made" glass, with video words (15 Dec 2026).
+              media={isVideo ? 'video' : 'image'}
+              // For a video the loading stays on until the clip can play, so nothing shows between the two (15 Dec 2026).
+              generating={isVideo ? gen.active || gen.starting || (!!madeVideo && !videoAsset.data?.download_url && !videoAsset.isError) : (gen.active || gen.starting) && !videoJob}
+              progress={gen.job && !videoJob ? jobProgress(gen.job) : isVideo ? { step: 2, label: 'Making the video', detail: '' } : undefined} reveal={reveal && !isVideo}
+              // A generated video plays in the preview; it is not a picture (15 Dec 2026: the preview showed "The image could not be shown").
+              video={isVideo && videoAsset.data?.mime_type.startsWith('video/') && videoAsset.data.download_url
+                ? { url: videoAsset.data.download_url, width: videoAsset.data.width_px, height: videoAsset.data.height_px, label: `Generated video for version ${creative.version}` } : undefined}
+              image={gen.assetId && !isVideo ? { assetId: gen.assetId, alt: imageAltForBrief(creative.current_prompt) } : undefined} />
             <Button variant="secondary" block {...finalPreviewProps}>Open final preview</Button>
           </VStack>
         );

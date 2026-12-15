@@ -79,10 +79,17 @@ test('a file the server refuses says why and stays listed under uploads in progr
   await expect(seen(page, /The malware scan flagged this file/).first()).toBeVisible();
   await dialog(page).getByRole('button', { name: 'Cancel' }).click();
 
-  const inProgress = page.getByRole('region', { name: 'Uploads in progress' }).or(page.getByLabel('Uploads in progress'));
-  await expect(inProgress.getByText('sim-reject-photo.png')).toBeVisible();
-  await expect(inProgress.getByText('Rejected', { exact: true })).toBeVisible();
+  // A refused file is not in progress: it is listed under Uploads not added.
+  const notAdded = page.getByRole('region', { name: 'Uploads not added' }).or(page.getByLabel('Uploads not added'));
+  await expect(notAdded.getByText('sim-reject-photo.png')).toBeVisible();
+  await expect(notAdded.getByText('Rejected', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'sim-reject-photo.png. Open details' })).toHaveCount(0);
+
+  // The card is below the library, so a line under the header says a file was not added and links down to it (review of #65).
+  const notice = page.getByRole('status', { name: 'Uploads' });
+  await expect(notice).toContainText('not added');
+  await notice.getByText('See uploads').click();
+  await expect(page.getByLabel('Uploads not added', { exact: true }).first()).toBeInViewport();
 });
 
 test('an iPhone MOV is stopped before upload with the MP4 export advice', async ({ page }) => {
