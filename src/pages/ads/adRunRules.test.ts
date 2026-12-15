@@ -4,7 +4,7 @@ import { ApiError } from '@/api/errors';
 import type { Capability } from '@/api/session';
 import runs from '@/api/__fixtures__/adRuns.nrc52.json';
 import {
-  actorWord, adRunProblem, budgetWords, fmtCents, fmtDecimal, runActions, runStateLook, runWindow, stillSettling, toCents, unknownWords,
+  actorWord, adRunProblem, budgetWords, fmtCents, fmtDecimal, runActions, runStateLook, runWindow, siteHint, stillSettling, toCents, unknownWords,
 } from './adRunRules';
 
 const paused = runs.ad_run_created_paused.body as unknown as AdRun;
@@ -194,6 +194,21 @@ describe('words', () => {
       details: { month: '2026-12', cap: 150000, committed: 140000, requested: 20000, currency: 'USD' },
     });
     expect(adRunProblem(e).text).toBe('The cap would be passed. Cap for 2026-12: $1,500.00. Already committed: $1,400.00. This asks for $200.00.');
+  });
+
+  it('a refused site names the sites that would work', () => {
+    const notInStudy = new ApiError(409, {
+      code: 'AD_NOT_ALLOWED', message: "This site is not one of the study's sites.", request_id: 'req-3',
+      details: { reason: 'AUDIENCE_NOT_ALLOWED', rule: 'SITE_NOT_IN_STUDY', evidence: { site_key: 'doral', site_label: 'Doral, FL', study_sites: ['Miami (Bird Road)', 'Doral'] } },
+    });
+    expect(adRunProblem(notInStudy).text).toBe("This site is not one of the study's sites. This study's sites: Miami (Bird Road), Doral.");
+    const unknownSite = new ApiError(409, {
+      code: 'AD_NOT_ALLOWED', message: 'This site has no preset; ask an admin to add it.', request_id: 'req-4',
+      details: { rule: 'SITE_PRESET_UNKNOWN', evidence: { site_key: 'hialeah', known_site_keys: ['doral', 'tamarac'] } },
+    });
+    expect(adRunProblem(unknownSite).text).toBe('This site has no preset; ask an admin to add it. Sites set up here: doral, tamarac.');
+    expect(siteHint({ rule: 'AGE_OUTSIDE_STUDY', evidence: { allowed_min: 40 } })).toBe('');
+    expect(siteHint({ rule: 'SITE_PRESET_UNKNOWN', evidence: { known_site_keys: [] } })).toBe('');
   });
 
   it('ads off says so', () => {

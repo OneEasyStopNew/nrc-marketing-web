@@ -238,8 +238,8 @@ function AdForm({ post, disabled, onBack }: { post: PublicationSummary; disabled
               Ads reach people by place and age only: a radius around a study site. Targeting by health condition, or by interests that suggest one, is never allowed.
             </Text>
             <Grid columns={{ minWidth: 200 }} gap={4}>
-              <Input label="Study site" required value={site} onChange={(e) => changed(setSite)(e.target.value)} placeholder="doral"
-                info="The key of the study site, as set up for this organisation. Use small letters, digits and -."
+              <Input label="Study site" required value={site} onChange={(e) => changed(setSite)(e.target.value)} placeholder="e.g. doral"
+                info="The study site's key: its name in small letters, with - between words (Miami (Bird Road) is miami-bird-road). An administrator sets up each site."
                 error={fieldError('site_key') ?? (site.trim() && !SITE_KEY.test(site.trim()) ? 'Use small letters, digits and - only.' : undefined)} />
               <Input label="Radius (miles)" required value={radius} onChange={(e) => changed(setRadius)(e.target.value)}
                 info="How far around the study site the ad can reach, in miles. Enter 1 to 50."
