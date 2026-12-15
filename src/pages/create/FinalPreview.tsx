@@ -58,7 +58,7 @@ export default function FinalPreview(): ReactElement {
   // An image the API now refuses is not described from the cache either.
   const image = assetDenied(asset.error) ? undefined : asset.data;
   const listed = creative ? latestValidation(creative) ?? pkg.data?.latest_validation ?? undefined : undefined;
-  const known = creative && !listed ? knownRuns(context.tenant.tenant_id, creative.id)[0] : undefined;
+  const known = creative && !listed ? knownRuns(context.tenant.tenant_id, creative.id).find((r) => r.kind !== 'video') : undefined;
   const run = useValidationRun(listed?.validation_run_id ?? known?.id);
   const latest = listed ?? run.data;
   const [exporting, setExporting] = useState(false);

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { InputKind } from '@/api/validations';
+import { RunKind } from '@/api/validations';
 
 /**
  * Validation runs started in this tab, so the draft can link back to their
@@ -11,10 +11,11 @@ import { InputKind } from '@/api/validations';
  */
 const RunRefSchema = z.object({
   id: z.string(),
-  kind: InputKind,
+  /** A video run is kept only so the draft can follow the check of its own generated clip. */
+  kind: RunKind,
   /** The draft version that was checked. */
   version: z.number().int(),
-  /** Image runs: the image that was checked. */
+  /** Image and video runs: the file that was checked. */
   asset_id: z.string().nullable().optional(),
 });
 export type RunRef = z.infer<typeof RunRefSchema>;

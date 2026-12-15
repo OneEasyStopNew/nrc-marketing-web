@@ -83,8 +83,9 @@ export function useStartValidation(): StartValidation {
     try {
       const accepted = await validationsApi.start(body, pending.current.key);
       pending.current = null;
-      // A video check is not one of the draft's own parts, so it is not remembered as one.
-      if (inputKind !== 'video') rememberRun(context.tenant.tenant_id, creative.id, {
+      // A video run is remembered with its file, so only the check of the draft's own clip is read
+      // back as one of the draft's parts (an uploaded video's check never matches the clip).
+      rememberRun(context.tenant.tenant_id, creative.id, {
         id: accepted.validation_run_id, kind: inputKind, version: creative.version, asset_id: assetId ?? null,
       });
       void navigate(`/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(accepted.validation_run_id)}`);
