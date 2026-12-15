@@ -13,6 +13,8 @@ import { SIMULATION_BUILD } from '@/config/env';
 import { HOME_ITEM, activeItem, menuTree, titleFor, type NavItem } from '@/config/nav';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { useTheme } from '@/context/ThemeContext';
+import { Theme } from '@astryxdesign/core/theme';
+import { sideNavTheme } from '@/theme/sideNavTheme';
 import { Icon, iconComponent, selectedIcon } from '@/components/ui/Icon';
 import nrcLogo from '@/assets/nrc-logo.png';
 import nrcLogoDark from '@/assets/nrc-logo-dark.png';
@@ -107,6 +109,8 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
   const isActive = (href: string) => (href === HOME_ITEM.href ? location.pathname === href : current?.href === href);
   // One group open at a time keeps the menu short: the group of the page you are on, plus any you open yourself.
   const [hot, setHot] = useState<string | null>(null);
+  // Folded side menu: the Create post button becomes a blue square with a plus (option A, 15 Dec 2026).
+  const [folded, setFolded] = useState(false);
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const isClosed = (id: string) => (current?.group === id ? false : toggled[id] ?? true);
   const row = (item: NavItem) => (
@@ -166,7 +170,12 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
   // Blue and as wide as the menu rows: it is what most people come to do (Praneeth, 14 Dec 2026).
   // Create is an action, not a place: one button above the menu, with the two ways to start a post.
   const createMenu = (
-    <DropdownMenu menuWidth={300} button={{ label: 'Create post', children: 'Create post', variant: 'primary', width: '100%', icon: <Icon name="plus" /> }}>
+    <DropdownMenu menuWidth={300}
+      // Folded, the menu is 48px wide: an icon-only blue square that opens the same two ways beside the menu.
+      placement={folded ? 'end' : 'below'}
+      button={folded
+        ? { label: 'Create post', variant: 'primary', isIconOnly: true, icon: <Icon name="plus" />, tooltip: 'Create post' }
+        : { label: 'Create post', children: 'Create post', variant: 'primary', width: '100%', icon: <Icon name="plus" /> }}>
       {CREATE_WAYS.map((w) => (
         <DropdownMenuItem key={w.href} icon={iconComponent(w.icon)} label={w.label} description={hot === w.href ? w.description : undefined}
           onPointerEnter={() => setHot(w.href)} onPointerLeave={() => setHot(null)} onFocus={() => setHot(w.href)} onBlur={() => setHot(null)}
@@ -198,7 +207,9 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
           />
         )}
         sideNav={(
-          <SideNav topContent={can('creative:write') ? createMenu : undefined} collapsible={{ hasButton: true, buttonLabel: 'Collapse sidebar' }} resizable={{ defaultWidth: MENU_WIDTH, minWidth: MENU_WIDTH, maxWidth: 260 }} aria-label="Main">
+          <Theme theme={sideNavTheme} mode={resolved}>
+          <SideNav topContent={can('creative:write') ? createMenu : undefined}
+            collapsible={{ hasButton: true, buttonLabel: folded ? 'Expand sidebar' : 'Collapse sidebar', isCollapsed: folded, onCollapsedChange: setFolded }} resizable={{ defaultWidth: MENU_WIDTH, minWidth: MENU_WIDTH, maxWidth: 260 }} aria-label="Main">
             <SideNavSection title="Overview" isHeaderHidden>
               <SideNavItem label={HOME_ITEM.name} icon={iconComponent(HOME_ITEM.icon)} selectedIcon={selectedIcon(HOME_ITEM.icon)} href={HOME_ITEM.href} isSelected={isActive(HOME_ITEM.href)} />
             </SideNavSection>
@@ -215,6 +226,7 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
               </SideNavSection>
             )}
           </SideNav>
+          </Theme>
         )}>
         {/* Fill height: the page scrolls inside the content area and the footer stays at the bottom of the screen. */}
         <Layout

@@ -399,3 +399,13 @@ body { margin: 0; background: var(--color-background-body); color: var(--color-t
    semibold, so the value is what the eye lands on. Other detail lists keep Astryx's look. */
 [data-details='strong'] dt { font-size: 13px; line-height: 18px; font-weight: var(--font-weight-normal); }
 [data-details='strong'] dd { font-weight: var(--font-weight-semibold); }
+
+/* A further exception (agreed 15 Dec 2026): in the folded side menu, a group's pop-out (Content,
+   Publishing, Analytics, Settings) starts with the group's name in small grey text, which read as a
+   page that could not be clicked. Astryx has no setting for that line, so it is the title here:
+   dark, semibold, with a thin line under it that sets it apart from the pages below. Astryx names
+   each pop-out "<group> submenu"; nothing else in the app uses that name. */
+[role='dialog'][aria-label$=' submenu'] > div > div:first-child {
+  color: var(--color-text-primary); font-weight: var(--font-weight-semibold);
+  padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--color-border);
+}

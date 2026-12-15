@@ -153,8 +153,10 @@ function Unavailable({ items }: { items: [string, Unavailable][] }): ReactElemen
   );
 }
 
-const Figures = ({ children, tour }: { children: ReactNode; tour?: string }): ReactElement => <Grid columns={{ minWidth: 200 }} gap={4} data-tour={tour}>{children}</Grid>;
-const Charts = ({ children }: { children: ReactNode }): ReactElement => <Grid columns={{ minWidth: 420 }} gap={4}>{children}</Grid>;
+// Cards stretch to fill the row (repeat: 'fit'): with the side menu folded the page is wider, and 'fill' left
+// empty columns on the right while the cards stayed narrow (15 Dec 2026).
+const Figures = ({ children, tour }: { children: ReactNode; tour?: string }): ReactElement => <Grid columns={{ minWidth: 200, repeat: 'fit' }} gap={4} data-tour={tour}>{children}</Grid>;
+const Charts = ({ children }: { children: ReactNode }): ReactElement => <Grid columns={{ minWidth: 420, repeat: 'fit' }} gap={4}>{children}</Grid>;
 
 /* ---------- Views ---------- */
 
@@ -241,7 +243,7 @@ function ValidationView({ d }: { d: ValidationAnalytics }): ReactElement {
         series={[{ key: 'passed', label: 'Passed', tone: 'good' }, { key: 'failed', label: 'Failed', tone: 'bad' }, { key: 'review', label: 'Needs review', tone: 'waiting' }]} />
       <VStack gap={3} data-tour="dashboard-chart">
         <HStack gap={2} vAlign="center"><Heading level={3}>{image ? 'Results by part' : 'Results by text'}</Heading><InfoTip label="About results by part" text="How each part of a post did: the brief, the caption and the image are checked on their own." /></HStack>
-        <Grid columns={{ minWidth: 220 }} gap={4}>
+        <Grid columns={{ minWidth: 220, repeat: 'fit' }} gap={4}>
           {d.by_input_kind.map((k) => <PartCard key={k.input_kind} title={PART_WORD[k.input_kind] ?? k.input_kind} rate={k.pass_rate} runs={k.runs} failed={k.failed} review={k.needs_review} />)}
           {image && <PartCard title="Image" rate={image.pass_rate} runs={image.runs} failed={image.runs - Math.round((image.pass_rate ?? 0) * image.runs)} review={0}
             note={`${n(image.assets_passed)} of ${n(image.assets_checked)} images passed${image.reused_runs ? `; ${n(image.reused_runs)} reused an earlier result` : ''}`} />}
@@ -251,7 +253,7 @@ function ValidationView({ d }: { d: ValidationAnalytics }): ReactElement {
       <VStack gap={3}>
         <HStack gap={2} vAlign="center"><Heading level={3}>Rules with the most problems</Heading><InfoTip label="About rules with the most problems" text="The rules that stopped posts most often. Fix these first to pass more checks." /></HStack>
         {!d.rule_issues.length ? <Text type="body" color="secondary">No rule caused a problem in these dates.</Text> : (
-          <Grid columns={{ minWidth: 260 }} gap={4}>
+          <Grid columns={{ minWidth: 260, repeat: 'fit' }} gap={4}>
             {d.rule_issues.map((r) => {
               const total = r.failed + r.needs_review + r.unable_to_assess;
               return (
@@ -398,7 +400,7 @@ function EngagementView({ e }: { e: SocialEngagement }): ReactElement {
       </HStack>
       {!e.posts_total ? <Text type="body" color="secondary">No confirmed post was published in these dates.</Text> : (
         <>
-          <Grid columns={{ minWidth: 300 }} gap={4}>
+          <Grid columns={{ minWidth: 300, repeat: 'fit' }} gap={4}>
             {e.by_network.map((g) => {
               const reported = g.metrics.filter((m) => m.posts_reporting > 0);
               const none = g.metrics.filter((m) => m.posts_reporting === 0).map((m) => METRIC_WORD[m.metric]);

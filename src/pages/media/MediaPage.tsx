@@ -96,8 +96,6 @@ export default function MediaPage(): ReactElement {
       <PageHeader title="Media" description="Generated images and your team's uploads, newest first."
         actions={can('creative:write') ? <Button variant="primary" icon="up" data-tour="upload-media" tip={mediaVideoInDev ? 'Add an image from your computer to the library' : 'Add an image or video from your computer'} onClick={() => setUploading(true)}>Upload</Button> : undefined} />
 
-      <UploadsInProgress />
-
       <VStack gap={4}>
         <HStack gap={3} vAlign="end" wrap="wrap" data-tour="media-filters">
           <SegmentedControl label="Type" value={kind} onChange={(v) => setKind(v as Kind)}>
@@ -137,6 +135,9 @@ export default function MediaPage(): ReactElement {
           )}
         </ListArea>
       </VStack>
+
+      {/* Below the library (Praneeth, 15 Dec 2026): at the top it pushed the images down whenever an upload came or went. */}
+      <UploadsInProgress />
 
       {open && <MediaDrawer m={open} onClose={() => setOpenId(null)} />}
       {uploading && <UploadDialog onClose={() => setUploading(false)} />}
