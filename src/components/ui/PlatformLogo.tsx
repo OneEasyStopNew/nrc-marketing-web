@@ -3,6 +3,7 @@ import { siFacebook, siInstagram, siMeta, siPinterest, siSnapchat, siThreads, si
 import { GlobeAltIcon } from '@heroicons/react/24/outline';
 import { Icon as AxIcon, type IconType } from '@astryxdesign/core/Icon';
 import { HStack } from '@astryxdesign/core/Layout';
+import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@/components/ui/Text';
 
 export type Platform = 'facebook' | 'instagram' | 'threads' | 'tiktok' | 'linkedin' | 'youtube' | 'pinterest' | 'snapchat' | 'x';
@@ -94,6 +95,16 @@ export function PlatformName({ platform, supporting }: { platform: Platform; sup
     <HStack gap={1.5} vAlign="center">
       <PlatformLogo platform={platform} size={16} decorative />
       <Text type={supporting ? 'supporting' : 'body'} color={supporting ? 'secondary' : 'primary'}>{platformName(platform)}</Text>
+    </HStack>
+  );
+}
+
+/** A link out to a post, with the logo of the network it opens on. */
+export function PlatformLink({ platform, href, children }: { platform: Platform; href: string; children: string }): ReactElement {
+  return (
+    <HStack gap={1.5} vAlign="center">
+      <PlatformLogo platform={platform} size={16} decorative />
+      <Link href={href} target="_blank">{children}</Link>
     </HStack>
   );
 }

@@ -23,7 +23,7 @@ import { DateInput, TextInput } from '@/components/ui/fields';
 import { ListArea, ListPager, PageHeader, ProgressBar } from '@/components/ui/Misc';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { CATEGORY_TONES, ChartCard, StateChart, type Row, type Series } from '@/components/charts/Charts';
-import { PLATFORM_NAME, PlatformLogo, type Platform } from '@/components/ui/PlatformLogo';
+import { ChannelLabel, PLATFORM_NAME, PlatformLogo, type Platform } from '@/components/ui/PlatformLogo';
 import { saveFile } from '@/lib/download';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState, StatCard, useInDevelopment } from '@/pages/shared/ui';
@@ -343,7 +343,7 @@ function NetworkReports({ d }: { d: SocialAnalytics }): ReactElement {
     { key: 'metric', header: 'Figure', width: proportional(1, { minWidth: 120 }), renderCell: (r) => <Text type="body">{METRIC_WORD[r.metric]}</Text> },
     ...nets.map((c): TableColumn<R> => ({
       key: c.network, width: proportional(1, { minWidth: 130 }),
-      header: networkName(c.network),
+      header: <HStack gap={1.5} vAlign="center"><PlatformLogo platform={c.network as Platform} size={16} decorative />{networkName(c.network)}</HStack>,
       renderCell: (r) => {
         const m = c.metrics.find((x) => x.metric === r.metric);
         if (!m) return <Text type="supporting" color="secondary">—</Text>;
@@ -474,7 +474,7 @@ function PostsTable({ e }: { e: SocialEngagement }): ReactElement {
     { key: 'account_name', header: 'Post', width: proportional(2, { minWidth: 180 }), renderCell: (p) => (
       <VStack gap={0}>
         <Text type="body" weight="semibold" wordBreak="break-word">{p.account_name}</Text>
-        <Text type="supporting" color="secondary">{`${networkName(p.network)} · ${fmtDateTime(p.published_at)}`}</Text>
+        <ChannelLabel supporting text={`${networkName(p.network)} · ${fmtDateTime(p.published_at)}`} />
         {p.permalink_url && <Link href={p.permalink_url} target="_blank">{`Open on ${networkName(p.network)}`}</Link>}
       </VStack>
     ) },

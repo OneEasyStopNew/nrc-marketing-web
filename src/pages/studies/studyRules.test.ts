@@ -33,12 +33,13 @@ describe('sitesText', () => {
 
 describe('changedBy', () => {
   const names = new Map([['sim-creator', 'Sim Creator']]);
-  it('says Imported when nobody is recorded, You for the viewer, a name when known, else the id', () => {
-    expect(changedBy(undefined, names, 'sim-admin')).toBe('Imported');
-    expect(changedBy('', names, 'sim-admin')).toBe('Imported');
-    expect(changedBy('sim-admin', names, 'sim-admin')).toBe('You');
-    expect(changedBy('sim-creator', names, 'sim-admin')).toBe('Sim Creator');
-    expect(changedBy('sim-other', names, 'sim-admin')).toBe('sim-other');
+  const me = { user_id: 'sim-admin', display_name: 'Sim Admin' };
+  it('says Imported when nobody is recorded, the name of the viewer, a name when known, else the id', () => {
+    expect(changedBy(undefined, names, me)).toBe('Imported');
+    expect(changedBy('', names, me)).toBe('Imported');
+    expect(changedBy('sim-admin', names, me)).toBe('Sim Admin');
+    expect(changedBy('sim-creator', names, me)).toBe('Sim Creator');
+    expect(changedBy('sim-other', names, me)).toBe('sim-other');
   });
 });
 

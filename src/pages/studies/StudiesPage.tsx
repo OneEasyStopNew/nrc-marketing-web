@@ -79,13 +79,13 @@ export default function StudiesPage(): ReactElement {
 
 /**
  * "Last changed by" in words (API #94's recorded_by is a user id): the person's name from
- * POST /members/lookup, "You" for the viewer, "System" for an import script, "Imported" for a
+ * POST /members/lookup, "System" for an import script, "Imported" for a
  * version saved before the API kept it (studyRules changedBy).
  */
 function ChangedBy({ id }: { id: string | null | undefined }): ReactElement {
   const { me } = useSession();
   const names = useNames([id]);
-  return <>{id && systemName(id) ? SYSTEM_NAME : changedBy(id, names, me.user_id)}</>;
+  return <>{id && systemName(id) ? SYSTEM_NAME : changedBy(id, names, me)}</>;
 }
 function useChangedBy(): (recordedBy: string | null | undefined) => ReactElement {
   return (recordedBy) => <ChangedBy id={recordedBy} />;

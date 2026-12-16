@@ -106,5 +106,5 @@ test('the limits show above the tabs, and History records a new set and can be n
   await page.getByRole('combobox', { name: 'Social set' }).click();
   await page.getByRole('option').filter({ hasText: name }).first().click();
   await expect(page.getByText(`Social set ${name} made`).first()).toBeVisible();
-  await expect(page.getByText('You').first()).toBeVisible();
+  await expect(page.getByText('Sim Administrator').first()).toBeVisible();
 });

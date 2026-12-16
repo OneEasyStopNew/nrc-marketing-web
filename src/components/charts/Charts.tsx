@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ComponentType, type ReactElement, type ReactNode, type SVGProps } from 'react';
 import { CAN_MOVE, useCountUp } from '@/components/ui/CountUp';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, Line, LineChart, PolarAngleAxis, RadialBar, RadialBarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
@@ -7,6 +7,7 @@ import { Divider } from '@astryxdesign/core/Divider';
 import { Link } from '@astryxdesign/core/Link';
 import { Table, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@/components/ui/Text';
+import { ChannelLabel, platformMark, platformOf } from '@/components/ui/PlatformLogo';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import type { IconName } from '@/components/ui/Icon';
 import { ListPager, ProgressBar, Seg } from '@/components/ui/Misc';
@@ -99,9 +100,30 @@ function Message({ children }: { children: ReactNode }): ReactElement {
   return <HStack hAlign="center"><Text type="body" color="secondary">{children}</Text></HStack>;
 }
 
+/** The network's logo when a chart names one, drawn inside the chart or its legend; nothing for any other name. */
+function Mark({ name, ...at }: { name: string } & SVGProps<SVGSVGElement>): ReactElement | null {
+  const platform = platformOf(name);
+  if (!platform) return null;
+  const Logo = platformMark(platform) as ComponentType<SVGProps<SVGSVGElement>>;
+  return <Logo width={14} height={14} color="var(--color-text-primary)" aria-hidden {...at} />;
+}
+
+/** A network's row name on the axis: its logo, then its name. */
+function NetworkTick({ x = 0, y = 0, payload }: { x?: number | string; y?: number | string; payload?: { value: string } }): ReactElement {
+  const name = payload?.value ?? '';
+  const left = Number(x) - 90;
+  return (
+    <g>
+      <Mark name={name} x={left} y={Number(y) - 7} />
+      <text x={left + 20} y={Number(y)} dy="0.35em" {...AXIS}>{name}</text>
+    </g>
+  );
+}
+
 export function BarsChart({ rows, series, horizontal, height }: { rows: Row[]; series: Series[]; horizontal?: boolean; height?: number }): ReactElement {
   const h = height ?? barsHeight(rows, horizontal);
   const stacked = series.length > 1;
+  const networks = rows.length > 0 && rows.every((r) => platformOf(r.name));
   return (
     <Grow>{(motion) => (
     <ResponsiveContainer width="100%" height={h}>
@@ -110,7 +132,7 @@ export function BarsChart({ rows, series, horizontal, height }: { rows: Row[]; s
         {horizontal ? (
           <>
             <XAxis type="number" allowDecimals={false} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={(v: number) => fmt.format(v)} />
-            <YAxis type="category" dataKey="name" width={150} tick={AXIS} axisLine={false} tickLine={false} />
+            <YAxis type="category" dataKey="name" width={networks ? 110 : 150} tick={networks ? NetworkTick : AXIS} axisLine={false} tickLine={false} />
           </>
         ) : (
           <>
@@ -120,7 +142,7 @@ export function BarsChart({ rows, series, horizontal, height }: { rows: Row[]; s
         )}
         <Tooltip {...TIP} formatter={(v) => fmt.format(Number(v))} />
         {stacked && <Legend iconType="circle" iconSize={8} itemSorter={null} wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
-          formatter={(v: string) => <span style={{ color: 'var(--color-text-secondary)' }}>{v}</span>} />}
+          formatter={(v: string) => <span style={{ color: 'var(--color-text-secondary)' }}><Mark name={v} style={{ verticalAlign: '-2px', marginRight: 4 }} />{v}</span>} />}
         {series.map((s, i) => (
           <Bar key={s.key} dataKey={s.key} name={s.label} stackId={stacked ? 'a' : undefined} fill={BLUES[i % BLUES.length]}
             stroke="var(--color-background-surface)" strokeWidth={stacked ? 1 : 0} maxBarSize={horizontal ? 22 : 36}
@@ -154,8 +176,8 @@ function RowsTable({ rows, series, nameHeader }: { rows: Row[]; series: Series[]
   const at = Math.min(page, last);
   const shown = kept.slice((at - 1) * pageSize, at * pageSize);
   const columns: TableColumn<Row>[] = [
-    { key: 'name', header: nameHeader, width: proportional(2, { minWidth: 140 }), renderCell: (r) => <Text type="body" wordBreak="break-word">{r.name}</Text> },
-    ...series.map((s): TableColumn<Row> => ({ key: s.key, header: s.label, width: proportional(1, { minWidth: 90 }), renderCell: (r) => <Text type="body" hasTabularNumbers>{fmt.format(Number(r[s.key] ?? 0))}</Text> })),
+    { key: 'name', header: nameHeader, width: proportional(2, { minWidth: 140 }), renderCell: (r) => <ChannelLabel text={r.name} /> },
+    ...series.map((s): TableColumn<Row> => ({ key: s.key, header: platformOf(s.label) ? <HStack gap={1.5} vAlign="center"><Mark name={s.label} />{s.label}</HStack> : s.label, width: proportional(1, { minWidth: 90 }), renderCell: (r) => <Text type="body" hasTabularNumbers>{fmt.format(Number(r[s.key] ?? 0))}</Text> })),
   ];
   return (
     <VStack gap={3}>

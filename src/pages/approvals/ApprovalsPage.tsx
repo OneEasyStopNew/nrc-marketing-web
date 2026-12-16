@@ -130,7 +130,7 @@ const queueColumns: TableColumn<ApprovalRequest>[] = [
       </VStack>
     ),
   },
-  { key: 'submitted_by', header: 'Submitted', width: pixel(170), sortable: { sortKey: 'submitted_at' }, renderCell: (a) => <VStack gap={0.5}><Text type="body">{a.is_own ? 'You' : <Person id={a.submitted_by} name={a.submitted_by_name} />}</Text><Timestamp value={a.submitted_at} format="relative" type="supporting" color="secondary" /></VStack> },
+  { key: 'submitted_by', header: 'Submitted', width: pixel(170), sortable: { sortKey: 'submitted_at' }, renderCell: (a) => <VStack gap={0.5}><Text type="body"><Person id={a.submitted_by} name={a.submitted_by_name} /></Text><Timestamp value={a.submitted_at} format="relative" type="supporting" color="secondary" /></VStack> },
   { key: 'validation', header: 'Validation', width: pixel(150), renderCell: (a) => <ValidationBadge value={a.validation.is_current ? a.validation.outcome : 'STALE'} /> },
   {
     key: 'state', header: 'Status', width: pixel(170),

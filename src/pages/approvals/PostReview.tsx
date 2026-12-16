@@ -1,5 +1,5 @@
 import { postLabel } from '../shared/postLabel';
-import { platformName } from '@/components/ui/PlatformLogo';
+import { ChannelLabel, PlatformLogo, platformName } from '@/components/ui/PlatformLogo';
 import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -189,8 +189,12 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
     setAdLost(false);
     setParams(new URLSearchParams(ids.slice(0, MAX_APPROVAL_ACCOUNTS).map((id) => ['account', id])), { replace: true });
   };
-  const accountOptions = (accounts.data?.items ?? []).map((a) => ({ value: a.id, label: accountLabel(a) }));
+  const accountOptions = (accounts.data?.items ?? []).map((a) => ({ value: a.id, label: accountLabel(a), icon: <PlatformLogo platform={a.channel} size={16} decorative /> }));
   const nameOf = (id: string): string => accounts.data?.items.find((a) => a.id === id)?.name ?? 'This account';
+  const networkAndName = (id: string): string => {
+    const a = accounts.data?.items.find((x) => x.id === id);
+    return a ? `${platformName(a.channel)} · ${a.name}` : nameOf(id);
+  };
   /** Blockers about one account (#93): the reviewer can drop that account and approve the rest. */
   const accountBlockers = m.blockers.filter((b) => !!b.channel_account_id && accountIds.includes(b.channel_account_id));
   const covered = coveredAccounts(m.manifest);
@@ -259,7 +263,7 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
           {multi ? (
             <MultiSelector label="Channel accounts" plain width="100%" placeholder="Choose the accounts this post goes to" hasClear
               triggerDisplay="badges" hasSearch={accountOptions.length > 15} presentation="adaptive"
-              value={accountIds} isDisabled={accounts.isPending} options={accountOptions}
+              value={accountIds} isDisabled={accounts.isPending} options={accountOptions} renderOption={(o) => <ChannelLabel text={o.label ?? o.value} />}
               onChange={(v) => pick(v)} />
           ) : (
             <Selector label="Channel account" plain width="100%" placeholder="Choose the account this post goes to" hasClear
@@ -309,8 +313,8 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
               <MetadataListItem label="Post">{`Version ${m.creative_version}`}</MetadataListItem>
               {client && <MetadataListItem label="Kind of post">Checked client post</MetadataListItem>}
               {placement.post_format !== 'text' && (m.manifest.assets?.length ?? 0) > 1 && <MetadataListItem label="Images">{`${m.manifest.assets?.length} images, in order`}</MetadataListItem>}
-              <MetadataListItem label="Placement">{`${placement.channel === 'facebook' ? 'Facebook' : placement.channel} · ${placement.post_format === 'text' ? 'Text post' : placement.post_format.replace('_', ' ')}`}</MetadataListItem>
-              {covered.length > 1 && <MetadataListItem label="Accounts">{covered.map(nameOf).join(', ')}</MetadataListItem>}
+              <MetadataListItem label="Placement"><ChannelLabel text={`${platformName(placement.channel)} · ${placement.post_format === 'text' ? 'Text post' : placement.post_format.replace('_', ' ')}`} /></MetadataListItem>
+              {covered.length > 1 && <MetadataListItem label="Accounts"><VStack gap={1}>{covered.map((id) => <ChannelLabel key={id} text={networkAndName(id)} />)}</VStack></MetadataListItem>}
               <MetadataListItem label="Study">{m.manifest.study.snapshot_version == null ? 'No approved study snapshot' : `Study snapshot version ${m.manifest.study.snapshot_version}`}</MetadataListItem>
               <MetadataListItem label="Rules">{m.manifest.policy ? `Policy version ${m.manifest.policy.version}` : 'No policy recorded'}</MetadataListItem>
               <MetadataListItem label="Written by">{m.manifest.creative.authors.length ? m.manifest.creative.authors.map((a, i) => <span key={a}>{i > 0 && ', '}<Person id={a} /></span>) : '—'}</MetadataListItem>

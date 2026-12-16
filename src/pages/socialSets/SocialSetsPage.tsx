@@ -323,7 +323,7 @@ function SetAccounts({ set }: { set: SocialSetRead }): ReactElement {
   const add = useMutation({ mutationFn: (accountId: string) => socialSetsApi.addAccount(set.id, accountId) });
   const remove = useMutation({ mutationFn: (accountId: string) => socialSetsApi.removeAccount(set.id, accountId) });
   const here = new Set(inSet.items.map((a) => a.id));
-  const options = (all.data?.items ?? []).filter((a) => !here.has(a.id)).map((a) => ({ value: a.id, label: `${a.name} (${platformName(a.channel)})` }));
+  const options = (all.data?.items ?? []).filter((a) => !here.has(a.id)).map((a) => ({ value: a.id, label: `${platformName(a.channel)} · ${a.name}` }));
   const setName = (id: string | null) => (id ? (allSets.data?.items.find((s) => s.id === id)?.name ?? 'another set') : null);
 
   const doAdd = async () => {

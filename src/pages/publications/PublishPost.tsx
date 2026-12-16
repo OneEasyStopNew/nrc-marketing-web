@@ -1,5 +1,5 @@
 import { postLabel } from '../shared/postLabel';
-import { platformName } from '@/components/ui/PlatformLogo';
+import { ChannelLabel, platformName } from '@/components/ui/PlatformLogo';
 import { reviewHref } from '@/pages/approvals/queueList';
 import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -201,8 +201,8 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
               <Heading level={3}>What will be published</Heading>
               <MetadataList>
                 <MetadataListItem label="Post">{`Version ${ready.approval.creative_version}`}</MetadataListItem>
-                <MetadataListItem label="Goes to">{several ? sending.map(nameOf).join(', ') : accountName(ready.approval, accounts.data?.items)}</MetadataListItem>
-                {dropped.length > 0 && <MetadataListItem label="Left out">{dropped.map(nameOf).join(', ')}</MetadataListItem>}
+                <MetadataListItem label="Goes to"><VStack gap={1}>{(several ? sending.map(nameOf) : [accountName(ready.approval, accounts.data?.items)]).map((x, i) => <ChannelLabel key={i} text={x} />)}</VStack></MetadataListItem>
+                {dropped.length > 0 && <MetadataListItem label="Left out"><VStack gap={1}>{dropped.map((id) => <ChannelLabel key={id} text={nameOf(id)} />)}</VStack></MetadataListItem>}
                 <MetadataListItem label="Kind of post">{kindOfPost(ready.approval.manifest)}</MetadataListItem>
                 <MetadataListItem label="Approved by">{ready.approval.approver_name ?? ready.approval.approver_sub}</MetadataListItem>
                 <MetadataListItem label="Approved">{fmtDateTime(ready.approval.created_at)}</MetadataListItem>
@@ -281,7 +281,7 @@ function Refused({ refusals, nameOf, left, busy, onSendRest }: {
         <VStack gap={2}>
           {refusals.map((r) => (
             <VStack key={r.channel_account_id} gap={1}>
-              <Text type="body">{`${nameOf(r.channel_account_id)}: ${refusalWord(r)}`}</Text>
+              <ChannelLabel text={`${nameOf(r.channel_account_id)}: ${refusalWord(r)}`} />
               {r.publication_id && <Link href={`/marketing/publications/item/${encodeURIComponent(r.publication_id)}`}>Open that publication</Link>}
             </VStack>
           ))}
@@ -315,7 +315,7 @@ function BatchResult({ batch, nameOf, onChanged }: { batch: PublicationBatchRead
             <HStack key={p.publication_id} gap={3} vAlign="center" wrap="wrap">
               <StackItem size="fill">
                 <VStack gap={1}>
-                  <Text type="body">{nameOf(p.channel_account_id)}</Text>
+                  <ChannelLabel text={nameOf(p.channel_account_id)} />
                   {why && <Text type="supporting" color="secondary">{why}</Text>}
                 </VStack>
               </StackItem>

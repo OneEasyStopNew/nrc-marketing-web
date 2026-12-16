@@ -15,6 +15,7 @@ import { isApiError } from '@/api/errors';
 import type * as S from '@/api/schemas.gen';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { ChannelLabel } from '@/components/ui/PlatformLogo';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { Textarea } from '@/components/ui/Form';
 import { Alert, EmptyState, PageHeader, SkeletonRows, TwoColumn } from '@/components/ui/Misc';
@@ -289,7 +290,7 @@ function Summary({ creative, report, studyTitle, reviewable = false }: { creativ
         <MetadataList>
           <MetadataListItem label="Post">version {creative.version}</MetadataListItem>
           <MetadataListItem label="Study">{studyTitle ?? 'Study not available'}</MetadataListItem>
-          <MetadataListItem label="Where it goes">{formatLabel(creative.current)} · {languageLabel(creative.current.language)}</MetadataListItem>
+          <MetadataListItem label="Where it goes"><ChannelLabel text={`${formatLabel(creative.current)} · ${languageLabel(creative.current.language)}`} /></MetadataListItem>
           <MetadataListItem label="Status"><Badge variant={status.variant}>{status.label}</Badge></MetadataListItem>
           {report && <MetadataListItem label="Policy rules">{report.policy_bundle_version != null ? `version ${report.policy_bundle_version}` : 'Not reported'}</MetadataListItem>}
           {report && <MetadataListItem label="Study facts">{report.study_snapshot_version != null ? `version ${report.study_snapshot_version}` : 'None approved'}</MetadataListItem>}

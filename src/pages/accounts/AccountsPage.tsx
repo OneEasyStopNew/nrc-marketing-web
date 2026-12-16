@@ -284,7 +284,7 @@ function notesOf(handle: string | null, alreadyConnected: boolean, canPublish: b
 function Candidate({ candidate: c, on, onChange }: { candidate: ConnectCandidate; on: boolean; onChange: (on: boolean) => void }): ReactElement {
   const notes = notesOf(c.handle, c.already_connected, c.can_publish, c.missing_permissions, 'Meta');
   return (
-    <CheckboxInput label={`${platformName(c.channel)}: ${c.name}`} description={notes || undefined} value={on} onChange={onChange}
+    <CheckboxInput label={`${platformName(c.channel)}: ${c.name}`} labelIcon={<PlatformLogo platform={c.channel} size={16} decorative />} description={notes || undefined} value={on} onChange={onChange}
       isDisabled={c.already_connected} disabledMessage={c.already_connected ? 'Already connected to Marketing' : undefined} />
   );
 }

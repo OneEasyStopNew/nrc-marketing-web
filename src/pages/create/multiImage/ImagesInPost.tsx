@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
+import { PlatformLogo } from '@/components/ui/PlatformLogo';
 import { Link } from '@astryxdesign/core/Link';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Text } from '@/components/ui/Text';
@@ -57,7 +58,12 @@ export function ImagesInPost({ creative, etag, canEdit, onCheck, checking }: {
 
   if (registry.isPending) return <Text type="supporting" color="secondary">Loading what this network takes.</Text>;
   if (!rule) {
-    return <Text type="body" color="secondary">{`Not available: ${networkName(creative.channel)} posts from this app take one image.`}</Text>;
+    return (
+      <HStack gap={1.5} vAlign="center">
+        <PlatformLogo platform={creative.channel} size={16} decorative />
+        <Text type="body" color="secondary">{`Not available: ${networkName(creative.channel)} posts from this app take one image.`}</Text>
+      </HStack>
+    );
   }
   return (
     <QueryState query={list} what="the images of this post">

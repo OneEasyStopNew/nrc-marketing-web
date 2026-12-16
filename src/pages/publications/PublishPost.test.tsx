@@ -243,7 +243,8 @@ describe('PublishPost to several accounts (NRC-68, Dinesh\'s API PR #93)', () =>
   it('lists every account the approval covers, and publishes to all of them with one request', async () => {
     show();
     const what = await screen.findByRole('region', { name: 'What will be published' });
-    expect(await within(what).findByText('Facebook · Synthetic Page, Instagram · Synthetic Insta')).toBeTruthy();
+    expect(await within(what).findByText('Facebook · Synthetic Page')).toBeTruthy();
+    expect(within(what).getByText('Instagram · Synthetic Insta')).toBeTruthy();
     fireEvent.click(publish());
     await waitFor(() => expect(batchPosts).toHaveLength(1));
     expect(batchPosts[0].body).toMatchObject({ approval_id: APPROVAL.approval_id, approval_manifest_hash: APPROVAL.manifest_sha256, channel_account_ids: [FB, IG], publish_now: true });
