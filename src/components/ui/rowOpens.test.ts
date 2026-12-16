@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import type { BodyRowRenderProps } from '@astryxdesign/core/Table';
@@ -28,6 +29,20 @@ describe('rowOpens', () => {
     const { opened, row } = setup();
     row.onClick?.({} as MouseEvent<HTMLTableRowElement>);
     expect(opened).toEqual(['cr-1']);
+  });
+
+  it('leaves a click on a link or button in the row to that control', () => {
+    const { opened, row } = setup();
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td><a href="/x"><span>Name</span></a> words</td>';
+    row.onClick?.({ target: tr.querySelector('span'), currentTarget: tr } as unknown as MouseEvent<HTMLTableRowElement>);
+    expect(opened).toEqual([]);
+    row.onClick?.({ target: tr.querySelector('td'), currentTarget: tr } as unknown as MouseEvent<HTMLTableRowElement>);
+    expect(opened).toEqual(['cr-1']);
+  });
+
+  it('adds no second keyboard stop when the row already holds a link', () => {
+    expect(rowOpens<Item>(() => undefined, { hasLink: true }).transformBodyRow!(base(), ITEM, 0).htmlProps.tabIndex).toBeUndefined();
   });
 
   it('puts the row in keyboard order', () => {

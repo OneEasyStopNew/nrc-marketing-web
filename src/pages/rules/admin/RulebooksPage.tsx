@@ -7,6 +7,7 @@ import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
+import { useRowLink } from '@/components/ui/rowOpens';
 import { Heading, Text } from '@/components/ui/Text';
 import { ToggleButton, ToggleButtonGroup } from '@astryxdesign/core/ToggleButton';
 import { POLICY_PAGE_MAX, type BundleState, type PolicyBundleDetail } from '@/api/policyAdmin';
@@ -53,6 +54,7 @@ export default function RulebooksPage(): ReactElement {
   const others = useMemo(() => rows.filter((b) => b.lifecycle_state !== 'ACTIVE'), [rows]);
   const shown = useMemo(() => (state && counted ? others.filter((b) => b.lifecycle_state === state) : others), [others, state, counted]);
   const columns = useMemo(() => rulebookColumns(), []);
+  const openRow = useRowLink(bundleHref);
   const next = paged.data?.next_cursor ?? undefined;
   // Read the next page ahead, so Next turns on only when that page has versions (14 Dec 2026).
   const ahead = useRulebookPage(state, next, !counted && next != null);
@@ -86,8 +88,9 @@ export default function RulebooksPage(): ReactElement {
                       onPageSize={() => undefined} />
                   ) : null}>
                   {shown.length > 0
-                    ? <Table<PolicyBundleDetail> data={shown} columns={columns} idKey="id" density="balanced" dividers="rows" />
-                    : <EmptyState icon="doc" kind="none" title="No versions with this status" description="Choose another status to see the other versions." />}
+                    ? <Table<PolicyBundleDetail> data={shown} columns={columns} idKey="id" density="balanced" dividers="rows" hasHover plugins={{ open: openRow }} />
+                    : <EmptyState icon="doc" kind="none" title="No versions with this status" description="Change or clear the filter."
+                        action={<Button variant="secondary" onClick={() => choose(null)}>Clear filters</Button>} />}
                 </ListArea>
               </Card>
             )}
@@ -97,6 +100,8 @@ export default function RulebooksPage(): ReactElement {
     </VStack>
   );
 }
+
+const bundleHref = (b: PolicyBundleDetail): string => rulebookHref(b.id);
 
 /**
  * The rulebook in use, first and large. The green frame and stripe are the one

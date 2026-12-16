@@ -1,5 +1,6 @@
 import { useMemo, type ReactElement } from 'react';
 import { Route, Routes } from 'react-router-dom';
+import { useRowLink } from '@/components/ui/rowOpens';
 import { DateRangeInput, TextInput } from '@/components/ui/fields';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Table, pixel, proportional, useTableSortable, type TableColumn } from '@astryxdesign/core/Table';
@@ -63,7 +64,8 @@ function Queue() {
   const page = approvals.data;
   const rows = page?.items ?? [];
   const sortPlugin = useTableSortable<ApprovalRequest>({ sort: [list.sort], onSortChange: (st) => setSort(asApprovalSort(st[0])), allowUnsortedState: false });
-  const plugins = useMemo(() => ({ sort: sortPlugin }), [sortPlugin]);
+  const openRow = useRowLink(requestHref);
+  const plugins = useMemo(() => ({ open: openRow, sort: sortPlugin }), [openRow, sortPlugin]);
   const active = (['decision', 'check'] as const).filter((k) => list.filters[k]).length + (list.filters.submitted_from ? 1 : 0);
   const filtered = !!settled.trim() || active > 0;
   const clearFilters = () => {
@@ -115,6 +117,7 @@ function Queue() {
   );
 }
 
+const requestHref = (a: ApprovalRequest): string => reviewHref(a.creative_id);
 const DEFAULT_SORT: SortEntry<ApprovalSort> = { sortKey: 'submitted_at', direction: 'descending' };
 /** A header click's sort, if it is a column the server can sort by. */
 const asApprovalSort = (e: { sortKey: string; direction: SortEntry['direction'] } | undefined): SortEntry<ApprovalSort> | undefined =>

@@ -58,7 +58,7 @@ test('an admin adds a study, and it is offered on Create post', async ({ page })
 
 test('editing saves version 2, says drafts keep their version, and an unchanged save adds none', async ({ page }) => {
   await signInAt(page, '/marketing/studies', 'admin');
-  await page.getByRole('button', { name: 'Open Study C (simulation)' }).click();
+  await page.getByRole('row').filter({ hasText: 'Study C (simulation)' }).first().click();
   await page.getByRole('dialog', { name: 'Study C (simulation)' }).getByRole('button', { name: 'Edit' }).click();
   await expect(form(page).getByText('Saving makes version 2')).toBeVisible();
   await expect(form(page).getByText(/Drafts already made keep the version they were made with/)).toBeVisible();

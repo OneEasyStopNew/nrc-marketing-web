@@ -12,6 +12,7 @@ import * as S from '@/api/schemas.gen';
 import { Button } from '@/components/ui/Button';
 import { ListFilters } from '@/components/ui/ListFilters';
 import { Alert, EmptyState, ListArea, ListPager, PageHeader } from '@/components/ui/Misc';
+import { useRowLink } from '@/components/ui/rowOpens';
 import { PlatformLogo } from '@/components/ui/PlatformLogo';
 import { Selector } from '@/components/ui/Selector';
 import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
@@ -66,6 +67,7 @@ export default function PublicationsList(): ReactElement {
   });
   const accountName = useMemo(() => new Map((accounts.data?.items ?? []).map((a) => [a.id, a.name])), [accounts.data]);
   const columns = useMemo(() => publicationColumns(accountName), [accountName]);
+  const openRow = useRowLink(publicationHref);
 
   if (!can('creative:read')) return <NoPermission section="Publications" />;
 
@@ -115,7 +117,7 @@ export default function PublicationsList(): ReactElement {
                 onPage={(n) => setAt((cur) => (n > cur.page ? (hasMore ? olderPage(cur, list.data?.next_before) : cur) : newerPage(cur)))}
                 onPageSize={setSize} />
             )}>
-              <Table<PublicationSummary> data={rows} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover />
+              <Table<PublicationSummary> data={rows} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover plugins={{ open: openRow }} />
             </ListArea>
           ) : active ? (
             <EmptyState icon="search" title="No publications match" description="Change or clear the filters."
@@ -130,6 +132,8 @@ export default function PublicationsList(): ReactElement {
   );
 }
 
+const publicationHref = (p: PublicationSummary): string => `/marketing/publications/item/${encodeURIComponent(p.publication_id)}`;
+
 /** When the post went out, or is set to. */
 function whenOf(p: PublicationSummary): string {
   if (p.published_at) return `Published ${fmtDateTime(p.published_at)}`;
@@ -143,7 +147,7 @@ function publicationColumns(accountName: Map<string, string>): TableColumn<Publi
       key: 'post', header: 'Post', width: proportional(3, { minWidth: 200 }),
       renderCell: (p) => (
         <VStack gap={0.5} hAlign="start">
-          <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{publicationName(p)}</Link>
+          <Link href={publicationHref(p)}>{publicationName(p)}</Link>
           <Text type="supporting" color="secondary">{`Made ${fmtDateTime(p.created_at)}`}</Text>
         </VStack>
       ),

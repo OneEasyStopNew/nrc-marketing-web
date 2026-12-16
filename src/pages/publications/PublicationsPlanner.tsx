@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { publicationsApi } from '@/api/publications';
 import { useNow } from '@/lib/useNow';
+import { rowOpens } from '@/components/ui/rowOpens';
 import { PLATFORM_NAME, PlatformLogo } from '@/components/ui/PlatformLogo';
 import { DateRangeInput, DateTimeInput, TextInput, Typeahead } from '@/components/ui/fields';
 import { Link } from '@astryxdesign/core/Link';
@@ -80,7 +81,8 @@ export default function PublicationsPlanner(): ReactElement {
   const rows = page?.items ?? [];
   const columns = useMemo(() => publicationColumns(setOpened), []);
   const sortPlugin = useTableSortable<Publication>({ sort: [list.sort], onSortChange: (st) => setSort(asPubSort(st[0])), allowUnsortedState: false });
-  const plugins = useMemo(() => ({ sort: sortPlugin }), [sortPlugin]);
+  const openPlugin = useMemo(() => rowOpens<Publication>(setOpened, { hasLink: true }), []);
+  const plugins = useMemo(() => ({ open: openPlugin, sort: sortPlugin }), [openPlugin, sortPlugin]);
   // The open post as the latest page has it, so a change made in the panel shows at once.
   const open = opened && (rows.find((p) => p.publication_id === opened.publication_id) ?? opened);
   const active = (['state', 'channel'] as const).filter((k) => list.filters[k]).length + (list.filters.publish_from ? 1 : 0);

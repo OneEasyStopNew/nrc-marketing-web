@@ -1,4 +1,5 @@
 import { postLabel } from '../shared/postLabel';
+import { PagedRows } from '@/components/ui/PagedRows';
 import { ChannelLabel, PlatformLogo, platformName } from '@/components/ui/PlatformLogo';
 import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
@@ -369,8 +370,8 @@ function Review({ kind }: { kind: CreativeKind }): ReactElement {
         <Card>
           <Heading level={3}>Decision history</Heading>
           {history.isError && <Alert tone="blocked" title="Could not load the decision history">{isApiError(history.error) ? history.error.message : 'Try again in a moment.'}</Alert>}
-          {history.isSuccess && decisions.length === 0 && <Text type="body" color="secondary">No decisions yet.</Text>}
-          <VStack gap={4}>{decisions.map((d) => <DecisionRow key={d.approval_id} d={d} />)}</VStack>
+          {history.isSuccess && decisions.length === 0 && <EmptyState kind="none" icon="clock" title="No decisions yet" />}
+          {decisions.length > 0 && <PagedRows rows={decisions} what="decisions">{(shown) => <VStack gap={4}>{shown.map((d) => <DecisionRow key={d.approval_id} d={d} />)}</VStack>}</PagedRows>}
           {history.hasNextPage && (
             <div><Button variant="secondary" size="sm" loading={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>Show older decisions</Button></div>
           )}

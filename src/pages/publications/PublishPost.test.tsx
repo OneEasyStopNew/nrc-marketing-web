@@ -127,7 +127,7 @@ describe('PublishPost with a fresh approval', () => {
     const list = await screen.findByRole('region', { name: 'Publications of this post' });
     expect(await within(list).findByText('Published')).toBeTruthy();
     expect(within(list).getByText('Scheduled')).toBeTruthy();
-    expect(within(list).getAllByRole('link', { name: 'Open' })[0].getAttribute('href')).toBe(`/marketing/publications/item/${samples.publications_page.body.items[0].publication_id}`);
+    expect(within(list).getAllByRole('link')[0].getAttribute('href')).toBe(`/marketing/publications/item/${samples.publications_page.body.items[0].publication_id}`);
   });
 });
 

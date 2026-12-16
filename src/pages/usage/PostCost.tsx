@@ -3,6 +3,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { PagedRows } from '@/components/ui/PagedRows';
 import { Text } from '@/components/ui/Text';
 import { fmtUsd } from '@/api/usage';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
@@ -40,8 +41,8 @@ export function PostCost({ creativeId }: { creativeId: string }): ReactElement |
                     {totals.reserved !== '0.00' && <MetadataListItem label="Reserved">{fmtUsd(totals.reserved)} (not billed yet)</MetadataListItem>}
                     {totals.unknown > 0 && <MetadataListItem label="Billing unknown">{totals.unknown} {totals.unknown === 1 ? 'attempt' : 'attempts'}</MetadataListItem>}
                   </MetadataList>
-                  <List hasDividers density="compact" aria-label="Generation attempts for this post">
-                    {rows.map((a) => (
+                  <PagedRows rows={rows} what="attempts">{(shown) => <List hasDividers density="compact" aria-label="Generation attempts for this post">
+                    {shown.map((a) => (
                       <ListItem key={a.attempt_id} align="start"
                         label={<Text type="body" wordBreak="break-word">Version {a.creative_version} · {a.model_label}</Text>}
                         description={(
@@ -54,7 +55,7 @@ export function PostCost({ creativeId }: { creativeId: string }): ReactElement |
                         )}
                         endContent={<AttemptStatusBadge value={a.status} />} />
                     ))}
-                  </List>
+                  </List>}</PagedRows>
                   {/* Only the newest page fits here; the Usage list pages through the rest. */}
                   {q.data?.next_cursor && (
                     <Text type="supporting" color="secondary">Showing the newest {rows.length} of {totals.attempts} attempts.</Text>

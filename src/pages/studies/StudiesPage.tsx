@@ -7,7 +7,6 @@ import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@/components/ui/Text';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { StudyAvailability } from '@/api/schemas.gen';
 import { studiesApi, type StudyRead, type StudySearchQuery, type StudySnapshotRead } from '@/api/studies';
@@ -15,8 +14,9 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
-import { Alert, EmptyState, ListPager, PageHeader } from '@/components/ui/Misc';
+import { Alert, EmptyState, ListArea, ListPager, PageHeader } from '@/components/ui/Misc';
 import { Drawer } from '@/components/ui/Overlay';
+import { rowOpens } from '@/components/ui/rowOpens';
 import { Selector } from '@/components/ui/Selector';
 import { PAGE_SIZES as SEARCH_SIZES, readPage, readPageSize } from '@/lib/listState';
 import { useUrlFilters } from '@/lib/urlState';
@@ -91,7 +91,8 @@ function useChangedBy(): (recordedBy: string | null | undefined) => ReactElement
   return (recordedBy) => <ChangedBy id={recordedBy} />;
 }
 
-function studyColumns(open: (id: string) => void, who: (recordedBy: string | null | undefined) => ReactElement): TableColumn<StudyRead>[] {
+/** The whole row opens the study (rowOpens), so there is no Open button. */
+function studyColumns(who: (recordedBy: string | null | undefined) => ReactElement): TableColumn<StudyRead>[] {
 return [
   {
     key: 'title', header: 'Study', width: proportional(3, { minWidth: 220 }),
@@ -131,10 +132,6 @@ return [
       )
       : <Text type="supporting" color="secondary">Not yet</Text>,
   },
-  {
-    key: 'actions', header: <VisuallyHidden>Actions</VisuallyHidden>, width: pixel(90), align: 'end',
-    renderCell: (s) => <Button variant="ghost" size="sm" aria-label={`Open ${stagingLabel(s.title)}`} tip="Its approved facts and earlier versions" onClick={() => open(s.study_id)}>Open</Button>,
-  },
 ];
 }
 
@@ -147,7 +144,7 @@ function PlainStudies({ open }: { open: (id: string) => void }): ReactElement {
     <VStack gap={4} data-tour="studies-list">
       <QueryState query={studies.query} what="the studies">
         {() => studies.items.length
-          ? <Table<StudyRead> data={studies.items} columns={studyColumns(open, who)} idKey="study_id" density="balanced" dividers="rows" />
+          ? <Table<StudyRead> data={studies.items} columns={studyColumns(who)} idKey="study_id" density="balanced" dividers="rows" hasHover plugins={{ open: rowOpens<StudyRead>((s) => open(s.study_id)) }} />
           : <EmptyState kind="none" icon="study" title="No studies yet" description="Studies appear here once the study team's approved facts are imported." />}
       </QueryState>
       {studies.query.isSuccess && (
@@ -198,20 +195,21 @@ function SearchedStudies({ open }: { open: (id: string) => void }): ReactElement
           options={STUDY_ORDERS.map((o) => ({ value: o.value, label: o.label }))}
           onChange={(v) => choose({ order: v && v !== 'title-asc' ? STUDY_ORDERS.find((o) => o.value === v)?.value : undefined })} />
       </ListFilters>
-      <VStack gap={4} data-tour="studies-list">
+      <section aria-label="Studies" data-tour="studies-list">
+        <ListArea pager={studies.data && studies.data.total > 0 ? (
+          <ListPager page={studies.data.page} pageSize={pageSize} total={studies.data.total} sizes={SEARCH_SIZES} what="studies"
+            onPage={setPage} onPageSize={(s) => setF({ size: s === SEARCH_SIZES[0] ? undefined : String(s), page: undefined })} />
+        ) : null}>
         <QueryState query={studies} what="the studies">
           {(data) => data.items.length
-            ? <Table<StudyRead> data={data.items} columns={studyColumns(open, who)} idKey="study_id" density="balanced" dividers="rows" />
+            ? <Table<StudyRead> data={data.items} columns={studyColumns(who)} idKey="study_id" density="balanced" dividers="rows" hasHover plugins={{ open: rowOpens<StudyRead>((s) => open(s.study_id)) }} />
             : filtered
               ? <EmptyState icon="search" title="No studies match" description="Change or clear the search and filters."
                   action={<Button variant="secondary" onClick={clear}>Clear filters</Button>} />
               : <EmptyState kind="none" icon="study" title="No studies yet" description="Studies appear here once the study team's approved facts are imported." />}
         </QueryState>
-        {studies.data && studies.data.total > 0 && (
-          <ListPager page={studies.data.page} pageSize={pageSize} total={studies.data.total} sizes={SEARCH_SIZES} what="studies"
-            onPage={setPage} onPageSize={(s) => setF({ size: s === SEARCH_SIZES[0] ? undefined : String(s), page: undefined })} />
-        )}
-      </VStack>
+        </ListArea>
+      </section>
     </VStack>
   );
 }

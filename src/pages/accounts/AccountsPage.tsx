@@ -10,6 +10,7 @@ import { Divider } from '@astryxdesign/core/Divider';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { PagedRows } from '@/components/ui/PagedRows';
 import { RadioList, RadioListItem } from '@/components/ui/fields';
 import { useCursorList } from '@/lib/useCursorList';
 import { Heading, Text } from '@/components/ui/Text';
@@ -264,7 +265,7 @@ function Picker({ connection, onClose, onBound }: { connection: MetaConnectionRe
       <VStack gap={4}>
         {problem && <Alert tone="blocked" title="Nothing was connected"><ProblemText message={problem.message} reference={problem.reference} /></Alert>}
         <VStack gap={3} role="group" aria-label="Accounts Meta listed">
-          {connection.candidates.map((c) => <Candidate key={`${c.channel}-${c.provider_account_id}`} candidate={c} on={picked.has(c.provider_account_id)} onChange={(on) => toggle(c.provider_account_id, on)} />)}
+          <PagedRows rows={connection.candidates} what="accounts" size={10}>{(shown) => shown.map((c) => <Candidate key={`${c.channel}-${c.provider_account_id}`} candidate={c} on={picked.has(c.provider_account_id)} onChange={(on) => toggle(c.provider_account_id, on)} />)}</PagedRows>
         </VStack>
         <Text type="supporting" color="secondary">Marketing keeps only the access Meta grants for each account you pick. Your Meta password is never seen.</Text>
       </VStack>
@@ -398,12 +399,12 @@ function planFor(c: NetworkConnection, picked: ReadonlySet<string>, toggle: (id:
         send: (key) => networkAccountsApi.bindLinkedIn(id, chosen, key),
         body: (
           <VStack gap={3} role="group" aria-label="Accounts LinkedIn listed">
-            {c.read.candidates.map((x) => (
+            <PagedRows rows={c.read.candidates} what="accounts" size={10}>{(shown) => shown.map((x) => (
               <CheckboxInput key={x.provider_account_id} label={`${x.kind === 'member' ? 'Your profile' : 'Page'}: ${x.name}`}
                 description={[x.role ? `Your role: ${x.role.toLowerCase().replace(/_/g, ' ')}` : null, notesOf(x.handle, x.already_connected, x.can_publish, x.missing_permissions, 'LinkedIn') || null].filter(Boolean).join(' · ') || undefined}
                 value={picked.has(x.provider_account_id)} onChange={(on) => toggle(x.provider_account_id, on)}
                 isDisabled={x.already_connected} disabledMessage={x.already_connected ? 'Already connected to Marketing' : undefined} />
-            ))}
+            ))}</PagedRows>
           </VStack>
         ),
       };

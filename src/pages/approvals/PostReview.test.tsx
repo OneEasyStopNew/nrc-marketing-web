@@ -196,7 +196,8 @@ describe('PostReview', () => {
     fireEvent.click(approve());
     fireEvent.click(record());
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringMatching(/approved/i), 'done', expect.anything()));
-    expect(screen.queryByText('Approved, but the ad choice was not kept')).toBeNull();
+    // The hidden line for screen readers keeps the last words it read, here from an earlier test.
+    expect(screen.queryByText('Approved, but the ad choice was not kept', { ignore: '[data-astryx-live-region]' })).toBeNull();
   });
 
   it('with Yes, sends post_for_ad and the IRB details filled in (API #81)', async () => {
@@ -400,7 +401,7 @@ describe('PostReview', () => {
     show();
     const status = await screen.findByRole('region', { name: 'Approval status' });
     expect(within(status).getByText('Not reviewed yet')).toBeTruthy();
-    expect(screen.getByText('No decisions yet.')).toBeTruthy();
+    expect(screen.getByText('No decisions yet', { ignore: '[data-astryx-live-region]' })).toBeTruthy();
   });
 
   it('offers the publish page for a post whose approval is fresh, and not for one that has run out', async () => {

@@ -1,4 +1,5 @@
 import { Person } from '@/lib/people';
+import { PagedRows } from '@/components/ui/PagedRows';
 import { PlatformLink, PlatformName, platformName } from '@/components/ui/PlatformLogo';
 import { reviewHref } from '@/pages/approvals/queueList';
 import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
@@ -201,9 +202,7 @@ function Detail(): ReactElement {
         <section aria-label="Attempts">
           <Card>
             <Heading level={3}>Attempts</Heading>
-            <VStack gap={4}>
-              {[...p.attempts].sort((a, b) => b.number - a.number).map((a) => <Attempt key={a.attempt_id} a={a} />)}
-            </VStack>
+            <PagedRows rows={[...p.attempts].sort((a, b) => b.number - a.number)} what="attempts">{(shown) => shown.map((a) => <Attempt key={a.attempt_id} a={a} />)}</PagedRows>
           </Card>
         </section>
       </Grid>

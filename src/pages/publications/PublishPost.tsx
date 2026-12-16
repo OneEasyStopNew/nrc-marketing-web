@@ -1,4 +1,5 @@
 import { postLabel } from '../shared/postLabel';
+import { PagedRows } from '@/components/ui/PagedRows';
 import { ChannelLabel, platformName } from '@/components/ui/PlatformLogo';
 import { reviewHref } from '@/pages/approvals/queueList';
 import { useRef, useState, type ComponentProps, type ReactElement } from 'react';
@@ -8,6 +9,7 @@ import { DateTimeInput, RadioList, RadioListItem } from '@/components/ui/fields'
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
+import { List, ListItem } from '@astryxdesign/core/List';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Heading, Text } from '@/components/ui/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
@@ -388,19 +390,15 @@ function PostPublications({ creativeId }: { creativeId: string }): ReactElement 
       <Card>
         <Heading level={3}>Publications of this post</Heading>
         {list.isError && <Alert tone="blocked" title="Could not load the publications"><ProblemText {...problemOf(list.error)} /></Alert>}
-        {list.isSuccess && rows.length === 0 && <Text type="body" color="secondary">Nothing has been published from this post yet.</Text>}
-        <VStack gap={3}>
-          {rows.map((p) => (
-            <HStack key={p.publication_id} gap={3} vAlign="center" wrap="wrap">
-              <PublicationBadge p={p} />
-              <StackItem size="fill">
-                <Text type="body">{`Version ${p.creative_version} · ${p.publish_now ? 'sent as soon as possible' : `set for ${p.scheduled_local_time?.replace('T', ' ').slice(0, 16)} (${p.timezone})`}`}</Text>
-                <Text type="supporting" color="secondary">{`Made ${fmtDateTime(p.created_at)}`}</Text>
-              </StackItem>
-              <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>Open</Link>
-            </HStack>
+        {list.isSuccess && rows.length === 0 && <EmptyState kind="none" icon="send" title="Nothing published from this post yet" />}
+        {rows.length > 0 && <PagedRows rows={rows} what="publications">{(shown) => <List hasDividers>
+          {shown.map((p) => (
+            <ListItem key={p.publication_id} href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}
+              endContent={<PublicationBadge p={p} />}
+              label={<Text type="body">{`Version ${p.creative_version} · ${p.publish_now ? 'sent as soon as possible' : `set for ${p.scheduled_local_time?.replace('T', ' ').slice(0, 16)} (${p.timezone})`}`}</Text>}
+              description={`Made ${fmtDateTime(p.created_at)}`} />
           ))}
-        </VStack>
+        </List>}</PagedRows>}
         {list.hasNextPage && (
           <div><Button variant="secondary" size="sm" loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>Show older publications</Button></div>
         )}

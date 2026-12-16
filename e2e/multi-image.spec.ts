@@ -45,7 +45,7 @@ for (const theme of ['light', 'dark'] as const) {
     // Facebook page's social set (the way the publish check's refusal tells them to).
     await signInAt(page, '/marketing/social-sets', 'admin');
     await page.getByRole('tab', { name: 'Access groups' }).click();
-    await page.getByRole('button', { name: 'Open Publishers (simulation)' }).click();
+    await page.getByRole('row').filter({ hasText: 'Publishers (simulation)' }).first().click();
     const group = page.getByRole('dialog', { name: 'Publishers (simulation)' });
     // A person is found by name and picked; the id goes to the API.
     await group.getByRole('combobox', { name: /^Add a person/ }).fill('Sim Admin');

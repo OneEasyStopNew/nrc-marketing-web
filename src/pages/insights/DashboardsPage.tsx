@@ -20,7 +20,8 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { Select } from '@/components/ui/Form';
 import { DateInput, TextInput } from '@/components/ui/fields';
-import { ListArea, ListPager, PageHeader, ProgressBar } from '@/components/ui/Misc';
+import { PagedRows } from '@/components/ui/PagedRows';
+import { EmptyState, ListArea, ListPager, PageHeader, ProgressBar } from '@/components/ui/Misc';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { CATEGORY_TONES, ChartCard, StateChart, type Row, type Series } from '@/components/charts/Charts';
 import { ChannelLabel, PLATFORM_NAME, PlatformLogo, type Platform } from '@/components/ui/PlatformLogo';
@@ -255,10 +256,10 @@ function ValidationView({ d }: { d: ValidationAnalytics }): ReactElement {
       <Unavailable items={isUnavailable(d.image) ? [['Image checks', d.image]] : []} />
       <VStack gap={3}>
         <HStack gap={2} vAlign="center"><Heading level={3}>Rules with the most problems</Heading><InfoTip label="About rules with the most problems" text="The rules that stopped posts most often. Fix these first to pass more checks." /></HStack>
-        {!d.rule_issues.length ? <Text type="body" color="secondary">No rule caused a problem in these dates.</Text> : (
+        {!d.rule_issues.length ? <AxCard padding={5} elevation="low"><EmptyState kind="none" icon="check" title="No rule caused a problem in these dates" /></AxCard> : (
           // A list of any length: 'fill' keeps one card at its normal width instead of stretching it across the page (review of #65).
-          <Grid columns={{ minWidth: 260, repeat: 'fill' }} gap={4}>
-            {d.rule_issues.map((r) => {
+          <PagedRows rows={d.rule_issues} what="rules" size={8}>{(shown) => <Grid columns={{ minWidth: 260, repeat: 'fill' }} gap={4}>
+            {shown.map((r) => {
               const total = r.failed + r.needs_review + r.unable_to_assess;
               return (
                 <AxCard key={r.rule_id} padding={5} elevation="low">
@@ -274,9 +275,9 @@ function ValidationView({ d }: { d: ValidationAnalytics }): ReactElement {
                 </AxCard>
               );
             })}
-          </Grid>
+          </Grid>}</PagedRows>
         )}
-        {d.rules_with_issues > d.rule_issues.length && <Text type="supporting" color="secondary">{`Showing ${d.rule_issues.length} of ${d.rules_with_issues} rules with problems.`}</Text>}
+        {d.rules_with_issues > d.rule_issues.length && <Text type="supporting" color="secondary">{`${d.rules_with_issues} rules had problems. Only the ${d.rule_issues.length} with the most are listed.`}</Text>}
       </VStack>
       {d.coverage.runs_with_gaps > 0 && (
         <AxCard padding={5} elevation="low">

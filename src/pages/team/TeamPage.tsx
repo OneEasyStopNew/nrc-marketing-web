@@ -107,7 +107,8 @@ export default function TeamPage(): ReactElement {
                 <Table<Member> data-tour="team-list" data={page.items} columns={columns((m) => setDialog(m), viewOnly)} idKey="user_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
               </ListArea>
             )
-            : <EmptyState icon="users" data-tour="team-list" title="Nobody here" description={filtered ? 'Try another search or role.' : undefined} />}
+            : <EmptyState icon="users" data-tour="team-list" title={filtered ? 'Nobody matches' : 'Nobody here'} description={filtered ? 'Change or clear the search and the role.' : undefined}
+                action={filtered ? <Button variant="secondary" onClick={() => { setSearch(''); setFilters({ role: undefined }); }}>Clear filters</Button> : undefined} />}
         </QueryState>
       </VStack>
       {dialog && (viewOnly && dialog === 'new'

@@ -8,6 +8,8 @@ import { reviewHref } from '@/pages/approvals/queueList';
 import { useState, type ReactNode, type ReactElement } from 'react';
 import { countOf } from '@/lib/utils';
 
+import { useRowLink } from '@/components/ui/rowOpens';
+import { PagedRows } from '@/components/ui/PagedRows';
 import { PlatformLogo } from '@/components/ui/PlatformLogo';
 import { Card } from '@astryxdesign/core/Card';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -151,7 +153,8 @@ function StartHere(): ReactElement {
 function Panel({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <Card padding={6}>
-      <VStack gap={4}>
+      {/* Full height, so an empty state sits in the middle of a card that is as tall as its neighbour. */}
+      <VStack gap={4} height="100%">
         <VStack gap={1}>
           <Heading level={3}>{title}</Heading>
           {hint && <Text type="supporting" color="secondary">{hint}</Text>}
@@ -167,6 +170,7 @@ const Tiles = ({ children }: { children: ReactNode }) => <Grid columns={{ minWid
 /* ---------- Creator ---------- */
 
 function CreatorDashboard() {
+  const openDraft = useRowLink(draftHref);
   const { me } = useSession();
   // Three small questions to the server instead of the whole draft list: the newest page with its counts,
   // the drafts with changes requested (to add to the failed ones), and the drafts waiting for review.
@@ -222,13 +226,12 @@ function CreatorDashboard() {
               {rows.length
                 ? (
                   <VStack gap={3}>
-                    <Table<DraftSummary> data={rows.slice(0, 6)} columns={draftColumns} idKey="id" density="balanced" dividers="rows" hasHover />
+                    <Table<DraftSummary> data={rows.slice(0, 6)} columns={draftColumns} idKey="id" density="balanced" dividers="rows" hasHover plugins={{ open: openDraft }} />
                     <ViewAll shown={Math.min(6, rows.length)} total={drafts.data?.total ?? 0} what="drafts" href="/marketing/validation?show=all" />
                   </VStack>
                 )
                 : (
-                  <EmptyState icon="edit" title="No drafts yet" description="Write your first brief for a recruiting study."
-                    action={<Button variant="primary" href="/marketing/create">Create post</Button>} />
+                  <EmptyState icon="edit" title="No drafts yet" description="Write your first brief for a recruiting study." />
                 )}
             </Panel>
           </>
@@ -238,12 +241,15 @@ function CreatorDashboard() {
   );
 }
 
+const draftHref = (d: DraftSummary): string => `/marketing/create/${encodeURIComponent(d.id)}`;
+const requestHref = (a: ApprovalRequest): string => reviewHref(a.creative_id);
+
 const draftColumns: TableColumn<DraftSummary>[] = [
   {
     key: 'prompt_preview', header: 'Brief', width: proportional(3, { minWidth: 240 }),
     renderCell: (d) => (
       <VStack gap={0.5}>
-        <BriefPreview id={d.id} preview={d.prompt_preview} href={`/marketing/create/${encodeURIComponent(d.id)}`} />
+        <BriefPreview id={d.id} preview={d.prompt_preview} href={draftHref(d)} />
         <Text type="supporting" color="secondary">{d.study_title} · version {d.version}</Text>
       </VStack>
     ),
@@ -262,6 +268,7 @@ export function waitingForMe(actsAlone: boolean): Pick<ApprovalQuery, 'state' | 
 }
 
 function ReviewerDashboard() {
+  const openRequest = useRowLink(requestHref);
   const { now, weekAgo } = useOpenedAt();
   const { context } = useSession();
   // Small questions to the server instead of the whole queue: each answer is one page and a total.
@@ -303,7 +310,7 @@ function ReviewerDashboard() {
               {rows.length
                 ? (
                   <VStack gap={3}>
-                    <Table<ApprovalRequest> data={rows.slice(0, 5)} columns={approvalColumns} idKey="approval_id" density="balanced" dividers="rows" hasHover />
+                    <Table<ApprovalRequest> data={rows.slice(0, 5)} columns={approvalColumns} idKey="approval_id" density="balanced" dividers="rows" hasHover plugins={{ open: openRequest }} />
                     <ViewAll shown={Math.min(5, rows.length)} total={forMe.data?.total ?? 0} what="requests" href="/marketing/approvals" />
                   </VStack>
                 )
@@ -367,12 +374,12 @@ function PolicyDashboard() {
             ]} />
             <Panel title="Waiting for someone">
               {waiting.length ? (
-                <List hasDividers>
-                  {waiting.map((b) => (
+                <PagedRows rows={waiting} what="versions">{(shown) => <List hasDividers>
+                  {shown.map((b) => (
                     <ListItem key={b.id} label={`Version ${b.version}`} description={b.name} href={rulebookHref(b.id)}
                       endContent={<Text type="supporting" color="secondary">{b.lifecycle_state === 'REVIEW' ? 'Waiting for review' : 'Ready to activate'}</Text>} />
                   ))}
-                </List>
+                </List>}</PagedRows>
               ) : <EmptyState icon="check" title="Nothing is waiting" description="No rulebook version is waiting for review or activation." />}
             </Panel>
           </>
@@ -472,8 +479,8 @@ function PublicationList({ rows }: { rows: Publication[] }) {
 function AccountWarnings({ rows }: { rows: SocialAccount[] }) {
   return (
     <Panel title="Accounts that cannot publish">
-      <List hasDividers>
-        {rows.map((a) => (
+      <PagedRows rows={rows} what="accounts">{(shown) => <List hasDividers>
+        {shown.map((a) => (
           <ListItem key={a.account_id} label={a.name} description={a.state_reason} startContent={<PlatformLogo platform={a.channel} />}
             endContent={(
               <HStack gap={3} vAlign="center">
@@ -482,7 +489,7 @@ function AccountWarnings({ rows }: { rows: SocialAccount[] }) {
               </HStack>
             )} />
         ))}
-      </List>
+      </List>}</PagedRows>
     </Panel>
   );
 }

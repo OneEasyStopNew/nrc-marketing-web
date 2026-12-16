@@ -136,7 +136,8 @@ export function ListPager({ page, pageSize, total, shown, hasMore, sizes = PAGE_
 /**
  * A list and its page control. With few rows the area reaches down to the footer, so the control
  * sits just above it; with more rows than fit, the control follows the last row (client review,
- * 16 Dec 2026). Without a page control (an empty list) the area takes only the room it needs.
+ * 16 Dec 2026). Without a page control (an empty list) the area takes only the room it needs; the
+ * `EmptyState` in it fills the page by itself.
  */
 export function ListArea({ children, pager, minHeight }: {
   children: ReactNode;
@@ -159,22 +160,34 @@ export function ListArea({ children, pager, minHeight }: {
 
 /* ---------- Empty state, loading ---------- */
 
-/** Says what happened and what to do next; one action. */
+/** The least room an empty state takes, so its card never shrinks to one line. */
+const EMPTY_MIN = 200;
+
+/**
+ * Says what happened and what to do next, in the middle of its card both ways, with an icon that
+ * moves gently (client review, 16 Dec 2026). A list emptied by its filters passes a "Clear filters"
+ * action; a list that simply has no data yet has no button.
+ */
 export function EmptyState({ icon = 'info', title, description, action, kind = 'first', ring, 'data-tour': tour }: {
   icon?: IconName; title: string; description?: ReactNode; action?: ReactNode; kind?: 'first' | 'none' | 'locked'; className?: string; 'data-tour'?: string;
   /** The icon rings once when it shows, like a bell (index.css [data-ring]; still with reduced motion). */
   ring?: boolean;
 }): ReactElement {
+  // As the last thing on a page it reaches down to the footer, like a list does (useFillPage).
+  const ref = useRef<HTMLElement>(null);
+  const fill = useFillPage(ref, true);
   const text = typeof description === 'string';
   const rich = !!description && !text;
   return (
+    <StackItem ref={ref} {...{ [LIST_AREA]: '' }} size="fill">
+    <Center height="100%" minHeight={Math.max(EMPTY_MIN, fill)}>
     <AxEmptyState
       data-tour={tour}
       title={title}
       description={text ? description : undefined}
       icon={ring
         ? <span data-ring=""><Icon name={kind === 'locked' ? 'lock' : icon} size={24} color="secondary" /></span>
-        : <Icon name={kind === 'locked' ? 'lock' : icon} size={24} color="secondary" />}
+        : <span data-empty-icon=""><Icon name={kind === 'locked' ? 'lock' : icon} size={24} color="secondary" /></span>}
       actions={rich || action ? (
         <VStack gap={3} hAlign="center">
           {rich && <Text type="body" color="secondary" justify="center">{description}</Text>}
@@ -182,6 +195,8 @@ export function EmptyState({ icon = 'info', title, description, action, kind = '
         </VStack>
       ) : undefined}
     />
+    </Center>
+    </StackItem>
   );
 }
 

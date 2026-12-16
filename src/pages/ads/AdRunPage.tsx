@@ -4,6 +4,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
+import { PagedRows } from '@/components/ui/PagedRows';
 import { Text } from '@/components/ui/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { adRunsApi, type AdControls, type AdRun, type AdRunEvent, type AdRunResults } from '@/api/adRuns';
@@ -218,7 +219,7 @@ function History({ runId, currency }: { runId: string; currency: string }): Reac
       <CardHead title="History" icon="clock" />
       <CardBody>
         <QueryState query={events} what="the history">
-          {(list) => <Table data={list.items.map((e, i) => ({ ...e, key: `${i}` }))} columns={columns} idKey="key" density="balanced" dividers="rows" />}
+          {(list) => <PagedRows rows={list.items.map((e, i) => ({ ...e, key: `${i}` }))} what="entries" size={10}>{(shown) => <Table data={shown} columns={columns} idKey="key" density="balanced" dividers="rows" />}</PagedRows>}
         </QueryState>
       </CardBody>
     </Card>

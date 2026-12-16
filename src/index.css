@@ -393,6 +393,13 @@ body { margin: 0; background: var(--color-background-body); color: var(--color-t
 @keyframes rise-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { [data-rise] > * { animation: none; } }
 
+/* A further exception (client review, 16 Dec 2026): the icon of an empty list or page drifts up and
+   down slowly, so the card does not look stuck (EmptyState, components/ui/Misc.tsx). Still with
+   reduced motion. */
+[data-empty-icon] { display: inline-flex; animation: empty-float 2.8s ease-in-out infinite; }
+@keyframes empty-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { [data-empty-icon] { animation: none; } }
+
 /* A further exception (agreed 15 Dec 2026): the details of the Meta ad account (pages/ads/
    AdAccountCard.tsx). Astryx's list sets the label in medium and the value in regular, both 14px,
    so the label outweighs the data. Here the label is a step smaller and regular, and the value is

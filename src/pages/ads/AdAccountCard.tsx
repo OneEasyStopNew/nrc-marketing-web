@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { PagedRows } from '@/components/ui/PagedRows';
 import { RadioList, RadioListItem } from '@/components/ui/fields';
 import { Text } from '@/components/ui/Text';
 import { useAuth, useSession } from '@/auth/AuthProvider';
@@ -290,8 +291,7 @@ function HealthResult({ health }: { health: AdAccountHealthRead }): ReactElement
   if (!r.length) return <Alert tone="done" title="Health check done">Meta reports no recently rejected ads.</Alert>;
   return (
     <Alert tone="waiting" title={r.length === 1 ? 'Meta rejected 1 ad recently' : `Meta rejected ${r.length} ads recently`}>
-      <VStack gap={3}>
-        {r.map((ad) => (
+      <PagedRows rows={r} what="ads">{(shown) => shown.map((ad) => (
           <HStack key={ad.ad_id} gap={2} vAlign="start">
             <Icon name="x-circle" color="secondary" />
             <VStack gap={0.5}>
@@ -299,8 +299,7 @@ function HealthResult({ health }: { health: AdAccountHealthRead }): ReactElement
               {ad.reasons.map((reason) => <Text key={reason} type="supporting" color="secondary" wordBreak="break-word">{reason}</Text>)}
             </VStack>
           </HStack>
-        ))}
-      </VStack>
+        ))}</PagedRows>
     </Alert>
   );
 }

@@ -22,7 +22,7 @@ test('an admin sees each study, whether it takes drafts, its approved facts and 
   await expect(table.getByText('Recruiting').first()).toBeVisible();
   await expect(table.getByText('Closed', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Open Study A (simulation)' }).click();
+  await page.getByRole('row').filter({ hasText: 'Study A (simulation)' }).first().click();
   await expect(page).toHaveURL(/[?&]study=/);
   const drawer = page.getByRole('dialog', { name: 'Study A (simulation)' });
   await expect(drawer.getByText('Approved facts')).toBeVisible();
@@ -72,7 +72,7 @@ test('the studies list has a search, an availability filter, an order and a tota
 
 test('a closed study says it takes no new drafts', async ({ page }) => {
   await signInAt(page, '/marketing/studies', 'admin');
-  await page.getByRole('button', { name: /^Open Study B/ }).click();
+  await page.getByRole('row').filter({ hasText: 'Study B' }).first().click();
   await expect(seen(page, 'Takes no new drafts')).toBeVisible();
 });
 

@@ -8,8 +8,9 @@ import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core
 import { Heading, Text } from '@/components/ui/Text';
 import { TextInput, Typeahead } from '@/components/ui/fields';
 import { InfoTip } from '@/components/ui/InfoTip';
+import { PagedRows } from '@/components/ui/PagedRows';
+import { rowOpens } from '@/components/ui/rowOpens';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useSession } from '@/auth/AuthProvider';
 import { channelAccountsApi, type ChannelAccountRead } from '@/api/channelAccounts';
 import {
@@ -48,6 +49,8 @@ export default function SocialSetsPage(): ReactElement {
   const tab: TabId = TAB_IDS.find((t) => t !== 'sets' && t === params.get('tab')) ?? 'sets';
   const [openSet, setOpenSet] = useState<SocialSetRead | 'new' | null>(null);
   const [openGroup, setOpenGroup] = useState<AccessGroupRead | 'new' | null>(null);
+  const setPlugins = useMemo(() => ({ open: rowOpens<SocialSetRead>(setOpenSet) }), []);
+  const groupPlugins = useMemo(() => ({ open: rowOpens<AccessGroupRead>(setOpenGroup) }), []);
   const sets = useCursorList(['social-sets', tenant, 'list'], (q, s) => socialSetsApi.list(q, s), PAGE_SIZES[0]);
   const groups = useCursorList(['access-groups', tenant, 'list'], (q, s) => accessGroupsApi.list(q, s), PAGE_SIZES[0]);
 
@@ -73,7 +76,7 @@ export default function SocialSetsPage(): ReactElement {
           ) : null}>
             <QueryState query={sets.query} what="the social sets">
               {() => sets.items.length
-                ? <Table<SocialSetRead> data-tour="social-sets-list" data={sets.items} columns={setColumns(setOpenSet)} idKey="id" density="balanced" dividers="rows" hasHover />
+                ? <Table<SocialSetRead> data-tour="social-sets-list" data={sets.items} columns={SET_COLUMNS} idKey="id" density="balanced" dividers="rows" hasHover plugins={setPlugins} />
                 : <EmptyState icon="globe" title="No social sets yet" description="Make one with New social set, then put connected accounts in it. Nobody can publish to an account that is in no set." />}
             </QueryState>
           </ListArea>
@@ -83,7 +86,7 @@ export default function SocialSetsPage(): ReactElement {
           ) : null}>
             <QueryState query={groups.query} what="the access groups">
               {() => groups.items.length
-                ? <Table<AccessGroupRead> data-tour="access-groups-list" data={groups.items} columns={groupColumns(setOpenGroup)} idKey="id" density="balanced" dividers="rows" hasHover />
+                ? <Table<AccessGroupRead> data-tour="access-groups-list" data={groups.items} columns={GROUP_COLUMNS} idKey="id" density="balanced" dividers="rows" hasHover plugins={groupPlugins} />
                 : <EmptyState icon="users" title="No access groups yet" description="Make one with New access group, add people to it, and give it view or publish on some sets." />}
             </QueryState>
           </ListArea>
@@ -165,8 +168,8 @@ function HistoryTab(): ReactElement {
   );
 }
 
-function setColumns(onOpen: (s: SocialSetRead) => void): TableColumn<SocialSetRead>[] {
-  return [
+/** The whole row opens the set (rowOpens), so there is no Open button. */
+const SET_COLUMNS: TableColumn<SocialSetRead>[] = [
     {
       key: 'name', header: 'Social set', width: proportional(3, { minWidth: 220 }),
       renderCell: (s) => (
@@ -178,15 +181,9 @@ function setColumns(onOpen: (s: SocialSetRead) => void): TableColumn<SocialSetRe
     },
     { key: 'account_count', header: 'Accounts', width: pixel(110), renderCell: (s) => <Text type="body">{s.account_count}</Text> },
     { key: 'updated_at', header: 'Changed', width: pixel(130), renderCell: (s) => <Timestamp value={s.updated_at} format="relative" type="supporting" color="secondary" /> },
-    {
-      key: 'actions', header: <VisuallyHidden>Actions</VisuallyHidden>, width: pixel(110), align: 'end',
-      renderCell: (s) => <Button variant="ghost" size="sm" aria-label={`Open ${s.name}`} tip="Rename it and choose its accounts" onClick={() => onOpen(s)}>Open</Button>,
-    },
-  ];
-}
+];
 
-function groupColumns(onOpen: (g: AccessGroupRead) => void): TableColumn<AccessGroupRead>[] {
-  return [
+const GROUP_COLUMNS: TableColumn<AccessGroupRead>[] = [
     {
       key: 'name', header: 'Access group', width: proportional(3, { minWidth: 220 }),
       renderCell: (g) => (
@@ -198,12 +195,7 @@ function groupColumns(onOpen: (g: AccessGroupRead) => void): TableColumn<AccessG
     },
     { key: 'member_count', header: 'People', width: pixel(100), renderCell: (g) => <Text type="body">{g.member_count}</Text> },
     { key: 'grant_count', header: 'Sets', width: pixel(90), renderCell: (g) => <Text type="body">{g.grant_count}</Text> },
-    {
-      key: 'actions', header: <VisuallyHidden>Actions</VisuallyHidden>, width: pixel(110), align: 'end',
-      renderCell: (g) => <Button variant="ghost" size="sm" aria-label={`Open ${g.name}`} tip="Rename it, choose its people and its sets" onClick={() => onOpen(g)}>Open</Button>,
-    },
-  ];
-}
+];
 
 /** A section heading with one short line under it and the longer explanation in an info tooltip. */
 function SectionHead({ title, line, info }: { title: string; line: string; info: string }): ReactElement {
@@ -518,8 +510,8 @@ function GroupMembers({ group }: { group: AccessGroupDetail }): ReactElement {
         <Button variant="secondary" icon="plus" disabled={!person} loading={add.isPending} onClick={() => void doAdd()}>Add</Button>
       </HStack>
       {group.members.length ? (
-        <VStack gap={2}>
-          {group.members.map((m) => (
+        <PagedRows rows={group.members} what="people">{(shown) => <VStack gap={2}>
+          {shown.map((m) => (
             <HStack key={m.user_sub} gap={3} vAlign="center">
               <StackItem size="fill">
                 <VStack gap={0.5}>
@@ -531,7 +523,7 @@ function GroupMembers({ group }: { group: AccessGroupDetail }): ReactElement {
                 onClick={() => void doRemove(m.user_sub, nameOf(m))}>Take out</Button>
             </HStack>
           ))}
-        </VStack>
+        </VStack>}</PagedRows>
       ) : <EmptyState kind="none" icon="users" title="Nobody in this group" description="Its sets reach nobody until a person is added." />}
     </VStack>
   );
@@ -583,8 +575,8 @@ function GroupGrants({ group }: { group: AccessGroupDetail }): ReactElement {
         <Button variant="secondary" icon="plus" disabled={!pick} loading={grant.isPending} onClick={() => pick && void doGrant(pick, permission)}>Give</Button>
       </HStack>
       {group.grants.length ? (
-        <VStack gap={2}>
-          {group.grants.map((g) => (
+        <PagedRows rows={group.grants} what="social sets">{(shown) => <VStack gap={2}>
+          {shown.map((g) => (
             <HStack key={g.social_set_id} gap={3} vAlign="end" wrap="wrap">
               <StackItem size="fill">
                 <HStack gap={2} vAlign="center">
@@ -597,7 +589,7 @@ function GroupGrants({ group }: { group: AccessGroupDetail }): ReactElement {
               <Button variant="ghost" size="sm" aria-label={`Take ${g.social_set_name} away from this group`} onClick={() => void doRevoke(g.social_set_id, g.social_set_name)}>Take away</Button>
             </HStack>
           ))}
-        </VStack>
+        </VStack>}</PagedRows>
       ) : <EmptyState kind="none" icon="globe" title="No sets given" description="The people in this group see no accounts through it yet." />}
     </VStack>
   );

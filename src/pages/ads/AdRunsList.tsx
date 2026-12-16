@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
+import { Button } from '@/components/ui/Button';
+import { useRowLink } from '@/components/ui/rowOpens';
 import { Text } from '@/components/ui/Text';
 import { useSession } from '@/auth/AuthProvider';
 import type { AdRun, AdRunState } from '@/api/adRuns';
@@ -57,6 +59,7 @@ export function AdRunsList(): ReactElement {
     if (value) next.set(key, value); else next.delete(key);
     return next;
   }, { replace: true });
+  const openRow = useRowLink(adRunHref);
   const active = (state ? 1 : 0) + (studyId ? 1 : 0);
 
   return (
@@ -80,16 +83,19 @@ export function AdRunsList(): ReactElement {
                     onPage={(n) => setPaging({ key: listKey, at: n > at.page ? (hasMore ? olderPage(at, page.next_before) : at) : newerPage(at) })}
                     onPageSize={setSize} />
                 )}>
-                  <Table<AdRun> data={page.items} columns={columns} idKey="ad_run_id" density="balanced" dividers="rows" hasHover />
+                  <Table<AdRun> data={page.items} columns={columns} idKey="ad_run_id" density="balanced" dividers="rows" hasHover plugins={{ open: openRow }} />
                 </ListArea>
               )
-              : <EmptyState icon="mega" title="No ad runs" description={active ? 'Try another status or study.' : 'Run an approved, published Facebook post as an ad to start one.'} />)}
+              : <EmptyState icon="mega" title={active ? 'No ad runs match' : 'No ad runs'} description={active ? 'Change or clear the filters.' : 'Run an approved, published Facebook post as an ad to start one.'}
+                  action={active ? <Button variant="secondary" onClick={() => setParams(new URLSearchParams(), { replace: true })}>Clear filters</Button> : undefined} />)}
           </QueryState>
         </VStack>
       </CardBody>
     </Card>
   );
 }
+
+const adRunHref = (r: AdRun): string => runHref(r.ad_run_id);
 
 /** Every cell is two lines and each line keeps to one line with "…" and Read more, so every row is the same height. */
 function runColumns(studyTitle: Map<string, string>): TableColumn<AdRun>[] {

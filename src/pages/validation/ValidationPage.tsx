@@ -39,7 +39,7 @@ import { VerdictLine } from './ResultParts';
 import { DraftCheckBody, type DraftCheck } from './DraftCheck';
 import { DRAFT_DATE_KEYS, DRAFT_FILTER_KEYS, draftQueryOf, latestRunId, tabCount, TAB_STATES, VALIDATION_FILTER_IDS, VALIDATION_FILTERS, type ValidationFilter } from './draftList';
 import { knownRuns } from './knownRuns';
-import { rowOpens } from './rowOpens';
+import { rowOpens } from '@/components/ui/rowOpens';
 import { evidencePanel } from './evidence';
 import { PolicyEvidence } from './PolicyEvidence';
 import { ChecksWorkspace } from './ChecksPage';
@@ -158,9 +158,7 @@ function Start() {
             : filtered
               ? <EmptyState icon="search" title="No drafts match" description="Change or clear the filters, or look in another tab."
                   action={<Button variant="secondary" onClick={clearFilters}>Clear filters</Button>} />
-              : <EmptyState icon="shield" title={tab === 'attention' ? 'Nothing needs attention' : 'No drafts here'}
-                  description="Open a saved draft in Create and choose Validate. Its results open here."
-                  action={<Button variant="secondary" href="/marketing/create">Go to Create post</Button>} />}
+              : <EmptyState icon="shield" title={tab === 'attention' ? 'Nothing needs attention' : 'No drafts here'} description="Open a saved draft in Create and choose Validate. Its results open here." />}
         </QueryState>
         </VStack>
       </Card>

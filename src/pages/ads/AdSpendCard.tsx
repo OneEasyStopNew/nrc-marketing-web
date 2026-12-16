@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactElement } from 'react';
+import { PagedRows } from '@/components/ui/PagedRows';
 import { DateRangeInput } from '@/components/ui/fields';
-import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
@@ -68,11 +68,11 @@ function Summary({ setId, s, w }: { setId: string; s: AdSpendSummary; w: SpendWi
         </Alert>
       )}
       {f.sync_paused_reason && <Alert tone="info" title="No sync is running">{f.sync_paused_reason}</Alert>}
-      {s.pacing_alerts.map((a) => (
+      {s.pacing_alerts.length > 0 && <PagedRows rows={s.pacing_alerts} what="campaigns" size={3}>{(shown) => shown.map((a) => (
         <Alert key={a.meta_campaign_id} tone="waiting" title={`${a.name} is ${a.pacing.state === 'OVER_BUDGET' ? 'over budget' : 'spending ahead of budget'}`}>
           {money(a.pacing.actual_spend, s.currency)} spent, {money(a.pacing.expected_spend, s.currency)} expected by now.
         </Alert>
-      ))}
+      ))}</PagedRows>}
       {s.pacing_alert_count > s.pacing_alerts.length && (
         <Text type="supporting" color="secondary">{s.pacing_alert_count - s.pacing_alerts.length} more campaigns are pacing ahead or over budget.</Text>
       )}
@@ -129,7 +129,7 @@ function Daily({ s }: { s: AdSpendSummary }): ReactElement {
     { key: 'clicks', header: 'Clicks', width: proportional(1, { minWidth: 80 }), renderCell: (d) => <Cell m={d.metrics} v={(m) => count(m.clicks)} /> },
     { key: 'results', header: 'Results', width: proportional(1, { minWidth: 80 }), renderCell: (d) => <Cell m={d.metrics} v={(m) => count(m.results)} /> },
   ];
-  return <Table<Row> data={s.daily} columns={columns} idKey="date" density="compact" dividers="rows" />;
+  return <PagedRows rows={s.daily} what="days" size={10}>{(shown) => <Table<Row> data={shown} columns={columns} idKey="date" density="compact" dividers="rows" />}</PagedRows>;
 }
 
 /** A day that was not synced says so; it is never drawn as 0. */
@@ -223,7 +223,7 @@ function CampaignAds({ setId, campaignId, w, currency }: { setId: string; campai
       <CardBody>
         <QueryState query={q} what="the ads">
           {(page) => (page.items.length
-            ? <Grid columns={1} gap={2}><Table<Ad> data={page.items} columns={columns} idKey="meta_ad_id" density="compact" dividers="rows" /></Grid>
+            ? <PagedRows rows={page.items} what="ads" size={10}>{(shown) => <Table<Ad> data={shown} columns={columns} idKey="meta_ad_id" density="compact" dividers="rows" />}</PagedRows>
             : <EmptyState icon="mega" title="No ads in these days" />)}
         </QueryState>
       </CardBody>

@@ -181,11 +181,11 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   } },
   { name: 'social-sets', open: async (page) => {
     await signInAt(page, '/marketing/social-sets', 'admin');
-    await page.getByRole('button', { name: 'Open NRC US (simulation)' }).waitFor();
+    await page.getByRole('row').filter({ hasText: 'NRC US (simulation)' }).first().waitFor();
   } },
   { name: 'social-set-open', open: async (page) => {
     await signInAt(page, '/marketing/social-sets', 'admin');
-    await page.getByRole('button', { name: 'Open NRC US (simulation)' }).click();
+    await page.getByRole('row').filter({ hasText: 'NRC US (simulation)' }).first().click();
     await page.getByRole('dialog', { name: 'NRC US (simulation)' }).getByRole('button', { name: /^Take .+ out of this set$/ }).first().waitFor();
     await page.waitForTimeout(400);
   } },
@@ -195,7 +195,7 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     // Wait for the groups list, so Open is a group's and not a set's still on screen.
     await page.getByRole('button', { name: 'New access group' }).waitFor();
     // Not /^Open /: on a phone that also matches the top bar's "Open navigation" button.
-    await page.getByRole('button', { name: 'Open Publishers (simulation)' }).click();
+    await page.getByRole('row').filter({ hasText: 'Publishers (simulation)' }).first().click();
     await page.getByRole('dialog', { name: 'Publishers (simulation)' }).getByRole('heading', { name: 'Social sets this group may use' }).waitFor();
     await page.waitForTimeout(400);
   } },
@@ -207,12 +207,12 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   } },
   { name: 'studies', open: async (page) => {
     await signInAt(page, '/marketing/studies', 'admin');
-    await page.getByRole('button', { name: 'Open Study A (simulation)' }).waitFor();
+    await page.getByRole('row').filter({ hasText: 'Study A (simulation)' }).first().waitFor();
     await page.waitForTimeout(400);
   } },
   { name: 'study-detail', open: async (page) => {
     await signInAt(page, '/marketing/studies', 'admin');
-    await page.getByRole('button', { name: 'Open Study A (simulation)' }).click();
+    await page.getByRole('row').filter({ hasText: 'Study A (simulation)' }).first().click();
     await page.getByRole('heading', { name: 'Versions of the facts' }).waitFor();
     await page.locator('[data-tour="study-snapshots"] tbody tr').first().waitFor();
     await page.waitForTimeout(400);
@@ -226,7 +226,7 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   } },
   { name: 'study-edit', open: async (page) => {
     await signInAt(page, '/marketing/studies', 'admin');
-    await page.getByRole('button', { name: 'Open Study A (simulation)' }).click();
+    await page.getByRole('row').filter({ hasText: 'Study A (simulation)' }).first().click();
     await page.getByRole('dialog', { name: 'Study A (simulation)' }).getByRole('button', { name: 'Edit' }).click();
     await page.getByText(/^Saving makes version/).waitFor();
     await page.waitForTimeout(400);

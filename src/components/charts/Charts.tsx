@@ -9,7 +9,7 @@ import { Table, proportional, type TableColumn } from '@astryxdesign/core/Table'
 import { Text } from '@/components/ui/Text';
 import { ChannelLabel, platformMark, platformOf } from '@/components/ui/PlatformLogo';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
-import type { IconName } from '@/components/ui/Icon';
+import { Icon, type IconName } from '@/components/ui/Icon';
 import { ListPager, ProgressBar, Seg } from '@/components/ui/Misc';
 import { DateInput } from '@/components/ui/fields';
 import { Button } from '@/components/ui/Button';
@@ -117,6 +117,16 @@ function NetworkTick({ x = 0, y = 0, payload }: { x?: number | string; y?: numbe
       <Mark name={name} x={left} y={Number(y) - 7} />
       <text x={left + 20} y={Number(y)} dy="0.35em" {...AXIS}>{name}</text>
     </g>
+  );
+}
+
+/** A chart with no figures: the same moving icon and words as an empty list (client review, 16 Dec 2026). */
+function Nothing({ icon = 'chart', children }: { icon?: IconName; children: ReactNode }): ReactElement {
+  return (
+    <VStack gap={2} hAlign="center">
+      <span data-empty-icon=""><Icon name={icon} size={24} color="secondary" /></span>
+      <Text type="body" color="secondary" justify="center">{children}</Text>
+    </VStack>
   );
 }
 
@@ -237,7 +247,7 @@ export function ChartCard({ title, info, rows, series, horizontal, nameHeader = 
       <CardBody>
         {filters}
         <Fixed height={barsHeight(rows, horizontal)}>
-          {loading ? <Message>Loading the figures.</Message> : !hasData ? <Message>{empty}</Message>
+          {loading ? <Message>Loading the figures.</Message> : !hasData ? <Nothing>{empty}</Nothing>
             : as === 'chart' ? <BarsChart rows={rows} series={series} horizontal={horizontal} />
               : <RowsTable rows={rows} series={series} nameHeader={nameHeader} />}
         </Fixed>
@@ -290,7 +300,7 @@ export function RingsCard({ title, info, items, unit = 'in all', empty = 'Nothin
       </CardHead>
       <CardBody>
         {filters}
-        <Fixed height={184}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Message>{empty}</Message> : as === 'rings' ? (
+        <Fixed height={184}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Nothing>{empty}</Nothing> : as === 'rings' ? (
           <Grid columns={{ minWidth: 180, repeat: 'fit' }} gap={4} align="center">
             <Grow>{(motion) => (
             <ResponsiveContainer width="100%" height={184}>
@@ -382,7 +392,7 @@ export function CurvesCard({ title, info, curves, days, empty = 'Nothing to show
       <CardBody>
         {filters}
         {/* Tiles keep their own height (15 Dec 2026); only the curves hold one height. */}
-        <Fixed height={as === 'tiles' ? 0 : 280}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Message>{empty}</Message> : as === 'tiles' ? (
+        <Fixed height={as === 'tiles' ? 0 : 280}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Nothing>{empty}</Nothing> : as === 'tiles' ? (
           <Grid columns={{ minWidth: 170 }} gap={3}>
             {curves.map((c) => (
               <AxCard key={c.key} variant="muted" padding={3}>
@@ -459,7 +469,7 @@ export function ColumnsCard({ title, info, items, empty = 'Nothing to show yet.'
         <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'share', label: 'Share', icon: 'menu' }, { id: 'columns', label: 'Columns', icon: 'chart' }]} />
       </CardHead>
       <CardBody>
-        <Fixed height={200}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Message>{empty}</Message> : as === 'columns' ? (
+        <Fixed height={200}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Nothing>{empty}</Nothing> : as === 'columns' ? (
           <Grow>{(motion) => (
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={rows} margin={{ top: 24, right: 16, bottom: 0, left: 16 }} barCategoryGap="30%">
@@ -517,7 +527,7 @@ export function StripCard({ title, info, items, unit, empty = 'Nothing to show y
       </CardHead>
       <CardBody>
         {filters}
-        <Fixed height={150}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Message>{empty}</Message> : as === 'strip' ? (
+        <Fixed height={150}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Nothing>{empty}</Nothing> : as === 'strip' ? (
           <VStack gap={3}>
             <HStack gap={1.5} vAlign="end">
               <Text type="large" weight="semibold" hasTabularNumbers>{fmt.format(total)}</Text>
@@ -562,7 +572,7 @@ export function StripCard({ title, info, items, unit, empty = 'Nothing to show y
               </VStack>
             ))}
           </VStack>
-        ) : <Message>Nothing to do.</Message>}</Fixed>
+        ) : <Nothing icon="check">Nothing to do.</Nothing>}</Fixed>
       </CardBody>
     </Card>
   );
