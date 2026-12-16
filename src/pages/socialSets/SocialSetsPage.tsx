@@ -68,7 +68,7 @@ export default function SocialSetsPage(): ReactElement {
           { id: 'history', label: 'History' },
         ]} />
         {tab === 'history' ? <HistoryTab /> : tab === 'sets' ? (
-          <ListArea pageSize={sets.limit} pager={sets.query.isSuccess ? (
+          <ListArea pager={sets.query.isSuccess ? (
             <ListPager page={sets.page} pageSize={sets.limit} shown={sets.items.length} hasMore={sets.hasMore} sizes={PAGE_SIZES} what="social sets" onPage={sets.toPage} onPageSize={sets.setLimit} />
           ) : null}>
             <QueryState query={sets.query} what="the social sets">
@@ -78,7 +78,7 @@ export default function SocialSetsPage(): ReactElement {
             </QueryState>
           </ListArea>
         ) : (
-          <ListArea pageSize={groups.limit} pager={groups.query.isSuccess ? (
+          <ListArea pager={groups.query.isSuccess ? (
             <ListPager page={groups.page} pageSize={groups.limit} shown={groups.items.length} hasMore={groups.hasMore} sizes={PAGE_SIZES} what="access groups" onPage={groups.toPage} onPageSize={groups.setLimit} />
           ) : null}>
             <QueryState query={groups.query} what="the access groups">
@@ -145,7 +145,7 @@ function HistoryTab(): ReactElement {
   ];
   const change = (next: EventFilter) => { setFilter(next); events.restart(); };
   return (
-    <ListArea pageSize={events.limit} pager={events.query.isSuccess ? (
+    <ListArea pager={events.query.isSuccess ? (
       <ListPager page={events.page} pageSize={events.limit} shown={events.items.length} hasMore={events.hasMore} sizes={PAGE_SIZES} what="entries" onPage={events.toPage} onPageSize={events.setLimit} />
     ) : null}>
     <VStack gap={4} data-tour="social-history">

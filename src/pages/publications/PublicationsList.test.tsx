@@ -82,7 +82,7 @@ describe('PublicationsList', () => {
     const link = await screen.findByRole('link', { name: 'Image post post-1 · version 3' });
     expect(link.getAttribute('href')).toBe(`/marketing/publications/item/${row(1).publication_id}`);
     expect(screen.getAllByText(ACCOUNTS.items[0].name).length).toBeGreaterThan(0);
-    expect(asked[0].searchParams.get('limit')).toBe('20');
+    expect(asked[0].searchParams.get('limit')).toBe('10');
     expect(asked[0].searchParams.has('before')).toBe(false);
   });
 

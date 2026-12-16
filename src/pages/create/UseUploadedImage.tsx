@@ -79,7 +79,7 @@ function Picker({ creative, etag, onClose, onAttached }: { creative: Creative; e
       )}>
       <VStack gap={4}>
         {attach.isError && <Alert tone="blocked" title="The image was not used">{attachProblem(attach.error)}</Alert>}
-        <ListArea pageSize={media.limit} minHeight={Math.min(media.limit, 10) * 72}
+        <ListArea minHeight={Math.min(media.limit, 10) * 72}
           pager={media.query.isSuccess && (media.page > 1 || media.hasMore)
             ? <ListPager page={media.page} pageSize={media.limit} shown={media.items.length} hasMore={media.hasMore} sizes={PAGE_SIZES} what="library files" onPage={media.toPage} onPageSize={media.setLimit} />
             : null}>

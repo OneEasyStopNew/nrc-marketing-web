@@ -21,6 +21,7 @@ import { PageNotice } from './PageNotice';
 import { trackScrollEdges } from './scrollFade';
 import { listHref } from '@/lib/urlState';
 import { PAGE_SIZES } from '@/lib/listState';
+import { LIST_AREA, useFillPage } from '@/lib/useFillPage';
 import { UI_LOCALE } from '@/lib/utils';
 
 /**
@@ -110,18 +111,20 @@ export function ListPager({ page, pageSize, total, shown, hasMore, sizes = PAGE_
   const first = (page - 1) * pageSize + 1;
   const last = counted ? Math.min(page * pageSize, total) : first + (shown ?? 0) - 1;
   const n = (v: number) => v.toLocaleString(UI_LOCALE);
+  // With a single page there is nothing to number (client review, 16 Dec 2026).
+  const single = counted ? total <= pageSize : page === 1 && !hasMore;
   return (
     <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap" data-tour="list-pager">
       <Text type="supporting" color="secondary" hasTabularNumbers>
         {counted
         ? `Showing ${n(first)}–${n(last)} of ${n(total)} ${what}`
         // Next is greyed out on the last page; the words say why (14 Dec 2026).
-        : `Showing ${n(first)}–${n(last)} ${what} · page ${n(page)}${hasMore ? '' : ' · last page'}`}
+        : `Showing ${n(first)}–${n(last)} ${what}${single ? '' : ` · page ${n(page)}${hasMore ? '' : ' · last page'}`}`}
       </Text>
       {counted
         ? <Pagination page={page} onChange={changePage} totalItems={total} pageSize={pageSize}
             pageSizeOptions={[...sizes]} onPageSizeChange={changeSize}
-            variant={narrow ? 'compact' : 'pages'} label={`Pages of ${what}`} />
+            variant={single ? 'none' : narrow ? 'compact' : 'pages'} label={`Pages of ${what}`} />
         // Without a total the API can only step: back, or on to the next page.
         : <Pagination page={page} onChange={changePage} hasMore={!!hasMore} pageSize={pageSize}
             pageSizeOptions={[...sizes]} onPageSizeChange={changeSize}
@@ -130,29 +133,25 @@ export function ListPager({ page, pageSize, total, shown, hasMore, sizes = PAGE_
   );
 }
 
-/** Height of one table row and of the header row, for the list area's fixed height. */
-const ROW_PX = 52;
-const HEAD_PX = 44;
-
 /**
- * A list and its page control (agreed 14 Dec 2026). The area keeps one height, a full page of up
- * to 10 rows, so the page control sits at the same place at the bottom whether the page holds 3
- * rows or 10; with more rows than that the control follows the last row. Without a page control
- * (an empty list) the area takes only the room it needs.
+ * A list and its page control. With few rows the area reaches down to the footer, so the control
+ * sits just above it; with more rows than fit, the control follows the last row (client review,
+ * 16 Dec 2026). Without a page control (an empty list) the area takes only the room it needs.
  */
-export function ListArea({ children, pager, pageSize = 10, minHeight }: {
+export function ListArea({ children, pager, minHeight }: {
   children: ReactNode;
   /** The `ListPager`; null when there is nothing to page. */
   pager: ReactNode;
-  /** Rows a page holds: sets the fixed height (up to 10 rows). */
-  pageSize?: number;
-  /** A height of its own, for lists that are not table rows (a grid of cards). */
+  /** A fixed height instead, for a list inside a dialog or a step of a form. */
   minHeight?: number;
 }): ReactElement {
-  const height = minHeight ?? HEAD_PX + Math.min(pageSize, 10) * ROW_PX;
+  const ref = useRef<HTMLElement>(null);
+  const fill = useFillPage(ref, !!pager && minHeight === undefined);
   return (
-    <VStack gap={4} minHeight={pager ? height : undefined}>
-      <StackItem size="fill">{children}</StackItem>
+    <VStack ref={ref} {...{ [LIST_AREA]: '' }} gap={4} vAlign="between" minHeight={pager ? minHeight ?? fill : undefined}>
+      {/* An Astryx table stretches over the card's padding when it is the first or last child, which put it
+          under the page control and against the filters. The empty spans keep it in its own place. */}
+      <StackItem><span hidden />{children}<span hidden /></StackItem>
       {pager}
     </VStack>
   );

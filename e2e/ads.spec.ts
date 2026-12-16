@@ -32,7 +32,7 @@ test('the ads page shows the ad account, the emergency stop and a paged list of 
   await visit(page, '/marketing/ads');
   await expect(page.getByRole('heading', { level: 1, name: 'Ads' })).toBeVisible();
   await expect(seen(page, 'Ads simulator')).toBeVisible();
-  await expect(seen(page, 'Showing 1–20 ad runs · page 1')).toBeVisible();
+  await expect(seen(page, 'Showing 1–10 ad runs · page 1')).toBeVisible();
   await settle(page);
   await shoot(page, '1-ads-list');
   for (const width of [1440, 1280, 390]) {

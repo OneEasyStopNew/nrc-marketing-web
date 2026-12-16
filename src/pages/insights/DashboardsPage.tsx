@@ -510,7 +510,7 @@ function PostsTable({ e }: { e: SocialEngagement }): ReactElement {
               {(Object.keys(POST_SORTS) as PostSort[]).map((k) => <option key={k} value={k}>{POST_SORTS[k]}</option>)}
             </Select>
           </Grid>
-          <ListArea pageSize={pageSize}
+          <ListArea
             pager={<ListPager page={page} pageSize={pageSize} total={rows.length} what="posts" onPage={setPage} onPageSize={(v) => { setPageSize(v); reset(); }} />}>
             {!rows.length ? <Text type="body" color="secondary">No post matches. Clear the search or choose All networks.</Text>
               : <Table<PostRow> data={shown.map((p) => ({ ...p }))} columns={columns} idKey="publication_id" density="balanced" dividers="rows" />}

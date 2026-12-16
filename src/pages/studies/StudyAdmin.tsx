@@ -352,7 +352,7 @@ export function ImportDrawer({ onClose }: { onClose: () => void }): ReactElement
   );
 }
 
-const ROW_SIZES = [25, 50, 100] as const;
+const ROW_SIZES = [10, 20, 50, 100] as const;
 
 function ImportReport({ report }: { report: StudyImportReport }): ReactElement {
   // A file can have thousands of rows: a result filter (refused first when any) and numbered pages.

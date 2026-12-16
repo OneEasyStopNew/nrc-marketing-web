@@ -10,8 +10,8 @@ import { ListPager } from './Misc';
  * does exactly that, so the test needs no popover (jsdom opens none).
  */
 vi.mock('@astryxdesign/core/Pagination', () => ({
-  Pagination: ({ onPageSizeChange, onChange }: { onPageSizeChange?: (n: number) => void; onChange: (p: number) => void }) => (
-    <button type="button" onClick={() => { onPageSizeChange?.(10); onChange(1); }}>Show 10 a page</button>
+  Pagination: ({ onPageSizeChange, onChange, variant }: { onPageSizeChange?: (n: number) => void; onChange: (p: number) => void; variant: string }) => (
+    <button type="button" data-variant={variant} onClick={() => { onPageSizeChange?.(20); onChange(1); }}>Show 20 a page</button>
   ),
 }));
 
@@ -30,9 +30,22 @@ function List(): React.ReactElement {
 describe('ListPager', () => {
   it('keeps the page size chosen, though page 1 is reported in the same click', async () => {
     render(<MemoryRouter initialEntries={['/marketing/team']}><List /></MemoryRouter>);
-    expect(screen.getByLabelText('size').textContent).toBe('20');
-    fireEvent.click(screen.getByRole('button', { name: 'Show 10 a page' }));
-    await screen.findByText('Showing 1–10 of 14 people');
     expect(screen.getByLabelText('size').textContent).toBe('10');
+    fireEvent.click(screen.getByRole('button', { name: 'Show 20 a page' }));
+    await screen.findByText('Showing 1–14 of 14 people');
+    expect(screen.getByLabelText('size').textContent).toBe('20');
+  });
+
+  it('shows no page number when everything fits on one page', () => {
+    const common = { page: 1, pageSize: 10, what: 'people', onPage: () => undefined, onPageSize: () => undefined };
+    const variant = () => screen.getByRole('button').getAttribute('data-variant');
+    const { rerender } = render(<ListPager {...common} total={14} />);
+    expect(variant()).toBe('pages');
+    rerender(<ListPager {...common} total={10} />);
+    expect(variant()).toBe('none');
+    rerender(<ListPager {...common} shown={4} hasMore={false} />);
+    expect(screen.getByText('Showing 1–4 people')).toBeTruthy();
+    rerender(<ListPager {...common} shown={10} hasMore />);
+    expect(screen.getByText('Showing 1–10 people · page 1')).toBeTruthy();
   });
 });

@@ -27,6 +27,7 @@ import { Selector } from '@/components/ui/Selector';
 import { useUrlList, type SortEntry } from '@/lib/listState';
 import { ListArea, ListPager, Tabs } from '@/components/ui/Misc';
 import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
+import { BriefPreview } from '@/pages/shared/BriefPreview';
 import { useDraftSearch } from '@/pages/shared/queries';
 import { InDevelopment, QueryState, ReviewBadge, StatCard, ValidationBadge, relTime, reviewWord, useInDevelopment, useSimTools, validationWord } from '@/pages/shared/ui';
 import { Icon } from '@/components/ui/Icon';
@@ -149,7 +150,7 @@ function Start() {
         <QueryState query={drafts} what="your drafts">
           {() => rows.length && page
             ? (
-              <ListArea pageSize={page.page_size} pager={<ListPager page={page.page} pageSize={page.page_size} total={page.total} what="drafts"
+              <ListArea pager={<ListPager page={page.page} pageSize={page.page_size} total={page.total} what="drafts"
                 onPage={setPage} onPageSize={list.setPageSize} />}>
                 <Table<DraftSummary> data-tour="validation-table" data={rows} columns={columns} idKey="id" hasHover plugins={plugins} />
               </ListArea>
@@ -244,7 +245,7 @@ const validationColumns = (now: number): TableColumn<DraftSummary>[] => [
     renderCell: (d) => (
       <VStack gap={0.5}>
         {/* Plain text, not a link: the row itself opens the side panel (rowOpens). */}
-        <Text type="body">{d.prompt_preview}</Text>
+        <Text type="body"><BriefPreview id={d.id} preview={d.prompt_preview} /></Text>
         <Text type="supporting" display="block">{d.study_title} · version {d.version} · <Person id={d.created_by} /></Text>
       </VStack>
     ),

@@ -38,7 +38,7 @@ export default function ReadyToPublish(): ReactElement {
           startIcon={<Icon name="search" />} />
         <QueryState query={list} what="the approved posts">
           {(data) => data.items.length ? (
-            <ListArea pageSize={pageSize} pager={(
+            <ListArea pager={(
               <ListPager page={data.page} pageSize={pageSize} total={data.total} what="posts"
                 onPage={setPage} onPageSize={(n) => { setPageSize(n); setPage(1); }} />
             )}>

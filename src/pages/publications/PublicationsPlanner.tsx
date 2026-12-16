@@ -138,7 +138,7 @@ export default function PublicationsPlanner(): ReactElement {
               <QueryState query={pubs} what="publications">
                 {() => (rows.length && page
                   ? (
-                    <ListArea pageSize={page.page_size} pager={(
+                    <ListArea pager={(
                       <ListPager page={page.page} pageSize={page.page_size} total={page.total} what="posts" onPage={setPage} onPageSize={list.setPageSize} />
                     )}>
                       <Table<Publication> data={rows} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover plugins={plugins} />

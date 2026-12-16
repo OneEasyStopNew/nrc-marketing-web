@@ -79,7 +79,7 @@ export default function RulebooksPage(): ReactElement {
                 <CardHead title="Other versions" info={TERMS.rules.status.meaning} badge={counted ? <Text type="body" color="secondary" hasTabularNumbers>{others.length}</Text> : undefined} />
                 {/* Its own row: beside the title it would cover the title on a phone. */}
                 <StatusFilter others={others} value={state} onChange={choose} counted={counted} />
-                <ListArea pageSize={POLICY_PAGE_MAX}
+                <ListArea
                   pager={!counted ? (
                     <ListPager page={cursors.length} pageSize={POLICY_PAGE_MAX} shown={rows.length} hasMore={hasMore} sizes={[POLICY_PAGE_MAX]} what="versions"
                       onPage={(n) => setCursors(n > cursors.length ? (hasMore && next != null ? [...cursors, next] : cursors) : cursors.slice(0, Math.max(1, n)))}

@@ -52,7 +52,7 @@ export default function SourcesPage(): ReactElement {
       <QueryState query={{ isPending: sources.isPending, isError: sources.isError, error: sources.error, data: list, refetch: sources.refetch }} what="the policy files"
         empty={<EmptyState icon="doc" title="No policy files yet" description="Upload the first source document with the form Upload a policy file." />}>
         {(rows) => (
-          <ListArea pageSize={POLICY_PAGE_MAX}
+          <ListArea
             pager={(hasMore || cursors.length > 1) ? (
               <ListPager page={cursors.length} pageSize={POLICY_PAGE_MAX} shown={rows.length} hasMore={hasMore} sizes={[POLICY_PAGE_MAX]} what="files"
                 onPage={(n) => setCursors(n > cursors.length ? (hasMore && next ? [...cursors, next] : cursors) : cursors.slice(0, Math.max(1, n)))}

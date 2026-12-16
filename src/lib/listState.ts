@@ -14,8 +14,8 @@ import { ISO_DATE, TOKEN, useRememberAddress } from './urlState';
 
 /** The page sizes a person can choose (agreed 4 Dec 2026). */
 export const PAGE_SIZES = [10, 20, 30, 50] as const;
-/** The size a list opens with. */
-export const DEFAULT_PAGE_SIZE = 20;
+/** The size a list opens with (client review, 16 Dec 2026). The media library opens with 20. */
+export const DEFAULT_PAGE_SIZE = 10;
 
 export type SortDirection = 'ascending' | 'descending';
 export interface SortEntry<S extends string = string> { sortKey: S; direction: SortDirection }

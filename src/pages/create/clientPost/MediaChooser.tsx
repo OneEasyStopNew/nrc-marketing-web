@@ -59,7 +59,7 @@ export function MediaChooser({ studyId, disabled, onPick }: {
   return (
     <VStack gap={3}>
       {problem && <Alert tone="blocked" title="The file was not added">{problem}</Alert>}
-      <ListArea pageSize={media.limit} minHeight={Math.min(media.limit, 5) * 72}
+      <ListArea minHeight={Math.min(media.limit, 5) * 72}
         pager={media.query.isSuccess && (media.page > 1 || media.hasMore)
           ? <ListPager page={media.page} pageSize={media.limit} shown={media.items.length} hasMore={media.hasMore} sizes={PAGE_SIZES} what="library files" onPage={media.toPage} onPageSize={media.setLimit} />
           : null}>

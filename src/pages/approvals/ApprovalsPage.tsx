@@ -2,7 +2,6 @@ import { useMemo, type ReactElement } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { DateRangeInput, TextInput } from '@/components/ui/fields';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Link } from '@astryxdesign/core/Link';
 import { Table, pixel, proportional, useTableSortable, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@/components/ui/Text';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
@@ -19,7 +18,7 @@ import { useApprovalSearch } from '@/pages/shared/queries';
 import { InDevelopment, QueryState, ReviewBadge, ValidationBadge, reviewWord, useInDevelopment, validationWord } from '@/pages/shared/ui';
 import { approvalQueryOf, reviewHref, QUEUE_DATE_KEYS, QUEUE_FILTER_KEYS, VIEW_STATES, viewCount, VIEWS, type View } from './queueList';
 import PostReview from './PostReview';
-import { postTitle } from '@/lib/postTitle';
+import { PostTitleLink } from '@/pages/shared/PostTitleLink';
 import { Person } from '@/lib/people';
 
 /**
@@ -101,7 +100,7 @@ function Queue() {
           <QueryState query={approvals} what="the review queue">
             {() => rows.length && page
               ? (
-                <ListArea pageSize={page.page_size} pager={<ListPager page={page.page} pageSize={page.page_size} total={page.total} what="requests" onPage={setPage} onPageSize={list.setPageSize} />}>
+                <ListArea pager={<ListPager page={page.page} pageSize={page.page_size} total={page.total} what="requests" onPage={setPage} onPageSize={list.setPageSize} />}>
                   <Table<ApprovalRequest> data={rows} columns={queueColumns} idKey="approval_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
                 </ListArea>
               )
@@ -126,7 +125,7 @@ const queueColumns: TableColumn<ApprovalRequest>[] = [
     key: 'caption', header: 'Post', width: proportional(3, { minWidth: 220 }), sortable: { sortKey: 'creative_id' },
     renderCell: (a) => (
       <VStack gap={0.5}>
-        <Link href={reviewHref(a.creative_id)}>{postTitle(a)} · version {a.creative_version}</Link>
+        <PostTitleLink post={a} version={a.creative_version} href={reviewHref(a.creative_id)} />
         <Text type="supporting" color="secondary" maxLines={2}>{a.caption}</Text>
       </VStack>
     ),

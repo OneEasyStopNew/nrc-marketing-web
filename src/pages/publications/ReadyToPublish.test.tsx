@@ -67,10 +67,10 @@ function show() {
 }
 
 describe('ReadyToPublish', () => {
-  it('asks only for approved posts, newest first, 20 to a page', async () => {
+  it('asks only for approved posts, newest first, 10 to a page', async () => {
     show();
     await screen.findByText('Synthetic caption 1 for testing');
-    expect(asked[0]).toMatchObject({ state: ['APPROVED'], sort: 'submitted_at', direction: 'desc', page: 1, page_size: 20 });
+    expect(asked[0]).toMatchObject({ state: ['APPROVED'], sort: 'submitted_at', direction: 'desc', page: 1, page_size: 10 });
     expect(asked[0]).not.toHaveProperty('q');
   });
 

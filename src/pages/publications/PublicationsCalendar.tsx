@@ -287,7 +287,7 @@ export function PublicationsCalendar({ search, setSearch, settled, canManage, on
                         <span className="pc-mono">{none ? 0 : page.total}</span> {page.total === 1 && !none ? 'post' : 'posts'} · times in each post's own zone
                       </Text>
                       {!none && page.items.length ? (
-                        <ListArea pageSize={DAY_PAGE} pager={page.total > DAY_PAGE ? (
+                        <ListArea pager={page.total > DAY_PAGE ? (
                           <ListPager page={page.page} pageSize={page.page_size} total={page.total} sizes={[DAY_PAGE]} what="posts"
                             onPage={setDayPage} onPageSize={() => setDayPage(1)} />
                         ) : null}>

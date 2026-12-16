@@ -229,7 +229,7 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
           </Text>
         </HStack>
         {rows.length ? (
-          <ListArea pageSize={pageSize}
+          <ListArea
             pager={rows.length > pageSize ? (
               <ListPager page={shown.page} pageSize={pageSize} total={rows.length} what="rules"
                 onPage={(n) => setPaging(n, pageSize)} onPageSize={(n) => setPaging(1, n)} />

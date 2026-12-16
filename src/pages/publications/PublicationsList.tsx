@@ -110,7 +110,7 @@ export default function PublicationsList(): ReactElement {
           ) : !list.data ? (
             <Text type="supporting" color="secondary">Loading the publications.</Text>
           ) : rows.length ? (
-            <ListArea pageSize={size} pager={(
+            <ListArea pager={(
               <ListPager page={at.page} pageSize={size} shown={rows.length} hasMore={hasMore} what="publications"
                 onPage={(n) => setAt((cur) => (n > cur.page ? (hasMore ? olderPage(cur, list.data?.next_before) : cur) : newerPage(cur)))}
                 onPageSize={setSize} />

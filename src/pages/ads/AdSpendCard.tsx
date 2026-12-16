@@ -14,6 +14,7 @@ import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { DATE_PRESETS } from '@/components/ui/ListFilters';
 import { Alert, EmptyState, ListArea, ListPager } from '@/components/ui/Misc';
 import { useToast } from '@/components/ui/Toast';
+import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState } from '@/pages/shared/ui';
 import { enrolledWords, fmtDecimal } from './adRunRules';
@@ -137,7 +138,7 @@ function Cell({ m, v }: { m: Metrics | null; v: (m: Metrics) => string }): React
 }
 
 function Campaigns({ setId, w, currency }: { setId: string; w: SpendWindow; currency: string }): ReactElement {
-  const [size, setSize] = useState(20);
+  const [size, setSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [open, setOpen] = useState<string | null>(null);
   const q = useAdCampaigns(setId, { ...w, cursor: cursors.at(-1), limit: size });
@@ -189,7 +190,7 @@ function Campaigns({ setId, w, currency }: { setId: string; w: SpendWindow; curr
         {(page) => (page.items.length
           ? (
             <VStack gap={3}>
-              <ListArea pageSize={size} pager={(
+              <ListArea pager={(
                 <ListPager page={cursors.length} pageSize={size} shown={page.items.length} hasMore={hasMore} what="campaigns"
                   onPage={(n) => setCursors((c) => (n > c.length ? (hasMore ? [...c, page.next_cursor ?? undefined] : c) : c.slice(0, -1)))}
                   onPageSize={(v) => { setSize(v); setCursors([undefined]); }} />

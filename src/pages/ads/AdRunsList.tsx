@@ -75,7 +75,7 @@ export function AdRunsList(): ReactElement {
           <QueryState query={q} what="ad runs">
             {(page) => (page.items.length
               ? (
-                <ListArea pageSize={size} pager={(
+                <ListArea pager={(
                   <ListPager page={at.page} pageSize={size} shown={page.items.length} hasMore={hasMore} what="ad runs"
                     onPage={(n) => setPaging({ key: listKey, at: n > at.page ? (hasMore ? olderPage(at, page.next_before) : at) : newerPage(at) })}
                     onPageSize={setSize} />

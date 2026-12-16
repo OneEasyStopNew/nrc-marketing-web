@@ -135,7 +135,7 @@ function ChoosePost({ live, onChoose }: { live: boolean; onChoose: (id: string) 
         <QueryState query={q} what="published posts">
           {(page) => (page.items.length
             ? (
-              <ListArea pageSize={size} pager={(
+              <ListArea pager={(
                 <ListPager page={at.page} pageSize={size} shown={page.items.length} hasMore={hasMore} what="posts"
                   onPage={(n) => setAt((cur) => (n > cur.page ? (hasMore ? olderPage(cur, page.next_before) : cur) : newerPage(cur)))}
                   onPageSize={(s) => { setSize(s); setAt(firstPage()); }} />

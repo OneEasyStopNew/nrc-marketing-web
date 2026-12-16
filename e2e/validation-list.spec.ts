@@ -33,8 +33,8 @@ const pager = (page: Page) => page.locator('[data-tour="list-pager"]');
 test('the search narrows the open tab and the counts on every tab', async ({ page }) => {
   await signInAt(page, LIST, 'creator');
   // A full first page, and the pager says how many there are in all.
-  await expect(briefs(page)).toHaveCount(20);
-  await expect(pager(page)).toContainText(/Showing 1–20 of [\d,]+ drafts/);
+  await expect(briefs(page)).toHaveCount(10);
+  await expect(pager(page)).toContainText(/Showing 1–10 of [\d,]+ drafts/);
 
   await search(page).fill('guaranteed');
   await expect(briefs(page)).toHaveCount(1);
@@ -48,7 +48,7 @@ test('the search narrows the open tab and the counts on every tab', async ({ pag
   await expect(seen(page, 'No drafts match')).toBeVisible();
 
   await search(page).fill('');
-  await expect(briefs(page)).toHaveCount(20);
+  await expect(briefs(page)).toHaveCount(10);
 });
 
 test('the pages move through the list, and the address keeps the page', async ({ page }, info) => {
@@ -56,12 +56,12 @@ test('the pages move through the list, and the address keeps the page', async ({
   const first = await briefs(page).first().innerText();
   // A phone shows "Page 1 of N" with back and next instead of page numbers (ListPager).
   await pager(page).getByRole('button', { name: info.project.name === 'mobile' ? 'Go to next page' : /page 2/i }).click();
-  await expect(pager(page)).toContainText(/Showing 21–40 of/);
+  await expect(pager(page)).toContainText(/Showing 11–20 of/);
   await expect(page).toHaveURL(/[?&]page=2/);
   await expect(briefs(page).first()).not.toHaveText(first);
   // A new search starts again at page 1.
   await search(page).fill('placeholder');
-  await expect(pager(page)).toContainText(/Showing 1–20 of/);
+  await expect(pager(page)).toContainText(/Showing 1–10 of/);
   await expect(page).not.toHaveURL(/[?&]page=/);
 });
 
@@ -148,7 +148,7 @@ test('closing the panel returns to the list as it was', async ({ page }) => {
   await expect(panel(page)).toBeHidden();
   await expect(search(page)).toHaveValue('placeholder');
   await expect(row(page, FAILED)).toBeVisible();
-  await expect(pager(page)).toContainText(/Showing 1–20 of/);
+  await expect(pager(page)).toContainText(/Showing 1–10 of/);
 });
 
 test('a draft that was never checked says so and starts its first check from the panel', async ({ page }) => {

@@ -8,6 +8,7 @@ import { isInProgress, type ValidationRun } from '@/api/validations';
 import type { DraftSummary } from '@/api/workspace';
 import { Button } from '@/components/ui/Button';
 import { Alert, SkeletonRows } from '@/components/ui/Misc';
+import { shortBrief } from '@/lib/postTitle';
 import { ReviewBadge, relTime } from '@/pages/shared/ui';
 import { EvidenceText, FindingsList, GateChecks, useSelectedFinding, Verdict } from './parts';
 import { Person } from '@/lib/people';
@@ -44,7 +45,7 @@ export function DraftCheckBody({ draft, check, now, ruleOf, onRetry }: {
   return (
     <VStack gap={5}>
       <VStack gap={1}>
-        <Heading level={3}>{draft.prompt_preview}</Heading>
+        <Heading level={3}>{shortBrief(draft.prompt_preview)}</Heading>
         <Text type="supporting" color="secondary">
           {draft.study_title} · version {draft.version} · <Person id={draft.created_by} />
           {run?.evaluated_at && ` · checked ${relTime(run.evaluated_at, now)}`}

@@ -167,7 +167,7 @@ export default function AccountsPage(): ReactElement {
       {returned?.kind === 'meta' && <MetaReturned returned={returned.value} manage={manage} onDone={() => setReturned(null)} onBound={bound} />}
       {returned?.kind === 'network' && !(returned.value.network === 'x' && xHidden) && <NetworkReturned returned={returned.value} manage={manage} onDone={() => setReturned(null)} onBound={bound} />}
 
-      <ListArea minHeight={items.length ? 360 : undefined} pager={list.isSuccess ? (
+      <ListArea pager={list.isSuccess ? (
         <ListPager page={accounts.page} pageSize={accounts.limit} shown={items.length} hasMore={accounts.hasMore} sizes={PAGE_SIZES} what="accounts"
           onPage={accounts.toPage} onPageSize={accounts.setLimit} />
       ) : null}>

@@ -15,10 +15,12 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHead } from '@/components/ui/Card';
 import { Select } from '@/components/ui/Form';
 import { Alert, EmptyState, List, ListArea, ListItem, ListPager, PageHeader, SkeletonRows } from '@/components/ui/Misc';
+import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { fmtDateTime } from '@/lib/utils';
 import { InDevelopment, QueryState, useInDevelopment, ValidationBadge, validationWord } from '@/pages/shared/ui';
+import { BriefPreview } from '@/pages/shared/BriefPreview';
 import { useDraftSearch } from '@/pages/shared/queries';
-import { DRAFT_ORDERS, DRAFTS_PER_PAGE, draftsOnPage, draftsQuery, type DraftsChoice } from './draftsList';
+import { DRAFT_ORDERS, draftsQuery, type DraftsChoice } from './draftsList';
 import { Composer } from './Composer';
 import FinalPreview from './FinalPreview';
 import { VersionView } from './VersionView';
@@ -178,21 +180,22 @@ function Page({ children, crumbs }: { children: React.ReactNode; crumbs?: boolea
 }
 
 /**
- * "Your drafts": 10 a page with page numbers, a search, filters (check result, study, last
+ * "Your drafts": 10 a page to start, with page numbers, a search, filters (check result, study, last
  * changed) and an order (3 Dec 2026), all answered by the drafts search, so the list stays
  * short however many drafts there are.
  */
 function DraftList() {
   const draftListInDev = useInDevelopment('draftList');
   const { context } = useSession();
-  const [choice, setChoice] = useState<Omit<DraftsChoice, 'search' | 'page'>>({
+  const [choice, setChoice] = useState<Omit<DraftsChoice, 'search' | 'page' | 'size'>>({
     check: undefined, study: undefined, updatedFrom: undefined, updatedTo: undefined, order: 'updated-desc',
   });
   const [page, setPage] = useState(1);
+  const [size, setSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const { search, setSearch, settled } = useListSearch(setPage);
   const choose = (patch: Partial<typeof choice>) => { setChoice((c) => ({ ...c, ...patch })); setPage(1); };
   // Called only while the draft list is not marked in development (config/inDevelopment.ts).
-  const drafts = useDraftSearch(draftsQuery({ ...choice, search: settled, page }), !draftListInDev);
+  const drafts = useDraftSearch(draftsQuery({ ...choice, search: settled, page, size }), !draftListInDev);
   const active = [choice.check, choice.study, choice.updatedFrom].filter(Boolean).length;
   const filtered = !!settled.trim() || active > 0;
   const clearFilters = () => { setSearch(''); choose({ check: undefined, study: undefined, updatedFrom: undefined, updatedTo: undefined }); };
@@ -230,7 +233,7 @@ function DraftList() {
         </ListFilters>
         <QueryState query={drafts} what="your drafts">
           {(data) => {
-            const rows = draftsOnPage(data.items, page);
+            const rows = data.items;
             if (!rows.length) {
               return filtered
                 ? <EmptyState icon="search" title="No drafts match" description="Change or clear the search and filters."
@@ -238,12 +241,12 @@ function DraftList() {
                 : <EmptyState icon="edit" title="No drafts yet" description="Drafts you create appear here." />;
             }
             return (
-              <ListArea pageSize={DRAFTS_PER_PAGE} pager={<ListPager page={page} pageSize={DRAFTS_PER_PAGE} total={data.total} sizes={[DRAFTS_PER_PAGE]} what="drafts"
-                onPage={setPage} onPageSize={() => setPage(1)} />}>
+              <ListArea pager={<ListPager page={page} pageSize={size} total={data.total} what="drafts"
+                onPage={setPage} onPageSize={(n) => { setSize(n); setPage(1); }} />}>
                 <List>
                   {rows.map((d) => (
                     <ListItem key={d.id} chevron href={`/marketing/create/${encodeURIComponent(d.id)}`}
-                      title={d.prompt_preview || 'Empty brief'}
+                      title={d.prompt_preview ? <BriefPreview id={d.id} preview={d.prompt_preview} /> : 'Empty brief'}
                       sub={`${d.study_title} · version ${d.version} · ${fmtDateTime(d.updated_at)}`}
                       right={<ValidationBadge value={d.validation} />} />
                   ))}

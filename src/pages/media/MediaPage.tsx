@@ -18,8 +18,7 @@ import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core
 import { Text } from '@/components/ui/Text';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { useAuth, useSession } from '@/auth/AuthProvider';
-import { MEDIA_PAGE_SIZES, assetKeys, assetsApi, useMediaPage, type MediaItem } from '@/api/assets';
-import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
+import { MEDIA_DEFAULT_SIZE, MEDIA_PAGE_SIZES, assetKeys, assetsApi, useMediaPage, type MediaItem } from '@/api/assets';
 import { isApiError } from '@/api/errors';
 import { clientFileProblem, mediaFileProblem, uploadLimitWords, type Upload } from '@/api/uploads';
 import { workspaceApi } from '@/api/workspace';
@@ -61,7 +60,7 @@ export default function MediaPage(): ReactElement {
   const { context } = useSession();
   // GET /media pages with a cursor and sends no total: the cursors of the pages seen so far, the first is null.
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
-  const [limit, setLimit] = useState<number>(DEFAULT_PAGE_SIZE);
+  const [limit, setLimit] = useState<number>(MEDIA_DEFAULT_SIZE);
   const [kind, setKindRaw] = useUrlChoice<Kind>('type', 'all', KINDS);
   // The server keeps to one kind (GET /media?kind=); a new kind starts again at the newest page.
   const media = useMediaPage(cursors[cursors.length - 1], limit, kind === 'all' ? undefined : kind);
@@ -115,7 +114,7 @@ export default function MediaPage(): ReactElement {
             <SegmentedControlItem value="table" label="Table" icon={layout === 'table' ? selectedIcon('menu') : <Icon name="menu" />} />
           </SegmentedControl>
         </HStack>
-        <ListArea pageSize={limit} minHeight={layout === 'grid' ? 640 : undefined}
+        <ListArea
           pager={!(kind === 'video' && mediaVideoInDev) && media.isSuccess
             ? <ListPager page={cursors.length} pageSize={limit} shown={all.length} hasMore={hasMore} sizes={MEDIA_PAGE_SIZES} what="files"
                 onPage={toPage} onPageSize={(n) => { setLimit(n); setCursors([null]); }} />

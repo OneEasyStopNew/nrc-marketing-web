@@ -355,7 +355,7 @@ function BillingAlerts() {
             <option value="oldest">Oldest first</option>
           </Select>
         </Grid>
-        <ListArea pageSize={size}
+        <ListArea
           pager={<ListPager page={page} pageSize={size} total={rows.length} what="alerts" onPage={setPage} onPageSize={(n) => { setSize(n); setPage(1); }} sizes={ALERT_SIZE_WORDS.map(Number)} />}>
           <QueryState query={q} what="billing alerts"
             empty={<AlertsEmpty title="No billing alerts" description="The hourly usage report opens one when the balance is low or old, or a generation was refused for lack of funds." height={emptyHeight} />}>
@@ -658,7 +658,7 @@ function Attempts() {
           <Input label="Post" plain value={filter.creative_id ?? ''} placeholder="Post ID" onChange={(e) => set({ creative_id: e.target.value.trim() || undefined })} />
         </Grid>
 
-        <ListArea pageSize={pageSize}
+        <ListArea
           pager={q.isSuccess && rows.length > 0 ? (
             <ListPager page={cursors.length} pageSize={pageSize} shown={rows.length} hasMore={hasMore} what="attempts"
               onPage={toPage} onPageSize={setSize} />

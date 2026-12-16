@@ -102,7 +102,7 @@ export default function TeamPage(): ReactElement {
         <QueryState query={members} what="the team">
           {() => page.items.length
             ? (
-              <ListArea pageSize={page.page_size}
+              <ListArea
                 pager={<ListPager page={page.page} pageSize={page.page_size} total={page.total} what="people" onPage={setPage} onPageSize={list.setPageSize} />}>
                 <Table<Member> data-tour="team-list" data={page.items} columns={columns((m) => setDialog(m), viewOnly)} idKey="user_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
               </ListArea>

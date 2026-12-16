@@ -1,4 +1,6 @@
 import { postTitle } from '@/lib/postTitle';
+import { BriefPreview } from '@/pages/shared/BriefPreview';
+import { PostTitleLink } from '@/pages/shared/PostTitleLink';
 import { Person } from '@/lib/people';
 import { SIMULATION_BUILD } from '@/config/env';
 import { menuItems } from '@/config/nav';
@@ -20,8 +22,7 @@ import { DateRangeInput, TextInput } from '@/components/ui/fields';
 import { Icon } from '@/components/ui/Icon';
 import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
 import { ListArea, ListPager } from '@/components/ui/Misc';
-import { rowsOnPage, TEN_A_PAGE } from '@/lib/tenAPage';
-import { activityQuery, type ActivityChoice } from './activityList';
+import { ACTIVITY_SIZES, activityOnPage, activityQuery, type ActivityChoice } from './activityList';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import type { ActivityItem, ApprovalQuery, ApprovalRequest, DraftSummary, Publication, SocialAccount } from '@/api/workspace';
 import { Button } from '@/components/ui/Button';
@@ -242,7 +243,7 @@ const draftColumns: TableColumn<DraftSummary>[] = [
     key: 'prompt_preview', header: 'Brief', width: proportional(3, { minWidth: 240 }),
     renderCell: (d) => (
       <VStack gap={0.5}>
-        <Link href={`/marketing/create/${encodeURIComponent(d.id)}`}>{d.prompt_preview}</Link>
+        <BriefPreview id={d.id} preview={d.prompt_preview} href={`/marketing/create/${encodeURIComponent(d.id)}`} />
         <Text type="supporting" color="secondary">{d.study_title} · version {d.version}</Text>
       </VStack>
     ),
@@ -320,7 +321,7 @@ const approvalColumns: TableColumn<ApprovalRequest>[] = [
     key: 'caption', header: 'Post', width: proportional(3, { minWidth: 240 }),
     renderCell: (a) => (
       <VStack gap={0.5}>
-        <Link href={reviewHref(a.creative_id)}>{postTitle(a)} · version {a.creative_version}</Link>
+        <PostTitleLink post={a} version={a.creative_version} href={reviewHref(a.creative_id)} />
         <Text type="supporting" color="secondary" maxLines={1}>{a.caption}</Text>
       </VStack>
     ),
@@ -545,11 +546,12 @@ function AdminOverview() {
  * stays short however long the history gets.
  */
 function RecentActivity() {
-  const [choice, setChoice] = useState<Omit<ActivityChoice, 'search' | 'page'>>({ from: undefined, to: undefined, order: 'newest' });
+  const [choice, setChoice] = useState<Omit<ActivityChoice, 'search' | 'page' | 'size'>>({ from: undefined, to: undefined, order: 'newest' });
   const [page, setPage] = useState(1);
+  const [size, setSize] = useState<number>(ACTIVITY_SIZES[0]);
   const { search, setSearch, settled } = useListSearch(setPage);
   const choose = (patch: Partial<typeof choice>) => { setChoice((c) => ({ ...c, ...patch })); setPage(1); };
-  const activity = useActivitySearch(activityQuery({ ...choice, search: settled, page }));
+  const activity = useActivitySearch(activityQuery({ ...choice, search: settled, page, size }));
   const active = choice.from ? 1 : 0;
   const filtered = !!settled.trim() || active > 0;
   const clearFilters = () => { setSearch(''); choose({ from: undefined, to: undefined }); };
@@ -569,7 +571,7 @@ function RecentActivity() {
           </ListFilters>
           <QueryState query={activity} what="recent activity">
             {(data) => {
-              const rows = rowsOnPage(data.items, page);
+              const rows = activityOnPage(data.items, page, size);
               if (!rows.length) {
                 return filtered
                   ? <EmptyState icon="search" title="No activity matches" description="Change or clear the search and the dates."
@@ -577,9 +579,9 @@ function RecentActivity() {
                   : <EmptyState icon="clock" title="No activity yet" />;
               }
               return (
-                <ListArea pageSize={TEN_A_PAGE}
-                  pager={<ListPager page={page} pageSize={TEN_A_PAGE} total={data.total} sizes={[TEN_A_PAGE]} what="changes"
-                    onPage={setPage} onPageSize={() => setPage(1)} />}>
+                <ListArea
+                  pager={<ListPager page={page} pageSize={size} total={data.total} sizes={ACTIVITY_SIZES} what="changes"
+                    onPage={setPage} onPageSize={(n) => { setSize(n); setPage(1); }} />}>
                   <ActivityList items={rows} />
                 </ListArea>
               );
@@ -591,7 +593,7 @@ function RecentActivity() {
   );
 }
 
-function ActivityList({ items }: { items: ActivityItem[] }) {
+function ActivityList({ items }: { items: readonly ActivityItem[] }) {
   return (
     <List hasDividers aria-label="Recent activity">
       {items.map((a) => (

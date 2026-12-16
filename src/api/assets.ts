@@ -20,6 +20,8 @@ export type MediaPage = S.MediaPage;
 
 /** The page sizes offered for GET /media (its limit is at most 50); it opens at 20. */
 export const MEDIA_PAGE_SIZES = [10, 20, 30, 50] as const;
+/** Files are tiles, not rows, so the library opens with more of them than a table. */
+export const MEDIA_DEFAULT_SIZE = 20;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 // What the contract cannot say but the screens rely on: the link becomes an <img src>, the size a frame ratio.
