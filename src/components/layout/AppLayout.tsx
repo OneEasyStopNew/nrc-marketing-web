@@ -9,7 +9,7 @@ import { Avatar as AxAvatar } from '@astryxdesign/core/Avatar';
 import {
   DropdownMenu, DropdownMenuDivider, DropdownMenuGroup, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem,
 } from '@astryxdesign/core/DropdownMenu';
-import { BUILD_DATE, BUILD_ID, SIMULATION_BUILD, buildLabel } from '@/config/env';
+import { APP_VERSION, BUILD_DATE, BUILD_ID, SIMULATION_BUILD, buildLabel } from '@/config/env';
 import { HOME_ITEM, activeItem, menuTree, titleFor, type NavItem } from '@/config/nav';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { useTheme } from '@/context/ThemeContext';
@@ -21,8 +21,9 @@ import nrcLogoDark from '@/assets/nrc-logo-dark.png';
 import { useToast } from '@/components/ui/Toast';
 import { Button } from '@/components/ui/Button';
 import type { MarketingContext } from '@/api/session';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { HelpMenu } from '@/components/layout/PageTour';
-import { ReadMore } from '@/components/ui/ReadMore';
+import { MoreLink } from '@/components/ui/ReadMore';
 import { trackScrollEdges } from '@/components/ui/scrollFade';
 
 export const ROLE_LABELS: Record<MarketingContext['roles'][number], string> = {
@@ -54,12 +55,20 @@ export function roleNames(roles: readonly MarketingContext['roles'][number][]): 
 }
 
 /**
- * A person's roles in one line, the same size for everyone (14 Dec 2026): main role first, cut
- * with "…" and a small Read more on the same line when they do not fit; Read less closes them.
+ * A person's roles, main role first: two of them, then "…" and Read more in the same sentence; Read less
+ * closes the rest (Praneeth, 16 Dec 2026, option 1B).
  * Used in the account menu and on Home.
  */
 export function RolesLine({ roles, after }: { roles: string[]; after?: string }): ReactElement {
-  return <ReadMore type="supporting" color="secondary">{`${roles.join(', ') || 'No role'}${after ? ` ${after}` : ''}`}</ReadMore>;
+  const [open, setOpen] = useState(false);
+  const long = roles.length > 2;
+  const all = `${roles.join(', ') || 'No role'}${after ? ` ${after}` : ''}`;
+  return (
+    <Text type="supporting" color="secondary">
+      {long && !open ? `${roles.slice(0, 2).join(', ')}… ` : `${all} `}
+      {long && <MoreLink open={open} onToggle={() => setOpen((o) => !o)} />}
+    </Text>
+  );
 }
 
 /** The account menu's top: name, organisation and roles, at one fixed width for every user. */
@@ -249,12 +258,14 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
             <LayoutFooter hasDivider padding={0}>
               {/* Same side padding as the page above, so the line starts where the content starts. */}
               <VStack paddingInline={6} paddingBlock={3}>
-                {/* The build on the right says exactly which deploy is on screen (NRC-91). */}
+                {/* The version on the right; pointing at it says exactly which deploy is on screen (NRC-91). */}
                 <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
                   <Text type="supporting" color="secondary">
-                    © {year} National Research Centers · NRC Connect by Octavo Lab AI Technology Solutions
+                    © {year} National Research Center (NRC) · Connected by Octavolab AI technology solutions
                   </Text>
-                  <Text type="supporting" color="secondary" data-build={BUILD_ID}>{buildLabel(BUILD_ID, BUILD_DATE)}</Text>
+                  <Tooltip content={buildLabel(BUILD_ID, BUILD_DATE)}>
+                    <Text type="supporting" color="secondary" data-build={BUILD_ID}>Version {APP_VERSION}</Text>
+                  </Tooltip>
                 </HStack>
               </VStack>
             </LayoutFooter>

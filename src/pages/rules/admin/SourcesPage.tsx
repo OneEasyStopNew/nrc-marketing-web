@@ -8,7 +8,7 @@ import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/auth/AuthProvider';
 import { isApiError } from '@/api/errors';
 import { sendFile } from '@/api/http';
-import { fileChecksum, POLICY_PAGE_MAX, policyAdminApi, policyFileProblem, type PolicySource, type PolicyUpload } from '@/api/policyAdmin';
+import { fileChecksum, POLICY_LIST_SIZE, policyAdminApi, policyFileProblem, type PolicySource, type PolicyUpload } from '@/api/policyAdmin';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHead } from '@/components/ui/Card';
@@ -54,7 +54,7 @@ export default function SourcesPage(): ReactElement {
         {(rows) => (
           <ListArea
             pager={(hasMore || cursors.length > 1) ? (
-              <ListPager page={cursors.length} pageSize={POLICY_PAGE_MAX} shown={rows.length} hasMore={hasMore} sizes={[POLICY_PAGE_MAX]} what="files"
+              <ListPager page={cursors.length} pageSize={POLICY_LIST_SIZE} shown={rows.length} hasMore={hasMore} sizes={[POLICY_LIST_SIZE]} what="files"
                 onPage={(n) => setCursors(n > cursors.length ? (hasMore && next ? [...cursors, next] : cursors) : cursors.slice(0, Math.max(1, n)))}
                 onPageSize={() => undefined} />
             ) : null}>

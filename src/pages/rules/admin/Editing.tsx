@@ -111,7 +111,7 @@ export function RuleForm({ bundle, rule, onClose }: { bundle: PolicyBundleDetail
             <option value="deterministic">By exact rules</option><option value="semantic">By meaning (AI)</option>
           </Select>
         </Grid>
-        <Switch label="Mandatory" value={f.mandatory} onChange={(v) => set('mandatory', v)} labelTooltip="Switch on if a post cannot pass while this rule fails or cannot be checked." />
+        <Switch label="Must pass" value={f.mandatory} onChange={(v) => set('mandatory', v)} labelTooltip="Switch on if a post cannot pass while this rule fails or cannot be checked." />
         {isNew && (
           <CheckboxList label="Checks" isRequired value={f.input_kinds} onChange={(v) => set('input_kinds', v as InputKind[])}
             status={errors.input_kinds ? { type: 'error', message: errors.input_kinds } : undefined}>

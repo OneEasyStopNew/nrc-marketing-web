@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { publicationsApi } from '@/api/publications';
 import { useNow } from '@/lib/useNow';
-import { rowOpens } from '@/components/ui/rowOpens';
 import { PLATFORM_NAME, PlatformLogo } from '@/components/ui/PlatformLogo';
 import { DateRangeInput, DateTimeInput, TextInput, Typeahead } from '@/components/ui/fields';
 import { Link } from '@astryxdesign/core/Link';
@@ -22,7 +21,8 @@ import { isStaleChange, pinMatchesRow, POST_CHANGED, PUBLICATION_SORTS, SocialCh
 import { DEFAULT_PAGE_SIZE, useUrlList, type SortEntry } from '@/lib/listState';
 import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
 import { Icon } from '@/components/ui/Icon';
-import { PUB_DATE_KEYS, PUB_FILTER_KEYS, needsRecordTime, publicationQueryOf, VIEW_STATES, whenShown } from './pubList';
+import { PUB_DATE_KEYS, PUB_FILTER_KEYS, needsRecordTime, publicationQueryOf, VIEW_STATES, whenShown, whyOf } from './pubList';
+import { AccountCell, PostedBy, WhenText, useAccountSets, usePostName, useWhyRows } from './postParts';
 import { Button } from '@/components/ui/Button';
 import { Alert, EmptyState, ListArea, ListPager, PageHeader, Tabs } from '@/components/ui/Misc';
 import { Drawer, Modal } from '@/components/ui/Overlay';
@@ -79,10 +79,12 @@ export default function PublicationsPlanner(): ReactElement {
   const [cancelling, setCancelling] = useState<Publication | null>(null);
   const page = pubs.data;
   const rows = page?.items ?? [];
-  const columns = useMemo(() => publicationColumns(setOpened), []);
+  const sets = useAccountSets();
+  const columns = useMemo(() => publicationColumns(setOpened, sets), [sets]);
   const sortPlugin = useTableSortable<Publication>({ sort: [list.sort], onSortChange: (st) => setSort(asPubSort(st[0])), allowUnsortedState: false });
-  const openPlugin = useMemo(() => rowOpens<Publication>(setOpened, { hasLink: true }), []);
-  const plugins = useMemo(() => ({ open: openPlugin, sort: sortPlugin }), [openPlugin, sortPlugin]);
+  // A click on a row that failed or was blocked opens its reason under it (option 7C); on any other row, the side panel.
+  const { open: openPlugin, why: whyPlugin } = useWhyRows<Publication>({ keyOf, whyOf: whyNotPosted, nameOf: postTitle, onOpen: setOpened });
+  const plugins = useMemo(() => ({ open: openPlugin, sort: sortPlugin, why: whyPlugin }), [openPlugin, sortPlugin, whyPlugin]);
   // The open post as the latest page has it, so a change made in the panel shows at once.
   const open = opened && (rows.find((p) => p.publication_id === opened.publication_id) ?? opened);
   const active = (['state', 'channel'] as const).filter((k) => list.filters[k]).length + (list.filters.publish_from ? 1 : 0);
@@ -166,46 +168,38 @@ export default function PublicationsPlanner(): ReactElement {
 const asPubSort = (e: { sortKey: string; direction: SortEntry['direction'] } | undefined): SortEntry<PublicationSort> | undefined =>
   e && (PUBLICATION_SORTS as readonly string[]).includes(e.sortKey) ? { sortKey: e.sortKey as PublicationSort, direction: e.direction } : undefined;
 
-function publicationColumns(onOpen: (p: Publication) => void): TableColumn<Publication>[] {
+const keyOf = (p: Publication): string => p.publication_id;
+/** A post that went out has no reason, whatever note its record keeps. */
+const whyNotPosted = (p: Publication): string | undefined => (VIEW_STATES.attention.includes(p.state) ? whyOf(p) : undefined);
+
+/** The post by its brief, which the search does not send, so it is read from the post; its caption under it. */
+function PostCell({ p, onOpen }: { p: Publication; onOpen: (p: Publication) => void }): ReactElement {
+  const name = usePostName(p.creative_id, postTitle(p));
+  return (
+    <VStack gap={0.5} hAlign="start">
+      <Link onClick={() => onOpen(p)}>{name}</Link>
+      <Text type="supporting" color="secondary" maxLines={1}>{`Version ${p.creative_version} · ${p.caption}`}</Text>
+    </VStack>
+  );
+}
+
+function publicationColumns(onOpen: (p: Publication) => void, sets: ReadonlyMap<string, string>): TableColumn<Publication>[] {
   return [
     {
       key: 'caption', header: 'Post', width: proportional(3, { minWidth: 220 }), sortable: { sortKey: 'creative_id' },
-      renderCell: (p) => (
-        <VStack gap={0.5} hAlign="start">
-          <Link onClick={() => onOpen(p)}>{postTitle(p)} · version {p.creative_version}</Link>
-          <Text type="supporting" color="secondary" maxLines={1}>{p.caption}</Text>
-        </VStack>
-      ),
+      renderCell: (p) => <PostCell p={p} onOpen={onOpen} />,
     },
-    { key: 'channels', header: 'Accounts', width: proportional(2), renderCell: (p) => (
-        <VStack gap={1}>
+    { key: 'channels', header: 'Account', width: proportional(2, { minWidth: 170 }), renderCell: (p) => (
+        <VStack gap={2}>
           {p.channels.map((c) => (
-            <HStack key={c.account_id} gap={2} vAlign="center" wrap="wrap">
-              <PlatformLogo platform={c.channel} size={16} />
-              <Text type="body" maxLines={1}>{c.account_name}</Text>
-              {/* The post on the network, once it confirmed it (15 Dec 2026: the link belongs in the list, not only in the side panel). */}
-              {c.permalink && (
-                <Link href={c.permalink} type="supporting" hasUnderline aria-label={`Open the post on ${PLATFORM_NAME[c.channel]} (${c.account_name})`}>
-                  Open on {PLATFORM_NAME[c.channel]}
-                </Link>
-              )}
-            </HStack>
+            <AccountCell key={c.account_id} channel={c.channel} accountId={c.account_id} name={c.account_name} set={sets.get(c.account_id)} permalink={c.permalink} />
           ))}
         </VStack>
       ) },
     { key: 'publish_at', header: 'When', width: pixel(200), sortable: true, renderCell: (p) => <WhenCell p={p} /> },
+    { key: 'created_by', header: 'Posted by', width: pixel(160), renderCell: (p) => <PostedBy id={p.created_by} /> },
     { key: 'state', header: 'Status', width: pixel(160), renderCell: (p) => <PublicationBadge value={p.state} /> },
   ];
-}
-
-/** A post that went out: the date and time the network confirmed it, in this device's time zone. */
-function PublishedAt({ at }: { at: string }): ReactElement {
-  return (
-    <VStack gap={0.5}>
-      <Text type="body" hasTabularNumbers>{fmtDateTime(at)}</Text>
-      <Text type="supporting" color="secondary">Published, your time</Text>
-    </VStack>
-  );
 }
 
 /**
@@ -222,15 +216,7 @@ function WhenCell({ p }: { p: Publication }): ReactElement {
     enabled: needsRecordTime(p),
     staleTime: 5 * 60_000,
   });
-  const w = whenShown(p, record.data, record.isPending);
-  switch (w.kind) {
-    case 'published': return <PublishedAt at={w.at} />;
-    case 'planned': return <VStack gap={0.5}><Text type="body" hasTabularNumbers>{w.time}</Text><Text type="supporting" color="secondary">{w.zone}</Text></VStack>;
-    case 'reading': return <Text type="body" color="secondary">Loading the time</Text>;
-    case 'unknown': return <Text type="body" color="secondary">Published, time not available</Text>;
-    case 'not-sent': return <Text type="body">Not sent</Text>;
-    default: return <Text type="body">As soon as possible</Text>;
-  }
+  return <WhenText when={whenShown(p, record.data, record.isPending)} />;
 }
 
 /* ---------- Detail ---------- */
@@ -281,7 +267,7 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
           </Alert>
         )}
         <MetadataList>
-          <MetadataListItem label="When">{wallTime(pub)}</MetadataListItem>
+          <MetadataListItem label="When"><WhenCell p={pub} /></MetadataListItem>
           <MetadataListItem label="Scheduled by"><Person id={pub.created_by} /> · {fmtDateTime(pub.created_at)}</MetadataListItem>
           <MetadataListItem label="Draft"><Link href={`/marketing/create/${encodeURIComponent(pub.creative_id)}`}>Open the draft</Link></MetadataListItem>
         </MetadataList>

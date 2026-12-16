@@ -3,6 +3,12 @@ import { useSearchParams } from 'react-router-dom';
 import { useSession } from '@/auth/AuthProvider';
 import { Blockquote } from '@astryxdesign/core/Blockquote';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Link } from '@astryxdesign/core/Link';
+import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
+import { rowOpens } from '@/components/ui/rowOpens';
+import { useUrlChoice } from '@/lib/urlState';
+import { LOOKS, LookSwitch, mustPassWord, type Look } from './ruleLook';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Selector } from '@/components/ui/Selector';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
@@ -121,6 +127,8 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
   }, { replace: true });
   const setFilter = (f: PolicyFilter): void => setParams((prev) => paramsWithFilter(prev, f), { replace: true });
   const set = <K extends keyof PolicyFilter>(k: K, v: PolicyFilter[K]): void => setFilter({ ...filter, [k]: v });
+  // Cards or a short list (client review, 16 Dec 2026); in the address, so it stays after a refresh.
+  const [look, setLook] = useUrlChoice<Look>('look', 'grid', LOOKS);
   const mandatoryCount = p.rules.filter((r) => r.mandatory).length;
   // The open rule lives in the address too, so a rule's details can be shared by link.
   const openRule = params.get('rule');
@@ -129,6 +137,8 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
     if (id) next.set('rule', id); else next.delete('rule');
     return next;
   });
+  const lineColumns = ruleLines(setOpenRule);
+  const linePlugins = { open: rowOpens<RuleLine>((r) => setOpenRule(r.rule_id), { hasLink: true }) };
 
   return (
     <>
@@ -141,7 +151,7 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
               </HStack>
               <Heading level={2}>{stagingLabel(p.name)}</Heading>
               <HStack gap={1.5} vAlign="center">
-                <StatusDot variant="success" label="Active" />
+                <StatusDot variant="success" label="Active" isPulsing />
                 <Text type="body" weight="medium">Active</Text>
               </HStack>
               {p.is_synthetic && (
@@ -164,7 +174,7 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
             </MetadataListItem>
             <MetadataListItem label="Rules">
               <Text type="body">
-                {p.rules.length}, {mandatoryCount} mandatory
+                {p.rules.length}, {mandatoryCount} must pass
               </Text>
             </MetadataListItem>
             <MetadataListItem label="Source">
@@ -184,21 +194,21 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
       <VStack gap={4}>
         <SectionTitle
           title="Rules in this policy"
-          description="A failed mandatory rule fails validation. A failed optional rule needs a person to decide."
+          description="A failed must-pass rule fails validation. A failed optional rule needs a person to decide."
         />
         <HStack gap={3} vAlign="start" wrap="wrap" data-tour="rule-filters">
-          <StackItem size="fill">
+          <VStack width={240} maxWidth="100%">
             <TextInput
               label="Search rules"
               plain
               type="search"
-              placeholder="Search by ID, wording or clause"
+              placeholder="ID, wording or clause"
               value={filter.search}
               onChange={(v) => set('search', v)}
               hasClear
               startIcon={<Icon name="search" />}
             />
-          </StackItem>
+          </VStack>
           <Selector
             label="Severity"
             labelTooltip={TERMS.rules.severity.meaning}
@@ -212,13 +222,13 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
             ]}
           />
           <Selector
-            label="Mandatory"
+            label="Must pass"
             labelTooltip={TERMS.rules.mandatory.meaning}
             value={filter.mandatory}
             onChange={(v) => set('mandatory', isMandatoryFilter(v) ? v : 'any')}
             options={[
-              { value: 'any', label: 'Mandatory and optional' },
-              { value: 'mandatory', label: 'Mandatory only' },
+              { value: 'any', label: 'Must pass and optional' },
+              { value: 'mandatory', label: 'Must pass only' },
               { value: 'optional', label: 'Optional only' },
             ]}
           />
@@ -227,6 +237,8 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
               Showing {rows.length} of {p.rules.length} rules
             </span>
           </Text>
+          <StackItem size="fill">{null}</StackItem>
+          <LookSwitch look={look} onChange={setLook} />
         </HStack>
         {rows.length ? (
           <ListArea
@@ -234,18 +246,20 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
               <ListPager page={shown.page} pageSize={pageSize} total={rows.length} what="rules"
                 onPage={(n) => setPaging(n, pageSize)} onPageSize={(n) => setPaging(1, n)} />
             ) : null}>
-            <VStack gap={4}>
-              {shown.items.map((r, i) => (
-                <RuleCard key={r.rule_id} rule={r} first={i === 0} onOpen={() => setOpenRule(r.rule_id)} />
-              ))}
-            </VStack>
+            {look === 'grid' ? (
+              <Grid columns={{ minWidth: 340, max: 2 }} gap={4}>
+                {shown.items.map((r, i) => (
+                  <RuleCard key={r.rule_id} rule={r} first={i === 0} onOpen={() => setOpenRule(r.rule_id)} />
+                ))}
+              </Grid>
+            ) : <Table<RuleLine> data={shown.items.map((r) => ({ ...r }))} columns={lineColumns} idKey="rule_id" density="balanced" dividers="rows" hasHover plugins={linePlugins} />}
           </ListArea>
         ) : (
           <EmptyState
             icon="doc"
             kind="none"
             title="No rules match"
-            description="Try another search, severity or mandatory filter."
+            description="Try another search or filter."
             action={
               isFiltered(filter) ? (
                 <Button variant="secondary" size="sm" onClick={() => setFilter(NO_FILTER)}>
@@ -261,6 +275,14 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
   );
 }
 
+type RuleLine = ActiveRule & Record<string, unknown>;
+const ruleLines = (onOpen: (id: string) => void): TableColumn<RuleLine>[] => [
+  { key: 'rule_id', header: 'Rule', width: pixel(130), renderCell: (r) => <Text type="code" color="secondary">{r.rule_id}</Text> },
+  { key: 'title', header: 'What it says', width: proportional(4, { minWidth: 240 }), renderCell: (r) => <Link onClick={() => onOpen(r.rule_id)}>{r.title}</Link> },
+  { key: 'severity', header: 'Severity', width: pixel(120), renderCell: (r) => <SeverityBadge value={r.severity} /> },
+  { key: 'mandatory', header: 'Must pass', width: pixel(120), renderCell: (r) => <Text type="body">{r.mandatory ? 'Yes' : 'Optional'}</Text> },
+];
+
 /** One rule. Title, requirement, clause and excerpt are rendered exactly as supplied. */
 function RuleCard({ rule: r, first, onOpen }: { rule: ActiveRule; first: boolean; onOpen: () => void }): ReactElement {
   return (
@@ -271,13 +293,13 @@ function RuleCard({ rule: r, first, onOpen }: { rule: ActiveRule; first: boolean
         </Text>
         <HStack gap={2} vAlign="center" wrap="wrap">
           <SeverityBadge value={r.severity} />
-          {r.mandatory ? <Badge variant="regulatory">Mandatory</Badge> : <Badge variant="neutral">Optional</Badge>}
+          <Badge variant="neutral">{mustPassWord(r.mandatory)}</Badge>
         </HStack>
       </HStack>
       <Heading level={3}>{r.title}</Heading>
       {/* Shown only when it says more than the title; the wording itself is never changed. */}
       {r.requirement.trim() !== r.title.trim() && <Text type="body">{r.requirement}</Text>}
-      <MetadataList orientation="horizontal">
+      <MetadataList>
         <MetadataListItem label="Clause">
           <Text type="body">{r.source.clause}</Text>
         </MetadataListItem>

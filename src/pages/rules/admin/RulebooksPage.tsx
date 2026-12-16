@@ -10,7 +10,7 @@ import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core
 import { useRowLink } from '@/components/ui/rowOpens';
 import { Heading, Text } from '@/components/ui/Text';
 import { ToggleButton, ToggleButtonGroup } from '@astryxdesign/core/ToggleButton';
-import { POLICY_PAGE_MAX, type BundleState, type PolicyBundleDetail } from '@/api/policyAdmin';
+import { POLICY_LIST_SIZE, type BundleState, type PolicyBundleDetail } from '@/api/policyAdmin';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHead } from '@/components/ui/Card';
@@ -22,6 +22,7 @@ import { useUrlChoice } from '@/lib/urlState';
 import { QueryState } from '@/pages/shared/ui';
 import { BundleStateDot, STATE_WORD } from './labels';
 import { rulebookHref, SOURCES_PATH } from './paths';
+import { PagedRows } from '@/components/ui/PagedRows';
 import { useRulebookPage } from './useRulebooks';
 
 const STATES = Object.keys(STATE_WORD) as BundleState[];
@@ -46,7 +47,7 @@ export default function RulebooksPage(): ReactElement {
   const counted = !!first.data && first.data.next_cursor == null;
   // Paged mode: the cursors of the pages seen so far, newest first; undefined is the newest page.
   const [cursors, setCursors] = useState<(number | undefined)[]>([undefined]);
-  const paged = useRulebookPage(state, cursors[cursors.length - 1]);
+  const paged = useRulebookPage(state, cursors[cursors.length - 1], true, POLICY_LIST_SIZE);
   const activeQuery = useRulebookPage('ACTIVE', undefined);
   const list = counted ? first : paged;
   const rows = useMemo(() => list.data?.items ?? [], [list.data]);
@@ -57,7 +58,7 @@ export default function RulebooksPage(): ReactElement {
   const openRow = useRowLink(bundleHref);
   const next = paged.data?.next_cursor ?? undefined;
   // Read the next page ahead, so Next turns on only when that page has versions (14 Dec 2026).
-  const ahead = useRulebookPage(state, next, !counted && next != null);
+  const ahead = useRulebookPage(state, next, !counted && next != null, POLICY_LIST_SIZE);
   const hasMore = next != null && !ahead.isPlaceholderData && (ahead.data?.items.length ?? 0) > 0;
   const choose = (v: BundleState | null) => { setState(v); setCursors([undefined]); };
 
@@ -83,12 +84,16 @@ export default function RulebooksPage(): ReactElement {
                 <StatusFilter others={others} value={state} onChange={choose} counted={counted} />
                 <ListArea
                   pager={!counted ? (
-                    <ListPager page={cursors.length} pageSize={POLICY_PAGE_MAX} shown={rows.length} hasMore={hasMore} sizes={[POLICY_PAGE_MAX]} what="versions"
+                    <ListPager page={cursors.length} pageSize={POLICY_LIST_SIZE} shown={rows.length} hasMore={hasMore} sizes={[POLICY_LIST_SIZE]} what="versions"
                       onPage={(n) => setCursors(n > cursors.length ? (hasMore && next != null ? [...cursors, next] : cursors) : cursors.slice(0, Math.max(1, n)))}
                       onPageSize={() => undefined} />
                   ) : null}>
                   {shown.length > 0
-                    ? <Table<PolicyBundleDetail> data={shown} columns={columns} idKey="id" density="balanced" dividers="rows" hasHover plugins={{ open: openRow }} />
+                    ? (
+                      <PagedRows key={state ?? ANY} rows={shown} what="versions" size={POLICY_LIST_SIZE}>{(part) => (
+                        <Table<PolicyBundleDetail> data={part} columns={columns} idKey="id" density="balanced" dividers="rows" hasHover plugins={{ open: openRow }} />
+                      )}</PagedRows>
+                    )
                     : <EmptyState icon="doc" kind="none" title="No versions with this status" description="Change or clear the filter."
                         action={<Button variant="secondary" onClick={() => choose(null)}>Clear filters</Button>} />}
                 </ListArea>
@@ -124,7 +129,7 @@ function ActiveRulebook({ bundle }: { bundle: PolicyBundleDetail }): ReactElemen
         <StackItem size="fill">
           <VStack gap={2}>
             <HStack gap={2} vAlign="center" wrap="wrap">
-              <StatusDot variant="success" label="Active" />
+              <StatusDot variant="success" label="Active" isPulsing />
               <Text type="label">Active rulebook</Text>
               <InfoTip text={TERMS.rules.rulebook.meaning} label={`What "${TERMS.rules.rulebook.term}" means`} />
               {bundle.is_synthetic && <Badge variant="neutral">Synthetic</Badge>}

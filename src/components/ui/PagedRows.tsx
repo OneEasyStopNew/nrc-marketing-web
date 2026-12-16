@@ -19,7 +19,10 @@ export function PagedRows<T>({ rows, what, size = 5, children }: {
   const at = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)));
   return (
     <VStack gap={3}>
+      {/* The empty spans keep an Astryx table in its own place, as in ListArea. */}
+      <span hidden />
       {children(rows.slice((at - 1) * pageSize, at * pageSize))}
+      <span hidden />
       {rows.length > size && (
         <ListPager page={at} pageSize={pageSize} total={rows.length} sizes={[size, size * 2, size * 4]} what={what}
           onPage={setPage} onPageSize={(n) => { setPageSize(n); setPage(1); }} />

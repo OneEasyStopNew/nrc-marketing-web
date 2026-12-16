@@ -9,6 +9,7 @@ import { useSession } from '@/auth/AuthProvider';
 import { bundleRulesKey, bundleRulesProblem, policyBundleRulesApi, ruleOf, type BundleRule } from '@/api/policyBundleRules';
 import type * as S from '@/api/schemas.gen';
 import { Badge } from '@/components/ui/Badge';
+import { mustPassWord } from './ruleLook';
 import { Button } from '@/components/ui/Button';
 import { Alert, SkeletonRows } from '@/components/ui/Misc';
 import { Drawer } from '@/components/ui/Overlay';
@@ -63,7 +64,7 @@ function RuleBody({ rule: r }: { rule: BundleRule }): ReactElement {
       {r.requirement.trim() !== r.title.trim() && <Text type="body">{r.requirement}</Text>}
       <MetadataList columns={2}>
         <MetadataListItem label="Check area">{labelFor(GATE_LABEL, r.gate)}</MetadataListItem>
-        <MetadataListItem label="Required">{r.mandatory ? <Badge variant="regulatory">Mandatory</Badge> : <Badge variant="neutral">Optional</Badge>}</MetadataListItem>
+        <MetadataListItem label="Required"><Badge variant="neutral">{mustPassWord(r.mandatory)}</Badge></MetadataListItem>
         <MetadataListItem label="How it is checked">{CHECK_TYPE_WORD[r.check_type]}</MetadataListItem>
         <MetadataListItem label="Where it applies">
           <VStack gap={1}>{applicabilityLines(r.applicability, day).map((l) => <Text key={l} type="body">{l}</Text>)}</VStack>

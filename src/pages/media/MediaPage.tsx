@@ -1,4 +1,4 @@
-import { RevealGroup, RevealImage } from '@/components/media/RevealImage';
+import { RevealGroup, RevealImage, RevealVideo } from '@/components/media/RevealImage';
 import { useUrlChoice } from '@/lib/urlState';
 import { useMemo, useState, type ReactElement } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -10,10 +10,10 @@ import { ClickableCard } from '@astryxdesign/core/ClickableCard';
 import { FileInput, TextInput } from '@/components/ui/fields';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
+import { Lightbox } from '@astryxdesign/core/Lightbox';
 import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Section } from '@astryxdesign/core/Section';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@/components/ui/Text';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
@@ -27,8 +27,8 @@ import { Button } from '@/components/ui/Button';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { TERMS } from '@/config/help';
 import { Card, CardHead } from '@/components/ui/Card';
-import { Icon, selectedIcon, type IconName } from '@/components/ui/Icon';
-import { Alert, EmptyState, ListArea, ListPager, PageHeader } from '@/components/ui/Misc';
+import { Icon, type IconName } from '@/components/ui/Icon';
+import { Alert, EmptyState, ListArea, ListPager, PageHeader, Seg } from '@/components/ui/Misc';
 import { DRAWER_WIDTH, Drawer, Modal } from '@/components/ui/Overlay';
 import { Select } from '@/components/ui/Select';
 import { useToast } from '@/components/ui/Toast';
@@ -68,6 +68,8 @@ export default function MediaPage(): ReactElement {
   const [search, setSearch] = useState('');
   const [layout, setLayout] = useState<Layout>('grid');
   const [openId, setOpenId] = useState<string | null>(null);
+  /** The file shown large, from the icon on its picture. */
+  const [viewing, setViewing] = useState<MediaItem | null>(null);
   const [uploading, setUploading] = useState(false);
 
   const all = useMemo(() => media.data?.items ?? [], [media.data]);
@@ -99,20 +101,18 @@ export default function MediaPage(): ReactElement {
 
       <VStack gap={4}>
         <HStack gap={3} vAlign="end" wrap="wrap" data-tour="media-filters">
-          <SegmentedControl label="Type" value={kind} onChange={(v) => setKind(v as Kind)}>
-            <SegmentedControlItem value="all" label="All" />
-            <SegmentedControlItem value="image" label="Images" />
-            <SegmentedControlItem value="video" label="Videos" />
-          </SegmentedControl>
+          {/* All holds images and videos together, newest first. */}
+          <Seg<Kind> label="Type" value={kind} onChange={setKind} options={[
+            { id: 'all', label: 'All', icon: 'sets' }, { id: 'image', label: 'Images', icon: 'img' }, { id: 'video', label: 'Videos', icon: 'video' },
+          ]} />
           <StackItem size="fill">{null}</StackItem>
           <VStack width={300} maxWidth="100%">
             <TextInput label="Search this page" labelTooltip="Find a file on this page by draft, file name or person. Type a few letters." type="search" placeholder="Search this page by draft, file or person" value={search} onChange={setSearch} hasClear
               startIcon={<Icon name="search" />} />
           </VStack>
-          <SegmentedControl label="Layout" value={layout} onChange={(v) => setLayout(v as Layout)}>
-            <SegmentedControlItem value="grid" label="Grid" icon={layout === 'grid' ? selectedIcon('columns') : <Icon name="columns" />} />
-            <SegmentedControlItem value="table" label="Table" icon={layout === 'table' ? selectedIcon('menu') : <Icon name="menu" />} />
-          </SegmentedControl>
+          <Seg<Layout> label="Layout" value={layout} onChange={setLayout} options={[
+            { id: 'grid', label: 'Grid', icon: 'columns' }, { id: 'table', label: 'Table', icon: 'menu' },
+          ]} />
         </HStack>
         <ListArea
           pager={!(kind === 'video' && mediaVideoInDev) && media.isSuccess
@@ -128,7 +128,7 @@ export default function MediaPage(): ReactElement {
             : layout === 'grid'
               ? (
                 <Grid columns={{ minWidth: 220, repeat: 'fill' }} gap={4} data-tour="media-files">
-                  <RevealGroup resetKey={rows.map((m) => m.asset_id).join()}>{rows.map((m, i) => <MediaTile key={m.asset_id} m={m} index={i} onOpen={() => setOpenId(m.asset_id)} />)}</RevealGroup>
+                  <RevealGroup resetKey={rows.map((m) => m.asset_id).join()}>{rows.map((m, i) => <MediaTile key={m.asset_id} m={m} index={i} onOpen={() => setOpenId(m.asset_id)} onPreview={() => setViewing(m)} />)}</RevealGroup>
                 </Grid>
               )
               : <Table<MediaItem> data={rows} data-tour="media-files" columns={mediaColumns((m) => setOpenId(m.asset_id))} idKey="asset_id" density="balanced" dividers="rows" hasHover />}
@@ -140,6 +140,10 @@ export default function MediaPage(): ReactElement {
       {/* Uploads not in the library yet, and refused ones, under the files (Praneeth, 15 Dec 2026). */}
       <UploadsInProgress />
 
+      {viewing?.download_url && (
+        <Lightbox isOpen onOpenChange={(o) => { if (!o) setViewing(null); }} hasZoom
+          media={{ src: viewing.download_url, alt: mediaName(viewing), caption: mediaName(viewing), type: viewing.kind === 'video' ? 'video' : 'image' }} />
+      )}
       {open && <MediaDrawer m={open} onClose={() => setOpenId(null)} />}
       {uploading && <UploadDialog onClose={() => setUploading(false)} />}
     </VStack>
@@ -150,18 +154,25 @@ export default function MediaPage(): ReactElement {
 const EAGER_TILES = 10;
 
 /** One file in the grid: the Astryx card-grid tile (picture, then name, person and date). */
-function MediaTile({ m, index, onOpen }: { m: MediaItem; index: number; onOpen: () => void }) {
+function MediaTile({ m, index, onOpen, onPreview }: { m: MediaItem; index: number; onOpen: () => void; onPreview: () => void }) {
   const release = m.authorization ? AUTHORIZATION[m.authorization.status] : null;
   return (
     <ClickableCard label={`${mediaName(m)}. Open details`} onClick={onOpen} padding={0}>
-      <AspectRatio ratio={4 / 3} fit="cover">
-        {m.kind === 'video'
-          // A frame per tile would load every video on the page; the player is in the details.
-          ? <Center axis="both" height="100%"><Icon name="play" size={24} color="secondary" /></Center>
-          : m.download_url
-          ? <RevealImage src={m.download_url} alt="" index={index} eager={index < EAGER_TILES} />
-          : <Center axis="both" height="100%"><Icon name="img" size={24} color="secondary" /></Center>}
-      </AspectRatio>
+      <div data-tile="">
+        <AspectRatio ratio={4 / 3} fit="cover">
+          {!m.download_url
+            ? <Center axis="both" height="100%"><Icon name={m.kind === 'video' ? 'play' : 'img'} size={24} color="secondary" /></Center>
+            : m.kind === 'video'
+              ? <RevealVideo src={m.download_url} index={index} />
+              : <RevealImage src={m.download_url} alt="" index={index} eager={index < EAGER_TILES} />}
+        </AspectRatio>
+        {m.download_url && m.kind === 'video' && <span data-tile-play="" aria-hidden="true"><span><Icon name="play" size={20} color="inherit" /></span></span>}
+        {m.download_url && (
+          <span data-tile-preview="">
+            <Button size="sm" variant="secondary" icon="eye" iconOnly aria-label={`Preview ${mediaName(m)}`} onClick={onPreview} />
+          </span>
+        )}
+      </div>
       <Section variant="transparent" padding={4}>
         <VStack gap={1}>
           <Text type="body" weight="semibold" maxLines={1}>{mediaName(m)}</Text>

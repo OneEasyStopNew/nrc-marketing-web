@@ -43,7 +43,8 @@ test('a publisher, who may not see spend, is told why instead of a zero', async 
 });
 
 test('compliance checks show results by text and say image checks are not counted yet', async ({ page }) => {
-  await signInAt(page, '/marketing/insights?view=validation', 'admin');
+  await signInAt(page, '/marketing/insights', 'admin');
+  await goTo(page, '/marketing/insights?view=validation');
   await expect(seen(page, 'Results by text', { exact: true })).toBeVisible();
   await expect(seen(page, 'Brief', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Not available yet', { exact: true }).first()).toContainText('Image checks are not stored as validation runs yet.');

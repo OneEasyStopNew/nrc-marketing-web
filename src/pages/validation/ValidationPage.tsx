@@ -30,6 +30,7 @@ import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/
 import { BriefPreview } from '@/pages/shared/BriefPreview';
 import { useDraftSearch } from '@/pages/shared/queries';
 import { InDevelopment, QueryState, ReviewBadge, StatCard, ValidationBadge, relTime, reviewWord, useInDevelopment, useSimTools, validationWord } from '@/pages/shared/ui';
+import { FixedRows } from '@/components/ui/FixedRows';
 import { Icon } from '@/components/ui/Icon';
 import { Drawer } from '@/components/ui/Overlay';
 import { EvidenceText, FindingsList, KIND_WORD, RunChecks, RunSummary, useSelectedFinding, VerdictWarnings } from './parts';
@@ -113,11 +114,11 @@ function Start() {
   return (
     <VStack gap={6}>
       <section aria-label="Validation" data-tour="validation-header"><PageHeader title="Posts" description="Every draft and its check against the study facts and the policy rules. Open one to carry on where you left it." /></section>
-      <Grid columns={{ minWidth: 180, repeat: 'fill' }} gap={4} data-tour="validation-summary">
-        <StatCard label="Passed" value={n('PASS')} icon="check" tone="done" />
-        <StatCard label="Failed" value={n('FAIL')} icon="x" tone="blocked" />
-        <StatCard label="Needs a person" value={n('NEEDS_REVIEW')} icon="eye" tone="waiting" />
-        <StatCard label="Not checked yet" value={n('NOT_RUN', 'STALE')} icon="clock" tone="brand" />
+      <Grid columns={{ minWidth: 200, repeat: 'fit' }} gap={4} data-tour="validation-summary">
+        <StatCard label="Passed" art="check" value={n('PASS')} />
+        <StatCard label="Failed" art="failed" value={n('FAIL')} />
+        <StatCard label="Needs a person" art="people" value={n('NEEDS_REVIEW')} />
+        <StatCard label="Not checked yet" art="clock" value={n('NOT_RUN', 'STALE')} />
       </Grid>
       <Card>
         <Tabs<ValidationFilter> data-tour="validation-tabs" value={tab}
@@ -152,7 +153,9 @@ function Start() {
             ? (
               <ListArea pager={<ListPager page={page.page} pageSize={page.page_size} total={page.total} what="drafts"
                 onPage={setPage} onPageSize={list.setPageSize} />}>
-                <Table<DraftSummary> data-tour="validation-table" data={rows} columns={columns} idKey="id" hasHover plugins={plugins} />
+                <FixedRows>
+                  <Table<DraftSummary> data-tour="validation-table" data={rows} columns={columns} idKey="id" hasHover plugins={plugins} />
+                </FixedRows>
               </ListArea>
             )
             : filtered

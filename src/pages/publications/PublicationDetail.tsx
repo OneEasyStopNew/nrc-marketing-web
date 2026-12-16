@@ -1,3 +1,4 @@
+import { plainReason } from './pubList';
 import { Person } from '@/lib/people';
 import { PagedRows } from '@/components/ui/PagedRows';
 import { PlatformLink, PlatformName, platformName } from '@/components/ui/PlatformLogo';
@@ -252,7 +253,7 @@ function Attempt({ a }: { a: PublicationAttemptRead }): ReactElement {
       <Text type="supporting" color="secondary">
         {[`Due ${fmtDateTime(a.due_at)}`, a.submitted_at && `sent ${fmtDateTime(a.submitted_at)}`, a.finished_at && `finished ${fmtDateTime(a.finished_at)}`].filter(Boolean).join(' · ')}
       </Text>
-      {a.failure_message && <Text type="body" wordBreak="break-word">{`${a.failure_message}${a.failure_code ? ` (${a.failure_code})` : ''}`}</Text>}
+      {a.failure_message && <Text type="body" wordBreak="break-word">{`${plainReason(a.failure_message)}${a.failure_code ? ` (${a.failure_code})` : ''}`}</Text>}
       {a.simulated && <Text type="supporting" color="secondary">Sent to the simulator, not to Facebook.</Text>}
       {a.provider_trace_id && !a.simulated && <Text type="supporting" color="secondary">{`Meta trace ${a.provider_trace_id}`}</Text>}
       {a.outcome_source === 'operator' && (

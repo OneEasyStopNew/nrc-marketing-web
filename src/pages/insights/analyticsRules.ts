@@ -49,6 +49,10 @@ export function sourceText(s: Source, when: (iso: string) => string): string {
   return `${name}: read ${when(s.as_of)}. ${tail}`;
 }
 
+/** Why figures can still go up, in a few words: something is still running, or the dates include a day that is not over. */
+export const stillCounting = (live: readonly S.LiveSource[]): string =>
+  (live.some((s) => !s.complete && s.unsettled_records > 0) ? 'Some are still running' : 'Includes today');
+
 /** Spend split the way the ledger keeps it: an estimate is never shown as a stated cost. */
 export function spendParts(s: Pick<S.GenerationSpend, 'provider_reported_usd' | 'estimate_only_usd' | 'reserved_usd'>): { stated: string; estimate: string; reserved: string | null } {
   return {

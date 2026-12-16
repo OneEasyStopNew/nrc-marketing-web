@@ -1,10 +1,12 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { PagedRows } from '@/components/ui/PagedRows';
 import { DateRangeInput } from '@/components/ui/fields';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Card as AxCard } from '@astryxdesign/core/Card';
+import { Grid } from '@astryxdesign/core/Grid';
+import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@/components/ui/Text';
+import { Heading, Text } from '@/components/ui/Text';
 import { adSpendApi, type AdCampaign, type AdSpendSummary, type SpendWindow } from '@/api/adRuns';
 import { isApiError } from '@/api/errors';
 import type * as S from '@/api/schemas.gen';
@@ -12,7 +14,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { DATE_PRESETS } from '@/components/ui/ListFilters';
-import { Alert, EmptyState, ListArea, ListPager } from '@/components/ui/Misc';
+import { Alert, EmptyState, ListArea, ListPager, ProgressBar } from '@/components/ui/Misc';
 import { useToast } from '@/components/ui/Toast';
 import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { fmtDateTime } from '@/lib/utils';
@@ -76,18 +78,32 @@ function Summary({ setId, s, w }: { setId: string; s: AdSpendSummary; w: SpendWi
       {s.pacing_alert_count > s.pacing_alerts.length && (
         <Text type="supporting" color="secondary">{s.pacing_alert_count - s.pacing_alerts.length} more campaigns are pacing ahead or over budget.</Text>
       )}
-      <MetadataList aria-label="Totals">
-        <MetadataListItem label="Spend">{money(s.totals.spend, s.currency)}</MetadataListItem>
-        <MetadataListItem label="Impressions">{count(s.totals.impressions)}</MetadataListItem>
-        <MetadataListItem label="Clicks">{count(s.totals.clicks)}</MetadataListItem>
-        <MetadataListItem label="Results">{count(s.totals.results)}</MetadataListItem>
-        <MetadataListItem label="Cost per result">{money(s.totals.cost_per_result, s.currency)}</MetadataListItem>
+      <Grid columns={{ minWidth: 130, repeat: 'fit' }} gap={3} aria-label="Totals">
+        <Total label="Spend" value={money(s.totals.spend, s.currency)} />
+        <Total label="Impressions" value={count(s.totals.impressions)} />
+        <Total label="Clicks" value={count(s.totals.clicks)} />
+        <Total label="Results" value={count(s.totals.results)} />
+        <Total label="Cost per result" value={money(s.totals.cost_per_result, s.currency)} />
+      </Grid>
+      <MetadataList aria-label="Other figures">
         <MetadataListItem label="Enrolled">{enrolledWords(s.recruitment)}</MetadataListItem>
         {s.pending.map((p) => <MetadataListItem key={p.figure} label={pendingLabel(p.figure)}>Not available yet: {p.message}</MetadataListItem>)}
       </MetadataList>
       <Daily s={s} />
       <Campaigns setId={setId} w={w} currency={s.currency} />
     </VStack>
+  );
+}
+
+/** One total in its own box (client review, 16 Dec 2026: option 9B). */
+function Total({ label, value }: { label: string; value: string }): ReactElement {
+  return (
+    <AxCard variant="muted" padding={4}>
+      <VStack gap={1}>
+        <Text type="supporting" color="secondary">{label}</Text>
+        <Heading level={3} accessibilityLevel={4}>{value}</Heading>
+      </VStack>
+    </AxCard>
   );
 }
 
@@ -122,9 +138,16 @@ function Freshness({ setId, s }: { setId: string; s: AdSpendSummary }): ReactEle
 
 function Daily({ s }: { s: AdSpendSummary }): ReactElement {
   type Row = AdSpendSummary['daily'][number];
+  // The bar compares the days with each other: the day that spent the most fills it.
+  const most = Math.max(0, ...s.daily.map((d) => Number(d.metrics?.spend ?? 0)));
   const columns: TableColumn<Row>[] = [
     { key: 'date', header: 'Day', width: pixel(120), renderCell: (d) => <Text type="body" hasTabularNumbers>{d.date}</Text> },
-    { key: 'spend', header: 'Spend', width: proportional(1, { minWidth: 100 }), renderCell: (d) => <Cell m={d.metrics} v={(m) => money(m.spend, s.currency)} /> },
+    { key: 'spend', header: 'Spend', width: proportional(2, { minWidth: 200 }), renderCell: (d) => (
+        <HStack gap={3} vAlign="center">
+          <VStack width={90}><Cell m={d.metrics} v={(m) => money(m.spend, s.currency)} /></VStack>
+          {most > 0 && d.metrics && <StackItem size="fill"><ProgressBar value={Number(d.metrics.spend ?? 0)} max={most} ariaLabel={`Spend on ${d.date}`} /></StackItem>}
+        </HStack>
+      ) },
     { key: 'impressions', header: 'Impressions', width: proportional(1, { minWidth: 100 }), renderCell: (d) => <Cell m={d.metrics} v={(m) => count(m.impressions)} /> },
     { key: 'clicks', header: 'Clicks', width: proportional(1, { minWidth: 80 }), renderCell: (d) => <Cell m={d.metrics} v={(m) => count(m.clicks)} /> },
     { key: 'results', header: 'Results', width: proportional(1, { minWidth: 80 }), renderCell: (d) => <Cell m={d.metrics} v={(m) => count(m.results)} /> },
@@ -175,7 +198,7 @@ function Campaigns({ setId, w, currency }: { setId: string; w: SpendWindow; curr
       ),
     },
     {
-      key: 'ads', header: '', width: pixel(120),
+      key: 'ads', header: '', width: pixel(140),
       renderCell: (c) => (
         <Button size="sm" variant="secondary" onClick={() => setOpen(open === c.meta_campaign_id ? null : c.meta_campaign_id)}>
           {open === c.meta_campaign_id ? 'Hide ads' : 'Show ads'}

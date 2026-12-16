@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ComponentType, type ReactElement, type ReactNode, type SVGProps } from 'react';
-import { CAN_MOVE, useCountUp } from '@/components/ui/CountUp';
+import { CAN_MOVE, useCountUp, useSeen } from '@/components/ui/CountUp';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, Line, LineChart, PolarAngleAxis, RadialBar, RadialBarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Card as AxCard } from '@astryxdesign/core/Card';
@@ -277,7 +277,7 @@ export interface RingItem { label: string; note?: string; value: number | undefi
  */
 export function RingsCard({ title, info, items, unit = 'in all', empty = 'Nothing to show yet.', tour, filters, period, compact }: {
   title: string; info?: string; tour?: string; empty?: string; filters?: ReactNode; period?: ReactNode; items: RingItem[];
-  /** No chart icon before the title and a view switch of icons only, so the heading stays on one line in a half-width card. */
+  /** No chart icon before the title, so the heading stays on one line in a half-width card. */
   compact?: boolean;
   /** The words under the total, for example "in progress". */
   unit?: string;
@@ -296,7 +296,7 @@ export function RingsCard({ title, info, items, unit = 'in all', empty = 'Nothin
         <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={total <= 0} aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
           onClick={() => saveChartCsv(title, rows, series, 'State')} />
         {period}
-        <Seg compact={compact} label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'rings', label: 'Rings', icon: 'pie' }, { id: 'list', label: 'List', icon: 'menu' }]} />
+        <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'rings', label: 'Chart', icon: 'pie' }, { id: 'list', label: 'Table', icon: 'menu' }]} />
       </CardHead>
       <CardBody>
         {filters}
@@ -415,13 +415,14 @@ export function CurvesCard({ title, info, curves, days, empty = 'Nothing to show
               <XAxis dataKey="name" tick={AXIS} axisLine={false} tickLine={false} minTickGap={12} />
               <YAxis allowDecimals={false} width={40} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={(v: number) => fmt.format(v)} />
               <Tooltip {...TIP} cursor={{ stroke: GRID }} formatter={(v) => fmt.format(Number(v))} />
-              <Legend iconType="circle" iconSize={8} itemSorter={null} wrapperStyle={{ fontSize: 12, paddingTop: 12, cursor: 'pointer' }}
+              <Legend iconType="circle" iconSize={8} itemSorter={null} wrapperStyle={{ fontSize: 12, lineHeight: '24px', paddingTop: 20, cursor: 'pointer' }}
                 onMouseEnter={(o) => setHover(keyOf(o))} onMouseLeave={() => setHover(null)}
                 onClick={(o) => { const k = keyOf(o); setPinned((p) => (p === k ? null : k)); }}
                 formatter={(v: string, entry) => {
                   const k = keyOf(entry);
                   const c = curves.find((x) => x.key === k);
-                  return <span style={{ color: 'var(--color-text-primary)', opacity: active && active !== k ? 0.4 : 1, fontWeight: pinned === k ? 600 : 400 }}>{`${v} ${fmt.format(c?.total ?? 0)}`}</span>;
+                  // Room between the five results, so each name and its number read as one (client review, 16 Dec 2026).
+                  return <span style={{ color: 'var(--color-text-primary)', marginLeft: 4, marginRight: 20, opacity: active && active !== k ? 0.4 : 1, fontWeight: pinned === k ? 600 : 400 }}>{`${v} ${fmt.format(c?.total ?? 0)}`}</span>;
                 }} />
               {curves.map((c) => (
                 <Line key={c.key} type="monotone" dataKey={c.key} name={c.label} stroke={color(c.key)} dot={days.length === 1 ? { r: 4 } : false} activeDot={{ r: 4 }} {...motion}
@@ -443,9 +444,10 @@ export interface Part { label: string; value: number | undefined; todo?: string;
 const swatch = (n: number): ReactElement => <svg width={10} height={10} aria-hidden="true"><rect width={10} height={10} rx={3} fill={BLUES[n % BLUES.length]} /></svg>;
 const pct = (v: number | undefined, total: number): number => (total > 0 ? Math.round(((v ?? 0) / total) * 100) : 0);
 
-/** A share line that fills from empty to its value when it shows (Praneeth, 14 Dec 2026). */
+/** A share line that fills from empty to its value when it first comes on screen (Praneeth, 14 Dec 2026; client review, 16 Dec 2026). */
 function ShareLine({ value, label }: { value: number; label: string }): ReactElement {
-  return <ProgressBar value={useCountUp(value)} ariaLabel={label} />;
+  const [ref, seen] = useSeen<HTMLDivElement>();
+  return <VStack ref={ref}><ProgressBar value={useCountUp(value, seen)} ariaLabel={label} /></VStack>;
 }
 
 /**

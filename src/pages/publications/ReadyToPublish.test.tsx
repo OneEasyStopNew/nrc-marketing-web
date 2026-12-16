@@ -33,7 +33,7 @@ const entry = (n: number, over: Record<string, unknown> = {}) => ({
   creative_version: 2,
   study_title: `Synthetic study ${n}`,
   caption: `Synthetic caption ${n} for testing`,
-  prompt: 'Synthetic brief',
+  prompt: `Synthetic brief ${n}`,
   channel_label: 'Facebook · Feed image (1:1)',
   submitted_by: 'Synthetic creator',
   submitted_at: '2026-12-08T10:00:00Z',
@@ -50,6 +50,7 @@ const asked: Record<string, unknown>[] = [];
 
 beforeEach(() => {
   asked.length = 0;
+  server.use(mock.get(`${BASE}/social-sets`, () => HttpResponse.json({ items: [], next_cursor: null })));
   server.use(mock.post(`${BASE}/approvals/search`, async ({ request }) => {
     const body = await request.json() as Record<string, unknown>;
     asked.push(body);
@@ -69,29 +70,32 @@ function show() {
 describe('ReadyToPublish', () => {
   it('asks only for approved posts, newest first, 10 to a page', async () => {
     show();
-    await screen.findByText('Synthetic caption 1 for testing');
+    await screen.findByText('Synthetic brief 1');
     expect(asked[0]).toMatchObject({ state: ['APPROVED'], sort: 'submitted_at', direction: 'desc', page: 1, page_size: 10 });
     expect(asked[0]).not.toHaveProperty('q');
   });
 
-  it('shows each post by its caption, study and placement, with a Publish link to its publish page', async () => {
+  it('shows each post by its brief, study and placement, with a Publish link to its publish page', async () => {
     show();
     const region = within(await screen.findByRole('region', { name: 'Approved, ready to publish' }));
-    await region.findByText('Synthetic caption 1 for testing');
+    await region.findByText('Synthetic brief 1');
     expect(region.getByText('Synthetic study 1')).toBeTruthy();
-    expect(region.getAllByText('Facebook · Feed image (1:1)').length).toBe(2);
-    const publish = region.getByRole('link', { name: 'Publish version 2 of 163ebf4b' });
+    expect(region.getAllByText('Feed image').length).toBe(2);
+    expect(region.getAllByText('Facebook /').length).toBe(2);
+    const publish = region.getByRole('link', { name: 'Publish Synthetic brief 1, version 2' });
     expect(publish.getAttribute('href')).toBe(`/marketing/publications/publish/${entry(1).creative_id}`);
   });
 
-  it('names a post without a caption by its version and short id', async () => {
+  it('never shows a bare id: a post without a caption has its brief and version', async () => {
     show();
-    expect(await screen.findByText('Version 2 · 263ebf4b')).toBeTruthy();
+    await screen.findByText('Synthetic brief 2');
+    expect(screen.getByText('Version 2')).toBeTruthy();
+    expect(screen.queryByText(/263ebf4b/)).toBeNull();
   });
 
   it('sends the search words and says when nothing matches', async () => {
     show();
-    await screen.findByText('Synthetic caption 1 for testing');
+    await screen.findByText('Synthetic brief 1');
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search approved posts' }), { target: { value: 'nothing' } });
     expect(await screen.findByText('No approved posts match')).toBeTruthy();
     expect(asked.at(-1)).toMatchObject({ q: 'nothing', page: 1 });
@@ -99,7 +103,7 @@ describe('ReadyToPublish', () => {
 
   it('says how many are waiting in all', async () => {
     show();
-    await screen.findByText('Synthetic caption 1 for testing');
+    await screen.findByText('Synthetic brief 1');
     expect(screen.getByText(/of 2 posts/)).toBeTruthy();
   });
 });

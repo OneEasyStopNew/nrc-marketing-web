@@ -3,6 +3,7 @@
 /** Set by vite.config.ts (define): the short commit this build was made from, and its UTC build day. */
 declare const __BUILD_ID__: string;
 declare const __BUILD_DATE__: string;
+declare const __APP_VERSION__: string;
 
 interface ImportMetaEnv {
   readonly VITE_AUTH_MODE?: string;

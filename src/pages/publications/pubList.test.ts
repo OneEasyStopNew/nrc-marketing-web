@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { PublicationState } from '@/api/workspace';
-import { monthRange, needsRecordTime, publicationQueryOf, VIEW_STATES, whenShown } from './pubList';
+import { monthRange, needsRecordTime, plainReason, publicationQueryOf, VIEW_STATES, whenShown, whyOf } from './pubList';
+
+describe('why a post failed or stopped', () => {
+  it('leaves out the technical details at the end, and keeps the words', () => {
+    expect(plainReason('Get a new approval. {"approval_id": "x", "stale_reasons": ["POLICY_CHANGED"]}')).toBe('Get a new approval.');
+    expect(plainReason('Confirm your identity {first}.')).toBe('Confirm your identity {first}.');
+  });
+  it('uses the error of the account when the post has no reason', () => {
+    expect(whyOf({ state_reason: null, channels: [{ error: null }, { error: 'Page not found' }] })).toBe('Page not found');
+    expect(whyOf({ state_reason: null, channels: [{ error: null }] })).toBeUndefined();
+  });
+});
 
 describe('the Publications tabs', () => {
   it('offer every status in exactly one tab', () => {
@@ -63,6 +74,9 @@ describe('whenShown (History "When", 15 Dec 2026)', () => {
   });
   it('reads the record only for a sent post with no time at all', () => {
     expect(needsRecordTime(sent)).toBe(true);
+    // A post that failed was tried: it shows when it was due, read from its record.
+    expect(needsRecordTime({ state: 'FAILED', publish_at: null })).toBe(true);
+    expect(whenShown({ state: 'FAILED', publish_at: null, timezone: 'UTC' }, { published_at: null, dispatch_at: '2026-12-15T06:12:00Z' }, false)).toEqual({ kind: 'due', at: '2026-12-15T06:12:00Z' });
     expect(needsRecordTime({ ...sent, published_at: '2026-12-15T06:12:00Z' })).toBe(false);
     expect(needsRecordTime({ state: 'CANCELLED', publish_at: null })).toBe(false);
   });

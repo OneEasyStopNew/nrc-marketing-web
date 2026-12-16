@@ -45,9 +45,10 @@ export function AstryxProvider({ children }: { children: ReactNode }): ReactElem
   const position = phone ? 'topEnd' : drawer ? 'bottomStart' : 'bottomEnd';
   return (
     <Theme theme={nrcTheme} mode={resolved}>
-      <LayerProvider toast={{ position, maxVisible: 5 }}>
-        <LinkProvider component={AppLink}>{children}</LinkProvider>
-      </LayerProvider>
+      {/* Links outside, toasts inside: a link in a toast must also go through React Router, or it reloads the app. */}
+      <LinkProvider component={AppLink}>
+        <LayerProvider toast={{ position, maxVisible: 5 }}>{children}</LayerProvider>
+      </LinkProvider>
     </Theme>
   );
 }

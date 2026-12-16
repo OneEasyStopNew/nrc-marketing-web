@@ -1,5 +1,10 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { Blockquote } from '@astryxdesign/core/Blockquote';
+import { Card as AxCard } from '@astryxdesign/core/Card';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Drawer } from '@/components/ui/Overlay';
+import { PagedRows } from '@/components/ui/PagedRows';
+import { LookSwitch, mustPassWord, type Look } from '@/pages/rules/ruleLook';
 import { Collapsible, CollapsibleGroup } from '@astryxdesign/core/Collapsible';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@/components/ui/Text';
@@ -71,12 +76,22 @@ export function RulesList({ bundle }: { bundle: PolicyBundleDetail }): ReactElem
   const graph = graphOf(nodes.data ?? [], edges.data ?? []);
   const editable = canEditBundle(bundle.lifecycle_state, useSession().context.capabilities);
   const [form, setForm] = useState<{ kind: 'rule' | 'wording'; rule?: PolicyRuleRecord } | null>(null);
+  // Cards to read (client review, 16 Dec 2026); the list where someone has work to do, so every review and edit button is in view.
+  const [look, setLook] = useState<Look>(bundle.lifecycle_state === 'DRAFT' || bundle.lifecycle_state === 'REVIEW' ? 'list' : 'grid');
+  const [opened, setOpened] = useState<string | null>(null);
+  const open = rules.data?.find((r) => r.id === opened);
+  const item = (r: PolicyRuleRecord) => (
+    <RuleItem bundle={bundle} rule={r} graph={graph} editable={editable}
+      onEdit={() => setForm({ kind: 'rule', rule: r })} onAddWording={() => setForm({ kind: 'wording', rule: r })} />
+  );
 
   return (
     <>
       <Card aria-label="Rules" data-tour="rulebook-rules">
         <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
           <Heading level={3}>{`Rules (${bundle.rule_count})`}</Heading>
+          <HStack gap={3} vAlign="center" wrap="wrap">
+          <LookSwitch look={look} onChange={setLook} />
           {editable
             ? <Button variant="secondary" icon="plus" onClick={() => setForm({ kind: 'rule' })}>Add a rule</Button>
             : (
@@ -85,24 +100,53 @@ export function RulesList({ bundle }: { bundle: PolicyBundleDetail }): ReactElem
                 <Text type="body" color="secondary">Read-only</Text>
               </HStack>
             )}
+          </HStack>
         </HStack>
         <QueryState query={rules} what="the rules in this rulebook">
           {(list) => (
-            <CollapsibleGroup type="multiple" hasDividers density="spacious"
-              defaultValue={list.filter((_, i) => startsOpen(bundle, i)).map((r) => r.id)}>
-              {list.map((r) => (
-                <Collapsible key={r.id} value={r.id} aria-label={`Rule ${r.rule_id}`} trigger={<RuleRow rule={r} />}>
-                  <RuleItem bundle={bundle} rule={r} graph={graph} editable={editable}
-                    onEdit={() => setForm({ kind: 'rule', rule: r })} onAddWording={() => setForm({ kind: 'wording', rule: r })} />
-                </Collapsible>
-              ))}
-            </CollapsibleGroup>
+            <PagedRows rows={list} what="rules" size={10}>{(shown) => (look === 'grid' ? (
+              <Grid columns={{ minWidth: 340, max: 2 }} gap={4}>
+                {shown.map((r) => <RuleTile key={r.id} rule={r} onOpen={() => setOpened(r.id)} />)}
+              </Grid>
+            ) : (
+              <CollapsibleGroup type="multiple" hasDividers density="spacious"
+                defaultValue={list.filter((_, i) => startsOpen(bundle, i)).map((r) => r.id)}>
+                {shown.map((r) => (
+                  <Collapsible key={r.id} value={r.id} aria-label={`Rule ${r.rule_id}`} trigger={<RuleRow rule={r} />}>
+                    {item(r)}
+                  </Collapsible>
+                ))}
+              </CollapsibleGroup>
+            ))}</PagedRows>
           )}
         </QueryState>
       </Card>
+      {open && <Drawer open onClose={() => setOpened(null)} title={open.title} subtitle={`${open.rule_id} · version ${open.rule_version}`}>{item(open)}</Drawer>}
       {form?.kind === 'rule' && <RuleForm bundle={bundle} rule={form.rule} onClose={() => setForm(null)} />}
       {form?.kind === 'wording' && form.rule && <WordingForm bundle={bundle} rule={form.rule} onClose={() => setForm(null)} />}
     </>
+  );
+}
+
+/** One rule as a card; Details opens its wording, links and source in a side panel. */
+function RuleTile({ rule: r, onOpen }: { rule: PolicyRuleRecord; onOpen: () => void }): ReactElement {
+  return (
+    <AxCard padding={5} aria-label={`Rule ${r.rule_id}`}>
+      <VStack gap={3} hAlign="stretch" height="100%">
+        <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
+          <Text type="code" color="secondary">{`${r.rule_id} · v${r.rule_version}`}</Text>
+          <HStack gap={2} vAlign="center" wrap="wrap"><SeverityBadge value={r.severity} /><Badge variant="neutral">{mustPassWord(r.mandatory)}</Badge></HStack>
+        </HStack>
+        <Heading level={4}>{r.title}</Heading>
+        {r.requirement.trim() !== r.title.trim() && <Text type="body" wordBreak="break-word">{r.requirement}</Text>}
+        {/* Takes the spare height, so Details lines up along a row of cards. */}
+        <StackItem size="fill"><Text type="supporting" color="secondary">{`${GATE_LABEL[r.gate] ?? r.gate} · ${CHECK_WORD[r.check_type] ?? r.check_type}`}</Text></StackItem>
+        <HStack gap={3} hAlign="between" vAlign="center">
+          <ReviewDot state={r.node.review_state} />
+          <Button size="sm" variant="secondary" aria-label={`Details of ${r.rule_id}`} onClick={onOpen}>Details</Button>
+        </HStack>
+      </VStack>
+    </AxCard>
   );
 }
 
@@ -116,7 +160,7 @@ function RuleRow({ rule: r }: { rule: PolicyRuleRecord }): ReactElement {
       </StackItem>
       <HStack gap={2} vAlign="center">
         <SeverityBadge value={r.severity} />
-        <Badge variant={r.mandatory ? 'regulatory' : 'neutral'}>{r.mandatory ? 'Mandatory' : 'Optional'}</Badge>
+        <Badge variant="neutral">{mustPassWord(r.mandatory)}</Badge>
       </HStack>
       <ReviewDot state={r.node.review_state} />
     </HStack>
@@ -190,7 +234,7 @@ function CoverageCheck({ rules, graph }: { rules: PolicyRuleRecord[]; graph: Gra
   const mandatory = rules.filter((r) => r.mandatory);
   const open = mandatory.map((r) => ({ r, gaps: gapsOf(r, graph) })).filter((x) => x.gaps.length > 0);
   return (
-    <CheckLine ok={open.length === 0} title={`${mandatory.length - open.length} of ${mandatory.length} mandatory rules covered`}>
+    <CheckLine ok={open.length === 0} title={`${mandatory.length - open.length} of ${mandatory.length} must-pass rules covered`}>
       <Text type="body" color="secondary">Reviewed, linked to a source, with only reviewed links.</Text>
       {open.map(({ r, gaps }) => <Text key={r.id} type="body" wordBreak="break-word">{`Not covered yet: ${r.rule_id}, ${gaps.join(', ')}`}</Text>)}
     </CheckLine>

@@ -1,15 +1,15 @@
 import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { useSearchParams } from 'react-router-dom';
 import { useUrlChoice, useUrlFilters } from '@/lib/urlState';
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useMemo, useState, type ReactElement } from 'react';
 import { DateInput } from '@/components/ui/fields';
 import { Grid } from '@astryxdesign/core/Grid';
-import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Card as AxCard } from '@astryxdesign/core/Card';
 import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Heading, Text } from '@/components/ui/Text';
+import { Text } from '@/components/ui/Text';
 import { useQueryClient } from '@tanstack/react-query';
 import { Icon, selectedIcon } from '@/components/ui/Icon';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
@@ -18,19 +18,19 @@ import { fieldMessagesOf, isApiError } from '@/api/errors';
 import { Modal } from '@/components/ui/Overlay';
 import {
   ALERT_KINDS, fmtUsd, fromMicros, toMicros, usageApi, type Attempt, type AttemptFilter, type Balance, type BalanceEntry, type BillingAlert,
-  type Forecast, type ForecastFit, type ForecastLine, type PriceList,
 } from '@/api/usage';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { Input, Select } from '@/components/ui/Form';
-import { Alert, EmptyState, ListArea, ListPager, PageHeader, ProgressBar, SkeletonRows } from '@/components/ui/Misc';
+import { Alert, EmptyState, ListArea, ListPager, PageHeader, SkeletonRows } from '@/components/ui/Misc';
 import { useToast } from '@/components/ui/Toast';
 import { TERMS } from '@/config/help';
 import { saveFile } from '@/lib/download';
 import { fmtDateTime } from '@/lib/utils';
 import { InDevelopment, QueryState, StatCard, useInDevelopment } from '@/pages/shared/ui';
 import { AttemptStatusBadge, OUTCOME_LABEL, attemptsCsv, billedText, postHref, settingsOf } from './parts';
+import { CostCalculator } from './CostCalculator';
 import { useAllocation, useAttemptPage, useBalance, useBillingAlerts, usePrices } from './useUsage';
 import { shortId } from '@/pages/publications/publishRules';
 
@@ -46,6 +46,7 @@ export default function UsagePage(): ReactElement {
   const [params] = useSearchParams();
   const alertsView = params.get('view') === 'alerts';
   const prices = usePrices(!usageInDev && !alertsView);
+  const canSpend = balance.data ? spendable(balance.data) : null;
 
   if (usageInDev) {
     return (
@@ -72,7 +73,7 @@ export default function UsagePage(): ReactElement {
       <QueryState query={balance} what="the balance">
         {(b) => <BalanceSection balance={b} />}
       </QueryState>
-      <ForecastCard prices={prices} />
+      <CostCalculator prices={prices} spendableUsd={canSpend == null ? null : fromMicros(canSpend)} isOld={balance.data?.stale === true} />
       <Attempts />
     </VStack>
   );
@@ -139,16 +140,16 @@ function BalanceSection({ balance: b }: { balance: Balance }) {
         </Alert>
       )}
       <Grid columns={{ minWidth: 200, repeat: 'fit' }} gap={4} data-tour="usage-balance">
-        <StatCard label={label} value={b.amount != null ? fmtUsd(b.amount) : 'Not available'}
+        <StatCard label={label} art="money" value={b.amount != null ? fmtUsd(b.amount) : 'Not available'}
           note={b.as_of ? `${b.provider} · ${b.source === 'LIVE' ? 'reported' : 'as of'} ${fmtDateTime(b.as_of)}` : b.provider} />
-        <StatCard label="Reserved" value={fmtUsd(b.reserved)} note="Held for generations still running; not billed yet."
+        <StatCard label="Reserved" art="clock" value={fmtUsd(b.reserved)} note="Held for generations still running; not billed yet."
           info={TERMS.usage.reserved.meaning} />
         {b.allocation && (
-          <StatCard label="Allocation left" value={fmtUsd(b.allocation.remaining)}
+          <StatCard label="Allocation left" art="book" value={fmtUsd(b.allocation.remaining)}
             note={`Of ${fmtUsd(b.allocation.allocated)} for this organisation · ${fmtUsd(b.allocation.confirmed_used)} billed · ${fmtUsd(b.allocation.reserved)} reserved`}
             info={TERMS.usage.allocation.meaning} />
         )}
-        <StatCard label="Can be spent now" value={free != null ? fmtUsd(fromMicros(free)) : 'Not known'}
+        <StatCard label="Can be spent now" art="check" value={free != null ? fmtUsd(fromMicros(free)) : 'Not known'}
           note={free == null ? 'Needs a current balance.'
             : b.safety_reserve ? `Balance less reservations and a ${fmtUsd(b.safety_reserve)} safety reserve, within the allocation.`
               : 'Balance less reservations, within the allocation.'}
@@ -387,174 +388,6 @@ function alertColumns(): TableColumn<BillingAlert>[] {
     { key: 'opened_at', header: 'Opened', width: pixel(140), renderCell: (a) => <Text type="body" hasTabularNumbers>{fmtDateTime(a.opened_at)}</Text> },
     { key: 'cleared_at', header: 'Cleared', width: pixel(140), renderCell: (a) => <Text type="body" hasTabularNumbers>{a.cleared_at ? fmtDateTime(a.cleared_at) : 'Still open'}</Text> },
   ];
-}
-
-/* ---------- Forecast ---------- */
-
-const FIT: Record<ForecastFit, [string, BadgeVariant, string]> = {
-  FITS: ['Fits', 'done', 'Even at the highest price per image, the plan is within what can be spent.'],
-  MAY_FIT: ['May fit', 'waiting', 'It fits at the usual prices, but not if token-priced models charge their highest.'],
-  DOES_NOT_FIT: ['Does not fit', 'blocked', 'The plan costs more than can be spent. Add funds, raise the allocation or plan fewer images.'],
-};
-const REASON: Record<string, string> = {
-  NO_BALANCE: 'No console balance is recorded yet, so there is nothing to measure the plan against.',
-  STALE_BALANCE: 'The console balance is too old to plan against. Record the figure the provider console shows now.',
-  VIDEO_NOT_PRICED: 'Video is not priced yet, so video lines are not counted.',
-  MODEL_NOT_ENABLED: 'This model is not turned on for generation.',
-};
-const reasonText = (r: string | null) => (r ? REASON[r] ?? r : '');
-
-/**
- * Cost calculator (Praneeth, 14 Dec 2026): the plan on the left, the answer on the right. A plan is how many
- * finished images of which models; the API prices it against the balance and the allocation (API #122).
- * The answer is worked out again as the plan changes, so there is no button to press.
- */
-function ForecastCard({ prices }: { prices: ReturnType<typeof usePrices> }) {
-  return (
-    <Card data-tour="usage-forecast" aria-label="Cost calculator">
-      <CardHead title="Cost calculator" icon="dollar"
-        info="Choose the models and how many finished images you need. The cost counts the retries that rejected images usually take." />
-      <CardBody>
-        {prices.isPending ? <SkeletonRows rows={3} />
-          : prices.isError || !prices.data
-            ? <Alert tone="waiting" title="Prices are not available">{isApiError(prices.error) ? prices.error.message : 'Try again later.'} No cost is shown without prices.</Alert>
-            : <ForecastForm prices={prices.data} />}
-      </CardBody>
-    </Card>
-  );
-}
-
-const moneyRange = (lo: string | null, hi: string | null) => (lo == null ? 'Not priced' : hi && hi !== lo ? `${fmtUsd(lo)} to ${fmtUsd(hi)}` : fmtUsd(lo));
-
-function ForecastForm({ prices }: { prices: PriceList }) {
-  // One line per model: the forecast prices a model, not a resolution.
-  const models = [...new Map(prices.items.map((p) => [p.model, p])).values()];
-  const [lines, setLines] = useState<ForecastLine[]>(() => (models[0] ? [{ model: models[0].model, kind: models[0].kind, count: 10 }] : []));
-  const [counts, setCounts] = useState<string[]>(['10']);
-  const [error, setError] = useState('');
-  const [result, setResult] = useState<Forecast | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
-  const labelOf = (model: string) => models.find((m) => m.model === model)?.label ?? model;
-  const valid = counts.every((c) => /^\d+$/.test(c.trim()) && Number(c) >= 1 && Number(c) <= 100000);
-
-  // The plan is priced a moment after its last change; a newer change drops the older answer.
-  useEffect(() => {
-    if (!lines.length || !valid || unavailable) return undefined;
-    let live = true;
-    const timer = setTimeout(() => {
-      setChecking(true);
-      usageApi.forecast(lines.map((l, i) => ({ ...l, count: Number(counts[i]) })))
-        .then((r) => { if (live) { setResult(r); setError(''); } })
-        .catch((e: unknown) => {
-          if (!live) return;
-          if (notBuilt(e)) setUnavailable(true);
-          else setError(isApiError(e) ? e.message : 'The cost could not be worked out. Try again in a moment.');
-        })
-        .finally(() => { if (live) setChecking(false); });
-    }, 400);
-    return () => { live = false; clearTimeout(timer); };
-  }, [lines, counts, valid, unavailable]);
-
-  const setLine = (i: number, patch: Partial<ForecastLine>, count?: string) => {
-    setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-    if (count !== undefined) setCounts((cs) => cs.map((c, j) => (j === i ? count : c)));
-    setResult(null); setError('');
-  };
-  const add = () => {
-    const next = models.find((m) => !lines.some((l) => l.model === m.model)) ?? models[0];
-    setLines((ls) => [...ls, { model: next.model, kind: next.kind, count: 10 }]);
-    setCounts((cs) => [...cs, '10']);
-    setResult(null);
-  };
-  const remove = (i: number) => { setLines((ls) => ls.filter((_, j) => j !== i)); setCounts((cs) => cs.filter((_, j) => j !== i)); setResult(null); };
-
-  if (unavailable) {
-    return <Alert tone="waiting" title="The cost calculator is not available on this API yet">It comes with the billing update (API #122). The balance and attempts are still current.</Alert>;
-  }
-  if (!models.length) return <EmptyState icon="chart" title="No priced models" description="No model has a price yet, so no cost can be worked out." />;
-
-  return (
-    <Grid columns={{ minWidth: 340, max: 2 }} gap={6} align="start">
-      <VStack gap={4}>
-        {lines.map((l, i) => {
-          const it = result?.items[i];
-          return (
-            <HStack key={i} gap={3} vAlign="end" wrap="wrap">
-              <VStack width={220} maxWidth="100%">
-                <Select label="Model" plain value={l.model} onChange={(e) => { const m = models.find((x) => x.model === e.target.value); if (m) setLine(i, { model: m.model, kind: m.kind }); }}>
-                  {models.map((m) => <option key={m.model} value={m.model}>{m.label}{m.kind === 'video' ? ' (video)' : ''}</option>)}
-                </Select>
-              </VStack>
-              <VStack width={130} maxWidth="100%">
-                <Input label={l.kind === 'video' ? 'Videos needed' : 'Images needed'} plain value={counts[i] ?? ''} onChange={(e) => setLine(i, {}, e.target.value)} />
-              </VStack>
-              {lines.length > 1 && <Button variant="ghost" size="sm" icon="trash" iconOnly tip={`Remove ${labelOf(l.model)}`} aria-label={`Remove ${labelOf(l.model)}`} onClick={() => remove(i)} />}
-              <StackItem size="fill">
-                <VStack gap={0.5} hAlign="end">
-                  {!it ? <Text type="supporting" color="secondary">{checking ? 'Working it out' : ''}</Text>
-                    : it.status === 'AVAILABLE' ? (
-                      <>
-                        <Text type="body" weight="semibold" hasTabularNumbers>{moneyRange(it.cost, it.cost_max)}</Text>
-                        <Text type="supporting" color="secondary" hasTabularNumbers>{moneyRange(it.unit_price, it.unit_price_max)} an attempt</Text>
-                        {it.affordable_max != null && (
-                          <Text type="supporting" color="secondary" hasTabularNumbers>
-                            Balance makes {it.affordable_min != null && it.affordable_min !== it.affordable_max ? `${it.affordable_min} to ${it.affordable_max}` : it.affordable_max} images
-                          </Text>
-                        )}
-                      </>
-                    ) : <Text type="supporting" color="secondary" wordBreak="break-word">{reasonText(it.reason)}</Text>}
-                </VStack>
-              </StackItem>
-            </HStack>
-          );
-        })}
-        {!valid && <Alert tone="blocked" title="Enter a whole number">How many you need, from 1 to 100,000.</Alert>}
-        {error && <Alert tone="blocked" title="The cost was not worked out">{error}</Alert>}
-        {lines.length < models.length && <HStack><Button variant="secondary" size="sm" icon="plus" onClick={add}>Add a model</Button></HStack>}
-      </VStack>
-      <ForecastAnswer forecast={result} checking={checking} />
-    </Grid>
-  );
-}
-
-/** The answer beside the plan: what it costs, how much of the spendable money that is, and whether it fits. */
-function ForecastAnswer({ forecast: f, checking }: { forecast: Forecast | null; checking: boolean }) {
-  if (!f) {
-    return (
-      <AxCard variant="muted" padding={4} aria-label="Plan cost">
-        <Text type="body" color="secondary">{checking ? 'Working out the cost' : 'The cost shows here once the plan is complete.'}</Text>
-      </AxCard>
-    );
-  }
-  const [word, tone, meaning] = f.fit ? FIT[f.fit] : ['Not known', 'neutral' as BadgeVariant, reasonText(f.reason)];
-  const top = Number(f.total_cost_max ?? f.total_cost);
-  const spendable = f.spendable != null ? Number(f.spendable) : null;
-  const share = spendable && Number.isFinite(top) ? Math.min(100, Math.round((top / spendable) * 100)) : null;
-  const unpriced = f.items.filter((it) => it.status !== 'AVAILABLE').length;
-  return (
-    <AxCard variant="muted" padding={4} aria-label="Plan cost">
-      <VStack gap={3}>
-        <VStack gap={1}>
-          <Text type="supporting" color="secondary">This plan costs</Text>
-          <Heading level={2}>{moneyRange(f.total_cost, f.total_cost_max)}</Heading>
-        </VStack>
-        {share != null && <ProgressBar value={share} ariaLabel="Share of what can be spent" />}
-        <Text type="supporting" color="secondary" wordBreak="break-word">
-          {f.spendable == null ? 'What can be spent is not known.'
-            : share != null ? `About ${share}% of the ${fmtUsd(f.spendable)} you can spend now.` : `You can spend ${fmtUsd(f.spendable)} now.`}
-        </Text>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Badge variant={tone}>{word}</Badge>
-          <Text type="supporting" wordBreak="break-word">{meaning}</Text>
-        </HStack>
-        <Text type="supporting" color="secondary" wordBreak="break-word">
-          {unpriced > 0 ? `${unpriced} ${unpriced === 1 ? 'model is' : 'models are'} not priced, so not counted. ` : ''}
-          Counts {f.regeneration_allowance} extra attempts for every usable image. Nothing is reserved: each generation is priced again when it is made.
-        </Text>
-      </VStack>
-    </AxCard>
-  );
 }
 
 /* ---------- Attempts ---------- */

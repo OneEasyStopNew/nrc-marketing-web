@@ -5,6 +5,7 @@ import {
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import {
   policyAdminApi,
+  POLICY_LIST_SIZE,
   POLICY_PAGE_MAX,
   type BundleState,
   type PolicyAuditEntry,
@@ -38,11 +39,11 @@ const PAGE = POLICY_PAGE_MAX;
  * (the cursor; undefined for the newest), with one status or any. While the
  * next page loads, this one stays on screen.
  */
-export function useRulebookPage(state: BundleState | null, before: number | undefined, enabled = true): UseQueryResult<PolicyBundlePage> {
+export function useRulebookPage(state: BundleState | null, before: number | undefined, enabled = true, limit = PAGE): UseQueryResult<PolicyBundlePage> {
   const t = useTenant();
   return useQuery({
-    queryKey: [...rulebookKeys.list(t, state), before ?? 'newest'],
-    queryFn: ({ signal }) => policyAdminApi.bundles({ state: state ?? undefined, before_version: before, limit: PAGE }, signal),
+    queryKey: [...rulebookKeys.list(t, state), before ?? 'newest', limit],
+    queryFn: ({ signal }) => policyAdminApi.bundles({ state: state ?? undefined, before_version: before, limit }, signal),
     placeholderData: keepPreviousData,
     enabled,
   });
@@ -90,7 +91,7 @@ export function usePolicySourcePage(before: string | undefined, enabled = true):
   const t = useTenant();
   return useQuery({
     queryKey: [...rulebookKeys.all(t), 'sources', before ?? 'newest'],
-    queryFn: ({ signal }) => policyAdminApi.sources({ before, limit: POLICY_PAGE_MAX }, signal),
+    queryFn: ({ signal }) => policyAdminApi.sources({ before, limit: POLICY_LIST_SIZE }, signal),
     placeholderData: keepPreviousData,
     enabled,
   });

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { lightTheme, seen, signInAt } from './helpers';
+import { lightTheme, openNav, seen, signInAt } from './helpers';
 
 /**
  * Usage and balance (NRC-44), in simulation against API PRs #83 and #122
@@ -29,7 +29,7 @@ test('the balance, what is reserved and what can be spent are shown apart', asyn
   await expect(seen(page, 'Reserved', { exact: true }).first()).toBeVisible();
   await expect(seen(page, 'Allocation left')).toBeVisible();
   // API #122: 18.40 less 0.04 reserved and the 1.00 safety reserve, within the 23.65 allocation left.
-  await expect(seen(page, '$17.36')).toBeVisible();
+  await expect(seen(page, '$17.36').first()).toBeVisible();
   await expect(seen(page, 'Balance less reservations and a $1.00 safety reserve, within the allocation.')).toBeVisible();
 });
 
@@ -37,10 +37,10 @@ test('the forecast prices a plan against what can be spent, with retries counted
   await signInAt(page, '/marketing/usage', 'admin');
   const result = page.getByLabel('Cost calculator');
   // 10 usable images of model A at $0.02 to $0.04 an attempt, plus one retry in two: $0.30 to $0.60, within $17.36.
-  await expect(result.getByText('Fits', { exact: true })).toBeVisible();
+  await expect(result.getByText('Fits', { exact: true }).first()).toBeVisible();
   await expect(result.getByText('$0.30 to $0.60').first()).toBeVisible();
-  await expect(result.getByText('289 to 578 images')).toBeVisible();
-  await expect(result.getByText('This plan costs')).toBeVisible();
+  await expect(result.getByText('289 to 578 images').first()).toBeVisible();
+  await expect(result.getByText('You can spend $17.36 now.', { exact: false })).toBeVisible();
 });
 
 test('an old balance shows no forecast count, and its billing alert is open', async ({ page }) => {
@@ -50,11 +50,12 @@ test('an old balance shows no forecast count, and its billing alert is open', as
   await expect(seen(page, 'Last known balance')).toBeVisible();
   const result = page.getByLabel('Cost calculator');
   await expect(result.getByText('Not known', { exact: true }).first()).toBeVisible();
-  await expect(result.getByText('The console balance is too old to plan against.', { exact: false }).first()).toBeVisible();
+  await expect(result.getByText('The balance was recorded too long ago to compare with.', { exact: false }).first()).toBeVisible();
   await expect(result.getByText(/^\d+ images$/)).toHaveCount(0);
   // The billing alerts list it as open, with the low balance ($2.10 is under $5.00); filtering to cleared ones hides them.
   await expect(seen(page, 'No attempts').first()).toBeVisible();
   // Billing alerts are their own page in the side menu.
+  await openNav(page);
   await page.getByRole('link', { name: 'Billing alerts' }).click();
   await expect(seen(page, 'Billing alerts · 2 open')).toBeVisible();
   const alertRows = page.getByRole('table').filter({ hasText: 'Opened' });

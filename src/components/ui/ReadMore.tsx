@@ -2,18 +2,15 @@ import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } 
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@/components/ui/Text';
 import { Link } from '@astryxdesign/core/Link';
-import { Icon } from './Icon';
 
 /**
- * The one "Read more" of the app (Praneeth, 14 Dec 2026): a small underlined link, starting at the text's
- * own left edge, with an arrow that points down for Read more and up for Read less. Never a button.
+ * The one "Read more" of the app (Praneeth, 16 Dec 2026, option 1B): a blue link in the sentence itself, at the
+ * text's own size, with no arrow; the underline shows only on hover. Never a button.
  * Used by ReadMore, the toasts and the suggestion cards, so it looks the same everywhere.
  */
 export function MoreLink({ open, onToggle, less = 'Read less' }: { open: boolean; onToggle: () => void; less?: string }): ReactElement {
   return (
-    <Link hasUnderline type="supporting" aria-expanded={open} onClick={(e) => { e.stopPropagation(); onToggle(); }}>
-      <HStack gap={0.5} vAlign="center">{open ? less : 'Read more'}<Icon name={open ? 'chev-up' : 'chev'} /></HStack>
-    </Link>
+    <Link type="supporting" aria-expanded={open} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{open ? less : 'Read more'}</Link>
   );
 }
 
@@ -43,14 +40,14 @@ export function ReadMore({ children, lines = 1, type = 'body', color }: {
     return () => ro?.disconnect();
   }, [open, children, lines]);
   const link = (cut || open) && <MoreLink open={open} onToggle={() => setOpen((o) => !o)} />;
-  const text = <Text ref={ref} type={type} color={color} maxLines={open ? 0 : lines} hasTruncateTooltip={false} wordBreak="break-word">{children}</Text>;
-  // One line: the link right after the "…". Several lines: the link under the last line.
+  const text = <Text ref={ref} type={type} color={color} maxLines={open ? 0 : lines} hasTruncateTooltip={false} wordBreak="break-word">{children}{open && <> {link}</>}</Text>;
+  // One line: the link right after the "…". Several lines: the link under the last line. Open: right after the last word.
   return lines === 1 && !open ? (
     <HStack gap={1} vAlign="center" width="100%">
       <StackItem size="fill">{text}</StackItem>
       {link && <StackItem size="static">{link}</StackItem>}
     </HStack>
   ) : (
-    <VStack gap={0.5} hAlign="start" width="100%">{text}{link}</VStack>
+    <VStack gap={0.5} hAlign="start" width="100%">{text}{!open && link}</VStack>
   );
 }

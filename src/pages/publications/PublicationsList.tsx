@@ -1,7 +1,7 @@
-import { useMemo, useState, type ReactElement } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useMemo, useState, type ReactElement } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { VStack, HStack } from '@astryxdesign/core/Layout';
+import { VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@/components/ui/Text';
@@ -12,16 +12,14 @@ import * as S from '@/api/schemas.gen';
 import { Button } from '@/components/ui/Button';
 import { ListFilters } from '@/components/ui/ListFilters';
 import { Alert, EmptyState, ListArea, ListPager, PageHeader } from '@/components/ui/Misc';
-import { useRowLink } from '@/components/ui/rowOpens';
-import { PlatformLogo } from '@/components/ui/PlatformLogo';
 import { Selector } from '@/components/ui/Selector';
 import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
-import { fmtDateTime } from '@/lib/utils';
 import NoPermission from '@/pages/NoPermission';
 import { useIsSimulation } from '@/pages/shared/ui';
 import { firstPage, listQueryOf, newerPage, olderPage, type KeysetPage } from './listQuery';
-import { ProblemText, PublicationBadge, PublishingControls } from './publishParts';
-import { publicationBlocked, publicationName, publicationStatus, publishProblem } from './publishRules';
+import { AccountCell, PostedBy, WhenText, useAccountSets, usePostName, useWhyRows } from './postParts';
+import { PausePublishing, ProblemText, PublicationBadge, PublishingControls } from './publishParts';
+import { publicationKind, publicationName, publicationStatus, publicationWhen, publicationWhy, publishProblem } from './publishRules';
 import ReadyToPublish from './ReadyToPublish';
 
 /**
@@ -29,7 +27,8 @@ import ReadyToPublish from './ReadyToPublish';
  * account or waiting to be sent, newest first. The backend filters by status, account and post,
  * and pages by keyset (no total, no search), so the list steps back and forth. The filters are kept
  * in the address; the page is not, because a page is only reachable through the pages before it.
- * A row opens the publication itself. Above the list, the approved posts waiting to be published
+ * A row opens the publication itself; one that failed or was blocked opens its reason under it instead
+ * (option 7C, 16 Dec 2026), and its name still opens the publication. Above the list, the approved posts waiting to be published
  * (ReadyToPublish) open each post's publish page. The earlier planner design (calendar, scheduling to several
  * networks, search) is at /marketing/publications/planner, shown only in the simulation.
  */
@@ -66,8 +65,12 @@ export default function PublicationsList(): ReactElement {
     queryFn: ({ signal }) => channelAccountsApi.list({ limit: 100 }, signal),
   });
   const accountName = useMemo(() => new Map((accounts.data?.items ?? []).map((a) => [a.id, a.name])), [accounts.data]);
-  const columns = useMemo(() => publicationColumns(accountName), [accountName]);
-  const openRow = useRowLink(publicationHref);
+  const sets = useAccountSets();
+  const columns = useMemo(() => publicationColumns(accountName, sets), [accountName, sets]);
+  const navigate = useNavigate();
+  const postName = usePostName(query.creativeId ?? '', query.creativeId ?? '', !!query.creativeId);
+  const openPost = useCallback((p: PublicationSummary) => { void navigate(publicationHref(p)); }, [navigate]);
+  const plugins = useWhyRows<PublicationSummary>({ keyOf, whyOf: publicationWhy, nameOf: publicationName, onOpen: openPost });
 
   if (!can('creative:read')) return <NoPermission section="Publications" />;
 
@@ -85,8 +88,13 @@ export default function PublicationsList(): ReactElement {
   return (
     <VStack gap={8}>
       <PageHeader title="Scheduled and published" description="Posts sent to your connected accounts or waiting to be sent, newest first."
-        actions={sim ? <Button variant="secondary" icon="cal" href="/marketing/publications/planner" tip="The calendar and scheduling to several networks, with sample data">Planner (next release)</Button> : undefined} />
-      {can('publication:manage') && <section aria-label="Publishing controls" data-tour="publishing-controls"><PublishingControls /></section>}
+        actions={(
+          <>
+            {sim && <Button variant="secondary" icon="cal" href="/marketing/publications/planner" tip="The calendar and scheduling to several networks, with sample data">Planner (next release)</Button>}
+            {can('publication:manage') && <PausePublishing />}
+          </>
+        )} />
+      {can('publication:manage') && <PublishingControls />}
       {can('publication:manage') && <ReadyToPublish />}
       <VStack gap={4}>
         <ListFilters data-tour="publication-filters" search={null} active={active} onClear={active ? clearFilters : undefined}>
@@ -99,7 +107,7 @@ export default function PublicationsList(): ReactElement {
             onChange={(v) => setFilter('account', v ?? null)} />
           {query.creativeId && (
             <Selector label="Post" labelTooltip="You opened this list from one post, so it shows that post's publications. Clear it to see all." width="100%" hasClear value={query.creativeId}
-              options={[{ value: query.creativeId, label: query.creativeId }]}
+              options={[{ value: query.creativeId, label: postName }]}
               onChange={(v) => setFilter('post', v ?? null)} />
           )}
         </ListFilters>
@@ -117,7 +125,7 @@ export default function PublicationsList(): ReactElement {
                 onPage={(n) => setAt((cur) => (n > cur.page ? (hasMore ? olderPage(cur, list.data?.next_before) : cur) : newerPage(cur)))}
                 onPageSize={setSize} />
             )}>
-              <Table<PublicationSummary> data={rows} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover plugins={{ open: openRow }} />
+              <Table<PublicationSummary> data={rows} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
             </ListArea>
           ) : active ? (
             <EmptyState icon="search" title="No publications match" description="Change or clear the filters."
@@ -134,47 +142,34 @@ export default function PublicationsList(): ReactElement {
 
 const publicationHref = (p: PublicationSummary): string => `/marketing/publications/item/${encodeURIComponent(p.publication_id)}`;
 
-/** When the post went out, or is set to. */
-function whenOf(p: PublicationSummary): string {
-  if (p.published_at) return `Published ${fmtDateTime(p.published_at)}`;
-  if (p.scheduled_local_time) return `${p.scheduled_local_time.replace('T', ' ').slice(0, 16)} (${p.timezone ?? 'local time'})`;
-  return 'As soon as possible';
+const keyOf = (p: PublicationSummary): string => p.publication_id;
+
+/** The post by its brief (a list row has no brief of its own), then its kind and version. */
+function PostCell({ p }: { p: PublicationSummary }): ReactElement {
+  // A checked client post is not a draft of Marketing, so it has no brief to read.
+  const own = p.creative_kind !== 'client_creative';
+  const name = usePostName(p.creative_id, publicationName(p), own);
+  return (
+    <VStack gap={0.5} hAlign="start">
+      <Link href={publicationHref(p)}>{name}</Link>
+      {name !== publicationName(p) && <Text type="supporting" color="secondary">{`${publicationKind(p)} · version ${p.creative_version}`}</Text>}
+    </VStack>
+  );
 }
 
-function publicationColumns(accountName: Map<string, string>): TableColumn<PublicationSummary>[] {
+function publicationColumns(accountName: ReadonlyMap<string, string>, sets: ReadonlyMap<string, string>): TableColumn<PublicationSummary>[] {
   return [
+    { key: 'post', header: 'Post', width: proportional(3, { minWidth: 200 }), renderCell: (p) => <PostCell p={p} /> },
     {
-      key: 'post', header: 'Post', width: proportional(3, { minWidth: 200 }),
+      key: 'page', header: 'Account', width: proportional(2, { minWidth: 170 }),
       renderCell: (p) => (
-        <VStack gap={0.5} hAlign="start">
-          <Link href={publicationHref(p)}>{publicationName(p)}</Link>
-          <Text type="supporting" color="secondary">{`Made ${fmtDateTime(p.created_at)}`}</Text>
-        </VStack>
+        <AccountCell channel={p.channel} accountId={p.channel_account_id} name={accountName.get(p.channel_account_id)} set={sets.get(p.channel_account_id)}
+          permalink={p.simulated ? null : p.permalink_url} />
       ),
     },
-    {
-      key: 'page', header: 'Account', width: proportional(2, { minWidth: 160 }),
-      renderCell: (p) => (
-        <HStack gap={2} vAlign="center">
-          <PlatformLogo platform={p.channel} size={16} />
-          <Text type="body" maxLines={1}>{accountName.get(p.channel_account_id) ?? 'An account you cannot see'}</Text>
-        </HStack>
-      ),
-    },
-    { key: 'when', header: 'When', width: pixel(220), renderCell: (p) => <Text type="body" hasTabularNumbers>{whenOf(p)}</Text> },
-    {
-      key: 'state', header: 'Status', width: proportional(2, { minWidth: 200 }),
-      renderCell: (p) => {
-        // A blocked row says why, so an expired approval reads as blocked without opening it.
-        const why = publicationBlocked(p);
-        return (
-          <VStack gap={1} hAlign="start">
-            <PublicationBadge p={p} />
-            {why && <Text type="supporting" color="secondary">{why}</Text>}
-          </VStack>
-        );
-      },
-    },
+    { key: 'when', header: 'When', width: pixel(190), renderCell: (p) => <WhenText when={publicationWhen(p)} /> },
+    { key: 'by', header: 'Posted by', width: pixel(160), renderCell: (p) => <PostedBy id={p.created_by} /> },
+    { key: 'state', header: 'Status', width: pixel(150), renderCell: (p) => <PublicationBadge p={p} /> },
   ];
 }
 

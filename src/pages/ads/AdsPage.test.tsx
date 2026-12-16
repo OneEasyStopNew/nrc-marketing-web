@@ -166,13 +166,13 @@ describe('Ads page in a real build', () => {
   it('says enrolled people come once recruitment is live: NOT_REPORTED from NRC-54, and nothing from an older API', async () => {
     account = { status: 200, body: fx.ad_account_bound_test_only.body };
     show();
-    const totals = await screen.findByLabelText('Totals');
+    const totals = await screen.findByLabelText('Other figures');
     expect(within(totals).getByText('Enrolled')).toBeTruthy();
     expect(within(totals).getByText('Shown once recruitment is live')).toBeTruthy();
     cleanup();
     server.use(mock.get(`${BASE}/social-sets/:id/ad-spend`, () => HttpResponse.json(recruitment.ad_spend_summary_stale_after_a_failed_sync.body)));
     show();
-    expect(within(await screen.findByLabelText('Totals')).getByText('Shown once recruitment is live')).toBeTruthy();
+    expect(within(await screen.findByLabelText('Other figures')).getByText('Shown once recruitment is live')).toBeTruthy();
     expect(screen.getAllByText('$212.35').length).toBeGreaterThan(0);
   });
 

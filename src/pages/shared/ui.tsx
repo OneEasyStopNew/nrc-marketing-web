@@ -3,6 +3,7 @@ import type { ReactNode, ReactElement } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Card as AxCard } from '@astryxdesign/core/Card';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Heading, Text } from '@/components/ui/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { EmptyState as AxEmptyState } from '@astryxdesign/core/EmptyState';
@@ -10,9 +11,9 @@ import { isApiError } from '@/api/errors';
 import type { AccountState, DraftSummary, MediaStatus, PublicationState, ReviewState } from '@/api/workspace';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import type { IconName } from '@/components/ui/Icon';
 import { Alert, EmptyState, SkeletonRows } from '@/components/ui/Misc';
 import { InDevelopmentAnimation } from '@/components/ui/InDevelopmentAnimation';
+import { StatArt, type StatArtName } from '@/components/ui/StatArt';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { Modal } from '@/components/ui/Overlay';
 import { SIMULATION_BUILD } from '@/config/env';
@@ -74,23 +75,34 @@ export const ROLE_LABEL: Record<string, string> = { creator: 'Creator', reviewer
 /* ---------- Metric tile ---------- */
 
 /** A headline number with what it counts (the Astryx scorecard tile). */
-export function StatCard({ label, value, note, action, info, 'data-tour': tour }: {
-  label: string; value: ReactNode; note?: string; icon?: IconName; tone?: 'brand' | 'done' | 'waiting' | 'blocked' | 'regulatory'; action?: ReactNode;
+export function StatCard({ label, value, note, action, info, art, live, 'data-tour': tour }: {
+  label: string; value: ReactNode; note?: string; action?: ReactNode;
   /** What the label means, behind an info icon beside it (text from config/help). */
   info?: string;
+  /** The coloured picture at the right (client review, 16 Dec 2026). */
+  art: StatArtName;
+  /** A green dot that keeps pulsing beside the value, for something in use right now. Its words, for screen readers. */
+  live?: string;
   /** The name a page tour step uses to light up this tile (config/help). */
   'data-tour'?: string;
 }): ReactElement {
-  return (
-    <AxCard padding={5} elevation="low" data-tour={tour}>
+  const body = (
       <VStack gap={1}>
         {info
           ? <HStack gap={1} vAlign="center"><Text type="label" color="secondary">{label}</Text><InfoTip text={info} label={`What "${label}" means`} /></HStack>
           : <Text type="label" color="secondary">{label}</Text>}
-        <Heading level={2} accessibilityLevel={3}>{typeof value === 'number' ? <CountUp value={value} /> : value}</Heading>
+        <HStack gap={2} vAlign="center">
+          {live && <StatusDot variant="success" label={live} isPulsing />}
+          <Heading level={2} accessibilityLevel={3}>{typeof value === 'number' ? <CountUp value={value} /> : value}</Heading>
+        </HStack>
         {note && <Text type="supporting" color="secondary">{note}</Text>}
         {action}
       </VStack>
+  );
+  return (
+    <AxCard padding={5} elevation="low" data-stat-card data-tour={tour}>
+      <StatArt name={art} />
+      {body}
     </AxCard>
   );
 }

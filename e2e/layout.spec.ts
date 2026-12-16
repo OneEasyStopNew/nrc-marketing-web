@@ -7,6 +7,11 @@ import { IN_DEVELOPMENT_IN_SIM as IN_DEVELOPMENT } from './helpers';
  * rules in helpers.ts) of every built screen, light at three widths and dark
  * at desktop.
  */
+/** Moves inside the app: sign-in drops the query string on purpose (src/auth/returnTo.ts). */
+async function goTo(page: Page, path: string) {
+  await page.evaluate((p) => { window.history.pushState({}, '', p); window.dispatchEvent(new PopStateEvent('popstate')); }, path);
+}
+
 const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   { name: 'sign-in', open: async (page) => { await page.goto('/marketing'); await settle(page); } },
   { name: 'session-expired-link', open: async (page) => { await page.goto('/auth/callback?code=sim&state=x'); await settle(page); } },
@@ -228,7 +233,7 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await signInAt(page, '/marketing/studies', 'admin');
     await page.getByRole('row').filter({ hasText: 'Study A (simulation)' }).first().click();
     await page.getByRole('dialog', { name: 'Study A (simulation)' }).getByRole('button', { name: 'Edit' }).click();
-    await page.getByText(/^Saving makes version/).waitFor();
+    await page.getByText(/^Saving makes version/).first().waitFor();
     await page.waitForTimeout(400);
   } },
   { name: 'study-import-check', open: async (page) => {
@@ -241,13 +246,14 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await d.locator('input[type=file]').setInputFiles({ name: 'sim-studies.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
     await d.getByRole('textbox', { name: /^Approved by/ }).fill('approver@example.test');
     await d.getByRole('button', { name: 'Check file' }).click();
-    await d.getByText('1 row is refused').waitFor();
+    // Missing claims or disclosures make an internal draft now, not a refused row.
+    await d.getByText('2 internal drafts').first().waitFor();
     await page.waitForTimeout(400);
   } },
   { name: 'network-support', open: async (page) => {
     await signInAt(page, '/marketing/integrations', 'admin');
     await page.getByRole('button', { name: 'What each network supports' }).click();
-    await page.getByRole('dialog', { name: 'What each network supports' }).getByText('Marketing publishes').first().waitFor();
+    await page.getByRole('dialog', { name: 'What each network supports' }).getByText('Marketing publishes', { exact: true }).first().waitFor();
     await page.waitForTimeout(400);
   } },
   { name: 'accounts-connect-menu', open: async (page) => {
@@ -288,7 +294,8 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     const box = page.getByRole('dialog').getByRole('combobox', { name: /Approved post/ });
     await box.click();
     await box.fill('sim-cr-0003');
-    await page.getByRole('option', { name: /sim-cr-0003/ }).first().click();
+    // The option reads the post's brief, not its id.
+    await page.getByRole('option', { name: /^Placeholder brief: hands holding a clipboard/ }).first().click();
     await page.waitForTimeout(400);
   } },
   { name: 'team', open: (page) => signInAt(page, '/marketing/team', 'admin') },
@@ -333,11 +340,13 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await page.getByText('Jobs by model').waitFor();
   } },
   { name: 'dashboards-validation', open: async (page) => {
-    await signInAt(page, '/marketing/insights?view=validation', 'admin');
+    await signInAt(page, '/marketing/insights', 'admin');
+    await goTo(page, '/marketing/insights?view=validation');
     await page.getByText('Rules with the most problems').waitFor();
   } },
   { name: 'dashboards-social', open: async (page) => {
-    await signInAt(page, '/marketing/insights?view=social', 'admin');
+    await signInAt(page, '/marketing/insights', 'admin');
+    await goTo(page, '/marketing/insights?view=social');
     await page.getByRole('heading', { name: 'What each network reports' }).waitFor();
   } },
   { name: 'dashboards-export-choose', open: async (page) => {

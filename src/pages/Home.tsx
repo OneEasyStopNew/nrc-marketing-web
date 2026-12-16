@@ -1,4 +1,3 @@
-import { postTitle } from '@/lib/postTitle';
 import { BriefPreview } from '@/pages/shared/BriefPreview';
 import { PostTitleLink } from '@/pages/shared/PostTitleLink';
 import { Person } from '@/lib/people';
@@ -26,7 +25,7 @@ import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/
 import { ListArea, ListPager } from '@/components/ui/Misc';
 import { ACTIVITY_SIZES, activityOnPage, activityQuery, type ActivityChoice } from './activityList';
 import { useAuth, useSession } from '@/auth/AuthProvider';
-import type { ActivityItem, ApprovalQuery, ApprovalRequest, DraftSummary, Publication, SocialAccount } from '@/api/workspace';
+import type { ActivityItem, ApprovalQuery, ApprovalRequest, DraftSummary, SocialAccount } from '@/api/workspace';
 import { Button } from '@/components/ui/Button';
 import { TERMS } from '@/config/help';
 import { EmptyState, PageHeader } from '@/components/ui/Misc';
@@ -36,15 +35,17 @@ import type { BundleState } from '@/api/policyAdmin';
 import { RULEBOOKS_PATH, rulebookHref } from '@/pages/rules/admin/paths';
 import { useCanReadRulebooks, useRulebookPage } from '@/pages/rules/admin/useRulebooks';
 import { MetaPolicyAlerts } from '@/pages/policyAlerts/MetaPolicyAlerts';
+import { PublicationPages } from './HomePublications';
 import { PeriodSelect, periodText, pointsOf, spanOf, usePeriod } from './homePeriod';
 import {
   useAccounts, useActivitySearch, useApprovalSearch, useDraftSpans, useDraftSearch, useMembers, usePublicationSearch,
 } from './shared/queries';
 import {
-  AccountBadge, PublicationBadge, QueryState, ReviewBadge, SectionTitle, StatCard, ValidationBadge, useInDevelopment,
+  AccountBadge, QueryState, ReviewBadge, SectionTitle, StatCard, ValidationBadge, useInDevelopment,
 } from './shared/ui';
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_MS = 7 * DAY_MS;
 /** A day as YYYY-MM-DD in the person's time zone. */
 const dayOf = (ms: number): string => new Date(ms).toLocaleDateString('en-CA');
 /**
@@ -165,7 +166,8 @@ function Panel({ title, hint, children }: { title: string; hint?: string; childr
   );
 }
 
-const Tiles = ({ children }: { children: ReactNode }) => <Grid columns={{ minWidth: 220, repeat: 'fit' }} gap={3}>{children}</Grid>;
+/** `min`: the narrowest a tile may get; smaller for a row of five, so they stay on one row on a laptop. */
+const Tiles = ({ children, min = 220 }: { children: ReactNode; min?: number }) => <Grid columns={{ minWidth: min, repeat: 'fit' }} gap={3}>{children}</Grid>;
 
 /* ---------- Creator ---------- */
 
@@ -203,11 +205,11 @@ function CreatorDashboard() {
         {(rows) => (
           <>
             <Tiles>
-              <StatCard label="Drafts in progress" value={loaded(drafts.data?.total)} note="Saved briefs you created" />
-              <StatCard label="Need fixes" value={loaded(needFixes)} note="Failed checks or changes requested" />
-              <StatCard label="Not validated or out of date" value={loaded(c && (c.NOT_RUN ?? 0) + (c.STALE ?? 0))} note="Validate the current version"
+              <StatCard label="Drafts in progress" art="draft" value={loaded(drafts.data?.total)} note="Saved briefs you created" />
+              <StatCard label="Need fixes" art="failed" value={loaded(needFixes)} note="Failed checks or changes requested" />
+              <StatCard label="Not validated or out of date" art="clock" value={loaded(c && (c.NOT_RUN ?? 0) + (c.STALE ?? 0))} note="Validate the current version"
                 info={TERMS.home.notValidated.meaning} />
-              <StatCard label="Waiting for review" value={loaded(waiting.data?.total)} note="Submitted to a reviewer" />
+              <StatCard label="Waiting for review" art="review" value={loaded(waiting.data?.total)} note="Submitted to a reviewer" />
             </Tiles>
             <CurvesCard title="Your drafts by check result"
               info={span
@@ -227,7 +229,7 @@ function CreatorDashboard() {
                 ? (
                   <VStack gap={3}>
                     <Table<DraftSummary> data={rows.slice(0, 6)} columns={draftColumns} idKey="id" density="balanced" dividers="rows" hasHover plugins={{ open: openDraft }} />
-                    <ViewAll shown={Math.min(6, rows.length)} total={drafts.data?.total ?? 0} what="drafts" href="/marketing/validation?show=all" />
+                    <ViewAll shown={Math.min(6, rows.length)} total={drafts.data?.total ?? 0} what="drafts" href="/marketing/validation?show=all" link="Go to all drafts" />
                   </VStack>
                 )
                 : (
@@ -290,11 +292,11 @@ function ReviewerDashboard() {
         {(rows) => (
           <>
             <Tiles>
-              <StatCard label="Waiting for you" value={loaded(forMe.data?.total)} note="Excludes your own submissions" />
-              <StatCard label="Past due" value={loaded(overdue.data?.total)} note="Due date has passed" />
-              <StatCard label="Out of date" value={loaded(all.data && (all.data.counts.STALE ?? 0))} note="Draft changed after submitting"
+              <StatCard label="Waiting for you" art="review" value={loaded(forMe.data?.total)} note="Excludes your own submissions" />
+              <StatCard label="Past due" art="clock" value={loaded(overdue.data?.total)} note="Due date has passed" />
+              <StatCard label="Out of date" art="draft" value={loaded(all.data && (all.data.counts.STALE ?? 0))} note="Draft changed after submitting"
                 info={TERMS.home.outOfDate.meaning} />
-              <StatCard label="Decided this week" value={loaded(decided.data?.total)} />
+              <StatCard label="Decided this week" art="check" value={loaded(decided.data?.total)} note="Approved, sent back or rejected" />
             </Tiles>
             <StateChart title="Posts by review state"
               info={span ? `Posts sent for review in ${periodText(period)}, by where each review stands now.` : 'Every post sent for review, by where its review stands.'}
@@ -311,7 +313,7 @@ function ReviewerDashboard() {
                 ? (
                   <VStack gap={3}>
                     <Table<ApprovalRequest> data={rows.slice(0, 5)} columns={approvalColumns} idKey="approval_id" density="balanced" dividers="rows" hasHover plugins={{ open: openRequest }} />
-                    <ViewAll shown={Math.min(5, rows.length)} total={forMe.data?.total ?? 0} what="requests" href="/marketing/approvals" />
+                    <ViewAll shown={Math.min(5, rows.length)} total={forMe.data?.total ?? 0} what="requests" href="/marketing/approvals" link="Go to Needs approval" />
                   </VStack>
                 )
                 : <EmptyState icon="check" title="Nothing waiting" description="New submissions appear here." />}
@@ -360,11 +362,11 @@ function PolicyDashboard() {
         {() => (
           <>
             <Tiles>
-              <StatCard label="Active rulebook" info={TERMS.home.activeRulebook.meaning} value={active ? `Version ${active.version}` : 'None'}
+              <StatCard label="Active rulebook" art="book" info={TERMS.home.activeRulebook.meaning} value={active ? `Version ${active.version}` : 'None'} live={active && 'In use now'}
                 note={active ? countOf(active.rule_count, 'rule', 'rules') : 'Validation cannot pass anything until one is activated'} />
-              <StatCard label="Waiting for review" value={count('REVIEW')} note="The policy owner approves or rejects" />
-              <StatCard label="Ready to activate" value={count('READY')} note="Approved and built, not in use yet" />
-              <StatCard label="Drafts" value={count('DRAFT')} note="Being written" />
+              <StatCard label="Waiting for review" art="review" value={count('REVIEW')} note="The policy owner approves or rejects" />
+              <StatCard label="Ready to activate" art="check" value={count('READY')} note="Approved and built, not in use yet" />
+              <StatCard label="Drafts" art="draft" value={count('DRAFT')} note="Being written" />
             </Tiles>
             <ColumnsCard title="Rulebook versions by state" info="The newest rulebook versions, by where each one stands." empty="No rulebook versions yet." items={[
               { label: 'Active', value: count('ACTIVE') },
@@ -417,10 +419,10 @@ function PublisherDashboard() {
           return (
             <>
               <Tiles>
-                <StatCard label="Scheduled" value={loaded(upcoming.data?.total)} />
-                <StatCard label="Need attention" value={loaded(upcoming.data && (upcoming.data.counts.attention ?? 0))} note="Failed, partial or not confirmed" />
-                <StatCard label="Published, last 7 days" value={loaded(published.data?.total)} />
-                <StatCard label="Accounts to fix" value={accounts.isSuccess ? accountsNeedingWork.length : '—'} note="Expired or missing permission"
+                <StatCard label="Scheduled" art="calendar" value={loaded(upcoming.data?.total)} note="Waiting for their time" />
+                <StatCard label="Need attention" art="failed" value={loaded(upcoming.data && (upcoming.data.counts.attention ?? 0))} note="Failed, partial or not confirmed" />
+                <StatCard label="Published, last 7 days" art="check" value={loaded(published.data?.total)} note="Confirmed by the network" />
+                <StatCard label="Accounts to fix" art="people" value={accounts.isSuccess ? accountsNeedingWork.length : '—'} note="Expired or missing permission"
                   info={TERMS.home.accountsToFix.meaning} />
               </Tiles>
               <StripCard title="Posts by state" unit="posts"
@@ -434,12 +436,12 @@ function PublisherDashboard() {
               <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={3}>
                 <Panel title="Coming up">
                   {soon.length
-                    ? <VStack gap={3}><PublicationList rows={soon.slice(0, 5)} /><ViewAll shown={Math.min(5, soon.length)} total={upcoming.data?.total ?? 0} what="scheduled posts" href="/marketing/publications/planner" /></VStack>
+                    ? <PublicationPages query={{ view: 'upcoming', sort: 'publish_at', direction: 'asc' }} what="scheduled posts" href="/marketing/publications/planner" />
                     : <EmptyState icon="cal" title="Nothing scheduled" />}
                 </Panel>
                 <Panel title="Needs attention">
                   {fix.length
-                    ? <VStack gap={3}><PublicationList rows={fix.slice(0, 5)} /><ViewAll shown={Math.min(5, fix.length)} total={attention.data?.total ?? 0} what="posts" href="/marketing/publications/planner?view=attention" /></VStack>
+                    ? <PublicationPages query={{ view: 'attention', sort: 'publish_at', direction: 'desc' }} what="posts" href="/marketing/publications/planner?view=attention" />
                     : <EmptyState icon="check" title="All results confirmed" />}
                 </Panel>
               </Grid>
@@ -452,27 +454,13 @@ function PublisherDashboard() {
   );
 }
 
-/** Under a short preview: how many of how many are shown, and a link to the whole list. */
-function ViewAll({ shown, total, what, href }: { shown: number; total: number; what: string; href: string }) {
+/** Under a short preview: how many of how many are shown, and a link to the page that holds them, named for that page. */
+function ViewAll({ shown, total, what, href, link }: { shown: number; total: number; what: string; href: string; link: string }) {
   return (
     <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
       <Text type="supporting" color="secondary" hasTabularNumbers>{shown} of {total.toLocaleString()} {what}</Text>
-      {total > shown && <Link href={href}>View all {total.toLocaleString()}</Link>}
+      {total > shown && <Link href={href}>{link}</Link>}
     </HStack>
-  );
-}
-
-function PublicationList({ rows }: { rows: Publication[] }) {
-  return (
-    <List hasDividers>
-      {rows.map((p) => (
-        <ListItem key={p.publication_id}
-          label={`${postTitle(p)} · v${p.creative_version}`}
-          startContent={<HStack gap={1}>{[...new Set(p.channels.map((c) => c.channel))].map((ch) => <PlatformLogo key={ch} platform={ch} size={16} />)}</HStack>}
-          description={`${p.channels.map((c) => c.account_name).join(', ')} · ${p.publish_at ? `${p.publish_at.replace('T', ' ')} ${p.timezone}` : 'As soon as possible'}`}
-          endContent={<PublicationBadge value={p.state} />} />
-      ))}
-    </List>
   );
 }
 
@@ -502,6 +490,7 @@ function AdminOverview() {
   const drafts = useDraftSearch({ sort: 'updated_at', direction: 'desc', ...FIRST });
   const approvals = useApprovalSearch({ state: ['PENDING'], sort: 'due_at', direction: 'asc', ...FIRST });
   const pubs = usePublicationSearch({ state: ['SCHEDULED'], sort: 'publish_at', direction: 'asc', ...FIRST });
+  const failed = usePublicationSearch({ state: ['FAILED'], sort: 'publish_at', direction: 'desc', ...FIRST });
   // The Work in progress period (15 Dec 2026): Overall is everything in progress now; otherwise drafts last
   // changed, posts sent for review, and posts scheduled to publish in that day, week or month.
   const [period, setPeriod] = usePeriod();
@@ -515,11 +504,12 @@ function AdminOverview() {
     <VStack gap={6}>
       <SectionTitle data-tour="org-overview" title="Organisation overview" description="People, work in progress and publishing across this organisation."
         actions={<Button variant="secondary" href="/marketing/team">Manage team</Button>} />
-      <Tiles>
-        <StatCard label="Active members" value={count(members.data, (m) => m.status === 'ACTIVE')} note={members.data ? `${members.data.filter((m) => m.status === 'INVITED').length} invited` : undefined} />
-        <StatCard label="Drafts" value={loaded(drafts.data?.total)} />
-        <StatCard label="Waiting for review" value={loaded(approvals.data?.total)} />
-        <StatCard label="Scheduled posts" value={loaded(pubs.data?.total)} />
+      <Tiles min={180}>
+        <StatCard label="Active members" art="people" value={count(members.data, (m) => m.status === 'ACTIVE')} note={members.data ? `${members.data.filter((m) => m.status === 'INVITED').length} invited` : undefined} />
+        <StatCard label="Drafts" art="draft" value={loaded(drafts.data?.total)} note="Being written" />
+        <StatCard label="Waiting for review" art="review" value={loaded(approvals.data?.total)} note="With a reviewer" />
+        <StatCard label="Scheduled posts" art="calendar" value={loaded(pubs.data?.total)} note="Next to publish" />
+        <StatCard label="Failed posts" art="failed" value={loaded(failed.data?.total)} note="Not published" />
       </Tiles>
       <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={3}>
         <StateChart title="Team members" compact info="People in this organisation, by whether they can sign in yet." items={[

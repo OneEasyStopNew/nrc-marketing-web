@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthProvider';
 import { Divider } from '@astryxdesign/core/Divider';
@@ -16,20 +16,23 @@ import { Icon } from '@/components/ui/Icon';
 import { Alert, PageHeader } from '@/components/ui/Misc';
 import { fmtDateTime } from '@/lib/utils';
 import { QueryState } from '@/pages/shared/ui';
-import { AUDIT_WORD, BUILD_FAILURE_WORD, BundleStateBadge, BundleStateDot, STATE_HINT, STATE_NOTE } from './labels';
+import { AUDIT_WORD, BUILD_FAILURE_WORD, BundleStateDot, STATE_HINT, STATE_NOTE } from './labels';
 import { NewDraftButton } from './Editing';
 import { journeyOf } from './journey';
 import { OthersCanDo, StatusActions } from './Lifecycle';
 import { Checks, RulesList } from './RulesList';
 import { RULEBOOKS_PATH, rulebookHref } from './paths';
 import { useRulebook, useRulebookHistory } from './useRulebooks';
-import { Person } from '@/lib/people';
+import { Person, useNames, useWho } from '@/lib/people';
+import { PagedRows } from '@/components/ui/PagedRows';
+import { Selector } from '@/components/ui/Selector';
+import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 
 /**
  * One rulebook version (NRC-20), laid out as "The journey to active on top":
  * the status buttons in the header, the journey from created to active with
  * who did each step and why, every rule as a row that folds open, the details
- * beside the checks, and the full history. Wording is shown exactly as the
+ * beside the checks (above the rules), and the full history. Wording is shown exactly as the
  * API supplies it.
  */
 export default function RulebookPage(): ReactElement {
@@ -63,11 +66,11 @@ export default function RulebookPage(): ReactElement {
               <Alert tone="blocked" title="The last build failed">{BUILD_FAILURE_WORD[b.last_error_code]} The rulebook stays approved; it can be built again.</Alert>
             )}
             <JourneyCard bundle={b} />
-            <RulesList bundle={b} />
             <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={6} align="stretch">
               <Details bundle={b} />
               <Checks bundle={b} />
             </Grid>
+            <RulesList bundle={b} />
             <FootNote bundle={b} />
             <History bundleId={b.id} />
           </VStack>
@@ -95,7 +98,7 @@ function JourneyCard({ bundle: b }: { bundle: PolicyBundleDetail }): ReactElemen
             // A step still to come gets a quiet icon, not Astryx's small number badge (too small to read).
             indicator={s.failed ? <Icon name="x" size={16} /> : i < journey.done ? 'auto' : <Icon name="dots-circle" size={16} color="secondary" />}
             description={s.at ? fmtDateTime(s.at) : undefined}>
-            {s.by && <Text type="supporting" color="secondary">{s.by}</Text>}
+            {s.by && <Text type="supporting" color="secondary"><Person id={s.by} /></Text>}
           </Step>
         ))}
       </Stepper>
@@ -137,24 +140,54 @@ function FootNote({ bundle: b }: { bundle: PolicyBundleDetail }): ReactElement |
   return parts.length ? <Text type="body" color="secondary">{parts.join(' ')}</Text> : null;
 }
 
+type Entry = PolicyAuditEntry & Record<string, unknown>;
+const HISTORY_COLUMNS: TableColumn<Entry>[] = [
+  {
+    key: 'action', header: 'What happened', width: proportional(3, { minWidth: 220 }),
+    renderCell: (a) => (
+      <VStack gap={0.5}>
+        <Text type="body" weight="semibold">{AUDIT_WORD[a.action]}</Text>
+        {a.reason && <Text type="supporting" color="secondary" wordBreak="break-word">{`Reason: ${a.reason}`}</Text>}
+      </VStack>
+    ),
+  },
+  { key: 'actor', header: 'Who', width: proportional(2, { minWidth: 150 }), renderCell: (a) => <Person id={a.actor} /> },
+  { key: 'created_at', header: 'When', width: pixel(200), renderCell: (a) => <Text type="body" hasTabularNumbers>{fmtDateTime(a.created_at)}</Text> },
+];
+
+/** Everything that happened to this version, newest first: a table with filters and pages (client review, 16 Dec 2026: option 15A). */
 function History({ bundleId }: { bundleId: string }): ReactElement {
   const history = useRulebookHistory(bundleId);
+  const [action, setAction] = useState<string | null>(null);
+  const [actor, setActor] = useState<string | null>(null);
+  const all = history.data ?? [];
+  const actors = [...new Set(all.map((a) => a.actor))];
+  const names = useNames(actors);
+  const who = useWho();
+  const rows = all.filter((a) => (!action || a.action === action) && (!actor || a.actor === actor));
   return (
     <Card aria-label="History" data-tour="rulebook-history">
       <CardHead title="History" icon="clock" />
       <QueryState query={history} what="the history of this rulebook">
-        {(list) => (
-          <VStack gap={3}>
-            {list.map((a: PolicyAuditEntry) => (
-              <VStack key={a.id} gap={0.5}>
-                <HStack gap={2} vAlign="center" wrap="wrap">
-                  <Text type="body" weight="semibold">{AUDIT_WORD[a.action]}</Text>
-                  {a.to_state && a.from_state !== a.to_state && <BundleStateBadge state={a.to_state} />}
-                </HStack>
-                <Text type="supporting" color="secondary">{fmtDateTime(a.created_at)} · <Person id={a.actor} /></Text>
-                {a.reason && <Text type="body" wordBreak="break-word">{`Reason: ${a.reason}`}</Text>}
+        {() => (
+          <VStack gap={4}>
+            <HStack gap={3} wrap="wrap">
+              <VStack width={220} maxWidth="100%">
+                <Selector label="What happened" plain width="100%" hasClear placeholder="Everything" value={action} onChange={(v) => setAction(v ?? null)}
+                  options={[...new Set(all.map((a) => a.action))].map((a) => ({ value: a, label: AUDIT_WORD[a] }))} />
               </VStack>
-            ))}
+              <VStack width={220} maxWidth="100%">
+                <Selector label="Who" plain width="100%" hasClear placeholder="Everyone" value={actor} onChange={(v) => setActor(v ?? null)}
+                  options={actors.map((a) => ({ value: a, label: who(a, names) }))} />
+              </VStack>
+            </HStack>
+            {rows.length
+              ? (
+                <PagedRows key={`${action}|${actor}`} rows={rows} what="changes" size={10}>{(shown) => (
+                  <Table<Entry> data={shown.map((a) => ({ ...a }))} columns={HISTORY_COLUMNS} idKey="id" density="balanced" dividers="rows" />
+                )}</PagedRows>
+              )
+              : <Text type="body" color="secondary">Nothing matches. Clear a filter to see more.</Text>}
           </VStack>
         )}
       </QueryState>

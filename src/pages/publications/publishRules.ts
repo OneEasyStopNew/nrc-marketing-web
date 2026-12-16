@@ -5,6 +5,7 @@ import type { PublicationCreate, PublicationReschedule, PublicationSummary } fro
 import type * as S from '@/api/schemas.gen';
 import type { BadgeVariant } from '@/components/ui/Badge';
 import { staleWord } from '@/pages/approvals/reviewRules';
+import { plainReason, type WhenShown } from './pubList';
 
 /**
  * The words and rules of publishing one approved post (NRC-14, NRC-49): what the publish form
@@ -22,8 +23,11 @@ const KIND_WORD: Record<S.ContentType, string> = {
  * id (a UUID) is cut to its first 8 characters; GET /publications sends no caption or title.
  */
 export function publicationName(p: Pick<PublicationSummary, 'creative_id' | 'creative_version' | 'content_type'>): string {
-  return `${KIND_WORD[p.content_type] ?? p.content_type} post ${shortId(p.creative_id)} · version ${p.creative_version}`;
+  return `${publicationKind(p)} ${shortId(p.creative_id)} · version ${p.creative_version}`;
 }
+
+/** "Image post": the kind of post in words. */
+export const publicationKind = (p: Pick<PublicationSummary, 'content_type'>): string => `${KIND_WORD[p.content_type] ?? p.content_type} post`;
 
 /** A long id (a UUID) cut to its first 8 characters; a short id stays whole. */
 export const shortId = (id: string): string => (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id) ? id.slice(0, 8) : id);
@@ -58,6 +62,23 @@ export function publicationBlocked(p: Pick<PublicationSummary, 'state' | 'state_
   if (p.state !== 'BLOCKED') return null;
   if (p.state_code === 'APPROVAL_NOT_FRESH') return BLOCKED_EXPIRED;
   return `Blocked: ${sentence(p.state_message || 'a check refused to send it')}. Nothing was sent to Meta.`;
+}
+
+/** The reason under a row that was not sent ("Why: …"), without repeating the status word; undefined when there is none to give. */
+export function publicationWhy(p: Pick<PublicationSummary, 'state' | 'state_code' | 'state_message'>): string | undefined {
+  const said = publicationBlocked(p) ?? (p.state === 'FAILED' || p.state === 'UNKNOWN' ? plainReason(p.state_message ?? '') : '');
+  const words = said.replace(/^Blocked:\s*/, '');
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : undefined;
+}
+
+/** When a publication went out, is set to, or was due. "As soon as possible" only while it still waits to go. */
+export function publicationWhen(p: Pick<PublicationSummary, 'state' | 'published_at' | 'scheduled_local_time' | 'timezone' | 'dispatch_at'>): WhenShown {
+  if (p.published_at) return { kind: 'published', at: p.published_at };
+  if (p.scheduled_local_time) return { kind: 'planned', time: p.scheduled_local_time.replace('T', ' ').slice(0, 16), zone: p.timezone ?? '' };
+  if (p.state === 'PUBLISHED') return { kind: 'unknown' };
+  if (p.state === 'CANCELLED') return { kind: 'not-sent' };
+  if (p.state === 'FAILED' || p.state === 'BLOCKED' || p.state === 'UNKNOWN') return { kind: 'due', at: p.dispatch_at };
+  return { kind: 'asap' };
 }
 
 /** What a person can do with a publication in its state (the backend decides again). */

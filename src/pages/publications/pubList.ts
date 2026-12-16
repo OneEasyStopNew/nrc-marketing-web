@@ -47,18 +47,23 @@ export function monthRange(day: string): { from: string; to: string } {
 /** What the When column shows for a post (History, 15 Dec 2026). */
 export type WhenShown =
   | { kind: 'published'; at: string }
+  /** When a post that did not go out was due: it has no published time. */
+  | { kind: 'due'; at: string }
   | { kind: 'planned'; time: string; zone: string }
   | { kind: 'reading' }
   | { kind: 'unknown' }
   | { kind: 'not-sent' }
   | { kind: 'asap' };
 
+/** Tried already, and not sent: its time is when it was due. */
+const TRIED: readonly string[] = ['FAILED', 'BLOCKED', 'UNKNOWN'];
+
 /**
- * A post that went out but has neither a planned time nor published_at in the search row: its
- * time is read from its own record (GET /publications/{id}), since the search does not send it.
+ * A post that went out, or was tried, but has neither a planned time nor published_at in the search
+ * row: its time is read from its own record (GET /publications/{id}), since the search does not send it.
  */
 export const needsRecordTime = (p: Pick<Publication, 'state' | 'published_at' | 'publish_at'>): boolean =>
-  (p.state === 'PUBLISHED' || p.state === 'PARTIAL') && !p.published_at && !p.publish_at;
+  (p.state === 'PUBLISHED' || p.state === 'PARTIAL' || TRIED.includes(p.state)) && !p.published_at && !p.publish_at;
 
 /**
  * The real time a post went out when it is known, else its planned time, else what is true about
@@ -66,14 +71,24 @@ export const needsRecordTime = (p: Pick<Publication, 'state' | 'published_at' | 
  */
 export function whenShown(
   p: Pick<Publication, 'state' | 'published_at' | 'publish_at' | 'timezone'>,
-  record: { published_at?: string | null } | undefined,
+  record: { published_at?: string | null; dispatch_at?: string } | undefined,
   reading: boolean,
 ): WhenShown {
   const ask = needsRecordTime(p);
   const at = p.published_at ?? (ask ? record?.published_at : null);
   if (at) return { kind: 'published', at };
   if (p.publish_at) return { kind: 'planned', time: p.publish_at.replace('T', ' ').slice(0, 16), zone: p.timezone };
+  if (ask && TRIED.includes(p.state) && record?.dispatch_at) return { kind: 'due', at: record.dispatch_at };
   if (ask) return reading ? { kind: 'reading' } : { kind: 'unknown' };
   if (p.state === 'CANCELLED') return { kind: 'not-sent' };
   return { kind: 'asap' };
+}
+
+/** A reason without the technical details the server may add at its end as JSON. */
+export const plainReason = (text: string): string => text.replace(/\s*\{\s*"[\s\S]*\}\s*$/, '').trim();
+
+/** Why a post failed or stopped, in the server's or the network's own words; undefined when neither gave any. */
+export function whyOf(p: Pick<Publication, 'state_reason'> & { channels: readonly { error: string | null }[] }): string | undefined {
+  const said = [p.state_reason, ...p.channels.map((c) => c.error)].find((t) => t && plainReason(t));
+  return said ? plainReason(said) : undefined;
 }

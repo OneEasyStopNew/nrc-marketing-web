@@ -100,6 +100,17 @@ export default function AccountsPage(): ReactElement {
   const accounts = useCursorList(['accounts', tenant, 'list'], (q, signal) => channelAccountsApi.list(q, signal), PAGE_SIZES[0]);
   const list = accounts.query;
   const items = accounts.items;
+  // ?account=: the account a list of posts points to. It is marked and brought into view; while it is not on
+  // this page of the list, the next one is opened.
+  const wanted = new URLSearchParams(location.search).get('account');
+  const here = !!wanted && items.some((a) => a.id === wanted);
+  /** The last page looked through, or Infinity once found: going back a page by hand is then left alone. */
+  const looked = useRef(0);
+  useEffect(() => {
+    if (!wanted) return;
+    if (here) looked.current = Infinity;
+    else if (list.isSuccess && accounts.hasMore && accounts.page > looked.current) { looked.current = accounts.page; accounts.toPage(accounts.page + 1); }
+  }, [wanted, here, list.isSuccess, accounts]);
   const reload = () => {
     void client.invalidateQueries({ queryKey: ['accounts', tenant] });
     // The older screens read the same accounts under their own key.
@@ -175,7 +186,7 @@ export default function AccountsPage(): ReactElement {
         <QueryState query={list} what="connected accounts">
           {() => items.length ? (
             <Grid columns={{ minWidth: 340, repeat: 'fill' }} gap={4} data-tour="accounts-list">
-              {items.map((a) => <AccountCard key={a.id} account={a} manage={manage} onChanged={reload} xHidden={xHidden} />)}
+              {items.map((a) => <AccountCard key={a.id} account={a} manage={manage} onChanged={reload} xHidden={xHidden} marked={a.id === wanted} />)}
             </Grid>
           ) : (
             <EmptyState icon="globe" title="No accounts connected"
@@ -477,7 +488,9 @@ function StateBadge({ account: a }: { account: Pick<ChannelAccountRead, 'channel
   return a.channel === 'x' && a.state === 'PENDING_APP_REVIEW' ? <Badge variant="waiting">{X_WAITING}</Badge> : <AccountBadge value={a.state} />;
 }
 
-function AccountCard({ account: a, manage, onChanged, xHidden }: { account: ChannelAccountRead & Partial<Pick<ListedAccount, 'connection_state'>>; manage: boolean; onChanged: () => void; xHidden: boolean }): ReactElement {
+function AccountCard({ account: a, manage, onChanged, xHidden, marked }: { account: ChannelAccountRead & Partial<Pick<ListedAccount, 'connection_state'>>; manage: boolean; onChanged: () => void; xHidden: boolean; marked: boolean }): ReactElement {
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (marked) card.current?.scrollIntoView?.({ block: 'center' }); }, [marked]);
   const { toast } = useToast();
   const network: Network | null = isNetwork(a.channel) ? a.channel : null;
   const who = LOGIN_NAME[network ?? 'meta'];
@@ -534,7 +547,7 @@ function AccountCard({ account: a, manage, onChanged, xHidden }: { account: Chan
   const gone = a.state === 'DISCONNECTED';
   const platform = platformName(a.channel);
   return (
-    <Card aria-label={`${a.name}, ${platform}`} data-tour="account-card">
+    <Card ref={card} selected={marked} aria-label={`${a.name}, ${platform}`} data-tour="account-card">
       <HStack gap={3} vAlign="center">
         <PlatformLogo platform={a.channel} size={24} />
         <StackItem size="fill">

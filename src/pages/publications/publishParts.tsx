@@ -30,25 +30,20 @@ export function ProblemText({ message, reference }: { message: string; reference
 }
 
 /**
- * Where publishing stands for the organisation: the mode (a simulator never reaches Facebook), an
- * emergency pause by the operators or by this organisation, and the button to pause or resume. The
- * pause takes effect on the next dispatch step; nothing is cancelled.
+ * Pause publishing, at the top right of the page like the Emergency stop of Ads (client review, 16 Dec
+ * 2026). The pause takes effect on the next dispatch step; nothing is cancelled. Gone while paused: the
+ * message on the page then holds Resume.
  */
-export function PublishingControls(): ReactElement {
-  const { context } = useSession();
-  const tenant = context.tenant.tenant_id;
+export function PausePublishing(): ReactElement | null {
+  const tenant = useSession().context.tenant.tenant_id;
   const { toast } = useToast();
   const client = useQueryClient();
-  const controls = useQuery({ queryKey: ['publish', tenant, 'controls'], queryFn: ({ signal }) => publicationsApi.controls(signal) });
+  const controls = useControls();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<{ message: string; reference?: string } | null>(null);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
-  const reload = () => client.invalidateQueries({ queryKey: ['publish', tenant, 'controls'] });
-
   const pause = useMutation({ mutationFn: (v: { reason: string; key: string }) => publicationsApi.pause(v.reason, v.key) });
-  const resume = useMutation({ mutationFn: (key: string) => publicationsApi.resume(key) });
-
   const doPause = async () => {
     const text = reason.trim();
     if (attempt.current?.payload !== text) attempt.current = { payload: text, key: newPublicationKey() };
@@ -58,13 +53,54 @@ export function PublishingControls(): ReactElement {
       attempt.current = null;
       setAsking(false);
       setReason('');
-      await reload();
+      await client.invalidateQueries({ queryKey: ['publish', tenant, 'controls'] });
       toast('Publishing paused', 'waiting', 'Nothing is cancelled. Posts already sent to Meta are not affected.');
     } catch (e) {
       const p = publishProblem(e);
       setProblem({ message: p.message, reference: p.reference });
     }
   };
+  if (!controls.data || controls.data.tenant_paused) return null;
+  return (
+    <>
+      <Button variant="danger-outline" icon="stop" data-tour="publishing-controls" onClick={() => setAsking(true)}
+        tip="Stops every waiting post of this organisation at its next step. Nothing is cancelled.">Pause publishing</Button>
+      <Modal open={asking} onClose={() => setAsking(false)} title="Pause publishing" size="md"
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setAsking(false)}>Keep publishing</Button>
+            <Button variant="danger" loading={pause.isPending} onClick={() => void doPause()}>Pause publishing</Button>
+          </>
+        )}>
+        <VStack gap={4}>
+          <Text type="body">While paused, nothing due is sent to Meta. Nothing is cancelled, and posts already sent are not affected.</Text>
+          <TextInput label="Why are you pausing publishing?" isRequired value={reason} width="100%" labelTooltip="The reason publishing is paused, 3 to 500 characters. Your team sees it."
+            status={problem ? { type: 'error', message: problem.reference ? `${problem.message} Reference ${problem.reference}.` : problem.message } : undefined}
+            onChange={(v) => { setReason(v); setProblem(null); }} />
+        </VStack>
+      </Modal>
+    </>
+  );
+}
+
+const useControls = () => {
+  const tenant = useSession().context.tenant.tenant_id;
+  return useQuery({ queryKey: ['publish', tenant, 'controls'], queryFn: ({ signal }) => publicationsApi.controls(signal) });
+};
+
+/**
+ * Where publishing stands for the organisation, only when there is something to say: the mode (a simulator
+ * never reaches Facebook), or an emergency pause by the operators or by this organisation, with Resume.
+ */
+export function PublishingControls(): ReactElement | null {
+  const tenant = useSession().context.tenant.tenant_id;
+  const { toast } = useToast();
+  const client = useQueryClient();
+  const controls = useControls();
+  const reload = () => client.invalidateQueries({ queryKey: ['publish', tenant, 'controls'] });
+
+  const resume = useMutation({ mutationFn: (key: string) => publicationsApi.resume(key) });
+
   const doResume = async () => {
     try {
       await resume.mutateAsync(newPublicationKey());
@@ -81,9 +117,10 @@ export function PublishingControls(): ReactElement {
     return <Alert tone="blocked" title="Could not load the publishing controls"><ProblemText message={p.message} reference={p.reference} /></Alert>;
   }
   const c = controls.data;
-  if (!c) return <Text type="supporting" color="secondary">Loading the publishing controls.</Text>;
+  if (!c || (c.publishing_mode === 'live' && !c.global_paused && !c.tenant_paused)) return null;
 
   return (
+    <section aria-label="Publishing controls" data-tour={c.tenant_paused ? 'publishing-controls' : undefined}>
     <VStack gap={3}>
       {c.publishing_mode === 'simulator' && (
         <Alert tone="waiting" title="Simulator mode">Posts go to a labelled simulator, not to Facebook. Post ids and links are not real.</Alert>
@@ -94,28 +131,13 @@ export function PublishingControls(): ReactElement {
       {c.global_paused && (
         <Alert tone="blocked" title="Publishing is paused for everyone">An operator paused it. Nothing is sent to Meta until they lift it.</Alert>
       )}
-      {c.tenant_paused ? (
+      {c.tenant_paused && (
         <Alert tone="waiting" title="Publishing is paused for your organisation"
           action={<Button size="sm" variant="secondary" loading={resume.isPending} onClick={() => void doResume()}>Resume publishing</Button>}>
           {`${c.reason ?? 'No reason was given.'}${c.changed_at ? ` Paused ${fmtDateTime(c.changed_at)}.` : ''} Due posts wait until it is resumed.`}
         </Alert>
-      ) : (
-        <div><Button size="sm" variant="secondary" icon="stop" onClick={() => setAsking(true)}>Pause publishing</Button></div>
       )}
-      <Modal open={asking} onClose={() => setAsking(false)} title="Pause publishing" size="md"
-        footer={(
-          <>
-            <Button variant="ghost" onClick={() => setAsking(false)}>Keep publishing</Button>
-            <Button variant="danger" loading={pause.isPending} onClick={() => void doPause()}>Pause publishing</Button>
-          </>
-        )}>
-        <VStack gap={4}>
-          <Text type="body">While paused, nothing due is sent to Meta. Nothing is cancelled, and posts already sent are not affected.</Text>
-          <TextInput label="Why are you pausing publishing?" isRequired value={reason} width="100%" labelTooltip="The reason publishing is paused, 3 to 500 characters. Your team sees it."
-            status={problem ? { type: 'error', message: problem.reference ? `${problem.message} Reference ${problem.reference}.` : problem.message } : undefined}
-            onChange={(v) => { setReason(v); setProblem(null); }} />
-        </VStack>
-      </Modal>
     </VStack>
+    </section>
   );
 }

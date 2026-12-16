@@ -84,10 +84,12 @@ export function configProblem(): string | null {
 
 /**
  * What this build was made from (vite.config.ts): the short commit and the UTC day it was built.
- * "dev" in `npm run dev`. Shown in the page footer so a screen can be matched to a deploy.
+ * "dev" in `npm run dev`. Shown on hover over the version in the page footer, so a screen can be matched to a deploy.
  */
 export const BUILD_ID: string = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev';
 export const BUILD_DATE: string = typeof __BUILD_DATE__ === 'string' ? __BUILD_DATE__ : '';
+/** The app's version, from package.json: "Version 0.1.0" in the page footer. */
+export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "Build a0a13c1 · 15 Dec 2026"; the day is left out when it is missing or not a date. */

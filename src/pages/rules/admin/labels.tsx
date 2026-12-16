@@ -164,7 +164,7 @@ export function BundleStateDot({ state }: { state: BundleState }): ReactElement 
   const [variant, text] = STATE_WORD[state];
   return (
     <HStack gap={1.5} vAlign="center">
-      <StatusDot variant={EXTRACTION_DOT[variant]} label="Status" isPulsing={state === 'BUILDING'} />
+      <StatusDot variant={EXTRACTION_DOT[variant]} label="Status" isPulsing={state === 'BUILDING' || state === 'ACTIVE'} />
       <Text type="body" weight="medium">{text}</Text>
     </HStack>
   );

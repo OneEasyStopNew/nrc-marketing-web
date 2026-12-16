@@ -19,13 +19,14 @@ export interface CardProps {
   'data-tour'?: string;
   /** Kept so older call sites compile; styling comes from the library. */
   className?: string;
+  /** A blue line around it ([data-marked] in src/index.css): the card a link from another page points to. */
   selected?: boolean;
   padding?: 'body' | 'none';
 }
 
-export function Card({ children, ref, 'aria-label': ariaLabel, 'data-tour': tour }: CardProps): ReactElement {
+export function Card({ children, ref, 'aria-label': ariaLabel, 'data-tour': tour, selected }: CardProps): ReactElement {
   return (
-    <AxCard ref={ref} data-card="" data-tour={tour} aria-label={ariaLabel} padding={6} elevation="low">
+    <AxCard ref={ref} data-card="" data-tour={tour} aria-label={ariaLabel} padding={6} elevation="low" {...(selected ? { 'data-marked': '' } : {})}>
       <VStack gap={4}>{children}</VStack>
     </AxCard>
   );

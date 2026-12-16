@@ -50,7 +50,7 @@ test('a draft rulebook shows its rules, unreviewed AI suggestions, blocking prob
   const rules = page.getByLabel('Rules', { exact: true });
   await expect(rules).toContainText('SYN-REC-01');
   await expect(rules).toContainText('Critical');
-  await expect(rules).toContainText('Mandatory');
+  await expect(rules).toContainText('Must pass');
   // An AI-suggested rule is never shown as reviewed.
   await expect(rules).toContainText('SYN-REC-04');
   await expect(rules).toContainText('Not reviewed');
@@ -192,7 +192,7 @@ test('each rule shows what it is linked to, and the mandatory rules coverage', a
   await expect(rule1).toContainText('Except when: Exception SYN-EX-01');
   await expect(rule1).toContainText('Comes from: Source clause SYN-CL-01');
   await expect(page.getByLabel('Rule SYN-REC-02', { exact: true })).toContainText('Needs this disclosure: Disclosure SYN-DIS-01');
-  await expect(page.getByLabel('Checks', { exact: true })).toContainText('3 of 3 mandatory rules covered');
+  await expect(page.getByLabel('Checks', { exact: true })).toContainText('3 of 3 must-pass rules covered');
 });
 
 test('the administrator reviews an AI-suggested rule and its wording, and the blocking problems go away', async ({ page }) => {
