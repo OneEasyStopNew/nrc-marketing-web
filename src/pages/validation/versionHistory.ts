@@ -34,7 +34,9 @@ export interface VersionRow extends Record<string, unknown> {
   /**
    * Whether this version's checks are known. The API sends the checks of the current version only
    * (17 Dec 2026), so for an older version "no check" can mean "not sent", not "never checked":
-   * such a version is 'unavailable', never shown as Not checked and never folded away.
+   * such a version is 'unavailable', never shown as Not checked and never folded away. Runs of some
+   * older versions prove nothing about the others; only the API saying it sent every version's runs
+   * (`historyComplete`) does.
    */
   history: 'known' | 'unavailable';
   /** Something happened to it, or might have: a check, a review, or checks we cannot see. Plain edits are folded away by default. */
@@ -95,17 +97,20 @@ const SHOWN_WITHOUT_DECISION: ReviewState[] = ['PENDING', 'APPROVED', 'CHANGES_R
 export function versionRows(o: {
   versions: CreativeVersion[]; runs: ValidationRunSummary[]; decisions: ApprovalRead[];
   currentVersion: number; currentReview: ReviewState;
+  /**
+   * True only when the API states that `runs` holds the runs of every version. No API says so yet
+   * (17 Dec 2026), so an older version without runs is never assumed unchecked: the runs of one
+   * older version do not show that another older version's runs were sent.
+   */
+  historyComplete?: boolean;
 }): VersionRow[] {
   const byVersion = new Map(o.versions.map((v) => [v.version, v]));
-  // A check of any older version means the API is sending the history, so a version without one
-  // was really never checked. Until then, only the current version's checks are complete.
-  const historySent = o.runs.some((r) => r.creative_version !== o.currentVersion);
   return o.versions.map((v) => {
     const runs = o.runs.filter((r) => r.creative_version === v.version);
     const parts = Object.fromEntries(PARTS.map((p) => [p, partOf(p, v, runs)])) as Record<PartKey, PartCheck>;
     const decided = o.decisions.filter((d) => d.creative_version === v.version).sort((a, b) => b.sequence - a.sequence)[0];
     const current = v.version === o.currentVersion;
-    const history = current || historySent || runs.length > 0 ? 'known' : 'unavailable';
+    const history = current || runs.length > 0 || o.historyComplete === true ? 'known' : 'unavailable';
     const review: VersionReview | null = decided
       ? { state: DECISION[decided.decision], reason: decided.reason?.trim() || null, by: decided.approver_name, at: decided.created_at }
       : current && SHOWN_WITHOUT_DECISION.includes(o.currentReview) ? { state: o.currentReview, reason: null, by: null } : null;
