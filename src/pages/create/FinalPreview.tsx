@@ -10,10 +10,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { useSession } from '@/auth/AuthProvider';
 import { assetDenied, assetKeys, assetsApi, manifestForDownload, useAsset, useDraftExport } from '@/api/assets';
-import { creativesApi, latestValidation } from '@/api/creatives';
+import { creativesApi, currentParts, latestValidation } from '@/api/creatives';
 import { http } from '@/api/http';
 import { isApiError } from '@/api/errors';
-import { isInProgress, passedAssessedChecks } from '@/api/validations';
+import { isInProgress, passedAssessedChecks, worstOutcome } from '@/api/validations';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
@@ -62,12 +62,14 @@ export default function FinalPreview(): ReactElement {
   const run = useValidationRun(listed?.validation_run_id ?? known?.id);
   const latest = listed ?? run.data;
   const [exporting, setExporting] = useState(false);
-  // What the preview resolved above, so the report describes the same run and image (even an image that failed to load).
+  // What the preview resolved above, so the report describes the same run, image and parts (even an image that failed to load).
+  const runId = listed?.validation_run_id ?? known?.id;
   const report = useValidationReport({
     creativeId,
     version: creative?.version ?? 0,
-    runId: listed?.validation_run_id ?? known?.id,
+    runId,
     asset: assetId ? { id: assetId, checksumSha256: image?.checksum_sha256 ?? null } : undefined,
+    partRunIds: creative ? currentParts(creative).map((p) => p.validation_run_id).filter((id) => id !== runId) : [],
   });
 
   const draftLink = `/marketing/create/${encodeURIComponent(creativeId)}`;
@@ -93,7 +95,14 @@ export default function FinalPreview(): ReactElement {
   const format = context.post_formats.find((f) => f.channel === creative.channel && f.post_format === creative.post_format);
   const current = latest && latest.is_current && latest.creative_version === creative.version ? latest : undefined;
   const fullRun = latest && run.data?.validation_run_id === latest.validation_run_id ? run.data : undefined;
-  const passed = !!current && !!fullRun && fullRun.is_current && passedAssessedChecks(fullRun);
+  // The version is checked in parts (brief, caption, text on the image, image). Its result is the
+  // worst of them, so a passed brief never hides a failed caption (NRC-30, staging 17 Dec 2026).
+  const others = current ? currentParts(creative).filter((p) => p.validation_run_id !== current.validation_run_id) : [];
+  const othersRunning = others.some((p) => isInProgress(p.state));
+  const worst = current ? worstOutcome([current.outcome, ...others.map((p) => p.outcome)]) : null;
+  const passed = !!current && !!fullRun && fullRun.is_current && passedAssessedChecks(fullRun) && worst === 'PASS';
+  // Evidence opens the part that decided the result: the first failed one, else the first to review.
+  const decidingRun = (current && [current, ...others].find((p) => p.outcome === worst && worst !== 'PASS')) ?? latest;
   const studyChanged = !!study && study.version !== creative.study_snapshot_version;
   const imageAfterEdit = !!image && Date.parse(creative.updated_at) > Date.parse(image.created_at);
 
@@ -126,15 +135,15 @@ export default function FinalPreview(): ReactElement {
 
   const validation: ReactNode = !latest
     ? <Badge>Not validated</Badge>
-    : isInProgress(latest.state)
+    : isInProgress(latest.state) || othersRunning
       ? <Badge variant="brand">Checking</Badge>
       : !current
         ? <HStack gap={2} vAlign="center" wrap="wrap"><Badge variant="waiting">Out of date</Badge><Text type="supporting" color="secondary">Last checked version {latest.creative_version}</Text></HStack>
         : passed
           ? <Badge variant="done">Passed the assessed checks</Badge>
-          : current.outcome === 'FAIL'
+          : worst === 'FAIL'
             ? <Badge variant="blocked">Failed</Badge>
-            : <Badge variant="waiting">{current.outcome === 'NEEDS_REVIEW' ? 'Needs review' : 'Not passed'}</Badge>;
+            : <Badge variant="waiting">{worst === 'NEEDS_REVIEW' ? 'Needs review' : 'Not passed'}</Badge>;
 
   return (
     <VStack gap={6}>
@@ -144,7 +153,7 @@ export default function FinalPreview(): ReactElement {
           <>
             <Button variant="secondary" href={draftLink}>Back to the draft</Button>
             {/* Secondary: one primary per view. Disabled until a finished run exists; the Validation row says why. */}
-            <Button variant="secondary" icon="dl" loading={report.downloading} disabled={!latest || isInProgress(latest.state)} onClick={() => void report.download()}>
+            <Button variant="secondary" icon="dl" loading={report.downloading} disabled={!latest || isInProgress(latest.state) || othersRunning} onClick={() => void report.download()}>
               Download validation report
             </Button>
             <Button variant="primary" icon="dl" loading={exporting} disabled={!assetId} onClick={() => void download()}>
@@ -185,8 +194,8 @@ export default function FinalPreview(): ReactElement {
                 <Pair k="Study">{study?.study_title ?? 'No longer available'} · snapshot version {creative.study_snapshot_version}</Pair>
                 <Pair k="Validation">
                   {validation}
-                  {latest && (
-                    <AxLink href={`/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(latest.validation_run_id)}`}>Evidence</AxLink>
+                  {decidingRun && (
+                    <AxLink href={`/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(decidingRun.validation_run_id)}`}>Evidence</AxLink>
                   )}
                 </Pair>
                 <Pair k="Policy rules">{fullRun?.policy_bundle_version != null ? `version ${fullRun.policy_bundle_version}` : <Text type="body" color="secondary">Not reported</Text>}</Pair>

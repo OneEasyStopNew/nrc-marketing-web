@@ -386,6 +386,69 @@ describe('buildValidationReport: escaping', () => {
   });
 });
 
+// Staging, 17 Dec 2026: draft 30acc8b8 v1 had brief PASS, caption FAIL, image PASS, and the
+// report showed only the brief's PASS. Every part must be in it, and the outcome is the worst.
+describe('buildValidationReport: a version checked in several parts', () => {
+  const passed = { outcome: 'PASS' as const, gates: [], rule_results: [], findings: [], coverage_gaps: [] };
+  const brief = makeRun({ ...passed, validation_run_id: 'run-brief', input_kind: 'brief' });
+  const caption = makeRun({ validation_run_id: 'run-caption', input_kind: 'text' });
+  const image = makeRun({ ...passed, validation_run_id: 'run-image', input_kind: 'image', asset_id: 'asset-1' });
+
+  it('a failed caption makes the whole report FAIL, even when the preview run is the passed brief', () => {
+    const doc = buildValidationReport(makeInput({ run: brief, otherRuns: [image, caption] }));
+    const outcome = doc.slice(doc.indexOf('<h2>Outcome</h2>'), doc.indexOf('<h2>Part:'));
+    expect(outcome).toContain('<strong>FAIL</strong> Failed');
+    expect(outcome).not.toContain('PASS');
+    expect(outcome).toContain('The worst result of the 3 parts checked.');
+  });
+
+  it('lists every part with its own result and run id, in checklist order', () => {
+    const doc = buildValidationReport(makeInput({ run: image, otherRuns: [caption, brief] }));
+    expect(doc).toContain('<h2>Parts checked</h2>');
+    const parts = ['Part: Brief', 'Part: Caption', 'Part: Image'].map((s) => doc.indexOf(s));
+    expect(parts.every((p) => p >= 0)).toBe(true);
+    expect([...parts].sort((a, b) => a - b)).toEqual(parts);
+    for (const id of ['run-brief', 'run-caption', 'run-image']) expect(doc).toContain(id);
+  });
+
+  it("keeps the failed part's findings and coverage gaps under its own heading", () => {
+    const doc = buildValidationReport(makeInput({ run: brief, otherRuns: [caption] }));
+    const captionPart = doc.slice(doc.indexOf('Part: Caption'));
+    expect(captionPart).toContain('<strong>FAIL</strong> Failed');
+    expect(captionPart).toContain('Synthetic explanation');
+    expect(captionPart).toContain('No policy text covers this claim');
+    expect(captionPart).toContain('<h3>Findings</h3>');
+    expect(captionPart).toContain('<h4>Finding 1: Critical severity</h4>');
+  });
+
+  it('NEEDS_REVIEW beats PASS, and a part with no outcome yet is never a pass', () => {
+    const review = buildValidationReport(makeInput({ run: brief, otherRuns: [makeRun({ ...passed, outcome: 'NEEDS_REVIEW', validation_run_id: 'r', input_kind: 'text' })] }));
+    expect(review).toContain('<p class="outcome"><strong>NEEDS_REVIEW</strong> Needs review</p>');
+    const pending = buildValidationReport(makeInput({ run: brief, otherRuns: [makeRun({ ...passed, outcome: null, validation_run_id: 'p', input_kind: 'image' })] }));
+    expect(pending).toContain('<p class="outcome"><strong>Not finished</strong></p>');
+  });
+
+  it('every part passed: PASS, still only as passing the assessed checks', () => {
+    const doc = buildValidationReport(makeInput({ run: brief, otherRuns: [image] }));
+    expect(doc).toContain('<p class="outcome"><strong>PASS</strong> Passed the assessed checks</p>');
+    expect(doc).not.toMatch(/approved|compliant/i);
+  });
+
+  it('escapes a hostile value in a part as well', () => {
+    const doc = buildValidationReport(makeInput({ run: brief, otherRuns: [hostileInput().run] }));
+    expect(doc).not.toContain('<script>');
+    expect(doc).not.toContain('<img');
+  });
+
+  it('with no other parts, the report is the one-run report it always was', () => {
+    const one = buildValidationReport(makeInput());
+    expect(buildValidationReport(makeInput({ otherRuns: [] }))).toBe(one);
+    expect(one).not.toContain('Parts checked');
+    expect(one).not.toContain('Part:');
+    expect(one).toContain('<h2>Findings</h2>');
+  });
+});
+
 describe('validationReportFileName', () => {
   it('builds the expected name', () => {
     expect(validationReportFileName({ creative: makeInput().creative, run: makeRun() })).toBe(
