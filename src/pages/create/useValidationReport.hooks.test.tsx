@@ -345,6 +345,46 @@ describe('useValidationReport', () => {
       expect(h.toast).toHaveBeenCalledWith(...STALE_ARGS);
     });
 
+    it('refuses when a part answers with another run than the one asked for', async () => {
+      partsApi((id, body) => (id === CAPTION_RUN_ID ? { ...body, validation_run_id: 'rrrrrrrr-0000-4000-8000-000000000009' } : body));
+      await run(setup());
+      expect(blobs).toHaveLength(0);
+      expect(h.toast).toHaveBeenCalledWith(...STALE_ARGS);
+    });
+
+    // Vishnu, PR #69: the preview switched versions without unmounting while the caption read was pending.
+    it('a version switch while a part is pending gives the refresh notice and no report for the old version', async () => {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        mock.get(`${BASE}/creatives/:id`, () => HttpResponse.json(creativeBody({ validation_runs: parts }))),
+        mock.get(`${BASE}/validations/:id`, async ({ params }) => {
+          runReads += 1;
+          const id = String(params.id);
+          if (id === CAPTION_RUN_ID) await gate;
+          return HttpResponse.json(runsById[id]);
+        }),
+      );
+      const r = renderHook((p: ReportPreview) => useValidationReport(p), { initialProps: PREVIEW });
+      let pending: Promise<void> = Promise.resolve();
+      act(() => {
+        pending = r.result.current.download();
+      });
+      await waitFor(() => expect(runReads).toBe(3));
+      r.rerender({ ...PREVIEW, version: VERSION + 1 });
+      release();
+      await act(async () => {
+        await pending;
+      });
+      expect(blobs).toHaveLength(0);
+      expect(fileNames).toHaveLength(0);
+      expect(h.toast).toHaveBeenCalledOnce();
+      expect(h.toast).toHaveBeenCalledWith(...STALE_ARGS);
+      expect(r.result.current.downloading).toBe(false);
+    });
+
     it('a historical report stays about its own run: newer parts are not read', async () => {
       server.use(
         mock.get(`${BASE}/creatives/:id`, () => HttpResponse.json(creativeBody({ validation_runs: [summary({ is_current: false }), ...parts.slice(1)] }))),
