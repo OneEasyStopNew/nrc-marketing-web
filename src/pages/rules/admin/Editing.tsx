@@ -36,7 +36,7 @@ type WordingKind = Schemas['WordingKind'];
 const RULE_ID = /^[A-Z][A-Z0-9-]{1,39}$/;
 const INPUTS: { value: InputKind; label: string }[] = [
   { value: 'brief', label: 'Brief' }, { value: 'text', label: 'Caption' }, { value: 'image', label: 'Image' },
-  { value: 'video', label: 'Video' },
+  { value: 'image_text', label: 'Text on the image' }, { value: 'video', label: 'Video' },
 ];
 
 interface RuleFields {
