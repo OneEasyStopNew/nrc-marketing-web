@@ -13,6 +13,8 @@ import { ES_WORKSPACE } from './es/workspace';
 import { ES_FRAME } from './es/frame';
 import { ES_HOME } from './es/home';
 import { ES_FIGURES } from './es/figures';
+import { ES_SIMULATION } from './es/simulation';
+import { SIMULATION_BUILD } from '@/config/env';
 
 export const ES: Readonly<Record<string, string>> = {
   // Each area keeps its own list (i18n/es/*); the shared words below win when both have one.
@@ -26,6 +28,8 @@ export const ES: Readonly<Record<string, string>> = {
   ...ES_FRAME,
   ...ES_HOME,
   ...ES_FIGURES,
+  // The Simulation tools panels exist only in development and simulation builds, so their words do too.
+  ...(SIMULATION_BUILD ? ES_SIMULATION : {}),
 
   // Account menu
   'Account menu': 'Menú de la cuenta',
