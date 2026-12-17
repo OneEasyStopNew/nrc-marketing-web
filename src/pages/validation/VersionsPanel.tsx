@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Table, pixel, proportional, useTableRowExpansion, type TableColumn } from '@astryxdesign/core/Table';
+import { Table, pixel, proportional, useTableRowExpansion, type TableColumn, type TablePlugin } from '@astryxdesign/core/Table';
 import { approvalsApi } from '@/api/approvals';
 import { creativesApi } from '@/api/creatives';
 import { isApiError } from '@/api/errors';
@@ -139,6 +139,16 @@ export function VersionHistory({ draft }: { draft: DraftSummary }): ReactElement
     ...PARTS.map((p): TableColumn<VersionRow> => ({
       key: p, header: t(PART_WORD[p]), width: pixel(165),
       renderCell: (r) => {
+        // Checks this version may have had are not sent by the API: one line across the three parts
+        // (the Caption cell spans them, see historySpan), never a "Not checked" (Vishnu, PR #70; option B, 17 Dec 2026).
+        if (r.history === 'unavailable') {
+          return p === 'caption' ? (
+            <HStack gap={2} vAlign="center" wrap="wrap">
+              <Badge variant="neutral">{t('History unavailable')}</Badge>
+              <Text type="supporting" color="secondary">{t('Checks of this version are not sent yet')}</Text>
+            </HStack>
+          ) : null;
+        }
         const part = r.parts[p];
         if (part.state === 'NOT_ADDED') return <Text type="supporting" color="secondary">{t('Not added')}</Text>;
         const [variant, word] = PART_LOOK[part.state];
@@ -172,6 +182,7 @@ export function VersionHistory({ draft }: { draft: DraftSummary }): ReactElement
 
   // A click on a version opens its check in the side panel.
   const openPlugin = useMemo(() => rowOpens<VersionRow>((r) => setSide(r.version)), []);
+  const historySpan = useMemo(() => historySpanPlugin(), []);
   const reasonsPlugin = useTableRowExpansion<VersionRow>({
     expandedKeys: open, onToggle: toggle, getRowKey: (r) => r.key, getIsItemExpandable: hasReasons,
     getRowLabel: (r) => t('Version {n}', { n: r.version }),
@@ -216,7 +227,7 @@ export function VersionHistory({ draft }: { draft: DraftSummary }): ReactElement
           </SegmentedControl>
         )}
       </HStack>
-      <Table<VersionRow> data={shown} columns={columns} idKey="key" hasHover plugins={{ open: openPlugin, reasons: reasonsPlugin }} />
+      <Table<VersionRow> data={shown} columns={columns} idKey="key" hasHover plugins={{ open: openPlugin, reasons: reasonsPlugin, historySpan }} />
       {(more || (!all && folded > 0)) && (
         <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
           <Text type="supporting" color="secondary">
@@ -225,7 +236,22 @@ export function VersionHistory({ draft }: { draft: DraftSummary }): ReactElement
           {more && <Button variant="ghost" size="sm" loading={versions.isFetchingNextPage} onClick={showMore}>{t('Show {n} more versions', { n: STEP })}</Button>}
         </HStack>
       )}
-      {side != null && <VersionDrawer draft={draft} version={side} onClose={() => setSide(null)} />}
+      {side != null && <VersionDrawer draft={draft} version={side} historyUnavailable={rows.find((r) => r.version === side)?.history === 'unavailable'} onClose={() => setSide(null)} />}
     </VStack>
   );
+}
+
+/**
+ * For a version whose checks are not sent, the Caption cell spans Caption, Brief and Image so the
+ * "History unavailable" line is said once; the Brief and Image cells of that row step aside.
+ */
+function historySpanPlugin(): TablePlugin<VersionRow> {
+  return {
+    transformBodyCell: (props, column, item) => {
+      if (item.history !== 'unavailable') return props;
+      if (column.key === 'caption') return { ...props, htmlProps: { ...props.htmlProps, colSpan: PARTS.length } };
+      if (column.key === 'brief' || column.key === 'image') return { ...props, htmlProps: { ...props.htmlProps, hidden: true } };
+      return props;
+    },
+  };
 }

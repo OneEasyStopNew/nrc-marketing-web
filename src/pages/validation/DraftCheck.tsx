@@ -20,6 +20,8 @@ export type DraftCheck =
   | { kind: 'failed'; message: string }
   /** The draft was never checked. */
   | { kind: 'none' }
+  /** An older version whose checks the API does not send: it may have had some (Vishnu, PR #70). */
+  | { kind: 'unavailable' }
   /** `text` is the exact text the run checked; null for an image run, or when it could not be read. */
   | { kind: 'ready'; run: ValidationRun; stale: boolean; text: string | null };
 
@@ -62,6 +64,9 @@ export function DraftCheckBody({ draft, check, now, ruleOf, onRetry }: {
           action={onRetry ? <Button variant="secondary" size="sm" icon="refresh" onClick={onRetry}>Try again</Button> : undefined}>
           {t(check.message)} {t('This is not a result about the draft.')}
         </Alert>
+      )}
+      {check.kind === 'unavailable' && (
+        <Alert tone="info" title={t('History unavailable')}>{t('Checks of this version are not sent yet, so it may have had some. Open this version to see what it contained.')}</Alert>
       )}
       {check.kind === 'none' && (
         <Alert tone="info" title={t('Not checked yet')}>{t('This version has no check. Run one to see its findings.')}</Alert>

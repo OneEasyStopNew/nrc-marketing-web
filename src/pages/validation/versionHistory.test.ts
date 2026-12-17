@@ -66,7 +66,40 @@ describe('versionRows', () => {
     expect(rows.map((r) => r.touched)).toEqual([true, false, true]);
     expect(shownRows(rows, false).map((r) => r.version)).toEqual([3, 1]);
     expect(shownRows(rows, true)).toHaveLength(3);
-    const untouched = versionRows({ versions: [version(2), version(1)], runs: [], decisions: [], currentVersion: 2, currentReview: 'NOT_SUBMITTED' });
-    expect(shownRows(untouched, false).map((r) => r.version)).toEqual([2]);
+    // With the history sent (a check of an older version is in the list), a version without one is a plain edit.
+    const untouched = versionRows({ versions: [version(3), version(2), version(1)], runs: [run(1, 'brief', 'PASS')], decisions: [], currentVersion: 3, currentReview: 'NOT_SUBMITTED' });
+    expect(shownRows(untouched, false).map((r) => r.version)).toEqual([3, 1]);
+  });
+});
+
+// Vishnu's review on PR #70: the API may send only the current version's checks, so an older
+// version without checks is "not known", never "Not checked", and is never folded away.
+describe('versionRows when the check history is not sent', () => {
+  const versions = [version(2), version(1)];
+
+  it('a failed version 1 with only version 2 checks sent stays listed as History unavailable', () => {
+    const rows = versionRows({ versions, runs: [run(2, 'brief', 'PASS'), run(2, 'text', 'PASS')], decisions: [], currentVersion: 2, currentReview: 'NOT_SUBMITTED' });
+    expect(rows.map((r) => r.history)).toEqual(['known', 'unavailable']);
+    expect(shownRows(rows, false).map((r) => r.version)).toEqual([2, 1]);
+  });
+
+  it('with the full history sent, version 1 shows its real failed check', () => {
+    const rows = versionRows({ versions, runs: [run(2, 'brief', 'PASS'), run(1, 'brief', 'FAIL')], decisions: [], currentVersion: 2, currentReview: 'NOT_SUBMITTED' });
+    expect(rows[1].history).toBe('known');
+    expect(rows[1].parts.brief).toEqual({ state: 'FAIL', runId: 'run-1-brief' });
+    expect(shownRows(rows, false).map((r) => r.version)).toEqual([2, 1]);
+  });
+
+  it('with the full history sent, a version that was really never checked is a plain edit', () => {
+    const rows = versionRows({ versions: [version(3), version(2), version(1)], runs: [run(3, 'brief', 'PASS'), run(1, 'brief', 'PASS')], decisions: [], currentVersion: 3, currentReview: 'NOT_SUBMITTED' });
+    expect(rows[1].history).toBe('known');
+    expect(rows[1].parts.brief).toEqual({ state: 'NOT_RUN' });
+    expect(shownRows(rows, false).map((r) => r.version)).toEqual([3, 1]);
+  });
+
+  it('the current version without checks is confirmed Not checked, never History unavailable', () => {
+    const rows = versionRows({ versions, runs: [], decisions: [], currentVersion: 2, currentReview: 'NOT_SUBMITTED' });
+    expect(rows[0].history).toBe('known');
+    expect(rows[0].parts.brief).toEqual({ state: 'NOT_RUN' });
   });
 });

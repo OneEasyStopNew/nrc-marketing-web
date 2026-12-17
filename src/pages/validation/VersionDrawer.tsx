@@ -20,7 +20,12 @@ import { useStartValidation, useValidationRun } from './useValidation';
  * newest check with its findings, and the ways on at the bottom (the full results, the version
  * itself, and a new check for the current version).
  */
-export function VersionDrawer({ draft, version, onClose }: { draft: DraftSummary; version: number; onClose: () => void }): ReactElement {
+export function VersionDrawer({ draft, version, historyUnavailable = false, onClose }: {
+  draft: DraftSummary; version: number;
+  /** This older version's checks are not sent by the API, so "no check" is not known to be true. */
+  historyUnavailable?: boolean;
+  onClose: () => void;
+}): ReactElement {
   const t = useT();
   const now = useNow();
   const { context } = useSession();
@@ -57,7 +62,7 @@ export function VersionDrawer({ draft, version, onClose }: { draft: DraftSummary
   const check: DraftCheck = failure
     ? { kind: 'failed', message: isApiError(failure) ? failure.message : 'Try again in a moment.' }
     : !creative ? { kind: 'loading' }
-      : !runId ? { kind: 'none' }
+      : !runId ? (historyUnavailable ? { kind: 'unavailable' } : { kind: 'none' })
         : !r || (textKind != null && textQuery.isPending) ? { kind: 'loading' }
           : {
               kind: 'ready', run: r, stale: !r.is_current || !current,

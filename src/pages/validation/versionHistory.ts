@@ -31,7 +31,13 @@ export interface VersionRow extends Record<string, unknown> {
   changes: string[];
   parts: Record<PartKey, PartCheck>;
   review: VersionReview | null;
-  /** Something happened to it: a check or a review. Plain edits are folded away by default. */
+  /**
+   * Whether this version's checks are known. The API sends the checks of the current version only
+   * (17 Dec 2026), so for an older version "no check" can mean "not sent", not "never checked":
+   * such a version is 'unavailable', never shown as Not checked and never folded away.
+   */
+  history: 'known' | 'unavailable';
+  /** Something happened to it, or might have: a check, a review, or checks we cannot see. Plain edits are folded away by default. */
   touched: boolean;
 }
 
@@ -91,18 +97,22 @@ export function versionRows(o: {
   currentVersion: number; currentReview: ReviewState;
 }): VersionRow[] {
   const byVersion = new Map(o.versions.map((v) => [v.version, v]));
+  // A check of any older version means the API is sending the history, so a version without one
+  // was really never checked. Until then, only the current version's checks are complete.
+  const historySent = o.runs.some((r) => r.creative_version !== o.currentVersion);
   return o.versions.map((v) => {
     const runs = o.runs.filter((r) => r.creative_version === v.version);
     const parts = Object.fromEntries(PARTS.map((p) => [p, partOf(p, v, runs)])) as Record<PartKey, PartCheck>;
     const decided = o.decisions.filter((d) => d.creative_version === v.version).sort((a, b) => b.sequence - a.sequence)[0];
     const current = v.version === o.currentVersion;
+    const history = current || historySent || runs.length > 0 ? 'known' : 'unavailable';
     const review: VersionReview | null = decided
       ? { state: DECISION[decided.decision], reason: decided.reason?.trim() || null, by: decided.approver_name, at: decided.created_at }
       : current && SHOWN_WITHOUT_DECISION.includes(o.currentReview) ? { state: o.currentReview, reason: null, by: null } : null;
     return {
       key: String(v.version), version: v.version, current, savedAt: v.created_at,
-      changes: changesOf(v, byVersion.get(v.version - 1)), parts, review,
-      touched: runs.length > 0 || !!review,
+      changes: changesOf(v, byVersion.get(v.version - 1)), parts, review, history,
+      touched: runs.length > 0 || !!review || history === 'unavailable',
     };
   });
 }
