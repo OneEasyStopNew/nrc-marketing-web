@@ -1,4 +1,4 @@
-import { createContext, use, useState, type ReactElement } from 'react';
+import { createContext, use, useMemo, useState, type ReactElement } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
@@ -18,6 +18,8 @@ import { postTitle } from '@/lib/postTitle';
 import { useApprovalSearch } from '@/pages/shared/queries';
 import { QueryState, SectionTitle } from '@/pages/shared/ui';
 import { setWords, useAccountSets } from './postParts';
+import { useT } from '@/context/LanguageContext';
+import type { Tx } from '@/pages/create/tx';
 
 /**
  * Approved posts a publisher can publish (gap 1, 8 Dec 2026). Before this, the only way to the
@@ -27,6 +29,8 @@ import { setWords, useAccountSets } from './postParts';
  * lists the publications of the post.
  */
 export default function ReadyToPublish(): ReactElement {
+  const t = useT();
+  const columns = useMemo(() => columnsOf(t), [t]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const { search, setSearch, settled } = useListSearch(setPage);
@@ -35,7 +39,7 @@ export default function ReadyToPublish(): ReactElement {
   const list = useApprovalSearch({ state: ['APPROVED'], ...(q ? { q } : {}), sort: 'submitted_at', direction: 'desc', page, page_size: pageSize });
 
   return (
-    <section aria-label="Approved, ready to publish">
+    <section aria-label={t('Approved, ready to publish')}>
       <VStack gap={4}>
         <SectionTitle title="Approved, ready to publish"
           description="Posts whose approval is still current. Open one to publish it now or set a time; its page shows if it was already sent."
@@ -53,7 +57,7 @@ export default function ReadyToPublish(): ReactElement {
                 onPage={setPage} onPageSize={(n) => { setPageSize(n); setPage(1); }} />
             )}>
               <Sets value={sets}>
-                <Table<ApprovalRequest> data={data.items} columns={COLUMNS} idKey="approval_id" density="balanced" dividers="rows" hasHover />
+                <Table<ApprovalRequest> data={data.items} columns={columns} idKey="approval_id" density="balanced" dividers="rows" hasHover />
               </Sets>
             </ListArea>
           ) : q ? (
@@ -84,6 +88,7 @@ function placementOf(label: string): { platform: Platform | undefined; kind: str
  * approved list names no account, so the set comes from the account the approval itself names.
  */
 function GoesTo({ a }: { a: ApprovalRequest }): ReactElement {
+  const t = useT();
   const tenant = useSession().context.tenant.tenant_id;
   const sets = use(Sets);
   const history = useQuery({
@@ -93,37 +98,37 @@ function GoesTo({ a }: { a: ApprovalRequest }): ReactElement {
   });
   const approval = history.data?.items.find((x) => x.approval_id === a.approval_id);
   const accounts = approval ? coveredAccounts(approval.manifest, approval.channel_account_ids) : [];
-  const names = [...new Set(accounts.map((id) => sets.get(id)).filter((n) => n !== undefined))].map(setWords);
+  const names = [...new Set(accounts.map((id) => sets.get(id)).filter((n) => n !== undefined))].map((n) => setWords(n, t));
   const { platform, kind } = placementOf(a.channel_label);
   return (
     <HStack gap={1} vAlign="center" wrap="wrap">
       {names.length > 0 && <Text type="body">{names.join(', ')} /</Text>}
       {platform && <><PlatformLogo platform={platform} size={16} decorative /><Text type="body">{PLATFORM_NAME[platform]} /</Text></>}
-      <Text type="body">{kind}</Text>
+      <Text type="body">{t(kind)}</Text>
     </HStack>
   );
 }
 
-const COLUMNS: TableColumn<ApprovalRequest>[] = [
+const columnsOf = (t: Tx): TableColumn<ApprovalRequest>[] => [
   {
-    key: 'post', header: 'Post', width: proportional(3, { minWidth: 220 }),
+    key: 'post', header: t('Post'), width: proportional(3, { minWidth: 220 }),
     renderCell: (a) => (
       <VStack gap={0.5}>
         <Text type="body" maxLines={2}>{postTitle(a)}</Text>
-        <Text type="supporting" color="secondary" maxLines={1}>{[`Version ${a.creative_version}`, a.caption.trim()].filter(Boolean).join(' · ')}</Text>
+        <Text type="supporting" color="secondary" maxLines={1}>{[t('Version {n}', { n: a.creative_version }), a.caption.trim()].filter(Boolean).join(' · ')}</Text>
       </VStack>
     ),
   },
-  { key: 'study', header: 'Study', width: proportional(2, { minWidth: 160 }), renderCell: (a) => <Text type="body" maxLines={2}>{a.study_title}</Text> },
-  { key: 'goes', header: 'Goes to', width: proportional(2, { minWidth: 200 }), renderCell: (a) => <GoesTo a={a} /> },
-  { key: 'approved', header: 'Approved', width: pixel(190), renderCell: (a) => <Text type="body" hasTabularNumbers>{a.decided_at ? fmtMoment(a.decided_at) : '—'}</Text> },
+  { key: 'study', header: t('Study'), width: proportional(2, { minWidth: 160 }), renderCell: (a) => <Text type="body" maxLines={2}>{a.study_title}</Text> },
+  { key: 'goes', header: t('Goes to'), width: proportional(2, { minWidth: 200 }), renderCell: (a) => <GoesTo a={a} /> },
+  { key: 'approved', header: t('Approved'), width: pixel(190), renderCell: (a) => <Text type="body" hasTabularNumbers>{a.decided_at ? fmtMoment(a.decided_at) : '—'}</Text> },
   {
     // Shown on the row pointed at or with the keyboard focus, always on a phone (option 6A): data-row-action in src/index.css.
     key: 'publish', header: '', width: pixel(120),
     renderCell: (a) => (
       <span data-row-action="">
         <Button variant="primary" size="sm" icon="send" href={`/marketing/publications/publish/${encodeURIComponent(a.creative_id)}`}
-          aria-label={`Publish ${postTitle(a)}, version ${a.creative_version}`}>Publish</Button>
+          aria-label={t('Publish {title}, version {n}', { title: postTitle(a), n: a.creative_version })}>Publish</Button>
       </span>
     ),
   },

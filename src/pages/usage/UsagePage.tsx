@@ -30,6 +30,8 @@ import { saveFile } from '@/lib/download';
 import { fmtDateTime } from '@/lib/utils';
 import { InDevelopment, QueryState, StatCard, useInDevelopment } from '@/pages/shared/ui';
 import { AttemptStatusBadge, OUTCOME_LABEL, attemptsCsv, billedText, postHref, settingsOf } from './parts';
+import { useT } from '@/context/LanguageContext';
+import type { Tx } from '@/pages/create/tx';
 import { CostCalculator } from './CostCalculator';
 import { useAllocation, useAttemptPage, useBalance, useBillingAlerts, usePrices } from './useUsage';
 import { shortId } from '@/pages/publications/publishRules';
@@ -96,14 +98,15 @@ export function spendable(b: Balance): bigint | null {
 }
 
 /** "3 hours", "2 days": how old the console figure is. */
-export function ageText(seconds: number): string {
+export function ageText(seconds: number, t: Tx = (s, v) => s.replace(/\{(\w+)\}/g, (all, k: string) => (v && k in v ? String(v[k]) : all))): string {
   const h = Math.floor(seconds / 3600);
-  if (h < 1) return `${Math.max(1, Math.floor(seconds / 60))} minutes`;
-  if (h < 48) return h === 1 ? '1 hour' : `${h} hours`;
-  return `${Math.floor(h / 24)} days`;
+  if (h < 1) return t('{n} minutes', { n: Math.max(1, Math.floor(seconds / 60)) });
+  if (h < 48) return h === 1 ? t('1 hour') : t('{n} hours', { n: h });
+  return t('{n} days', { n: Math.floor(h / 24) });
 }
 
 function BalanceSection({ balance: b }: { balance: Balance }) {
+  const t = useT();
   const { can } = useAuth();
   const [recording, setRecording] = useState(false);
   const [capping, setCapping] = useState(false);
@@ -116,56 +119,56 @@ function BalanceSection({ balance: b }: { balance: Balance }) {
     <VStack gap={4}>
       {b.source === 'UNAVAILABLE' && (
         <Alert tone="waiting" title="The balance is not available">
-          {b.provider} did not report a balance. Generation may still be refused if funds run out. Try again later, or ask an administrator to check the provider account.
+          {t('{provider} did not report a balance. Generation may still be refused if funds run out. Try again later, or ask an administrator to check the provider account.', { provider: b.provider })}
         </Alert>
       )}
       {b.source === 'SNAPSHOT' && (
         <Alert tone="waiting" title="This balance is not current">
-          It is the last figure {b.provider} reported{b.as_of ? `, on ${fmtDateTime(b.as_of)}` : ''}. Spending since then is not included, so no forecast count is shown.
+          {b.as_of ? t('It is the last figure {provider} reported, on {when}. Spending since then is not included, so no forecast count is shown.', { provider: b.provider, when: fmtDateTime(b.as_of) }) : t('It is the last figure {provider} reported. Spending since then is not included, so no forecast count is shown.', { provider: b.provider })}
         </Alert>
       )}
       {b.source === 'LIVE' && b.stale === true && (
         <Alert tone="waiting" title="The console balance is old">
-          It was recorded {b.snapshot_age_seconds != null ? `${ageText(b.snapshot_age_seconds)} ago` : 'a while ago'}, so the amount may be out of date. Record the figure the provider console shows now.
+          {b.snapshot_age_seconds != null ? t('It was recorded {age} ago, so the amount may be out of date. Record the figure the provider console shows now.', { age: ageText(b.snapshot_age_seconds, t) }) : t('It was recorded a while ago, so the amount may be out of date. Record the figure the provider console shows now.')}
         </Alert>
       )}
       {exhausted && (
         <Alert tone="blocked" title="This organisation's allocation is used up">
-          New generations are refused until an administrator raises the allocation. Validation and checking still work and cost nothing.
+          {t('New generations are refused until an administrator raises the allocation. Validation and checking still work and cost nothing.')}
         </Alert>
       )}
       {low && !exhausted && (
         <Alert tone="waiting" title="The balance is low">
-          {fmtUsd(fromMicros(free))} can still be spent, below the {fmtUsd(b.low_threshold)} warning level. Ask an administrator to add funds before large video runs.
+          {t('{spendable} can still be spent, below the {level} warning level. Ask an administrator to add funds before large video runs.', { spendable: fmtUsd(fromMicros(free)), level: fmtUsd(b.low_threshold) })}
         </Alert>
       )}
       <Grid columns={{ minWidth: 200, repeat: 'fit' }} gap={4} data-tour="usage-balance">
-        <StatCard label={label} art="money" value={b.amount != null ? fmtUsd(b.amount) : 'Not available'}
-          note={b.as_of ? `${b.provider} · ${b.source === 'LIVE' ? 'reported' : 'as of'} ${fmtDateTime(b.as_of)}` : b.provider} />
+        <StatCard label={label} art="money" value={b.amount != null ? fmtUsd(b.amount) : t('Not available')}
+          note={b.as_of ? t(b.source === 'LIVE' ? '{provider} · reported {when}' : '{provider} · as of {when}', { provider: b.provider, when: fmtDateTime(b.as_of) }) : b.provider} />
         <StatCard label="Reserved" art="clock" value={fmtUsd(b.reserved)} note="Held for generations still running; not billed yet."
           info={TERMS.usage.reserved.meaning} />
         {b.allocation && (
           <StatCard label="Allocation left" art="book" value={fmtUsd(b.allocation.remaining)}
-            note={`Of ${fmtUsd(b.allocation.allocated)} for this organisation · ${fmtUsd(b.allocation.confirmed_used)} billed · ${fmtUsd(b.allocation.reserved)} reserved`}
+            note={t('Of {allocated} for this organisation · {billed} billed · {reserved} reserved', { allocated: fmtUsd(b.allocation.allocated), billed: fmtUsd(b.allocation.confirmed_used), reserved: fmtUsd(b.allocation.reserved) })}
             info={TERMS.usage.allocation.meaning} />
         )}
-        <StatCard label="Can be spent now" art="check" value={free != null ? fmtUsd(fromMicros(free)) : 'Not known'}
+        <StatCard label="Can be spent now" art="check" value={free != null ? fmtUsd(fromMicros(free)) : t('Not known')}
           note={free == null ? 'Needs a current balance.'
-            : b.safety_reserve ? `Balance less reservations and a ${fmtUsd(b.safety_reserve)} safety reserve, within the allocation.`
+            : b.safety_reserve ? t('Balance less reservations and a {amount} safety reserve, within the allocation.', { amount: fmtUsd(b.safety_reserve) })
               : 'Balance less reservations, within the allocation.'}
           info={TERMS.usage.spendable.meaning} />
       </Grid>
       {(b.reconciled_at || (b.unconfirmed_since_snapshot ?? 0) > 0) && (
         <Text type="supporting" color="secondary">
-          {b.reconciled_at ? `Checked against the provider's hourly usage report at ${fmtDateTime(b.reconciled_at)}.` : ''}
-          {(b.unconfirmed_since_snapshot ?? 0) > 0 ? ` ${b.unconfirmed_since_snapshot} ${b.unconfirmed_since_snapshot === 1 ? 'generation is' : 'generations are'} counted at the estimate until the provider confirms the cost.` : ''}
+          {b.reconciled_at ? t("Checked against the provider's hourly usage report at {when}.", { when: fmtDateTime(b.reconciled_at) }) : ''}
+          {(b.unconfirmed_since_snapshot ?? 0) > 0 ? ` ${t(b.unconfirmed_since_snapshot === 1 ? '{n} generation is counted at the estimate until the provider confirms the cost.' : '{n} generations are counted at the estimate until the provider confirms the cost.', { n: b.unconfirmed_since_snapshot ?? 0 })}` : ''}
         </Text>
       )}
-      {b.provider_tokens != null && <Text type="supporting" color="secondary">{b.provider} also reports {b.provider_tokens} tokens. Tokens are the provider's own unit, not dollars.</Text>}
+      {b.provider_tokens != null && <Text type="supporting" color="secondary">{t("{provider} also reports {n} tokens. Tokens are the provider's own unit, not dollars.", { provider: b.provider, n: b.provider_tokens })}</Text>}
       {(b.recharge_url || can('membership:manage')) && (
         <HStack gap={3} vAlign="center" wrap="wrap">
           {b.recharge_url && (
-            <Text type="body">Funds are added in the <Link href={b.recharge_url} target="_blank">provider console</Link>, not here.</Text>
+            <Text type="body">{t('Funds are added in the')} <Link href={b.recharge_url} target="_blank">{t('provider console')}</Link>{t(', not here.')}</Text>
           )}
           {can('membership:manage') && <Button variant="secondary" size="sm" onClick={() => setRecording(true)}>Record balance</Button>}
           {can('membership:manage') && <Button variant="secondary" size="sm" onClick={() => setCapping(true)}>Monthly allocation</Button>}
@@ -179,9 +182,10 @@ function BalanceSection({ balance: b }: { balance: Balance }) {
 
 /** The provider has no balance API, so an admin copies the console figure here (API PR 83). */
 function RecordBalance({ onClose }: { onClose: () => void }) {
+  const t = useT();
   const { toast } = useToast();
   const qc = useQueryClient();
-  const t = useSession().context.tenant.tenant_id;
+  const tenant = useSession().context.tenant.tenant_id;
   const [kind, setKind] = useState<BalanceEntry['kind']>('SNAPSHOT');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -189,15 +193,15 @@ function RecordBalance({ onClose }: { onClose: () => void }) {
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
-    if (!/^\d+(\.\d{1,2})?$/.test(amount.trim())) { setError('Enter an amount in dollars, like 50.00.'); return; }
+    if (!/^\d+(\.\d{1,2})?$/.test(amount.trim())) { setError(t('Enter an amount in dollars, like 50.00.')); return; }
     setSaving(true);
     try {
       await usageApi.recordBalance({ kind, amount: amount.trim(), note: note.trim() || null });
-      await qc.invalidateQueries({ queryKey: ['usage', t] });
+      await qc.invalidateQueries({ queryKey: ['usage', tenant] });
       toast('Balance recorded', 'done');
       onClose();
     } catch (e) {
-      setError(fieldMessagesOf(e).amount ?? (isApiError(e) ? e.message : 'The balance was not recorded.'));
+      setError(fieldMessagesOf(e).amount ?? (isApiError(e) ? e.message : t('The balance was not recorded.')));
     } finally {
       setSaving(false);
     }
@@ -207,9 +211,9 @@ function RecordBalance({ onClose }: { onClose: () => void }) {
     <Modal open onClose={onClose} title="Record balance"
       footer={(<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={saving} onClick={() => void save()}>Record</Button></>)}>
       <VStack gap={4}>
-        <SegmentedControl label="What you are recording" value={kind} onChange={(v) => setKind(v as BalanceEntry['kind'])}>
-          <SegmentedControlItem value="SNAPSHOT" label="Console balance" icon={kind === 'SNAPSHOT' ? selectedIcon('dollar') : <Icon name="dollar" />} />
-          <SegmentedControlItem value="TOP_UP" label="Funds added" icon={kind === 'TOP_UP' ? selectedIcon('up-circle') : <Icon name="up-circle" />} />
+        <SegmentedControl label={t('What you are recording')} value={kind} onChange={(v) => setKind(v as BalanceEntry['kind'])}>
+          <SegmentedControlItem value="SNAPSHOT" label={t('Console balance')} icon={kind === 'SNAPSHOT' ? selectedIcon('dollar') : <Icon name="dollar" />} />
+          <SegmentedControlItem value="TOP_UP" label={t('Funds added')} icon={kind === 'TOP_UP' ? selectedIcon('up-circle') : <Icon name="up-circle" />} />
         </SegmentedControl>
         <Input label="Amount (USD)" required value={amount} placeholder="50.00" error={error || undefined}
           info={kind === 'SNAPSHOT' ? 'The balance the provider console shows now, in US dollars.' : 'The funds added since the last console balance, in US dollars.'}
@@ -225,9 +229,10 @@ const notBuilt = (e: unknown): boolean => isApiError(e) && (e.kind === 'not_foun
 
 /** The monthly allocation (API #122): a cap on this organisation's generation spending. Administrators only. */
 function SetAllocation({ onClose }: { onClose: () => void }) {
+  const t = useT();
   const { toast } = useToast();
   const qc = useQueryClient();
-  const t = useSession().context.tenant.tenant_id;
+  const tenant = useSession().context.tenant.tenant_id;
   const current = useAllocation();
   const [amount, setAmount] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -236,15 +241,15 @@ function SetAllocation({ onClose }: { onClose: () => void }) {
   const value = amount ?? (a?.amount != null ? fromMicros(toMicros(a.amount)) : '');
 
   const send = async (next: string | null) => {
-    if (next != null && !/^\d+(\.\d{1,2})?$/.test(next.trim())) { setError('Enter an amount in dollars, like 25.00.'); return; }
+    if (next != null && !/^\d+(\.\d{1,2})?$/.test(next.trim())) { setError(t('Enter an amount in dollars, like 25.00.')); return; }
     setSaving(next == null ? 'remove' : 'save');
     try {
       await usageApi.setAllocation(next == null ? null : next.trim());
-      await qc.invalidateQueries({ queryKey: ['usage', t] });
+      await qc.invalidateQueries({ queryKey: ['usage', tenant] });
       toast(next == null ? 'Monthly cap removed' : 'Monthly cap saved', 'done');
       onClose();
     } catch (e) {
-      setError(fieldMessagesOf(e).amount ?? (isApiError(e) ? e.message : 'The cap was not saved.'));
+      setError(fieldMessagesOf(e).amount ?? (isApiError(e) ? e.message : t('The cap was not saved.')));
     } finally {
       setSaving(null);
     }
@@ -262,17 +267,17 @@ function SetAllocation({ onClose }: { onClose: () => void }) {
       {current.isPending ? <SkeletonRows rows={3} />
         : current.isError ? (
           <Alert tone="waiting" title={notBuilt(current.error) ? 'Not available on this API yet' : 'The allocation could not be read'}>
-            {notBuilt(current.error) ? 'The monthly cap comes with the billing update (API #122).' : isApiError(current.error) ? current.error.message : 'Try again in a moment.'}
+            {notBuilt(current.error) ? t('The monthly cap comes with the billing update (API #122).') : isApiError(current.error) ? current.error.message : t('Try again in a moment.')}
           </Alert>
         ) : a && (
           <VStack gap={4}>
-            <Text type="body">A cap on what this organisation's generations may cost this month. A new generation is refused when its highest price is more than what is left. Checking posts is never capped.</Text>
-            <MetadataList aria-label="This month">
-              <MetadataListItem label="Cap">{a.amount != null ? fmtUsd(a.amount) : 'No cap'}</MetadataListItem>
-              <MetadataListItem label="Billed this month">{fmtUsd(a.billed)}</MetadataListItem>
-              <MetadataListItem label="Reserved">{fmtUsd(a.reserved)}</MetadataListItem>
-              <MetadataListItem label="Left this month">{a.remaining != null ? fmtUsd(a.remaining) : 'Not capped'}</MetadataListItem>
-              {a.set_at && <MetadataListItem label="Last set">{fmtDateTime(a.set_at)}{a.set_by ? ` by ${a.set_by}` : ''}</MetadataListItem>}
+            <Text type="body">{t("A cap on what this organisation's generations may cost this month. A new generation is refused when its highest price is more than what is left. Checking posts is never capped.")}</Text>
+            <MetadataList aria-label={t('This month')}>
+              <MetadataListItem label={t('Cap')}>{a.amount != null ? fmtUsd(a.amount) : t('No cap')}</MetadataListItem>
+              <MetadataListItem label={t('Billed this month')}>{fmtUsd(a.billed)}</MetadataListItem>
+              <MetadataListItem label={t('Reserved')}>{fmtUsd(a.reserved)}</MetadataListItem>
+              <MetadataListItem label={t('Left this month')}>{a.remaining != null ? fmtUsd(a.remaining) : t('Not capped')}</MetadataListItem>
+              {a.set_at && <MetadataListItem label={t('Last set')}>{a.set_by ? t('{when} by {who}', { when: fmtDateTime(a.set_at), who: a.set_by }) : fmtDateTime(a.set_at)}</MetadataListItem>}
             </MetadataList>
             <Input label="Monthly cap (USD)" value={value} placeholder="25.00" error={error || undefined}
               info="The most to spend each month, in US dollars. It counts from the first of the month, including generations already billed."
@@ -297,13 +302,16 @@ function AlertsEmpty({ title, description, height }: { title: string; descriptio
   );
 }
 
-const ALERT_WORDS: Record<string, { label: string; tone: BadgeVariant; text: (a: BillingAlert) => string }> = {
-  LOW_BALANCE: { label: 'Low balance', tone: 'waiting', text: (a) => `What was left after running generations fell to ${a.amount ? fmtUsd(a.amount) : 'the warning level'}. Add funds in the provider console, then record the new balance.` },
-  STALE_SNAPSHOT: { label: 'Balance figure is old', tone: 'waiting', text: () => 'The console balance was recorded too long ago to trust. Record the figure the provider console shows now.' },
-  RECHARGE_NEEDED: { label: 'Recharge needed', tone: 'blocked', text: () => 'The provider refused a generation for lack of funds. Add funds in its console, then record the new balance.' },
-  UNCONFIRMED_USAGE: { label: 'Costs not confirmed', tone: 'neutral', text: (a) => `${a.count ?? 'Some'} ${a.count === 1 ? 'generation was' : 'generations were'} not yet confirmed by the provider's usage report. They count at their estimate until it does.` },
+const ALERT_WORDS: Record<string, { label: string; tone: BadgeVariant; text: (a: BillingAlert, t: Tx) => string }> = {
+  LOW_BALANCE: { label: 'Low balance', tone: 'waiting', text: (a, t) => t('What was left after running generations fell to {amount}. Add funds in the provider console, then record the new balance.', { amount: a.amount ? fmtUsd(a.amount) : t('the warning level') }) },
+  STALE_SNAPSHOT: { label: 'Balance figure is old', tone: 'waiting', text: (_a, t) => t('The console balance was recorded too long ago to trust. Record the figure the provider console shows now.') },
+  RECHARGE_NEEDED: { label: 'Recharge needed', tone: 'blocked', text: (_a, t) => t('The provider refused a generation for lack of funds. Add funds in its console, then record the new balance.') },
+  UNCONFIRMED_USAGE: { label: 'Costs not confirmed', tone: 'neutral', text: (a, t) => t(a.count === 1 ? '{n} generation was not yet confirmed by the provider\'s usage report. They count at their estimate until it does.' : '{n} generations were not yet confirmed by the provider\'s usage report. They count at their estimate until it does.', { n: a.count ?? t('Some') }) },
 };
-const alertWords = (a: BillingAlert) => ALERT_WORDS[a.kind] ?? { label: a.kind.replace(/_/g, ' ').toLowerCase(), tone: 'neutral', text: () => '' };
+const alertWords = (a: BillingAlert, t: Tx) => {
+  const known = ALERT_WORDS[a.kind];
+  return known ? { label: t(known.label), tone: known.tone, text: known.text(a, t) } : { label: a.kind.replace(/_/g, ' ').toLowerCase(), tone: 'neutral' as BadgeVariant, text: '' };
+};
 
 const ALERT_KEYS = ['alert_state', 'alert_kind', 'alert_q', 'alert_order'] as const;
 
@@ -313,6 +321,7 @@ const ATTEMPT_SIZE_WORDS = ['10', '20', '30', '50'] as const;
 
 /** The billing alerts the hourly usage report opens and clears (API #122). Hidden on an API without them. */
 function BillingAlerts() {
+  const t = useT();
   const q = useBillingAlerts();
   const [raw, setRaw] = useUrlFilters(ALERT_KEYS, []);
   const [page, setPage] = useState(1);
@@ -321,7 +330,7 @@ function BillingAlerts() {
   const size = Number(sizeWord);
   const setSize = (n: number) => setSizeWord(String(n) as (typeof ALERT_SIZE_WORDS)[number]);
   const set = (patch: Partial<Record<(typeof ALERT_KEYS)[number], string | undefined>>) => { setRaw(patch); setPage(1); };
-  const columns = useMemo(() => alertColumns(), []);
+  const columns = useMemo(() => alertColumns(t), [t]);
   if (q.isError && notBuilt(q.error)) return null;
 
   const all = q.data ?? [];
@@ -329,7 +338,7 @@ function BillingAlerts() {
   const rows = all
     .filter((a) => (raw.alert_state === 'open' ? a.cleared_at == null : raw.alert_state === 'cleared' ? a.cleared_at != null : true)
       && (!raw.alert_kind || a.kind === raw.alert_kind)
-      && (!search || `${alertWords(a).label} ${alertWords(a).text(a)}`.toLowerCase().includes(search)))
+      && (!search || `${alertWords(a, t).label} ${alertWords(a, t).text}`.toLowerCase().includes(search)))
     .sort((x, y) => (raw.alert_order === 'oldest' ? x.opened_at.localeCompare(y.opened_at) : y.opened_at.localeCompare(x.opened_at)))
     // Open alerts stay on top in either order.
     .sort((x, y) => Number(x.cleared_at != null) - Number(y.cleared_at != null));
@@ -338,22 +347,22 @@ function BillingAlerts() {
 
   return (
     <Card data-tour="usage-alerts">
-      <CardHead title={open ? `Billing alerts · ${open} open` : 'Billing alerts'} icon="bell" />
+      <CardHead title={open ? t('Billing alerts · {n} open', { n: open }) : 'Billing alerts'} icon="bell" />
       <CardBody>
         <Grid columns={{ minWidth: 180 }} gap={3}>
           <Input label="Search alerts" plain value={raw.alert_q ?? ''} placeholder="Words in the alert" onChange={(e) => set({ alert_q: e.target.value || undefined })} />
           <Select label="State" plain value={raw.alert_state ?? 'all'} onChange={(e) => set({ alert_state: e.target.value === 'all' ? undefined : e.target.value })}>
-            <option value="all">Open and cleared</option>
-            <option value="open">Open</option>
-            <option value="cleared">Cleared</option>
+            <option value="all">{t('Open and cleared')}</option>
+            <option value="open">{t('Open')}</option>
+            <option value="cleared">{t('Cleared')}</option>
           </Select>
           <Select label="Kind" plain value={raw.alert_kind ?? 'all'} onChange={(e) => set({ alert_kind: e.target.value === 'all' ? undefined : e.target.value })}>
-            <option value="all">All kinds</option>
-            {ALERT_KINDS.map((k) => <option key={k} value={k}>{ALERT_WORDS[k].label}</option>)}
+            <option value="all">{t('All kinds')}</option>
+            {ALERT_KINDS.map((k) => <option key={k} value={k}>{t(ALERT_WORDS[k].label)}</option>)}
           </Select>
           <Select label="Order" plain value={raw.alert_order ?? 'newest'} onChange={(e) => set({ alert_order: e.target.value === 'newest' ? undefined : e.target.value })}>
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
+            <option value="newest">{t('Newest first')}</option>
+            <option value="oldest">{t('Oldest first')}</option>
           </Select>
         </Grid>
         <ListArea
@@ -371,22 +380,22 @@ function BillingAlerts() {
   );
 }
 
-function alertColumns(): TableColumn<BillingAlert>[] {
+function alertColumns(t: Tx): TableColumn<BillingAlert>[] {
   return [
     {
-      key: 'kind', header: 'Alert', width: proportional(3, { minWidth: 240 }),
+      key: 'kind', header: t('Alert'), width: proportional(3, { minWidth: 240 }),
       renderCell: (a) => (
         <VStack gap={1} hAlign="start">
           <HStack gap={2} wrap="wrap">
-            <Badge variant={a.cleared_at == null ? alertWords(a).tone : 'neutral'}>{a.cleared_at == null ? 'Open' : 'Cleared'}</Badge>
-            <Text type="body" weight="semibold">{alertWords(a).label}</Text>
+            <Badge variant={a.cleared_at == null ? alertWords(a, t).tone : 'neutral'}>{a.cleared_at == null ? t('Open') : t('Cleared')}</Badge>
+            <Text type="body" weight="semibold">{alertWords(a, t).label}</Text>
           </HStack>
-          <Text type="supporting" color="secondary" wordBreak="break-word">{alertWords(a).text(a)}</Text>
+          <Text type="supporting" color="secondary" wordBreak="break-word">{alertWords(a, t).text}</Text>
         </VStack>
       ),
     },
-    { key: 'opened_at', header: 'Opened', width: pixel(140), renderCell: (a) => <Text type="body" hasTabularNumbers>{fmtDateTime(a.opened_at)}</Text> },
-    { key: 'cleared_at', header: 'Cleared', width: pixel(140), renderCell: (a) => <Text type="body" hasTabularNumbers>{a.cleared_at ? fmtDateTime(a.cleared_at) : 'Still open'}</Text> },
+    { key: 'opened_at', header: t('Opened'), width: pixel(140), renderCell: (a) => <Text type="body" hasTabularNumbers>{fmtDateTime(a.opened_at)}</Text> },
+    { key: 'cleared_at', header: t('Cleared'), width: pixel(140), renderCell: (a) => <Text type="body" hasTabularNumbers>{a.cleared_at ? fmtDateTime(a.cleared_at) : t('Still open')}</Text> },
   ];
 }
 
@@ -398,6 +407,7 @@ type ISODateString = `${number}${number}${number}${number}-${number}${number}-${
 const ATTEMPT_KEYS = ['from', 'to', 'model', 'creative_id'] as const;
 
 function Attempts() {
+  const t = useT();
   const { context } = useSession();
   const { toast } = useToast();
   const prices = usePrices();
@@ -430,7 +440,7 @@ function Attempts() {
     cursors: n > cursors.length ? (hasMore && next ? [...cursors, next] : cursors) : cursors.slice(0, Math.max(1, n)),
   });
   const pageSize = size;
-  const columns = useMemo(() => attemptColumns(), []);
+  const columns = useMemo(() => attemptColumns(t), [t]);
   const models = [...new Map((prices.data?.items ?? []).map((p) => [p.model, p.label])).entries()];
   const set = (patch: Partial<typeof filter>) => setRaw(patch);
 
@@ -446,9 +456,9 @@ function Attempts() {
         cursor = page.next_cursor;
         if (!cursor) break;
       }
-      saveFile(`usage-${context.tenant.tenant_id}-${new Date().toISOString().slice(0, 10)}.csv`, new Blob([attemptsCsv(all)], { type: 'text/csv' }));
+      saveFile(`usage-${context.tenant.tenant_id}-${new Date().toISOString().slice(0, 10)}.csv`, new Blob([attemptsCsv(all, t)], { type: 'text/csv' }));
     } catch (e) {
-      toast('The statement could not be downloaded', 'blocked', isApiError(e) ? e.message : 'Try again in a moment.');
+      toast('The statement could not be downloaded', 'blocked', isApiError(e) ? e.message : t('Try again in a moment.'));
     } finally {
       setExporting(false);
     }
@@ -461,13 +471,13 @@ function Attempts() {
       </CardHead>
       <CardBody>
         {totals && (
-          <VStack gap={2} aria-label="Totals for the filtered attempts">
+          <VStack gap={2} aria-label={t('Totals for the filtered attempts')}>
             <Grid columns={{ minWidth: 170, repeat: 'fit' }} gap={3}>
               {([['Attempts', String(totals.attempts)], ['Billed', fmtUsd(totals.confirmed)], ['Refunded', fmtUsd(totals.refunded)],
                 ['Reserved, not billed yet', fmtUsd(totals.reserved)], ['Estimated before requests', fmtUsd(totals.estimated)]] as const).map(([label, value]) => (
                 <AxCard key={label} variant="muted" padding={3}>
                   <VStack gap={0.5}>
-                    <Text type="supporting" color="secondary">{label}</Text>
+                    <Text type="supporting" color="secondary">{t(label)}</Text>
                     <Text type="large" weight="semibold" hasTabularNumbers>{value}</Text>
                   </VStack>
                 </AxCard>
@@ -475,7 +485,7 @@ function Attempts() {
             </Grid>
             {totals.unknown > 0 && (
               <Text type="supporting" color="secondary" wordBreak="break-word">
-                Billing unknown for {totals.unknown} {totals.unknown === 1 ? 'attempt' : 'attempts'}: not in the billed total until the provider confirms.
+                {t(totals.unknown === 1 ? 'Billing unknown for {n} attempt: not in the billed total until the provider confirms.' : 'Billing unknown for {n} attempts: not in the billed total until the provider confirms.', { n: totals.unknown })}
               </Text>
             )}
           </VStack>
@@ -508,37 +518,37 @@ function Attempts() {
   );
 }
 
-function attemptColumns(): TableColumn<Attempt>[] {
+function attemptColumns(t: Tx): TableColumn<Attempt>[] {
   return [
-    { key: 'created_at', header: 'When', width: pixel(120), renderCell: (a) => <Text type="body" hasTabularNumbers>{fmtDateTime(a.created_at)}</Text> },
+    { key: 'created_at', header: t('When'), width: pixel(120), renderCell: (a) => <Text type="body" hasTabularNumbers>{fmtDateTime(a.created_at)}</Text> },
     {
-      key: 'creative_id', header: 'Post', width: proportional(2, { minWidth: 160 }),
+      key: 'creative_id', header: t('Post'), width: proportional(2, { minWidth: 160 }),
       renderCell: (a) => (
         <VStack gap={0.5} hAlign="start">
-          <Link href={postHref(a)}>Post {shortId(a.creative_id)} · version {a.creative_version}</Link>
-          <Text type="supporting" color="secondary" wordBreak="break-word">{a.workflow === 'VALIDATION_ONLY' ? 'AI fix of a client post' : 'Create with AI'} · {OUTCOME_LABEL[a.outcome]}</Text>
+          <Link href={postHref(a)}>{t('Post {id} · version {n}', { id: shortId(a.creative_id), n: a.creative_version })}</Link>
+          <Text type="supporting" color="secondary" wordBreak="break-word">{a.workflow === 'VALIDATION_ONLY' ? t('AI fix of a client post') : t('Create with AI')} · {t(OUTCOME_LABEL[a.outcome])}</Text>
         </VStack>
       ),
     },
     {
-      key: 'model', header: 'Model and settings', width: proportional(2, { minWidth: 180 }),
+      key: 'model', header: t('Model and settings'), width: proportional(2, { minWidth: 180 }),
       renderCell: (a) => (
         <VStack gap={0.5}>
           <Text type="body" wordBreak="break-word">{a.model_label}</Text>
-          <Text type="supporting" color="secondary">{settingsOf(a)}</Text>
+          <Text type="supporting" color="secondary">{settingsOf(a, t)}</Text>
         </VStack>
       ),
     },
-    { key: 'status', header: 'State', width: pixel(190), renderCell: (a) => <AttemptStatusBadge value={a.status} /> },
+    { key: 'status', header: t('State'), width: pixel(190), renderCell: (a) => <AttemptStatusBadge value={a.status} /> },
     {
-      key: 'amounts', header: 'Billed (USD)', align: 'end', width: proportional(1, { minWidth: 170 }),
+      key: 'amounts', header: t('Billed (USD)'), align: 'end', width: proportional(1, { minWidth: 170 }),
       renderCell: (a) => (
         <VStack gap={0.5} hAlign="end">
           <Text type="body" weight={a.status === 'CONFIRMED' && a.confirmed != null ? 'semibold' : undefined}
-            color={a.status === 'CONFIRMED' && a.confirmed != null ? undefined : 'secondary'} hasTabularNumbers>{billedText(a)}</Text>
+            color={a.status === 'CONFIRMED' && a.confirmed != null ? undefined : 'secondary'} hasTabularNumbers>{billedText(a, t)}</Text>
           <Text type="supporting" color="secondary" hasTabularNumbers wordBreak="break-word">
-            Estimated {fmtUsd(a.estimated)}{a.refunded ? ` · refunded ${fmtUsd(a.refunded)}` : ''}
-            {a.confirmed != null && a.confirmed !== a.estimated && a.status === 'CONFIRMED' ? ' · differs from the estimate' : ''}
+            {t('Estimated {amount}', { amount: fmtUsd(a.estimated) })}{a.refunded ? ` · ${t('refunded {amount}', { amount: fmtUsd(a.refunded) })}` : ''}
+            {a.confirmed != null && a.confirmed !== a.estimated && a.status === 'CONFIRMED' ? ` · ${t('differs from the estimate')}` : ''}
           </Text>
         </VStack>
       ),

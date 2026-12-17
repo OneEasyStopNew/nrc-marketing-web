@@ -1,3 +1,5 @@
+import { useT } from '@/context/LanguageContext';
+import { plainTx, type Tx } from './tx';
 import { reviewHref } from '@/pages/approvals/queueList';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { TERMS } from '@/config/help';
@@ -40,12 +42,13 @@ import { Person } from '@/lib/people';
 const languageNames = (() => {
   try { return new Intl.DisplayNames(['en'], { type: 'language' }); } catch { return null; }
 })();
-export const languageLabel = (code: string): string => languageNames?.of(code) ?? code;
+/** The language's English name, in the chosen language when `t` is given ("English", "Spanish"). */
+export const languageLabel = (code: string, t: Tx = plainTx): string => t(languageNames?.of(code) ?? code);
 
 const words = (s: string) => s.replace(/[_-]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 /** A text post (API #95, NRC-14) has no image, so no size. */
-export const formatLabel = (f: Pick<PostFormat, 'channel' | 'post_format'> & { aspect_ratio?: string | null }): string =>
-  `${words(f.channel)} · ${f.post_format === 'text' ? 'Text post' : words(f.post_format)}${f.aspect_ratio ? ` (${f.aspect_ratio})` : ''}`;
+export const formatLabel = (f: Pick<PostFormat, 'channel' | 'post_format'> & { aspect_ratio?: string | null }, t: Tx = plainTx): string =>
+  `${words(f.channel)} · ${f.post_format === 'text' ? t('Text post') : t(words(f.post_format))}${f.aspect_ratio ? ` (${f.aspect_ratio})` : ''}`;
 export const formatKey = (f: Pick<PostFormat, 'channel' | 'post_format'>): string => `${f.channel}|${f.post_format}`;
 
 /* ---------- Step section (from the NRC Connect "Create post" studio) ---------- */
@@ -59,13 +62,14 @@ export function Step({ n, icon, title, hint, aside, children }: {
   aside?: ReactNode;
   children: ReactNode;
 }): ReactElement {
+  const t = useT();
   return (
     <VStack gap={3}>
       {n > 1 && <Divider />}
       <HStack gap={2} vAlign="center" wrap="wrap">
-        <Icon name={icon} size={20} title={`Step ${n}`} />
-        <Heading level={2}>{title}</Heading>
-        {hint && <Text type="supporting" color="secondary">{hint}</Text>}
+        <Icon name={icon} size={20} title={t('Step {n}', { n })} />
+        <Heading level={2}>{t(title)}</Heading>
+        {hint && <Text type="supporting" color="secondary">{typeof hint === 'string' ? t(hint) : hint}</Text>}
         {aside && <><StackItem size="fill">{null}</StackItem>{aside}</>}
       </HStack>
       {children}
@@ -81,15 +85,16 @@ export function Step({ n, icon, title, hint, aside, children }: {
  * start open, because the writer needs them while writing the brief.
  */
 export function StudyFacts({ study }: { study: StudySnapshot }): ReactElement {
+  const t = useT();
   // Closed until the creator asks: the form, not the facts, is what the page opens on (3 Dec 2026).
   const [open, setOpen] = useState(false);
   const narrow = useMediaQuery('(max-width: 640px)');
   const f = study.facts;
   const ages = f.min_age != null || f.max_age != null
-    ? `${f.min_age ?? 'Any'} to ${f.max_age ?? 'any'} years`
+    ? t('{min} to {max} years', { min: f.min_age ?? t('Any'), max: f.max_age ?? t('any') })
     : null;
   const summary = [
-    f.min_age != null || f.max_age != null ? `Ages ${f.min_age ?? 'any'} to ${f.max_age ?? 'any'}` : null,
+    f.min_age != null || f.max_age != null ? t('Ages {min} to {max}', { min: f.min_age ?? t('any'), max: f.max_age ?? t('any') }) : null,
     f.sites.length ? f.sites.join(', ') : null,
   ].filter(Boolean).join(' · ');
   const recruiting = study.recruitment_status === 'recruiting';
@@ -112,13 +117,13 @@ export function StudyFacts({ study }: { study: StudySnapshot }): ReactElement {
         <StackItem size={narrow ? undefined : 'fill'}>
           <HStack gap={3} vAlign="center" wrap="wrap">
             <HStack gap={1.5} vAlign="center">
-              <Icon name="lock" title="Read-only" />
-              <Text type="body" weight="semibold">Approved facts</Text>
-              <InfoTip text={TERMS.create.approvedFacts.meaning} label={`What "Approved facts" means`} />
+              <Icon name="lock" title={t('Read-only')} />
+              <Text type="body" weight="semibold">{t('Approved facts')}</Text>
+              <InfoTip text={t(TERMS.create.approvedFacts.meaning)} label={t('What "{label}" means', { label: t('Approved facts') })} />
             </HStack>
             <HStack gap={1.5} vAlign="center">
-              <StatusDot variant={recruiting ? 'success' : 'neutral'} label="Recruitment status" />
-              <Text type="body" weight="medium">{recruiting ? 'Recruiting' : 'Closed'}</Text>
+              <StatusDot variant={recruiting ? 'success' : 'neutral'} label={t('Recruitment status')} />
+              <Text type="body" weight="medium">{t(recruiting ? 'Recruiting' : 'Closed')}</Text>
             </HStack>
             {summary && <Text type="body" color="secondary">{summary}</Text>}
           </HStack>
@@ -126,7 +131,7 @@ export function StudyFacts({ study }: { study: StudySnapshot }): ReactElement {
         <StackItem>
           <Button variant="secondary" size="sm" endIcon={open ? 'chev-up' : 'chev'} aria-expanded={open}
             onClick={() => setOpen((o) => !o)}>
-            {open ? 'Hide facts' : 'Show facts'}
+            {t(open ? 'Hide facts' : 'Show facts')}
           </Button>
         </StackItem>
       </Stack>
@@ -134,14 +139,14 @@ export function StudyFacts({ study }: { study: StudySnapshot }): ReactElement {
         <Section variant="muted" dividers={['top']} paddingInline={3} paddingBlock={4}>
           <VStack gap={4}>
             <MetadataList>
-              {rows.map(([k, v]) => <MetadataListItem key={k} label={k}>{v}</MetadataListItem>)}
+              {rows.map(([k, v]) => <MetadataListItem key={k} label={t(k)}>{v}</MetadataListItem>)}
             </MetadataList>
             <HStack gap={3} vAlign="center" wrap="wrap">
               <Text type="supporting" color="secondary">
-                Approved by <Person id={study.approved_by} /> on {fmtDateTime(study.approved_at)} · snapshot <Text type="code" size="sm">{`${study.snapshot_id} v${study.version}`}</Text>
+                {t('Approved by')} <Person id={study.approved_by} /> {t('on')} {fmtDateTime(study.approved_at)} · {t('snapshot')} <Text type="code" size="sm">{`${study.snapshot_id} v${study.version}`}</Text>
               </Text>
               <StackItem size="fill">{null}</StackItem>
-              {study.is_synthetic && <Badge variant="waiting">Synthetic staging study</Badge>}
+              {study.is_synthetic && <Badge variant="waiting">{t('Synthetic staging study')}</Badge>}
             </HStack>
           </VStack>
         </Section>
@@ -152,11 +157,12 @@ export function StudyFacts({ study }: { study: StudySnapshot }): ReactElement {
 
 /** Required wording from the study, shown under the caption. The user includes it; the validator checks it. */
 export function RequiredWording({ texts }: { texts: string[] }): ReactElement | null {
+  const t = useT();
   if (!texts.length) return null;
   return (
     <Banner status="info" collapsible={false} icon={<Icon name="lock" />}
-      title="Required wording: must appear exactly as written"
-      description={<VStack gap={1}>{texts.map((t, i) => <Text key={i} type="body" wordBreak="break-word">{t}</Text>)}</VStack>} />
+      title={t('Required wording: must appear exactly as written')}
+      description={<VStack gap={1}>{texts.map((w, i) => <Text key={i} type="body" wordBreak="break-word">{w}</Text>)}</VStack>} />
   );
 }
 
@@ -183,6 +189,7 @@ export function PostPreview({ tenantName, caption, format, image, media = 'image
   /** The image has just been made: the glass slides away to reveal it. */
   reveal?: boolean;
 }): ReactElement {
+  const t = useT();
   // A text post (API #95) is its caption only: no picture area.
   if (format?.has_image === false) return <PreviewCard tenantName={tenantName} caption={caption} format={format}>{null}</PreviewCard>;
   const ratio = format?.width_px && format.height_px ? format.width_px / format.height_px : 1;
@@ -214,9 +221,9 @@ export function PostPreview({ tenantName, caption, format, image, media = 'image
             <Center axis="both" height="100%" padding={6}>
               <VStack gap={2} hAlign="center">
                 <Icon name={media === 'video' ? 'film' : 'img'} size={24} color="secondary" />
-                <Text type="supporting" color="secondary" justify="center">{media === 'video'
+                <Text type="supporting" color="secondary" justify="center">{t(media === 'video'
                   ? (full ? 'No video yet. The video is generated after the brief passes validation.' : 'The video is generated from the brief after it passes validation.')
-                  : (full ? 'No image yet. The image is generated after the brief passes validation.' : 'The image is generated from the brief after it passes validation.')}</Text>
+                  : (full ? 'No image yet. The image is generated after the brief passes validation.' : 'The image is generated from the brief after it passes validation.'))}</Text>
               </VStack>
             </Center>
           </ImageFrame>
@@ -232,6 +239,7 @@ function PreviewCard({ tenantName, caption, format, children }: {
   format?: PostFormat;
   children: ReactNode;
 }): ReactElement {
+  const t = useT();
   return (
     <AxCard padding={0} data-card="">
       <Section variant="transparent" padding={4}>
@@ -242,14 +250,14 @@ function PreviewCard({ tenantName, caption, format, children }: {
               <VStack gap={0.5}>
                 <Text type="body" weight="semibold" maxLines={1}>{tenantName}</Text>
                 {format
-                  ? <ChannelLabel text={formatLabel(format)} supporting />
-                  : <Text type="supporting" color="secondary">Post</Text>}
+                  ? <ChannelLabel text={formatLabel(format, t)} supporting />
+                  : <Text type="supporting" color="secondary">{t('Post')}</Text>}
               </VStack>
             </StackItem>
             <Badge>Draft for review</Badge>
           </HStack>
           <Text type="body" wordBreak="break-word" color={caption.trim() ? 'primary' : 'secondary'}>
-            {caption.trim() || 'The caption appears here.'}
+            {caption.trim() || t('The caption appears here.')}
           </Text>
         </VStack>
       </Section>
@@ -261,19 +269,20 @@ function PreviewCard({ tenantName, caption, format, children }: {
 /* ---------- Save status ---------- */
 
 export function SaveStatus({ state, version }: { state: SaveState; version?: number }): ReactElement {
+  const t = useT();
   const [variant, text] = ((): [Parameters<typeof Badge>[0]['variant'], string] => {
     switch (state.kind) {
       case 'unsaved': return ['neutral', 'Not saved yet'];
       case 'dirty': return ['waiting', 'Unsaved changes'];
       case 'saving': return ['brand', 'Saving'];
-      case 'saved': return ['done', `Saved · version ${version}`];
+      case 'saved': return ['done', t('Saved · version {n}', { n: version ?? 0 })];
       case 'failed': return ['blocked', 'Save failed'];
       case 'conflict': return ['blocked', 'Version conflict'];
       case 'readonly': return ['neutral', 'Read-only'];
       default: return exhaustive(state, ['neutral', 'Status unknown']);
     }
   })();
-  return <span role="status" aria-live="polite"><Badge variant={variant}>{text}</Badge></span>;
+  return <span role="status" aria-live="polite"><Badge variant={variant}>{t(text)}</Badge></span>;
 }
 
 /* ---------- Validation and generation readiness ---------- */
@@ -286,6 +295,8 @@ export interface ReviewView {
   word: string;
   /** One line under it, such as the reviewer's reason. */
   note?: string;
+  /** The note is the reviewer's own words: it stays on screen instead of behind an info icon. */
+  quote?: boolean;
   /** The review request, when there is one. */
   href?: string;
 }
@@ -307,14 +318,16 @@ export interface OneClickValidate extends CheckAction {
  * the design: Astryx Text has no italic option, so the plain HTML <i> carries it.
  */
 function CheckLine({ check }: { check: CheckView }): ReactElement {
+  const t = useT();
+  const outOfDate = check.text === t('Out of date');
   const [mark, word, settled] = ((): [ReactNode, string, boolean] => {
-    if (check.inProgress) return [<Spinner size="md" aria-label={`${check.label}: checking`} />, 'Checking', true];
-    if (check.text === 'Out of date') return [<Icon name="check-circle" color="disabled" />, 'Out of date', false];
+    if (check.inProgress) return [<Spinner size="md" aria-label={t('{label}: checking', { label: check.label })} />, t('Checking'), true];
+    if (outOfDate) return [<Icon name="check-circle" color="disabled" />, t('Out of date'), false];
     switch (check.variant) {
-      case 'done': return [<Icon name="check-circle" color="success" />, 'Passed', true];
+      case 'done': return [<Icon name="check-circle" color="success" />, t('Passed'), true];
       case 'blocked': return [<Icon name="x-circle" color="error" />, check.text, true];
       case 'waiting': return [<Icon name="alert-circle" color="warning" />, check.text, true];
-      default: return [<Icon name="check-circle" color="disabled" />, 'Not run yet', false];
+      default: return [<Icon name="check-circle" color="disabled" />, t('Not run yet'), false];
     }
   })();
   return (
@@ -327,7 +340,7 @@ function CheckLine({ check }: { check: CheckView }): ReactElement {
         <Text type="body" color="secondary"><i>{word}</i></Text>
       </HStack>
       {/* An out-of-date line says why, such as which version was last validated. */}
-      {word === 'Out of date' && check.note && <Text type="supporting" color="secondary">{check.note}</Text>}
+      {outOfDate && check.note && <Text type="supporting" color="secondary">{check.note}</Text>}
     </VStack>
   );
 }
@@ -338,16 +351,17 @@ function CheckLine({ check }: { check: CheckView }): ReactElement {
  * on screen, such as a reviewer's own words.
  */
 function PlainRow({ label, note, shown, children }: { label: string; note?: string; shown?: string; children: ReactNode }): ReactElement {
+  const t = useT();
   return (
     <VStack gap={1}>
       <HStack gap={2} hAlign="between" vAlign="center">
         <HStack gap={1} vAlign="center">
-          <Text type="body" color="secondary">{label}</Text>
-          {note && <InfoTip text={note} label={`About ${label.toLowerCase()}`} />}
+          <Text type="body" color="secondary">{t(label)}</Text>
+          {note && <InfoTip text={t(note)} label={t('About {title}', { title: t(label).toLowerCase() })} />}
         </HStack>
         {children}
       </HStack>
-      {shown && <Text type="supporting" color="secondary">{shown}</Text>}
+      {shown && <Text type="supporting" color="secondary">{t(shown)}</Text>}
     </VStack>
   );
 }
@@ -356,6 +370,7 @@ function PlainRow({ label, note, shown, children }: { label: string; note?: stri
 
 /** The link to this post's review page, to open or to copy and send to a reviewer. */
 function ReviewLink({ creativeId }: { creativeId: string }): ReactElement {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   const copy = () => {
     void navigator.clipboard.writeText(`${window.location.origin}${reviewHref(creativeId)}`).then(() => setCopied(true));
@@ -363,8 +378,8 @@ function ReviewLink({ creativeId }: { creativeId: string }): ReactElement {
   return (
     <PlainRow label="Review link" note="Send this link to a reviewer. They open the post, choose the account it goes to and decide.">
       <HStack gap={2} vAlign="center" wrap="wrap">
-        <AxLink href={reviewHref(creativeId)}>Open review page</AxLink>
-        <Button variant="ghost" size="sm" onClick={copy}>{copied ? 'Link copied' : 'Copy review link'}</Button>
+        <AxLink href={reviewHref(creativeId)}>{t('Open review page')}</AxLink>
+        <Button variant="ghost" size="sm" onClick={copy}>{t(copied ? 'Link copied' : 'Copy review link')}</Button>
       </HStack>
     </PlainRow>
   );
@@ -389,17 +404,18 @@ function OneClickReadiness({ creative, editing, checks, generation, oneClick, re
   oneClick: OneClickValidate;
   review?: ReviewView;
 }): ReactElement {
+  const t = useT();
   const link = (c: CheckView) => `/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(c.runId!)}`;
   return (
     <Card>
       <CardHead title="Validation and generation"
-        info={editing ? 'Changes save first; then validate the new version.' : 'Validation is an automated check, not an approval.'} />
+        info={t(editing ? 'Changes save first; then validate the new version.' : 'Validation is an automated check, not an approval.')} />
       <VStack gap={2}>
         {/* The reviewer's own words stay on screen; the other notes sit behind the info icon. */}
-        <PlainRow label="Status" {...(review?.note?.startsWith('The reviewer said') ? { shown: review.note } : { note: review?.note })}>
+        <PlainRow label="Status" {...(review?.quote ? { shown: review.note } : { note: review?.note })}>
           <HStack gap={2} vAlign="center" wrap="wrap">
-            <Badge variant={REVIEW_BADGE[review?.word ?? ''] ?? 'neutral'}>{review?.word ?? 'Draft for review'}</Badge>
-            {review?.href && <AxLink href={review.href}>Open</AxLink>}
+            <Badge variant={REVIEW_BADGE[review?.word ?? ''] ?? 'neutral'}>{t(review?.word ?? 'Draft for review')}</Badge>
+            {review?.href && <AxLink href={review.href}>{t('Open')}</AxLink>}
           </HStack>
         </PlainRow>
         {/* The note says why generation waits; when it is allowed, the green badge is enough. */}
@@ -409,7 +425,7 @@ function OneClickReadiness({ creative, editing, checks, generation, oneClick, re
         {!editing && <ReviewLink creativeId={creative.id} />}
       </VStack>
       <Divider />
-      <section aria-label={`Checks for version ${creative.version}`}>
+      <section aria-label={t('Checks for version {n}', { n: creative.version })}>
         <VStack gap={3}>
           {checks.filter((c) => oneClick.given.includes(c.kind)).map((c) => <CheckLine key={c.kind} check={c} />)}
         </VStack>
@@ -418,19 +434,19 @@ function OneClickReadiness({ creative, editing, checks, generation, oneClick, re
         {/* Blue until the brief passes; then the blue moves on to "Generate image" / "Generate video" (Praneeth, 10 Dec 2026). */}
         <Button variant={generation.variant === 'done' ? 'secondary' : 'primary'} icon="shield" disabled={!!oneClick.disabled || editing || checks.some((c) => c.inProgress)}
           loading={oneClick.busy} onClick={oneClick.onClick}>
-          Validate version {creative.version}
+          {t('Validate version {n}', { n: creative.version })}
         </Button>
         <HStack gap={3} vAlign="center" wrap="wrap">
           {/* The clip's check is its own run, so its results keep their own link beside the one-click results. */}
           {oneClick.resultsHref && checks.filter((c) => c.kind === 'video' && c.runId).map((c) => (
-            <AxLink key={c.kind} href={link(c)}>{c.inProgress ? 'Follow the video check' : 'Video results'}</AxLink>
+            <AxLink key={c.kind} href={link(c)}>{t(c.inProgress ? 'Follow the video check' : 'Video results')}</AxLink>
           ))}
           {oneClick.resultsHref
-            ? <AxLink href={oneClick.resultsHref}>View results</AxLink>
+            ? <AxLink href={oneClick.resultsHref}>{t('View results')}</AxLink>
             // No one-click check known in this tab: link each run the draft knows.
             : checks.filter((c) => c.runId).map((c) => (
               <AxLink key={c.kind} href={link(c)}>
-                {c.kind === 'brief' ? (c.inProgress ? 'Follow the running check' : 'View results') : `${c.label} results`}
+                {c.kind === 'brief' ? t(c.inProgress ? 'Follow the running check' : 'View results') : t('{label} results', { label: c.label })}
               </AxLink>
             ))}
         </HStack>
@@ -456,6 +472,7 @@ export function ReadinessCard({ creative, editing, checks, generation, actions, 
   /** Where the review stands, in the one-click card. */
   review?: ReviewView;
 }): ReactElement {
+  const t = useT();
   if (oneClick) return <OneClickReadiness creative={creative} editing={editing} checks={checks} generation={generation} oneClick={oneClick} review={review} />;
   const brief = checks.find((c) => c.kind === 'brief');
   const link = (c: CheckView) => `/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(c.runId!)}`;
@@ -465,7 +482,7 @@ export function ReadinessCard({ creative, editing, checks, generation, actions, 
       <CardBody>
         <Row label="Status"><Badge>Draft for review</Badge></Row>
         {checks.map((c) => (
-          <Row key={c.kind} label={c.kind === 'brief' ? 'Validation' : `${c.label} check`} note={c.note}>
+          <Row key={c.kind} label={c.kind === 'brief' ? 'Validation' : t('{label} check', { label: c.label })} note={c.note}>
             <Badge variant={c.variant}>{c.text}</Badge>
           </Row>
         ))}
@@ -476,7 +493,7 @@ export function ReadinessCard({ creative, editing, checks, generation, actions, 
           {/* Blue until the brief passes; then the blue moves on to the generate button (Praneeth, 10 Dec 2026). */}
           <Button variant={generation.variant === 'done' ? 'secondary' : 'primary'} icon="shield" disabled={!actions.brief || !!actions.brief.disabled || editing || !!brief?.inProgress}
             loading={actions.brief?.busy} onClick={actions.brief?.onClick}>
-            Validate version {creative.version}
+            {t('Validate version {n}', { n: creative.version })}
           </Button>
           {actions.text && (
             <Button variant="secondary" disabled={!!actions.text.disabled || editing} loading={actions.text.busy} onClick={actions.text.onClick}>Check caption</Button>
@@ -491,12 +508,12 @@ export function ReadinessCard({ creative, editing, checks, generation, actions, 
         {checks.filter((c) => c.runId).map((c) => (
           <AxLink key={c.kind} href={link(c)}>
             {c.kind === 'brief'
-              ? (c.inProgress ? 'Follow the running check' : `View results for version ${c.runVersion ?? creative.version}`)
-              : `${c.label} check results`}
+              ? (c.inProgress ? t('Follow the running check') : t('View results for version {n}', { n: c.runVersion ?? creative.version }))
+              : t('{label} check results', { label: c.label })}
           </AxLink>
         ))}
         <Text type="supporting" color="secondary">
-          {editing ? 'Changes save first; then validate the new version.' : 'Validation is an automated check, not an approval.'}
+          {t(editing ? 'Changes save first; then validate the new version.' : 'Validation is an automated check, not an approval.')}
         </Text>
       </CardFoot>
     </Card>
@@ -504,10 +521,11 @@ export function ReadinessCard({ creative, editing, checks, generation, actions, 
 }
 
 function Row({ label, note, children }: { label: string; note?: string; children: ReactNode }) {
+  const t = useT();
   return (
     <VStack gap={1}>
-      <HStack gap={2} hAlign="between" vAlign="center"><Text type="body" weight="semibold">{label}</Text>{children}</HStack>
-      {note && <Text type="supporting" color="secondary">{note}</Text>}
+      <HStack gap={2} hAlign="between" vAlign="center"><Text type="body" weight="semibold">{t(label)}</Text>{children}</HStack>
+      {note && <Text type="supporting" color="secondary">{t(note)}</Text>}
     </VStack>
   );
 }
@@ -523,28 +541,29 @@ export function ConflictDialog({ open, server, mine, onClose, onUseTheirs, onSav
   onSaveMine: () => void;
   onCopyMine: () => void;
 }): ReactElement {
+  const t = useT();
   const theirs = { prompt: server.creative.current_prompt, caption: server.creative.caption ?? '' };
   const version = server.creative.version;
   const rows = (['prompt', 'caption'] as const).filter((k) => theirs[k] !== mine[k]);
   return (
-    <Modal open={open} onClose={onClose} size="xl" icon="warn" title="Someone saved a newer version"
+    <Modal open={open} onClose={onClose} size="xl" icon="warn" title={t('Someone saved a newer version')}
       footer={(
         <>
-          <Button variant="ghost" icon="copy" onClick={onCopyMine}>Copy my text</Button>
+          <Button variant="ghost" icon="copy" onClick={onCopyMine}>{t('Copy my text')}</Button>
           <StackItem size="fill">{null}</StackItem>
-          <Button variant="secondary" onClick={onUseTheirs}>Use their version</Button>
-          <Button variant="primary" onClick={onSaveMine}>Save mine as version {version + 1}</Button>
+          <Button variant="secondary" onClick={onUseTheirs}>{t('Use their version')}</Button>
+          <Button variant="primary" onClick={onSaveMine}>{t('Save mine as version {n}', { n: version + 1 })}</Button>
         </>
       )}>
       <VStack gap={4}>
-        <Text type="body" wordBreak="break-word">Version {version} was saved while you were editing. Nothing has been overwritten. Choose which text to keep.</Text>
-        {rows.length === 0 && <Text type="body" color="secondary">The brief and caption are the same in both versions.</Text>}
+        <Text type="body" wordBreak="break-word">{t('Version {n} was saved while you were editing. Nothing has been overwritten. Choose which text to keep.', { n: version })}</Text>
+        {rows.length === 0 && <Text type="body" color="secondary">{t('The brief and caption are the same in both versions.')}</Text>}
         {rows.map((k) => (
           <VStack key={k} gap={2}>
-            <Text type="body" weight="semibold">{k === 'prompt' ? 'Brief' : 'Caption'}</Text>
+            <Text type="body" weight="semibold">{t(k === 'prompt' ? 'Brief' : 'Caption')}</Text>
             <Grid columns={{ minWidth: 240 }} gap={3}>
-              <Compare title={`Their version ${version}`} text={theirs[k]} />
-              <Compare title="Your text" text={mine[k]} mine />
+              <Compare title={t('Their version {n}', { n: version })} text={theirs[k]} />
+              <Compare title={t('Your text')} text={mine[k]} mine />
             </Grid>
           </VStack>
         ))}
@@ -554,11 +573,12 @@ export function ConflictDialog({ open, server, mine, onClose, onUseTheirs, onSav
 }
 
 function Compare({ title, text, mine }: { title: string; text: string; mine?: boolean }) {
+  const t = useT();
   return (
     <AxCard padding={4} variant={mine ? 'blue' : 'default'}>
       <VStack gap={1}>
         <Text type="supporting" color="secondary">{title}</Text>
-        <Text type="body" wordBreak="break-word" color={text ? 'primary' : 'secondary'}>{text || 'Empty'}</Text>
+        <Text type="body" wordBreak="break-word" color={text ? 'primary' : 'secondary'}>{text || t('Empty')}</Text>
       </VStack>
     </AxCard>
   );

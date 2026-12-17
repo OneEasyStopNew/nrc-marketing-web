@@ -14,6 +14,8 @@ import { postTitle } from '@/lib/postTitle';
 import { fmtMoment, zoneWords, deviceZone } from '@/lib/moment';
 import { useMembers } from '@/pages/shared/queries';
 import { roleNames } from '@/components/layout/AppLayout';
+import { useT } from '@/context/LanguageContext';
+import { plainTx, type Tx } from '@/pages/create/tx';
 import type { WhenShown } from './pubList';
 
 /**
@@ -31,13 +33,14 @@ const KEEP = 5 * 60_000;
  * post; `fallback` is shown when it cannot be read (a post the person may not open).
  */
 export function usePostName(creativeId: string, fallback: string, enabled = true): string {
+  const t = useT();
   const tenant = useSession().context.tenant.tenant_id;
   const post = useQuery({
     queryKey: ['creative-for-validation', tenant, creativeId],
     queryFn: ({ signal }) => creativesApi.get(creativeId, signal),
     enabled, staleTime: KEEP, retry: false,
   });
-  if (enabled && post.isPending) return 'Loading the brief';
+  if (enabled && post.isPending) return t('Loading the brief');
   const brief = post.data?.creative.current_prompt;
   return brief?.trim() ? postTitle({ prompt: brief }) : fallback;
 }
@@ -64,7 +67,7 @@ export function useAccountSets(): ReadonlyMap<string, string> {
 }
 
 /** "Doral" reads "Doral set" under an account, so it is not taken for a place or a person. */
-export const setWords = (name: string): string => (/\bset$/i.test(name.trim()) ? name.trim() : `${name.trim()} set`);
+export const setWords = (name: string, t: Tx = plainTx): string => (/\bset$/i.test(name.trim()) ? name.trim() : t('{name} set', { name: name.trim() }));
 
 /** Connected accounts, with this account marked (AccountsPage reads `account`). */
 export const accountHref = (accountId: string): string => `/marketing/integrations?account=${encodeURIComponent(accountId)}`;
@@ -73,15 +76,16 @@ export const accountHref = (accountId: string): string => `/marketing/integratio
 export function AccountCell({ channel, accountId, name, set, permalink }: {
   channel: Platform; accountId: string; name: string | undefined; set: string | undefined; permalink?: string | null;
 }): ReactElement {
+  const t = useT();
   const { can } = useAuth();
   const opens = !!name && (can('publication:manage') || can('membership:manage'));
   return (
     <HStack gap={2} vAlign="start">
       <PlatformLogo platform={channel} size={16} />
       <VStack gap={0.5} hAlign="start">
-        {opens ? <Link href={accountHref(accountId)}>{name}</Link> : <Text type="body">{name ?? 'An account you cannot see'}</Text>}
-        {set && <Text type="supporting" color="secondary">{setWords(set)}</Text>}
-        {permalink && <Link href={permalink} target="_blank" type="supporting" aria-label={`Open the post on ${platformName(channel)}${name ? ` (${name})` : ''}`}>Open on {platformName(channel)}</Link>}
+        {opens ? <Link href={accountHref(accountId)}>{name}</Link> : <Text type="body">{name ?? t('An account you cannot see')}</Text>}
+        {set && <Text type="supporting" color="secondary">{setWords(set, t)}</Text>}
+        {permalink && <Link href={permalink} target="_blank" type="supporting" aria-label={name ? t('Open the post on {platform} ({name})', { platform: platformName(channel), name }) : t('Open the post on {platform}', { platform: platformName(channel) })}>{t('Open on {platform}', { platform: platformName(channel) })}</Link>}
       </VStack>
     </HStack>
   );
@@ -91,14 +95,15 @@ export function AccountCell({ channel, accountId, name, set, permalink }: {
 
 /** The time, with the clock it is on under it. */
 export function WhenText({ when: w }: { when: WhenShown }): ReactElement {
+  const t = useT();
   switch (w.kind) {
     case 'published':
-    case 'due': return <TwoLines first={fmtMoment(w.at)} second={zoneWords(deviceZone())} />;
-    case 'planned': return <TwoLines first={fmtMoment(w.time, true)} second={zoneWords(w.zone)} />;
-    case 'reading': return <Text type="body" color="secondary">Loading the time</Text>;
-    case 'unknown': return <Text type="body" color="secondary">Time not available</Text>;
-    case 'not-sent': return <Text type="body">Not sent</Text>;
-    default: return <Text type="body">As soon as possible</Text>;
+    case 'due': return <TwoLines first={fmtMoment(w.at)} second={zoneWords(deviceZone(), t)} />;
+    case 'planned': return <TwoLines first={fmtMoment(w.time, true)} second={zoneWords(w.zone, t)} />;
+    case 'reading': return <Text type="body" color="secondary">{t('Loading the time')}</Text>;
+    case 'unknown': return <Text type="body" color="secondary">{t('Time not available')}</Text>;
+    case 'not-sent': return <Text type="body">{t('Not sent')}</Text>;
+    default: return <Text type="body">{t('As soon as possible')}</Text>;
   }
 }
 
@@ -113,13 +118,14 @@ function TwoLines({ first, second }: { first: string; second: string }): ReactEl
 
 /** Who sent or scheduled the post, with their role. Only an administrator may read the roles (GET /members). */
 export function PostedBy({ id }: { id: string }): ReactElement {
+  const t = useT();
   const { can } = useAuth();
   const members = useMembers(can('membership:manage'));
   const roles = members.data?.find((m) => m.user_id === id)?.roles ?? [];
   return (
     <VStack gap={0.5}>
       <Text type="body"><Person id={id} /></Text>
-      {roles.length > 0 && <Text type="supporting" color="secondary" maxLines={1}>{roleNames(roles).join(', ')}</Text>}
+      {roles.length > 0 && <Text type="supporting" color="secondary" maxLines={1}>{roleNames(roles).map((r) => t(r)).join(', ')}</Text>}
     </VStack>
   );
 }
@@ -140,6 +146,7 @@ interface WhyRows<T extends Record<string, unknown>> {
  * and closes it. A row without a reason opens the post. All four functions must be stable.
  */
 export function useWhyRows<T extends Record<string, unknown>>({ keyOf, whyOf, nameOf, onOpen }: WhyRows<T>): Record<'open' | 'why', TablePlugin<T>> {
+  const t = useT();
   const [expandedKeys, setExpanded] = useState<Set<string>>(new Set());
   const onToggle = useMemo(() => (key: string) => setExpanded((was) => {
     const next = new Set(was);
@@ -148,9 +155,9 @@ export function useWhyRows<T extends Record<string, unknown>>({ keyOf, whyOf, na
   }), []);
   const why = useTableRowExpansion<T>({
     expandedKeys, onToggle, getRowKey: keyOf,
-    getRowLabel: (item) => `why ${nameOf(item)} was not posted`,
+    getRowLabel: (item) => t('why {name} was not posted', { name: nameOf(item) }),
     getIsItemExpandable: (item) => !!whyOf(item),
-    renderExpanded: (item) => <Text type="body" wordBreak="break-word"><strong>Why:</strong> {whyOf(item)}</Text>,
+    renderExpanded: (item) => <Text type="body" wordBreak="break-word"><strong>{t('Why:')}</strong> {whyOf(item)}</Text>,
   });
   const open = useMemo(() => rowOpens<T>((item) => (whyOf(item) ? onToggle(keyOf(item)) : onOpen(item)), { hasLink: true }), [whyOf, keyOf, onToggle, onOpen]);
   return { open, why };

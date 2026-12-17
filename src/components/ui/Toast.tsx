@@ -3,6 +3,7 @@ import { useToast as useAxToast } from '@astryxdesign/core/Toast';
 import { Button as AxButton } from '@astryxdesign/core/Button';
 import { ApiError } from '@/api/errors';
 import { ToastCard } from './ToastCard';
+import { useT } from '@/context/LanguageContext';
 
 /**
  * Short confirmations and failures, shown as Astryx toasts in a neutral card
@@ -26,25 +27,26 @@ const normalise = (k: ToastKind | LegacyKind): ToastKind => (k === 'success' ? '
 
 export function ToastProvider({ children }: { children: ReactNode }): ReactElement {
   const ax = useAxToast();
+  const t = useT();
   const toast = useCallback((title: string, kind: ToastKind | LegacyKind = 'done', body?: ReactNode, action?: ToastAction) => {
     const k = normalise(kind);
     const sticky = k === 'blocked' || k === 'regulatory';
     const tone = k === 'regulatory' ? 'info' : k;
-    const button = action ? <AxButton label={action.label} variant="ghost" size="sm" onClick={action.onClick} /> : undefined;
+    const button = action ? <AxButton label={t(action.label)} variant="ghost" size="sm" onClick={action.onClick} /> : undefined;
     ax({
       type: k === 'blocked' ? 'error' : 'info',
       isAutoHide: !sticky,
       autoHideDuration: 6000,
       ...(action ? { uniqueID: `action:${title}` } : {}),
-      body: title,
+      body: t(title),
       // The neutral card with a coloured icon (components/ui/ToastCard.tsx).
       renderContent: ({ dismiss }) => <ToastCard tone={tone} title={title} text={body} action={button} onClose={dismiss} />,
     });
-  }, [ax]);
+  }, [ax, t]);
   const apiError = useCallback((e: unknown) => {
-    if (e instanceof ApiError) toast(e.message, 'blocked', e.requestId ? `Reference ${e.requestId}` : undefined);
+    if (e instanceof ApiError) toast(e.message, 'blocked', e.requestId ? t('Reference {id}', { id: e.requestId }) : undefined);
     else toast('Something broke on our side', 'blocked', 'Nothing you entered was lost.');
-  }, [toast]);
+  }, [toast, t]);
   const value = useMemo(() => ({ toast, apiError }), [toast, apiError]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -44,6 +44,7 @@ import { RULEBOOKS_PATH } from './admin/paths';
 import { RuleDetailDrawer } from './RuleDetailDrawer';
 import { useCanReadRulebooks } from './admin/useRulebooks';
 import { Person } from '@/lib/people';
+import { useT } from '@/context/LanguageContext';
 
 /**
  * Rules (NRC-20 demo slice): the tenant's active policy, read-only. Shows the
@@ -52,6 +53,7 @@ import { Person } from '@/lib/people';
  * upload or activation here; policy roles manage rulebooks under Rulebooks.
  */
 export default function ActivePolicyPage(): ReactElement {
+  const t = useT();
   const policy = useActivePolicy();
   const rulebooks = useCanReadRulebooks();
   const { context } = useSession();
@@ -59,7 +61,7 @@ export default function ActivePolicyPage(): ReactElement {
 
   return (
     <VStack gap={8}>
-      <section aria-label="About this page" data-tour="rules-intro">
+      <section aria-label={t('About this page')} data-tour="rules-intro">
         <PageHeader
           title="Rulebook"
           description="The active policy that every brief, caption and image is checked against. Read-only."
@@ -78,7 +80,7 @@ export default function ActivePolicyPage(): ReactElement {
       {/* Mounted for the page's whole life so each state change is announced. */}
       <VisuallyHidden>
         <span role="status" aria-live="polite">
-          {POLICY_STATUS_TEXT[state]}
+          {t(POLICY_STATUS_TEXT[state])}
         </span>
       </VisuallyHidden>
     </VStack>
@@ -112,6 +114,7 @@ function SetupRequired(): ReactElement {
 }
 
 export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElement {
+  const t = useT();
   // Filters live in the URL: a filtered view can be shared and survives going to Rulebooks and back.
   const [params, setParams] = useSearchParams();
   const filter = useMemo(() => filterFromParams(params), [params]);
@@ -137,7 +140,7 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
     if (id) next.set('rule', id); else next.delete('rule');
     return next;
   });
-  const lineColumns = ruleLines(setOpenRule);
+  const lineColumns = ruleLines(setOpenRule, t);
   const linePlugins = { open: rowOpens<RuleLine>((r) => setOpenRule(r.rule_id), { hasLink: true }) };
 
   return (
@@ -146,38 +149,38 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
           <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
             <HStack gap={3} vAlign="center" wrap="wrap">
               <HStack gap={1} vAlign="center">
-                <Text type="label" color="secondary">Active policy</Text>
-                <InfoTip text={TERMS.rules.activePolicy.meaning} label={`What "${TERMS.rules.activePolicy.term}" means`} />
+                <Text type="label" color="secondary">{t('Active policy')}</Text>
+                <InfoTip text={TERMS.rules.activePolicy.meaning} label={t('What "{label}" means', { label: t(TERMS.rules.activePolicy.term) })} />
               </HStack>
               <Heading level={2}>{stagingLabel(p.name)}</Heading>
               <HStack gap={1.5} vAlign="center">
-                <StatusDot variant="success" label="Active" isPulsing />
-                <Text type="body" weight="medium">Active</Text>
+                <StatusDot variant="success" label={t('Active')} isPulsing />
+                <Text type="body" weight="medium">{t('Active')}</Text>
               </HStack>
               {p.is_synthetic && (
                 <HStack gap={1} vAlign="center">
                   <Badge variant="waiting">Synthetic</Badge>
-                  <InfoTip text={TERMS.rules.synthetic.meaning} label={`What "${TERMS.rules.synthetic.term}" means`} />
+                  <InfoTip text={TERMS.rules.synthetic.meaning} label={t('What "{label}" means', { label: t(TERMS.rules.synthetic.term) })} />
                 </HStack>
               )}
             </HStack>
-            <Text type="supporting" color="secondary">New validation runs use this version.</Text>
+            <Text type="supporting" color="secondary">{t('New validation runs use this version.')}</Text>
           </HStack>
           <MetadataList orientation="horizontal">
-            <MetadataListItem label="Version">
-              <Text type="body">Version {p.version}</Text>
+            <MetadataListItem label={t('Version')}>
+              <Text type="body">{t('Version {n}', { n: p.version })}</Text>
             </MetadataListItem>
-            <MetadataListItem label="Approved">
+            <MetadataListItem label={t('Approved')}>
               <Text type="body">
-                {fmtDateTime(p.approved_at)} by <Person id={p.approved_by} />
+                {fmtDateTime(p.approved_at)} {t('by')} <Person id={p.approved_by} />
               </Text>
             </MetadataListItem>
-            <MetadataListItem label="Rules">
+            <MetadataListItem label={t('Rules')}>
               <Text type="body">
-                {p.rules.length}, {mandatoryCount} must pass
+                {p.rules.length}, {mandatoryCount} {t('must pass')}
               </Text>
             </MetadataListItem>
-            <MetadataListItem label="Source">
+            <MetadataListItem label={t('Source')}>
               <Text type="body">{p.source_ref}</Text>
             </MetadataListItem>
           </MetadataList>
@@ -185,7 +188,7 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
             <HStack gap={2} vAlign="center">
               <Icon name="alert-circle" color="warning" />
               <Text type="body">
-                <Text type="body" weight="semibold">Synthetic staging rules.</Text> Not the approved IPB rules. Do not rely on them for real content.
+                <Text type="body" weight="semibold">{t('Synthetic staging rules.')}</Text> {t('Not the approved IPB rules. Do not rely on them for real content.')}
               </Text>
             </HStack>
           )}
@@ -234,7 +237,7 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
           />
           <Text type="supporting" color="secondary">
             <span role="status">
-              Showing {rows.length} of {p.rules.length} rules
+              {t('Showing {shown} of {total} rules', { shown: rows.length, total: p.rules.length })}
             </span>
           </Text>
           <StackItem size="fill">{null}</StackItem>
@@ -276,20 +279,21 @@ export function PolicyView({ policy: p }: { policy: PolicyBundle }): ReactElemen
 }
 
 type RuleLine = ActiveRule & Record<string, unknown>;
-const ruleLines = (onOpen: (id: string) => void): TableColumn<RuleLine>[] => [
-  { key: 'rule_id', header: 'Rule', width: pixel(130), renderCell: (r) => <Text type="code" color="secondary">{r.rule_id}</Text> },
-  { key: 'title', header: 'What it says', width: proportional(4, { minWidth: 240 }), renderCell: (r) => <Link onClick={() => onOpen(r.rule_id)}>{r.title}</Link> },
-  { key: 'severity', header: 'Severity', width: pixel(120), renderCell: (r) => <SeverityBadge value={r.severity} /> },
-  { key: 'mandatory', header: 'Must pass', width: pixel(120), renderCell: (r) => <Text type="body">{r.mandatory ? 'Yes' : 'Optional'}</Text> },
+const ruleLines = (onOpen: (id: string) => void, t: ReturnType<typeof useT>): TableColumn<RuleLine>[] => [
+  { key: 'rule_id', header: t('Rule'), width: pixel(130), renderCell: (r) => <Text type="code" color="secondary">{r.rule_id}</Text> },
+  { key: 'title', header: t('What it says'), width: proportional(4, { minWidth: 240 }), renderCell: (r) => <Link onClick={() => onOpen(r.rule_id)}>{r.title}</Link> },
+  { key: 'severity', header: t('Severity'), width: pixel(120), renderCell: (r) => <SeverityBadge value={r.severity} /> },
+  { key: 'mandatory', header: t('Must pass'), width: pixel(120), renderCell: (r) => <Text type="body">{r.mandatory ? t('Yes') : t('Optional')}</Text> },
 ];
 
 /** One rule. Title, requirement, clause and excerpt are rendered exactly as supplied. */
 function RuleCard({ rule: r, first, onOpen }: { rule: ActiveRule; first: boolean; onOpen: () => void }): ReactElement {
+  const t = useT();
   return (
-    <Card aria-label={`Rule ${r.rule_id}`} data-tour={first ? 'rule-card' : undefined}>
+    <Card aria-label={t('Rule {id}', { id: r.rule_id })} data-tour={first ? 'rule-card' : undefined}>
       <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
         <Text type="code" color="secondary">
-          {r.rule_id} · rule version {r.rule_version}
+          {r.rule_id} · {t('rule version')} {r.rule_version}
         </Text>
         <HStack gap={2} vAlign="center" wrap="wrap">
           <SeverityBadge value={r.severity} />
@@ -300,22 +304,22 @@ function RuleCard({ rule: r, first, onOpen }: { rule: ActiveRule; first: boolean
       {/* Shown only when it says more than the title; the wording itself is never changed. */}
       {r.requirement.trim() !== r.title.trim() && <Text type="body">{r.requirement}</Text>}
       <MetadataList>
-        <MetadataListItem label="Clause">
+        <MetadataListItem label={t('Clause')}>
           <Text type="body">{r.source.clause}</Text>
         </MetadataListItem>
-        <MetadataListItem label="Source document">
+        <MetadataListItem label={t('Source document')}>
           <Text type="code">{r.source.source_id}</Text>
         </MetadataListItem>
-        <MetadataListItem label="Applies to">
-          <Text type="body">{inputsLabel(r.applies_to)}</Text>
+        <MetadataListItem label={t('Applies to')}>
+          <Text type="body">{inputsLabel(r.applies_to, t)}</Text>
         </MetadataListItem>
-        <MetadataListItem label="Check area">
-          <Text type="body">{labelFor(GATE_LABEL, r.gate)}</Text>
+        <MetadataListItem label={t('Check area')}>
+          <Text type="body">{t(labelFor(GATE_LABEL, r.gate))}</Text>
         </MetadataListItem>
       </MetadataList>
       {r.source.excerpt && <Blockquote>{r.source.excerpt}</Blockquote>}
       <HStack gap={2}>
-        <Button variant="secondary" size="sm" aria-label={`Details of ${r.rule_id}`} onClick={onOpen}>Details</Button>
+        <Button variant="secondary" size="sm" aria-label={t('Details of {id}', { id: r.rule_id })} onClick={onOpen}>Details</Button>
       </HStack>
     </Card>
   );

@@ -2,6 +2,7 @@ import type { ApprovalManifestRead } from '@/api/approvals';
 import type { MediaItem } from '@/api/assets';
 import type { MultiImageRule } from '@/api/mediaItems';
 import type { BadgeVariant } from '@/components/ui/Badge';
+import { plainTx, type Tx } from '../tx';
 
 /**
  * The rules of "Images in this post" (NRC-32, API #100): which library images a draft version may
@@ -53,10 +54,10 @@ export function imageCheck(m: Pick<ApprovalManifestRead, 'manifest' | 'blockers'
 }
 
 /** Why the list can't be saved as it is; null when it can. */
-export function listProblem(order: readonly string[], rule: MultiImageRule): string | null {
+export function listProblem(order: readonly string[], rule: MultiImageRule, t: Tx = plainTx): string | null {
   // The API keeps a list once set (2 or more); it has no way to empty it again.
-  if (order.length < rule.min) return `Choose at least ${rule.min} images.`;
-  if (order.length > rule.max) return `Choose at most ${rule.max} images.`;
+  if (order.length < rule.min) return t('Choose at least {n} images.', { n: rule.min });
+  if (order.length > rule.max) return t('Choose at most {n} images.', { n: rule.max });
   return null;
 }
 

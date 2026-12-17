@@ -1,6 +1,8 @@
 import { createContext, use, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Center } from '@astryxdesign/core/Center';
 import { Text } from '@/components/ui/Text';
+import { useT } from '@/context/LanguageContext';
+import { translateImageAlt } from './imageAlt';
 import { createRevealQueue, type RevealQueue } from './revealQueue';
 
 const Queue = createContext<RevealQueue | null>(null);
@@ -22,6 +24,7 @@ type State = 'loading' | 'in' | 'done' | 'failed';
  * src/index.css. The API sends no tiny preview or main colour yet, so the place is a plain tint.
  */
 export function RevealImage({ src, alt, index, eager = false }: { src: string; alt: string; index: number; eager?: boolean }): ReactElement {
+  const t = useT();
   const queue = use(Queue);
   const img = useRef<HTMLImageElement>(null);
   const [state, setState] = useState<State>('loading');
@@ -46,11 +49,11 @@ export function RevealImage({ src, alt, index, eager = false }: { src: string; a
 
   return (
     <span data-reveal={state}>
-      <img ref={img} src={src} alt={alt} loading={eager ? 'eager' : 'lazy'} decoding="async"
+      <img ref={img} src={src} alt={translateImageAlt(t, alt)} loading={eager ? 'eager' : 'lazy'} decoding="async"
         onLoad={arrived} onError={failed} onAnimationEnd={() => setState((s) => (s === 'in' ? 'done' : s))} />
       {state === 'failed' && (
         <span data-reveal-note="">
-          <Center axis="both" height="100%"><Text type="supporting" color="secondary">Could not load</Text></Center>
+          <Center axis="both" height="100%"><Text type="supporting" color="secondary">{t('Could not load')}</Text></Center>
         </span>
       )}
     </span>
@@ -63,6 +66,7 @@ export function RevealImage({ src, alt, index, eager = false }: { src: string; a
  * the screen, so a page of videos does not load them all. It never plays here.
  */
 export function RevealVideo({ src, index }: { src: string; index: number }): ReactElement {
+  const t = useT();
   const queue = use(Queue);
   const place = useRef<HTMLSpanElement>(null);
   const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
@@ -86,7 +90,7 @@ export function RevealVideo({ src, index }: { src: string; index: number }): Rea
       )}
       {state === 'failed' && (
         <span data-reveal-note="">
-          <Center axis="both" height="100%"><Text type="supporting" color="secondary">Could not load</Text></Center>
+          <Center axis="both" height="100%"><Text type="supporting" color="secondary">{t('Could not load')}</Text></Center>
         </span>
       )}
     </span>

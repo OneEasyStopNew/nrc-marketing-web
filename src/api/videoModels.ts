@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { http } from './http';
 import { isApiError } from './errors';
+import { translate, type Vars } from '@/i18n/translate';
+
+/** The `t` of useT(); English when none is given, so the helpers and their tests read as before. */
+type Say = (text: string, vars?: Vars) => string;
+const english: Say = (text, vars) => translate('en', text, vars);
 
 /**
  * Video models the organisation may generate with (NRC-10, Firoz's API PR #108, not merged yet):
@@ -61,26 +66,26 @@ export interface VideoRequestProblem {
 }
 
 /** The input-level reason behind a refused video request, or null for any other error. */
-export function videoRequestProblemOf(e: unknown): VideoRequestProblem | null {
+export function videoRequestProblemOf(e: unknown, t: Say = english): VideoRequestProblem | null {
   if (!isApiError(e) || e.code !== 'GENERATION_REQUEST_INVALID') return null;
   const d = (e.details ?? {}) as { reason?: string; field?: string; allowed_seconds?: number[]; max_seconds?: number | null; max_brief_chars?: number };
   switch (d.reason) {
     case 'MODEL_NOT_ENABLED':
-      return { field: 'model', message: 'This model is not enabled for your organisation. Choose another.' };
+      return { field: 'model', message: t('This model is not enabled for your organisation. Choose another.') };
     case 'VIDEO_OPTION_MISSING':
       return d.field === 'aspect_ratio'
-        ? { field: 'shape', message: 'Choose a shape for the video.' }
-        : { field: 'length', message: 'Choose a length for the video.' };
+        ? { field: 'shape', message: t('Choose a shape for the video.') }
+        : { field: 'length', message: t('Choose a length for the video.') };
     case 'DURATION_NOT_ALLOWED':
-      return { field: 'length', message: `This model does not make clips of that length${d.allowed_seconds?.length ? ` (it makes ${d.allowed_seconds.join(', ')} seconds)` : ''}. Choose another length.` };
+      return { field: 'length', message: d.allowed_seconds?.length ? t('This model does not make clips of that length (it makes {list} seconds). Choose another length.', { list: d.allowed_seconds.join(', ') }) : t('This model does not make clips of that length. Choose another length.') };
     case 'AUDIO_NOT_SUPPORTED':
-      return { field: 'sound', message: 'This model cannot add sound. Turn sound off, or choose a model with sound.' };
+      return { field: 'sound', message: t('This model cannot add sound. Turn sound off, or choose a model with sound.') };
     case 'ASPECT_RATIO_NOT_SUPPORTED':
-      return { field: 'shape', message: 'This model does not offer that shape. Choose another.' };
+      return { field: 'shape', message: t('This model does not offer that shape. Choose another.') };
     case 'COST_ABOVE_LIMIT':
-      return { field: 'length', message: `This clip would cost more than the per-clip limit${d.max_seconds ? `. Choose ${d.max_seconds} seconds or less` : '. Choose a shorter one'}.` };
+      return { field: 'length', message: d.max_seconds ? t('This clip would cost more than the per-clip limit. Choose {n} seconds or less.', { n: d.max_seconds }) : t('This clip would cost more than the per-clip limit. Choose a shorter one.') };
     case 'BRIEF_TOO_LONG':
-      return { field: 'brief', message: `The brief is too long for this model${d.max_brief_chars ? ` (${d.max_brief_chars} characters at most)` : ''}. Shorten it, validate it again, then generate.` };
+      return { field: 'brief', message: d.max_brief_chars ? t('The brief is too long for this model ({n} characters at most). Shorten it, validate it again, then generate.', { n: d.max_brief_chars }) : t('The brief is too long for this model. Shorten it, validate it again, then generate.') };
     default:
       return { field: 'model', message: e.message };
   }

@@ -20,6 +20,7 @@ import { fmtDateTime } from '@/lib/utils';
 import { InDevelopment, QueryState, useInDevelopment, ValidationBadge, validationWord } from '@/pages/shared/ui';
 import { BriefPreview } from '@/pages/shared/BriefPreview';
 import { useDraftSearch } from '@/pages/shared/queries';
+import { useT } from '@/context/LanguageContext';
 import { DRAFT_ORDERS, draftsQuery, type DraftsChoice } from './draftsList';
 import { Composer } from './Composer';
 import FinalPreview from './FinalPreview';
@@ -47,6 +48,7 @@ export default function CreatePage(): ReactElement {
 /* ---------- New brief ---------- */
 
 function NewBrief() {
+  const t = useT();
   const { context } = useSession();
   const recruiting = context.studies.filter((s) => s.recruitment_status === 'recruiting');
   const [studyId, setStudyId] = useState(recruiting[0]?.study_id ?? '');
@@ -78,8 +80,8 @@ function NewBrief() {
   // Always a chooser, so it is clear the study is a choice. The first recruiting
   // study is selected to start with and can be changed until the draft is created.
   const picker = (error: string | undefined) => (
-    <Select label="Study" info="The approved study this post is written for. Only studies that are recruiting are listed." required value={studyId} error={error} onChange={(e) => setStudyId(e.target.value)}>
-      <option value="" disabled>Choose a study</option>
+    <Select label={t('Study')} info={t('The approved study this post is written for. Only studies that are recruiting are listed.')} required value={studyId} error={error} onChange={(e) => setStudyId(e.target.value)}>
+      <option value="" disabled>{t('Choose a study')}</option>
       {recruiting.map((s) => <option key={s.study_id} value={s.study_id}>{s.study_title}</option>)}
     </Select>
   );
@@ -114,6 +116,7 @@ function CheckedPost() {
 /* ---------- Existing draft ---------- */
 
 function ExistingDraft() {
+  const t = useT();
   const { creativeId = '' } = useParams();
   const location = useLocation();
   const { context } = useSession();
@@ -144,7 +147,7 @@ function ExistingDraft() {
               <>
                 <Alert tone="blocked" title="The draft could not be loaded"
                   action={<Button variant="secondary" size="sm" icon="refresh" onClick={() => void q.refetch()}>Try again</Button>}>
-                  {isApiError(e) ? e.message : 'Try again in a moment.'}
+                  {isApiError(e) ? e.message : t('Try again in a moment.')}
                 </Alert>
               </>
             )}
@@ -152,14 +155,14 @@ function ExistingDraft() {
         </Page>
       );
     }
-    return <Page><Card><SkeletonRows rows={5} /><VisuallyHidden><span role="status">Loading the draft</span></VisuallyHidden></Card></Page>;
+    return <Page><Card><SkeletonRows rows={5} /><VisuallyHidden><span role="status">{t('Loading the draft')}</span></VisuallyHidden></Card></Page>;
   }
 
   const study = context.studies.find((s) => s.study_id === loaded.creative.study_id) ?? null;
   const readOnly = study?.recruitment_status !== 'recruiting';
   const reason = !study
-    ? 'The study for this draft is no longer available to you. The draft is shown as read-only history.'
-    : `${study.study_title} is closed. This draft is read-only history and cannot be used for new posts.`;
+    ? t('The study for this draft is no longer available to you. The draft is shown as read-only history.')
+    : t('{study} is closed. This draft is read-only history and cannot be used for new posts.', { study: study.study_title });
 
   return (
     <Page crumbs>
@@ -185,6 +188,7 @@ function Page({ children, crumbs }: { children: React.ReactNode; crumbs?: boolea
  * short however many drafts there are.
  */
 function DraftList() {
+  const t = useT();
   const draftListInDev = useInDevelopment('draftList');
   const { context } = useSession();
   const [choice, setChoice] = useState<Omit<DraftsChoice, 'search' | 'page' | 'size'>>({
@@ -216,19 +220,19 @@ function DraftList() {
         <ListFilters data-tour="draft-filters" active={active} onClear={filtered ? clearFilters : undefined}
           search={<TextInput label="Search drafts" labelTooltip="Find a draft by its brief, study or person. Type a few letters." type="search" placeholder="Brief, study or person" value={search} onChange={setSearch} hasClear
             startIcon={<Icon name="search" />} />}>
-          <Selector label="Check result" plain width="100%" hasClear placeholder="Any result" value={choice.check ?? null}
-            options={DraftValidation.options.map((v) => ({ value: v, label: validationWord(v) }))}
+          <Selector label={t('Check result')} plain width="100%" hasClear placeholder={t('Any result')} value={choice.check ?? null}
+            options={DraftValidation.options.map((v) => ({ value: v, label: t(validationWord(v)) }))}
             onChange={(v) => choose({ check: DraftValidation.safeParse(v).data })} />
           {context.studies.length > 1 && (
-            <Selector label="Study" plain width="100%" hasClear placeholder="Every study" value={choice.study ?? null}
+            <Selector label={t('Study')} plain width="100%" hasClear placeholder={t('Every study')} value={choice.study ?? null}
               options={context.studies.map((st) => ({ value: st.study_id, label: st.study_title }))}
               onChange={(v) => choose({ study: v ?? undefined })} />
           )}
           <DateRangeInput label="Last changed" plain width="100%" placeholder="Any date" presets={DATE_PRESETS}
             value={rangeOf(choice.updatedFrom, choice.updatedTo)}
             onChange={(r) => choose({ updatedFrom: r?.start, updatedTo: r?.end })} />
-          <Selector label="Order" plain width="100%" value={choice.order}
-            options={DRAFT_ORDERS.map((o) => ({ value: o.value, label: o.label }))}
+          <Selector label={t('Order')} plain width="100%" value={choice.order}
+            options={DRAFT_ORDERS.map((o) => ({ value: o.value, label: t(o.label) }))}
             onChange={(v) => choose({ order: (DRAFT_ORDERS.find((o) => o.value === v)?.value ?? 'updated-desc') })} />
         </ListFilters>
         <QueryState query={drafts} what="your drafts">
@@ -246,8 +250,8 @@ function DraftList() {
                 <List>
                   {rows.map((d) => (
                     <ListItem key={d.id} chevron href={`/marketing/create/${encodeURIComponent(d.id)}`}
-                      title={d.prompt_preview ? <BriefPreview id={d.id} preview={d.prompt_preview} /> : 'Empty brief'}
-                      sub={`${d.study_title} · version ${d.version} · ${fmtDateTime(d.updated_at)}`}
+                      title={d.prompt_preview ? <BriefPreview id={d.id} preview={d.prompt_preview} /> : t('Empty brief')}
+                      sub={t('{study} · version {n} · {date}', { study: d.study_title, n: d.version, date: fmtDateTime(d.updated_at) })}
                       right={<ValidationBadge value={d.validation} />} />
                   ))}
                 </List>

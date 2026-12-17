@@ -7,6 +7,7 @@ import { isApiError } from '@/api/errors';
 import { newTextSetKey, textSetsApi, type TextSetRead } from '@/api/textSets';
 import { isTerminal, newValidationKey, validationsApi, type RunKind } from '@/api/validations';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { checksPath, rememberCheckSet, rememberRun } from './knownRuns';
 import { startFailure } from './startFailure';
 import { pollDelay } from './useValidation';
@@ -45,6 +46,7 @@ export interface StartChecks {
 export function useStartChecks(): StartChecks {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const t = useT();
   const { context } = useSession();
   const tenantId = context.tenant.tenant_id;
   const [starting, setStarting] = useState(false);
@@ -71,7 +73,7 @@ export function useStartChecks(): StartChecks {
       } catch (e) {
         if (!isApiError(e)) throw e;
         const failure = startFailure(e);
-        toast(failure.title, failure.tone, failure.detail);
+        toast(t(failure.title), failure.tone, failure.detail && t(failure.detail));
         if (!e.retryable) textKey.current = null;
         return;
       }
@@ -90,7 +92,8 @@ export function useStartChecks(): StartChecks {
         } catch (e) {
           if (!isApiError(e)) throw e;
           const failure = startFailure(e);
-          toast(`The ${media} check did not start: ${failure.title.charAt(0).toLowerCase()}${failure.title.slice(1)}`, failure.tone, failure.detail);
+          const reason = t(failure.title);
+          toast(t('The {media} check did not start: {reason}', { media: t(media), reason: `${reason.charAt(0).toLowerCase()}${reason.slice(1)}` }), failure.tone, failure.detail && t(failure.detail));
           if (!e.retryable) imageKey.current = null;
         }
       }

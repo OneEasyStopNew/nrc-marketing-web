@@ -22,6 +22,7 @@ import { ListFilters, useListSearch } from '@/components/ui/ListFilters';
 import { useUrlList, type SortEntry } from '@/lib/listState';
 import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { useMembers, useWorkspaceMutation } from '@/pages/shared/queries';
 import { InDevelopment, QueryState, ROLE_LABEL, useInDevelopment } from '@/pages/shared/ui';
 
@@ -50,6 +51,7 @@ const STATUS_BADGE: Record<Member['status'], { label: string; tone: 'done' | 'wa
  * manages roles inside the tenant.
  */
 export default function TeamPage(): ReactElement {
+  const t = useT();
   const teamInDev = useInDevelopment('team');
   // The API has the list but not inviting or changing roles yet, so real builds show the team to read only.
   const viewOnly = useInDevelopment('teamManage');
@@ -97,14 +99,14 @@ export default function TeamPage(): ReactElement {
             startIcon={<Icon name="search" />} />}>
           <Selector label="Role" plain width="100%" value={role ?? null} hasClear placeholder="Any role"
             onChange={(v) => setFilters({ role: isRole(v ?? undefined) ? (v ?? undefined) : undefined })}
-            options={TEAM_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} />
+            options={TEAM_ROLES.map((r) => ({ value: r, label: t(ROLE_LABEL[r]) }))} />
         </ListFilters>
         <QueryState query={members} what="the team">
           {() => page.items.length
             ? (
               <ListArea
                 pager={<ListPager page={page.page} pageSize={page.page_size} total={page.total} what="people" onPage={setPage} onPageSize={list.setPageSize} />}>
-                <Table<Member> data-tour="team-list" data={page.items} columns={columns((m) => setDialog(m), viewOnly)} idKey="user_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
+                <Table<Member> data-tour="team-list" data={page.items} columns={columns((m) => setDialog(m), viewOnly, t)} idKey="user_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
               </ListArea>
             )
             : <EmptyState icon="users" data-tour="team-list" title={filtered ? 'Nobody matches' : 'Nobody here'} description={filtered ? 'Change or clear the search and the role.' : undefined}
@@ -121,11 +123,11 @@ export default function TeamPage(): ReactElement {
 const asTeamSort = (e: { sortKey: string; direction: SortEntry['direction'] } | undefined): SortEntry<TeamSort> | undefined =>
   e && (TEAM_SORTS as readonly string[]).includes(e.sortKey) ? { sortKey: e.sortKey as TeamSort, direction: e.direction } : undefined;
 
-function columns(onEdit: (m: Member) => void, viewOnly: boolean): TableColumn<Member>[] {
+function columns(onEdit: (m: Member) => void, viewOnly: boolean, t: ReturnType<typeof useT>): TableColumn<Member>[] {
   // To read only: the API sends no email, two-step sign-in or last-active time, and has no way to change roles.
   const cols: TableColumn<Member>[] = [
     {
-      key: 'name', header: 'Person', width: proportional(2, { minWidth: 220 }), sortable: true,
+      key: 'name', header: t('Person'), width: proportional(2, { minWidth: 220 }), sortable: true,
       renderCell: (m) => (
         <HStack gap={3} vAlign="center">
           <Avatar name={m.name} size="sm" />
@@ -137,16 +139,16 @@ function columns(onEdit: (m: Member) => void, viewOnly: boolean): TableColumn<Me
       ),
     },
     {
-      key: 'roles', header: <HStack gap={1} vAlign="center">Roles<InfoTip text={TERMS.team.roles.meaning} label={`What "Roles" means`} /></HStack>, width: proportional(2, { minWidth: 200 }),
+      key: 'roles', header: <HStack gap={1} vAlign="center">{t('Roles')}<InfoTip text={TERMS.team.roles.meaning} label={t('What "{label}" means', { label: t('Roles') })} /></HStack>, width: proportional(2, { minWidth: 200 }),
       // One line for every person, main role first, the rest behind Read more, so rows stay the same height (14 Dec 2026).
       renderCell: (m) => <RolesLine roles={roleNames(m.roles)} />,
     },
-    { key: 'status', header: 'Status', width: pixel(110), renderCell: (m) => <Badge variant={STATUS_BADGE[m.status].tone}>{viewOnly && m.status === 'SUSPENDED' ? 'Not active' : STATUS_BADGE[m.status].label}</Badge> },
-    { key: 'mfa', header: <HStack gap={1} vAlign="center">Two-step sign-in<InfoTip text={TERMS.team.twoStep.meaning} label={`What "Two-step sign-in" means`} /></HStack>, width: pixel(140), renderCell: (m) => <Text type="body" color={m.mfa ? 'primary' : 'secondary'}>{m.mfa == null ? 'Not known' : m.mfa ? 'On' : 'Off'}</Text> },
-    { key: 'last_active_at', header: 'Last active', width: pixel(130), sortable: true, renderCell: (m) => (m.last_active_at ? <Timestamp value={m.last_active_at} format="relative" type="supporting" color="secondary" /> : <Text type="supporting" color="secondary">Never</Text>) },
+    { key: 'status', header: t('Status'), width: pixel(110), renderCell: (m) => <Badge variant={STATUS_BADGE[m.status].tone}>{viewOnly && m.status === 'SUSPENDED' ? 'Not active' : STATUS_BADGE[m.status].label}</Badge> },
+    { key: 'mfa', header: <HStack gap={1} vAlign="center">{t('Two-step sign-in')}<InfoTip text={TERMS.team.twoStep.meaning} label={t('What "{label}" means', { label: t('Two-step sign-in') })} /></HStack>, width: pixel(170), renderCell: (m) => <Text type="body" color={m.mfa ? 'primary' : 'secondary'}>{m.mfa == null ? t('Not known') : m.mfa ? t('On') : t('Off')}</Text> },
+    { key: 'last_active_at', header: t('Last active'), width: pixel(130), sortable: true, renderCell: (m) => (m.last_active_at ? <Timestamp value={m.last_active_at} format="relative" type="supporting" color="secondary" /> : <Text type="supporting" color="secondary">{t('Never')}</Text>) },
     {
-      key: 'actions', header: <VisuallyHidden>Actions</VisuallyHidden>, width: pixel(110), align: 'end',
-      renderCell: (m) => <Button variant="ghost" size="sm" data-tour="change-roles" tip="Change what this person may do" aria-label={`Change roles for ${m.name}`} onClick={() => onEdit(m)}>Roles</Button>,
+      key: 'actions', header: <VisuallyHidden>{t('Actions')}</VisuallyHidden>, width: pixel(110), align: 'end',
+      renderCell: (m) => <Button variant="ghost" size="sm" data-tour="change-roles" tip="Change what this person may do" aria-label={t('Change roles for {name}', { name: m.name })} onClick={() => onEdit(m)}>Roles</Button>,
     },
   ];
   return viewOnly ? cols.filter((c) => !['mfa', 'last_active_at', 'actions'].includes(String(c.key))) : cols;
@@ -166,6 +168,7 @@ function InviteInDevelopment({ onClose }: { onClose: () => void }): ReactElement
 
 function MemberDialog({ member, onClose }: { member: Member | null; onClose: () => void }) {
   const { toast } = useToast();
+  const t = useT();
   const { context } = useSession();
   const [name, setName] = useState(member?.name ?? '');
   const [email, setEmail] = useState(member?.email ?? '');
@@ -177,18 +180,18 @@ function MemberDialog({ member, onClose }: { member: Member | null; onClose: () 
 
   const submit = async () => {
     const local: Record<string, string> = {};
-    if (!member && !name.trim()) local.name = 'Enter their name.';
-    if (!member && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) local.email = 'Enter a valid email address.';
-    if (!roles.length) local.roles = 'Choose at least one role.';
+    if (!member && !name.trim()) local.name = t('Enter their name.');
+    if (!member && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) local.email = t('Enter a valid email address.');
+    if (!roles.length) local.roles = t('Choose at least one role.');
     setErrors(local);
     if (Object.keys(local).length) return;
     try {
       if (member) {
         await update.mutateAsync([member.user_id, roles]);
-        toast(`Roles updated for ${member.name}`, 'done', 'The change applies the next time they load a page.');
+        toast(t('Roles updated for {name}', { name: member.name }), 'done', 'The change applies the next time they load a page.');
       } else {
         const m = await invite.mutateAsync([{ name: name.trim(), email: email.trim(), roles }]);
-        toast(`${m.name} invited`, 'done', 'They get an email with a sign-in link.');
+        toast(t('{name} invited', { name: m.name }), 'done', 'They get an email with a sign-in link.');
       }
       onClose();
     } catch (e) {
@@ -199,7 +202,7 @@ function MemberDialog({ member, onClose }: { member: Member | null; onClose: () 
   };
 
   return (
-    <Modal open onClose={onClose} title={member ? `Roles for ${member.name}` : 'Invite someone'}
+    <Modal open onClose={onClose} title={member ? t('Roles for {name}', { name: member.name }) : t('Invite someone')}
       footer={(
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -211,14 +214,14 @@ function MemberDialog({ member, onClose }: { member: Member | null; onClose: () 
           <>
             <TextInput label="Name" plain value={name} onChange={(v) => { setName(v); setErrors((e) => ({ ...e, name: '' })); }} isRequired
               status={errors.name ? { type: 'error', message: errors.name } : undefined} statusVariant="detached" />
-            <TextInput label="Work email" labelTooltip={`The email they use at work. They sign in with their ${context.tenant.name} account.`} type="email" value={email} onChange={(v) => { setEmail(v); setErrors((e) => ({ ...e, email: '' })); }} isRequired
+            <TextInput label="Work email" labelTooltip={t('The email they use at work. They sign in with their {org} account.', { org: context.tenant.name })} type="email" value={email} onChange={(v) => { setEmail(v); setErrors((e) => ({ ...e, email: '' })); }} isRequired
               placeholder="name@organisation.org"
               status={errors.email ? { type: 'error', message: errors.email } : undefined} statusVariant="detached" />
           </>
         )}
-        <CheckboxList label="Roles" value={roles} onChange={(v) => { setRoles(v as Role[]); setErrors((e) => ({ ...e, roles: '' })); }}
+        <CheckboxList label={t('Roles')} value={roles} onChange={(v) => { setRoles(v as Role[]); setErrors((e) => ({ ...e, roles: '' })); }}
           status={errors.roles ? { type: 'error', message: errors.roles } : undefined}>
-          {ROLES.map((r) => <CheckboxListItem key={r.value} value={r.value} label={ROLE_LABEL[r.value]} description={r.description} />)}
+          {ROLES.map((r) => <CheckboxListItem key={r.value} value={r.value} label={t(ROLE_LABEL[r.value])} description={t(r.description)} />)}
         </CheckboxList>
       </VStack>
     </Modal>

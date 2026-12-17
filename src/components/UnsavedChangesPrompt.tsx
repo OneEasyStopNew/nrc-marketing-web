@@ -3,6 +3,7 @@ import { Text } from '@/components/ui/Text';
 import { useBlocker } from 'react-router-dom';
 import { Modal } from '@/components/ui/Overlay';
 import { Button } from '@/components/ui/Button';
+import { useT } from '@/context/LanguageContext';
 
 /**
  * Warns before leaving a page with unsaved work: in-app links, the back button
@@ -11,6 +12,7 @@ import { Button } from '@/components/ui/Button';
  * the same handler (e.g. after "Create draft" succeeds).
  */
 export function UnsavedChangesPrompt({ when, message }: { when: boolean; message: string }): ReactElement {
+  const t = useT();
   const active = useRef(when);
   useLayoutEffect(() => { active.current = when; }, [when]);
 
@@ -33,7 +35,7 @@ export function UnsavedChangesPrompt({ when, message }: { when: boolean; message
           <Button variant="danger" onClick={() => blocker.proceed?.()}>Leave and discard</Button>
         </>
       )}>
-      <Text type="body" wordBreak="break-word">{message}</Text>
+      <Text type="body" wordBreak="break-word">{t(message)}</Text>
     </Modal>
   );
 }

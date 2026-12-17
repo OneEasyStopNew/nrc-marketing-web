@@ -1,6 +1,7 @@
 import { VStack } from '@astryxdesign/core/Layout';
 import { Children, isValidElement, useEffect, type ReactNode } from 'react';
 import { useToast as useAxToast } from '@astryxdesign/core/Toast';
+import { useTr } from '../../context/LanguageContext';
 import { ToastCard, type ToastTone } from './ToastCard';
 
 /** The words of a message, to tell one message from another. */
@@ -38,6 +39,8 @@ export function PageNotice({ id, tone = 'info', title, text, children, action, t
   tour?: string;
 }): null {
   const show = useAxToast();
+  const tr = useTr();
+  const spoken = tr(textOf(title));
   const words = `${textOf(title)}|${textOf(text)}|${textOf(children)}`;
   const key = id ?? `${tone}:${words}`;
   useEffect(() => {
@@ -49,7 +52,7 @@ export function PageNotice({ id, tone = 'info', title, text, children, action, t
       // blocker stays until it is closed, as it asks for something (14 Dec 2026).
       isAutoHide: tone === 'info' || tone === 'done',
       autoHideDuration: 6000,
-      body: textOf(title),
+      body: spoken,
       // With no short line of its own, the message itself is the line under the title: a short one in
       // full, a long one cut after two lines with Read more (never an empty box with only Read more).
       renderContent: ({ dismiss: close }) => <VStack data-tour={tour}>{text || !children
@@ -61,6 +64,6 @@ export function PageNotice({ id, tone = 'info', title, text, children, action, t
     return dismiss;
     // The toast is shown again only when its words change, not for every new element with the same words.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show, key, tone, words]);
+  }, [show, key, tone, words, spoken]);
   return null;
 }

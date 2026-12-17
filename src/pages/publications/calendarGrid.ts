@@ -1,4 +1,5 @@
 import { PublicationState } from '@/api/workspace';
+import { plainTx, type Tx } from '@/pages/create/tx';
 
 /**
  * The Publications calendar (3 Dec 2026, "Publications calendar · day panel" prototype): a month or
@@ -27,13 +28,16 @@ export const TONE_WORD: Record<Tone, string> = { scheduled: 'Scheduled', publish
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export const WEEKDAY_SHORT = WEEKDAYS.map((d) => d.slice(0, 3));
+/** The three-letter weekdays in the chosen language ("dom", "lun", ...). */
+export const weekdayShort = (t: Tx = plainTx): string[] => WEEKDAYS.map((d) => t(d).slice(0, 3));
 
 const parts = (day: string) => day.split('-').map(Number) as [number, number, number];
 const utc = (day: string) => { const [y, m, d] = parts(day); return new Date(Date.UTC(y, m - 1, d)); };
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 export const addDays = (day: string, n: number): string => { const d = utc(day); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
 export const weekdayOf = (day: string): number => utc(day).getUTCDay();
-const short = (day: string) => `${MONTHS[parts(day)[1] - 1].slice(0, 3)} ${parts(day)[2]}`;
+const monthShort = (m: number, t: Tx) => t(MONTHS[m - 1]).slice(0, 3);
+const short = (day: string, t: Tx) => t('{month} {day}', { month: monthShort(parts(day)[1], t), day: parts(day)[2] });
 
 /** The days of the month grid: whole weeks, Sunday first. */
 export function monthCells(cursor: string): string[] {
@@ -55,18 +59,20 @@ export function stepCursor(mode: CalendarMode, cursor: string, n: number): strin
   return iso(new Date(Date.UTC(y, m - 1 + n, 1)));
 }
 
-export function periodTitle(mode: CalendarMode, cursor: string): string {
+export function periodTitle(mode: CalendarMode, cursor: string, t: Tx = plainTx): string {
   const [y, m] = parts(cursor);
-  if (mode === 'month') return `${MONTHS[m - 1]} ${y}`;
-  if (mode === 'day') return `${longDay(cursor)}, ${y}`;
+  if (mode === 'month') return t('{month} {year}', { month: t(MONTHS[m - 1]), year: y });
+  if (mode === 'day') return t('{date}, {year}', { date: longDay(cursor, t), year: y });
   const days = weekDays(cursor);
   const a = days[0];
   const b = days[6];
-  return parts(a)[1] === parts(b)[1] ? `${short(a)} – ${parts(b)[2]}, ${parts(b)[0]}` : `${short(a)} – ${short(b)}, ${parts(b)[0]}`;
+  return parts(a)[1] === parts(b)[1]
+    ? t('{month} {from} – {to}, {year}', { month: monthShort(parts(a)[1], t), from: parts(a)[2], to: parts(b)[2], year: parts(b)[0] })
+    : t('{from} – {to}, {year}', { from: short(a, t), to: short(b, t), year: parts(b)[0] });
 }
 
 /** "Thursday, Dec 3". */
-export const longDay = (day: string): string => `${WEEKDAYS[weekdayOf(day)]}, ${short(day)}`;
+export const longDay = (day: string, t: Tx = plainTx): string => `${t(WEEKDAYS[weekdayOf(day)])}, ${short(day, t)}`;
 export const sameMonth = (a: string, b: string): boolean => a.slice(0, 7) === b.slice(0, 7);
 
 /** Minutes after midnight of a wall time. */
@@ -74,7 +80,7 @@ export const minutesOf = (publishAt: string): number => Number(publishAt.slice(1
 const hour12 = (min: number) => ((Math.floor(min / 60) + 11) % 12) + 1;
 const mm = (min: number) => String(min % 60).padStart(2, '0');
 /** "9:00 AM". */
-export const fmtTime = (min: number): string => `${hour12(min)}:${mm(min)} ${min < 720 ? 'AM' : 'PM'}`;
+export const fmtTime = (min: number, t: Tx = plainTx): string => `${hour12(min)}:${mm(min)} ${t(min < 720 ? 'AM' : 'PM')}`;
 /** "9a", "1:30p": the time on a month chip. */
 export const shortTime = (min: number): string => `${hour12(min)}${min % 60 ? `:${mm(min)}` : ''}${min < 720 ? 'a' : 'p'}`;
 /** The wall time moved to another day, keeping its time unless a new one is given. */

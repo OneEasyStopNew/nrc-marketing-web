@@ -21,6 +21,7 @@ import { Selector } from '@/components/ui/Selector';
 import { useToast } from '@/components/ui/Toast';
 import { QueryState } from '@/pages/shared/ui';
 import { missingWordingText } from './studyRules';
+import { useT } from '@/context/LanguageContext';
 import {
   IMPORT_COLUMNS, IMPORT_RESULT, LIMITS, approvedAtOf, emptyForm, fileRejectedLines, formFrom, nextKey, savedText, toWrite,
   type FormErrors, type StudyForm, type WordingRow,
@@ -60,6 +61,7 @@ export function StudyFormDrawer({ studyId, onClose, onSaved }: {
   onClose: () => void;
   onSaved?: (saved: StudySaved) => void;
 }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const study = useQuery({
@@ -67,7 +69,7 @@ export function StudyFormDrawer({ studyId, onClose, onSaved }: {
     queryFn: ({ signal }) => studiesApi.getFull(studyId ?? '', signal),
     enabled: !!studyId,
   });
-  const title = studyId ? `Edit ${study.data?.title ?? 'study'}` : 'Add study';
+  const title = studyId ? t('Edit {title}', { title: study.data?.title ?? t('study') }) : t('Add study');
   if (!studyId) return <FormBody title={title} studyId={null} start={emptyForm(todayOf())} version={0} onClose={onClose} onSaved={onSaved} />;
   return (
     <QueryState query={study} what="this study">
@@ -82,6 +84,7 @@ function FormBody({ title, studyId, start, version, onClose, onSaved }: {
   title: string; studyId: string | null; start: StudyForm; version: number; onClose: () => void; onSaved?: (saved: StudySaved) => void;
 }): ReactElement {
   const { toast, apiError } = useToast();
+  const t = useT();
   const afterSave = useAfterSave();
   const [form, setForm] = useState<StudyForm>(start);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -91,7 +94,7 @@ function FormBody({ title, studyId, start, version, onClose, onSaved }: {
   };
   const save = useMutation({
     mutationFn: async () => {
-      const w = toWrite(form, todayOf());
+      const w = toWrite(form, todayOf(), t);
       if (!w.body) { setErrors(w.errors); return null; }
       setErrors({});
       const { external_ref: externalRef, ...snapshot } = w.body;
@@ -100,17 +103,17 @@ function FormBody({ title, studyId, start, version, onClose, onSaved }: {
     onSuccess: async (saved) => {
       if (!saved) return;
       await afterSave();
-      toast(savedText(saved, form.title.trim()), saved.result === 'unchanged' ? 'info' : 'done');
+      toast(savedText(saved, form.title.trim(), t), saved.result === 'unchanged' ? 'info' : 'done');
       onSaved?.(saved);
       onClose();
     },
     onError: (e) => {
       if (isApiError(e) && (e.details as { reason?: string } | undefined)?.reason === 'STUDY_EXISTS') {
-        setErrors({ externalRef: 'A study with this protocol number already exists. Open it and save a new version instead.' });
+        setErrors({ externalRef: t('A study with this protocol number already exists. Open it and save a new version instead.') });
         return;
       }
       const fields = fieldMessagesOf(e);
-      if (Object.keys(fields).length) { setErrors(mapApiFields(fields)); return; }
+      if (Object.keys(fields).length) { setErrors(mapApiFields(fields, t)); return; }
       apiError(e);
     },
   });
@@ -122,15 +125,15 @@ function FormBody({ title, studyId, start, version, onClose, onSaved }: {
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
-            {studyId ? `Save as version ${version + 1}` : 'Add study'}
+            {studyId ? t('Save as version {n}', { n: version + 1 }) : t('Add study')}
           </Button>
         </>
       )}>
       <VStack gap={6}>
         {studyId
-          ? <Alert tone="info" title={`Saving makes version ${version + 1}`}>Drafts already made keep the version they were made with. If nothing changed, no version is saved.</Alert>
-          : <Text type="body" color="secondary">The study is saved as version 1 of its approved facts. Creators can pick it on Create post as soon as it is saved.</Text>}
-        {count > 0 && <Alert tone="blocked" title={count === 1 ? 'Fix 1 field' : `Fix ${count} fields`}>Nothing was saved. Each field to fix is marked below.</Alert>}
+          ? <Alert tone="info" title={t('Saving makes version {n}', { n: version + 1 })}>Drafts already made keep the version they were made with. If nothing changed, no version is saved.</Alert>
+          : <Text type="body" color="secondary">{t('The study is saved as version 1 of its approved facts. Creators can pick it on Create post as soon as it is saved.')}</Text>}
+        {count > 0 && <Alert tone="blocked" title={count === 1 ? t('Fix 1 field') : t('Fix {n} fields', { n: count })}>Nothing was saved. Each field to fix is marked below.</Alert>}
 
         <Section title="Study">
           {!studyId && (
@@ -152,7 +155,7 @@ function FormBody({ title, studyId, start, version, onClose, onSaved }: {
             <Input label="Minimum age" plain value={form.minAge} error={errors.minAge} onChange={(e) => set('minAge', e.target.value)} />
             <Input label="Maximum age" plain value={form.maxAge} error={errors.maxAge} onChange={(e) => set('maxAge', e.target.value)} />
           </Grid>
-          <Textarea label="Sites" required rows={3} help={`One site per line, up to ${LIMITS.sites}.`} value={form.sites} error={errors.sites}
+          <Textarea label="Sites" required rows={3} help={t('One site per line, up to {n}.', { n: LIMITS.sites })} value={form.sites} error={errors.sites}
             onChange={(e) => set('sites', e.target.value)} />
         </Section>
 
@@ -192,7 +195,7 @@ function FormBody({ title, studyId, start, version, onClose, onSaved }: {
 }
 
 /** #94's 422 field names, as the form's. */
-function mapApiFields(fields: Record<string, string>): FormErrors {
+function mapApiFields(fields: Record<string, string>, t: ReturnType<typeof useT>): FormErrors {
   const names: Record<string, keyof StudyForm> = {
     external_ref: 'externalRef', title: 'title', condition: 'condition', eligibility_summary: 'eligibility', min_age: 'minAge', max_age: 'maxAge',
     sites: 'sites', recruitment_ends_at: 'endsOn', contact_url: 'contactUrl', approved_claims: 'claims', required_disclosures: 'disclosures',
@@ -203,7 +206,7 @@ function mapApiFields(fields: Record<string, string>): FormErrors {
     // A check across fields arrives on the whole body ("snapshot"); its message names the field.
     const named = names[k] ?? Object.entries(names).find(([api]) => raw.includes(api))?.[1];
     const msg = raw.replace(/^Value error, /, '');
-    out[named ?? 'title'] = named === 'approvedOn' && msg.includes('future') ? 'The approval date cannot be in the future.' : msg;
+    out[named ?? 'title'] = named === 'approvedOn' && msg.includes('future') ? t('The approval date cannot be in the future.') : msg;
   }
   return out;
 }
@@ -214,9 +217,10 @@ function withoutRows(e: FormErrors, prefix: 'claims' | 'disclosures'): FormError
 }
 
 function Section({ title, children }: { title: string; children: ReactElement | (ReactElement | false)[] }): ReactElement {
+  const t = useT();
   return (
     <VStack gap={4}>
-      <Heading level={3}>{title}</Heading>
+      <Heading level={3}>{t(title)}</Heading>
       {children}
     </VStack>
   );
@@ -225,32 +229,33 @@ function Section({ title, children }: { title: string; children: ReactElement | 
 function WordingRows({ title, what, info, description, rows, errors, max, onChange }: {
   title: string; what: 'claim' | 'disclosure'; info: string; description: string; rows: WordingRow[]; errors: FormErrors; max: number; onChange: (rows: WordingRow[]) => void;
 }): ReactElement {
+  const t = useT();
   const field = what === 'claim' ? 'claims' : 'disclosures';
   const word = what === 'claim' ? 'Claim' : 'Disclosure';
   return (
     <VStack gap={4}>
       <VStack gap={1}>
         <HStack gap={1} vAlign="center">
-          <Heading level={3}>{title}</Heading>
-          <InfoTip text={info} label={`About ${title.toLowerCase()}`} />
+          <Heading level={3}>{t(title)}</Heading>
+          <InfoTip text={info} label={t('About {what}', { what: t(title).toLowerCase() })} />
         </HStack>
-        <Text type="supporting" color="secondary">{description}</Text>
+        <Text type="supporting" color="secondary">{t(description)}</Text>
       </VStack>
       {errors[field] && <Alert tone="blocked">{errors[field]}</Alert>}
       {rows.map((r, i) => (
         <HStack key={r.key} gap={2} vAlign="end">
           <StackItem size="fill">
-            <Textarea label={`${word} ${i + 1}`} plain rows={2} value={r.text} error={errors[`${field}.${i}`]}
+            <Textarea label={t('{word} {n}', { word: t(word), n: i + 1 })} plain rows={2} value={r.text} error={errors[`${field}.${i}`]}
               onChange={(e) => onChange(rows.map((x) => (x.key === r.key ? { ...x, text: e.target.value } : x)))} />
           </StackItem>
-          <Button variant="ghost" icon="trash" iconOnly aria-label={`Remove ${word.toLowerCase()} ${i + 1}`}
+          <Button variant="ghost" icon="trash" iconOnly aria-label={t('Remove {word} {n}', { word: t(word).toLowerCase(), n: i + 1 })}
             onClick={() => onChange(rows.filter((x) => x.key !== r.key))} />
         </HStack>
       ))}
       <HStack>
         <Button variant="secondary" icon="plus" disabled={rows.length >= max}
           onClick={() => onChange([...rows, { key: nextKey(rows, what), text: '' }])}>
-          {`Add ${what}`}
+          {t(what === 'claim' ? 'Add claim' : 'Add disclosure')}
         </Button>
       </HStack>
     </VStack>
@@ -261,6 +266,7 @@ function WordingRows({ title, what, info, description, rows, errors, max, onChan
 
 export function ImportDrawer({ onClose }: { onClose: () => void }): ReactElement {
   const { apiError } = useToast();
+  const t = useT();
   const afterSave = useAfterSave();
   const [file, setFile] = useState<File | null>(null);
   const [csv, setCsv] = useState<string | null>(null);
@@ -282,11 +288,11 @@ export function ImportDrawer({ onClose }: { onClose: () => void }): ReactElement
   const run = useMutation({
     mutationFn: async (commit: boolean) => {
       const e: typeof errors = {};
-      if (!file) e.file = 'Choose the CSV file with your studies.';
-      else if (csv != null && csv.length > MAX_IMPORT_CHARS) e.file = 'The file is over 1,000,000 characters. Split it and import each part.';
-      if (!approvedBy.trim()) e.approvedBy = 'Enter who approved these facts: an e-mail address or a record id.';
-      if (!approvedOn) e.approvedOn = 'Enter the approval date.';
-      else if (approvedOn > todayOf()) e.approvedOn = 'The approval date cannot be in the future.';
+      if (!file) e.file = t('Choose the CSV file with your studies.');
+      else if (csv != null && csv.length > MAX_IMPORT_CHARS) e.file = t('The file is over 1,000,000 characters. Split it and import each part.');
+      if (!approvedBy.trim()) e.approvedBy = t('Enter who approved these facts: an e-mail address or a record id.');
+      if (!approvedOn) e.approvedOn = t('Enter the approval date.');
+      else if (approvedOn > todayOf()) e.approvedOn = t('The approval date cannot be in the future.');
       setErrors(e);
       if (Object.keys(e).length || csv == null) return null;
       setRejected(null);
@@ -301,7 +307,7 @@ export function ImportDrawer({ onClose }: { onClose: () => void }): ReactElement
     onError: (e) => {
       if (isApiError(e) && e.code === 'STUDY_FILE_REJECTED') {
         setReport(null);
-        setRejected({ message: e.message, lines: fileRejectedLines(StudyFileRejected.parse(e.details ?? {})) });
+        setRejected({ message: e.message, lines: fileRejectedLines(StudyFileRejected.parse(e.details ?? {}), t) });
         return;
       }
       apiError(e);
@@ -325,11 +331,11 @@ export function ImportDrawer({ onClose }: { onClose: () => void }): ReactElement
         )}>
       <VStack gap={6}>
         <Text type="body" color="secondary">
-          Checking the file saves nothing. It shows what would happen to each row. Saving is all or nothing: if any row is refused, no row is saved.
+          {t('Checking the file saves nothing. It shows what would happen to each row. Saving is all or nothing: if any row is refused, no row is saved.')}
         </Text>
         <FileInput label="CSV file" mode="dropzone" accept=".csv,text/csv" isRequired isDisabled={run.isPending}
           value={file} onChange={(f) => choose(Array.isArray(f) ? f[0] ?? null : f)}
-          labelTooltip={`Study facts only, no patient data. Needs ${IMPORT_COLUMNS.required.join(', ')}.`}
+          labelTooltip={t('Study facts only, no patient data. Needs {columns}.', { columns: IMPORT_COLUMNS.required.join(', ') })}
           status={errors.file ? { type: 'error', message: errors.file } : undefined} statusVariant="detached" />
         <Grid columns={{ minWidth: 220, repeat: 'fill' }} gap={4}>
           <Input label="Approved by" required type="email" plain placeholder="E-mail or record id" value={approvedBy} error={errors.approvedBy}
@@ -355,6 +361,7 @@ export function ImportDrawer({ onClose }: { onClose: () => void }): ReactElement
 const ROW_SIZES = [10, 20, 50, 100] as const;
 
 function ImportReport({ report }: { report: StudyImportReport }): ReactElement {
+  const t = useT();
   // A file can have thousands of rows: a result filter (refused first when any) and numbered pages.
   const [only, setOnly] = useState<StudyImportRow['result'] | null>(report.refused > 0 && !report.committed ? 'refused' : null);
   const [page, setPage] = useState(1);
@@ -362,28 +369,28 @@ function ImportReport({ report }: { report: StudyImportReport }): ReactElement {
   const shown = only ? report.rows.filter((r) => r.result === only) : report.rows;
   const rows = shown.slice((page - 1) * size, page * size);
   const columns: TableColumn<StudyImportRow>[] = [
-    { key: 'row', header: 'Row', width: pixel(64), renderCell: (r) => <Text type="body">{r.row}</Text> },
+    { key: 'row', header: t('Row'), width: pixel(64), renderCell: (r) => <Text type="body">{r.row}</Text> },
     {
-      key: 'title', header: 'Study', width: proportional(2, { minWidth: 110 }),
+      key: 'title', header: t('Study'), width: proportional(2, { minWidth: 110 }),
       renderCell: (r) => (
         <VStack gap={0.5}>
-          <Text type="body">{r.title ?? 'No title'}</Text>
+          <Text type="body">{r.title ?? t('No title')}</Text>
           {r.external_ref && <Text type="supporting" color="secondary">{r.external_ref}</Text>}
         </VStack>
       ),
     },
     {
-      key: 'result', header: 'Result', width: proportional(2, { minWidth: 120 }),
+      key: 'result', header: t('Result'), width: proportional(2, { minWidth: 120 }),
       renderCell: (r) => (
         <VStack gap={1}>
           <HStack gap={2} vAlign="center" wrap="wrap">
             <Badge variant={IMPORT_RESULT[r.result].variant}>{IMPORT_RESULT[r.result].word}</Badge>
-            {r.version != null && r.result !== 'refused' && <Text type="supporting" color="secondary">{`Version ${r.version}`}</Text>}
+            {r.version != null && r.result !== 'refused' && <Text type="supporting" color="secondary">{t('Version {n}', { n: r.version })}</Text>}
           </HStack>
           {r.internal_draft && r.result !== 'refused' && (
             <>
               <Badge variant="blocked">Internal draft</Badge>
-              <Text type="supporting" color="secondary">{`${r.missing_wording?.length ? `Missing: ${missingWordingText(r.missing_wording)}` : 'Approved wording missing'}. Cannot be published until corrected.`}</Text>
+              <Text type="supporting" color="secondary">{t('{what}. Cannot be published until corrected.', { what: r.missing_wording?.length ? t('Missing: {what}', { what: missingWordingText(r.missing_wording, t) }) : t('Approved wording missing') })}</Text>
             </>
           )}
           {r.reasons.map((x) => <Text key={x} type="supporting" color="secondary">{x}</Text>)}
@@ -396,27 +403,27 @@ function ImportReport({ report }: { report: StudyImportReport }): ReactElement {
   return (
     <VStack gap={4}>
       {report.committed
-        ? <Alert tone="done" title="Saved">{`${report.created} new studies and ${report.new_version} new versions were saved. ${report.unchanged} rows were unchanged. Creators can pick the new studies on Create post${drafts > 0 ? ', except the internal drafts' : ''}.`}</Alert>
+        ? <Alert tone="done" title="Saved">{t('{created} new studies and {versions} new versions were saved. {unchanged} rows were unchanged. Creators can pick the new studies on Create post{except}.', { created: report.created, versions: report.new_version, unchanged: report.unchanged, except: drafts > 0 ? t(', except the internal drafts') : '' })}</Alert>
         : report.refused > 0
-          ? <Alert tone="blocked" title={report.refused === 1 ? '1 row is refused' : `${report.refused} rows are refused`}>Nothing will be saved. Fix the refused rows in your file, export it again and check the new file.</Alert>
+          ? <Alert tone="blocked" title={report.refused === 1 ? t('1 row is refused') : t('{n} rows are refused', { n: report.refused })}>Nothing will be saved. Fix the refused rows in your file, export it again and check the new file.</Alert>
           : nothing
             ? <Alert tone="info" title="Nothing to save">Every row matches the latest version of its study.</Alert>
             : <Alert tone="info" title="Ready to save">Nothing is saved until you confirm.</Alert>}
       {drafts > 0 && (
-        <Alert tone="waiting" title={drafts === 1 ? '1 internal draft' : `${drafts} internal drafts`}>
-          {`${report.committed ? 'These studies were saved' : 'These studies would be saved'} as internal drafts. They stay restricted: no posts can be generated, published or advertised until a new version adds the missing wording.`}
+        <Alert tone="waiting" title={drafts === 1 ? t('1 internal draft') : t('{n} internal drafts', { n: drafts })}>
+          {t('{saved} as internal drafts. They stay restricted: no posts can be generated, published or advertised until a new version adds the missing wording.', { saved: t(report.committed ? 'These studies were saved' : 'These studies would be saved') })}
         </Alert>
       )}
-      <Heading level={3}>{report.committed ? 'What was saved' : 'What the file would do'}</Heading>
+      <Heading level={3}>{t(report.committed ? 'What was saved' : 'What the file would do')}</Heading>
       <Text type="supporting" color="secondary">
-        {`${report.created} new, ${report.new_version} new versions, ${report.unchanged} unchanged, ${report.refused} refused${drafts > 0 ? `, ${drafts} internal drafts` : ''}.`}
+        {t('{created} new, {versions} new versions, {unchanged} unchanged, {refused} refused{drafts}.', { created: report.created, versions: report.new_version, unchanged: report.unchanged, refused: report.refused, drafts: drafts > 0 ? t(', {n} internal drafts', { n: drafts }) : '' })}
       </Text>
       <Selector label="Show" plain width="100%" hasClear placeholder="All rows" value={only}
         options={(Object.keys(IMPORT_RESULT) as StudyImportRow['result'][]).map((k) => ({ value: k, label: IMPORT_RESULT[k].word }))}
         onChange={(v) => { setOnly((Object.keys(IMPORT_RESULT) as StudyImportRow['result'][]).find((k) => k === v) ?? null); setPage(1); }} />
       {rows.length
         ? <Table<StudyImportRow> data={rows} columns={columns} idKey="row" density="compact" dividers="rows" />
-        : <Text type="body" color="secondary">No rows with this result.</Text>}
+        : <Text type="body" color="secondary">{t('No rows with this result.')}</Text>}
       {shown.length > ROW_SIZES[0] && (
         <ListPager page={page} pageSize={size} total={shown.length} sizes={ROW_SIZES} what="rows"
           onPage={setPage} onPageSize={(n) => { setSize(n); setPage(1); }} />

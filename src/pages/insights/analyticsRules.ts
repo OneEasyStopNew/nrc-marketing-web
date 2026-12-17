@@ -1,5 +1,6 @@
 import type * as S from '@/api/schemas.gen';
 import { fmtUsd } from '@/api/usage';
+import { plainTx, type Tx } from '@/pages/create/tx';
 
 /** Pure rules for the Dashboards page (GET /analytics/generation, /validation and /social). */
 
@@ -21,10 +22,10 @@ export function defaultWindow(now: Date, timeZone: string): { from_date: string;
 /** The viewer's IANA time zone; the API never guesses it. */
 export const viewerTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-export const rateText = (r: number | null): string => (r == null ? 'Not available' : `${Math.round(r * 100)}%`);
+export const rateText = (r: number | null, t: Tx = plainTx): string => (r == null ? t('Not available') : `${Math.round(r * 100)}%`);
 
-export function durationText(ms: number | null): string {
-  if (ms == null) return 'Not available';
+export function durationText(ms: number | null, t: Tx = plainTx): string {
+  if (ms == null) return t('Not available');
   const s = Math.round(ms / 1000);
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
 }
@@ -37,21 +38,21 @@ export const SOURCE_WORD: Record<S.AnalyticsSource, string> = {
 type Source = S.LiveSource | S.UnavailableSource;
 
 /** One line per source: how current it is and whether the figures can still change, or why it is missing. */
-export function sourceText(s: Source, when: (iso: string) => string): string {
-  const name = SOURCE_WORD[s.source];
+export function sourceText(s: Source, when: (iso: string) => string, t: Tx = plainTx): string {
+  const name = t(SOURCE_WORD[s.source]);
   // status has a default in the contract, so it may be missing: an unavailable source is the one with a reason.
-  if ('reason' in s) return `${name}: not available. ${s.message}`;
+  if ('reason' in s) return t('{name}: not available. {message}', { name, message: s.message });
   const tail = s.complete
-    ? 'Final for these dates.'
+    ? t('Final for these dates.')
     : s.unsettled_records > 0
-      ? `${s.unsettled_records} still running, so these figures can change.`
-      : 'These dates are not over yet, so these figures can change.';
-  return `${name}: read ${when(s.as_of)}. ${tail}`;
+      ? t('{n} still running, so these figures can change.', { n: s.unsettled_records })
+      : t('These dates are not over yet, so these figures can change.');
+  return t('{name}: read {when}. {tail}', { name, when: when(s.as_of), tail });
 }
 
 /** Why figures can still go up, in a few words: something is still running, or the dates include a day that is not over. */
-export const stillCounting = (live: readonly S.LiveSource[]): string =>
-  (live.some((s) => !s.complete && s.unsettled_records > 0) ? 'Some are still running' : 'Includes today');
+export const stillCounting = (live: readonly S.LiveSource[], t: Tx = plainTx): string =>
+  t(live.some((s) => !s.complete && s.unsettled_records > 0) ? 'Some are still running' : 'Includes today');
 
 /** Spend split the way the ledger keeps it: an estimate is never shown as a stated cost. */
 export function spendParts(s: Pick<S.GenerationSpend, 'provider_reported_usd' | 'estimate_only_usd' | 'reserved_usd'>): { stated: string; estimate: string; reserved: string | null } {
@@ -79,30 +80,30 @@ export const METRIC_REASON_WORD: Record<string, string> = {
   STORY_EXPIRED: 'The story ended after 24 hours; figures kept from before',
   UNSUPPORTED_FORMAT: 'Not read for this kind of post',
 };
-export const reasonWord = (r: string | null): string => (r ? METRIC_REASON_WORD[r] ?? 'Not available' : 'Not available');
+export const reasonWord = (r: string | null, t: Tx = plainTx): string => t(r ? METRIC_REASON_WORD[r] ?? 'Not available' : 'Not available');
 
 const countFmt = new Intl.NumberFormat('en-US');
 
 /** A figure as written: a count, or a watch time; null is "Not available", never 0. */
-export function figureText(value: number | null, unit: 'count' | 'milliseconds'): string {
-  if (value == null) return 'Not available';
-  return unit === 'milliseconds' ? durationText(value) : countFmt.format(value);
+export function figureText(value: number | null, unit: 'count' | 'milliseconds', t: Tx = plainTx): string {
+  if (value == null) return t('Not available');
+  return unit === 'milliseconds' ? durationText(value, t) : countFmt.format(value);
 }
 
 /** One post's figure: its value, or "Not available" with the reason. */
-export function postFigure(m: { value: number | null; unit: 'count' | 'milliseconds'; reason: string | null } | undefined): { text: string; note?: string } {
-  if (!m) return { text: 'Not available' };
-  return m.value == null ? { text: 'Not available', note: reasonWord(m.reason) } : { text: figureText(m.value, m.unit) };
+export function postFigure(m: { value: number | null; unit: 'count' | 'milliseconds'; reason: string | null } | undefined, t: Tx = plainTx): { text: string; note?: string } {
+  if (!m) return { text: t('Not available') };
+  return m.value == null ? { text: t('Not available'), note: reasonWord(m.reason, t) } : { text: figureText(m.value, m.unit, t) };
 }
 
 /**
  * A network's total for one figure. Reach is never added up (the same person reached by two posts
  * would count twice), and a figure no post reported has no total.
  */
-export function totalText(t: { additive: boolean; total: number | null; unit: 'count' | 'milliseconds'; posts_reporting: number; posts_unavailable: number }): { text: string; note: string } {
-  const posts = (k: number): string => `${k} ${k === 1 ? 'post' : 'posts'}`;
-  const from = t.posts_unavailable ? `From ${posts(t.posts_reporting)}; ${t.posts_unavailable} without it` : `From ${posts(t.posts_reporting)}`;
-  if (!t.additive) return { text: 'Not added up', note: 'People reached by two posts would count twice, so see each post' };
-  if (t.total == null) return { text: 'Not available', note: t.posts_reporting ? from : 'No post reported it' };
-  return { text: figureText(t.total, t.unit), note: from };
+export function totalText(m: { additive: boolean; total: number | null; unit: 'count' | 'milliseconds'; posts_reporting: number; posts_unavailable: number }, t: Tx = plainTx): { text: string; note: string } {
+  const posts = (k: number): string => t(k === 1 ? '{n} post' : '{n} posts', { n: k });
+  const from = m.posts_unavailable ? t('From {posts}; {n} without it', { posts: posts(m.posts_reporting), n: m.posts_unavailable }) : t('From {posts}', { posts: posts(m.posts_reporting) });
+  if (!m.additive) return { text: t('Not added up'), note: t('People reached by two posts would count twice, so see each post') };
+  if (m.total == null) return { text: t('Not available'), note: m.posts_reporting ? from : t('No post reported it') };
+  return { text: figureText(m.total, m.unit, t), note: from };
 }

@@ -1,6 +1,11 @@
 import { http } from './http';
 import { isApiError } from './errors';
 import * as S from './schemas.gen';
+import { translate, type Vars } from '@/i18n/translate';
+
+/** The `t` of useT(); English when none is given, so the helpers and their tests read as before. */
+type Say = (text: string, vars?: Vars) => string;
+const english: Say = (text, vars) => translate('en', text, vars);
 
 /**
  * Image models the organisation may generate with (NRC-21, API main: GET /generation-models;
@@ -26,16 +31,16 @@ export interface RequestProblem {
 }
 
 /** The field-level reason behind a 422 GENERATION_REQUEST_INVALID, or null for any other error. */
-export function requestProblemOf(e: unknown): RequestProblem | null {
+export function requestProblemOf(e: unknown, t: Say = english): RequestProblem | null {
   if (!isApiError(e) || e.code !== 'GENERATION_REQUEST_INVALID') return null;
   const d = (e.details ?? {}) as { reason?: string; max_brief_chars?: number };
   switch (d.reason) {
     case 'MODEL_NOT_ENABLED':
-      return { field: 'model', message: 'This model is not enabled for your organisation. Choose another.' };
+      return { field: 'model', message: t('This model is not enabled for your organisation. Choose another.') };
     case 'IMAGE_TEXT_REQUIRED':
-      return { field: 'image_text', message: 'Write the text the image should show.' };
+      return { field: 'image_text', message: t('Write the text the image should show.') };
     case 'BRIEF_TOO_LONG':
-      return { field: 'brief', message: `The brief is too long for this model${d.max_brief_chars ? ` (${d.max_brief_chars} characters at most)` : ''}. Shorten it, validate it again, then generate.` };
+      return { field: 'brief', message: d.max_brief_chars ? t('The brief is too long for this model ({n} characters at most). Shorten it, validate it again, then generate.', { n: d.max_brief_chars }) : t('The brief is too long for this model. Shorten it, validate it again, then generate.') };
     default:
       return { field: 'model', message: e.message };
   }

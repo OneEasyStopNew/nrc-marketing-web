@@ -12,6 +12,7 @@ import { shortBrief } from '@/lib/postTitle';
 import { ReviewBadge, relTime } from '@/pages/shared/ui';
 import { EvidenceText, FindingsList, GateChecks, useSelectedFinding, Verdict } from './parts';
 import { Person } from '@/lib/people';
+import { useLang, useT } from '@/context/LanguageContext';
 
 /** What is known about a draft's latest check when its panel is open. */
 export type DraftCheck =
@@ -21,8 +22,6 @@ export type DraftCheck =
   | { kind: 'none' }
   /** `text` is the exact text the run checked; null for an image run, or when it could not be read. */
   | { kind: 'ready'; run: ValidationRun; stale: boolean; text: string | null };
-
-const findingCount = (n: number): string => (n === 0 ? 'Findings' : `${n} finding${n === 1 ? '' : 's'}`);
 
 /**
  * One draft's latest check, for the side panel of the Validation list: the
@@ -38,6 +37,9 @@ export function DraftCheckBody({ draft, check, now, ruleOf, onRetry }: {
   ruleOf?: (ruleId: string, ruleVersion: number) => ActiveRule | undefined;
   onRetry?: () => void;
 }): ReactElement {
+  const t = useT();
+  const language = useLang();
+  const findingCount = (n: number): string => (n === 0 ? t('Findings') : n === 1 ? t('{n} finding', { n }) : t('{n} findings', { n }));
   const [selected, setSelected] = useSelectedFinding();
   const run = check.kind === 'ready' ? check.run : null;
   const finished = !!run && !isInProgress(run.state);
@@ -47,31 +49,31 @@ export function DraftCheckBody({ draft, check, now, ruleOf, onRetry }: {
       <VStack gap={1}>
         <Heading level={3}>{shortBrief(draft.prompt_preview)}</Heading>
         <Text type="supporting" color="secondary">
-          {draft.study_title} · version {draft.version} · <Person id={draft.created_by} />
-          {run?.evaluated_at && ` · checked ${relTime(run.evaluated_at, now)}`}
+          {draft.study_title} · {t('version {n}', { n: draft.version })} · <Person id={draft.created_by} />
+          {run?.evaluated_at && ` · ${t('checked {when}', { when: relTime(run.evaluated_at, now, language) })}`}
         </Text>
       </VStack>
 
       {check.kind === 'loading' && (
-        <><SkeletonRows rows={4} /><VisuallyHidden><span role="status">Loading the check</span></VisuallyHidden></>
+        <><SkeletonRows rows={4} /><VisuallyHidden><span role="status">{t('Loading the check')}</span></VisuallyHidden></>
       )}
       {check.kind === 'failed' && (
-        <Alert tone="blocked" title="The check could not be loaded"
+        <Alert tone="blocked" title={t('The check could not be loaded')}
           action={onRetry ? <Button variant="secondary" size="sm" icon="refresh" onClick={onRetry}>Try again</Button> : undefined}>
-          {check.message} This is not a result about the draft.
+          {t(check.message)} {t('This is not a result about the draft.')}
         </Alert>
       )}
       {check.kind === 'none' && (
-        <Alert tone="info" title="Not checked yet">This version has no check. Run one to see its findings.</Alert>
+        <Alert tone="info" title={t('Not checked yet')}>{t('This version has no check. Run one to see its findings.')}</Alert>
       )}
 
       {check.kind === 'ready' && (
         <>
           <Verdict run={check.run} stale={check.stale} />
           {check.run.input_kind === 'image'
-            ? <Text type="body" color="secondary">This check was of the image. Open the full results to see the picture.</Text>
+            ? <Text type="body" color="secondary">{t('This check was of the image. Open the full results to see the picture.')}</Text>
             : check.text == null
-              ? <Alert tone="waiting" title="The checked text could not be loaded">Findings are listed without highlights.</Alert>
+              ? <Alert tone="waiting" title={t('The checked text could not be loaded')}>{t('Findings are listed without highlights.')}</Alert>
               : <EvidenceText text={check.text} findings={check.run.findings} selected={selected} />}
           <GateChecks run={check.run} stale={check.stale} />
           {finished && (
@@ -85,7 +87,7 @@ export function DraftCheckBody({ draft, check, now, ruleOf, onRetry }: {
       )}
 
       <MetadataList>
-        <MetadataListItem label="Review"><ReviewBadge value={draft.review} /></MetadataListItem>
+        <MetadataListItem label={t('Review')}><ReviewBadge value={draft.review} /></MetadataListItem>
       </MetadataList>
     </VStack>
   );

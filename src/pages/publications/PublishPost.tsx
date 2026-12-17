@@ -32,9 +32,11 @@ import NoPermission from '@/pages/NoPermission';
 import { InDevelopment, QueryState, accountWord, useInDevelopment } from '@/pages/shared/ui';
 import { PublicationBadge, ProblemText, PublishingControls } from './publishParts';
 import {
-  BLOCKED_EXPIRED, TIMEZONES, approvedAccounts, buildBatch, buildCreate, contentTypeOf, defaultZone, kindOfPost, publicationBlocked, publishCheckWord, publishProblem, publishableApproval, refusalWord, scheduleProblem,
+  BLOCKED_EXPIRED, TIMEZONES, approvedAccounts, buildBatch, buildCreate, contentTypeOf, defaultZone, kindOfPost, publicationBlocked, publishCheckWord, publishProblem, publishableApproval, refusalWord, scheduleProblem, translateMessage,
   type PublishProblem, type When,
 } from './publishRules';
+import { useT } from '@/context/LanguageContext';
+import type { Tx } from '@/pages/create/tx';
 
 /** A local date and time, as the Astryx date-time field reads and writes it. */
 type ISODateTimeString = NonNullable<ComponentProps<typeof DateTimeInput>['value']>;
@@ -49,17 +51,19 @@ type ISODateTimeString = NonNullable<ComponentProps<typeof DateTimeInput>['value
  * publication per account; each then has its own state and its own retry.
  */
 export default function PublishPost({ kind = 'creative' }: { kind?: CreativeKind }): ReactElement {
+  const t = useT();
   const { can } = useAuth();
   const clientHidden = useInDevelopment('clientApproval');
   if (!can('publication:manage')) return <NoPermission section="Publications" />;
   if (kind === 'client_creative' && clientHidden) {
-    return <InDevelopment feature="Publishing a checked post" description="Approving and publishing a post you checked with Check an existing post is being built and will be available soon." />;
+    return <InDevelopment feature={t('Publishing a checked post')} description={t('Approving and publishing a post you checked with Check an existing post is being built and will be available soon.')} />;
   }
   return <Publish kind={kind} />;
 }
 
 
 function Publish({ kind }: { kind: CreativeKind }): ReactElement {
+  const t = useT();
   const { creativeId = '' } = useParams();
   const review = reviewHref(creativeId, kind);
   const { can } = useAuth();
@@ -117,7 +121,7 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
   });
   const checkWord = check.data ? publishCheckWord(check.data) : null;
 
-  const crumbs = [{ label: 'Scheduled and published', to: '/marketing/publications' }, { label: postLabel(creativeId) }];
+  const crumbs = [{ label: 'Scheduled and published', to: '/marketing/publications' }, { label: postLabel(creativeId, undefined, t) }];
   const h = history.data;
   if (!h) {
     const gone = history.isError && isApiError(history.error) && history.error.kind === 'not_found';
@@ -135,7 +139,7 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
   const approved = ready.ok ? approvedAccounts(ready.approval) : [];
   const several = approved.length > 1;
   const sending = approved.filter((id) => !dropped.includes(id));
-  const nameOf = (id: string) => accountLabelOf(id, accounts.data?.items);
+  const nameOf = (id: string) => accountLabelOf(id, accounts.data?.items, t);
 
   /** One request for every approved account that is left (#93); each refused account is named. */
   const submitBatch = async (approval: ApprovalRead, w: When, leaveOut: string[]) => {
@@ -151,7 +155,7 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
       client.setQueryData<PublicationBatchRead>(['publish', tenant, 'batch', made.batch_id], made);
       setBatchId(made.batch_id);
       void client.invalidateQueries({ queryKey: ['publish', tenant, 'list', creativeId] });
-      toast(when === 'now' ? `Queued for ${made.items.length} accounts` : `Scheduled for ${made.items.length} accounts`, 'done', 'Each account has its own status below. Approval is checked again before anything is sent.');
+      toast(t(when === 'now' ? 'Queued for {n} accounts' : 'Scheduled for {n} accounts', { n: made.items.length }), 'done', 'Each account has its own status below. Approval is checked again before anything is sent.');
     } catch (e) {
       const refused = batchRefusals(e);
       if (refused?.length) setRefusals(refused);
@@ -163,7 +167,7 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
   const submit = async (approval: ApprovalRead, leaveOut: string[] = dropped) => {
     const w: When = when === 'now' ? { when: 'now' } : { when: 'later', localTime, timezone };
     const bad = scheduleProblem(w);
-    setWhenProblem(bad);
+    setWhenProblem(bad ? t(bad) : null);
     if (bad) return;
     if (several) { await submitBatch(approval, w, leaveOut); return; }
     const body = buildCreate(approval, w);
@@ -193,25 +197,25 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
 
       {ready.ok && (
         <Grid columns={{ minWidth: 340, repeat: 'fit' }} gap={6}>
-          <section aria-label="Post preview">
+          <section aria-label={t('Post preview')}>
             <PostPreview tenantName={context.tenant.name} caption={ready.approval.manifest.content.caption ?? ''} full
               format={context.post_formats.find((f) => f.post_format === ready.approval.manifest.placement.post_format) ?? context.post_formats[0]}
               image={ready.approval.manifest.asset && contentTypeOf(ready.approval.manifest) !== 'text' ? { assetId: ready.approval.manifest.asset.asset_id, alt: imageAltForBrief(ready.approval.manifest.content.prompt) } : undefined} />
           </section>
           <VStack gap={6}>
-            <section aria-label="What will be published"><Card>
-              <Heading level={3}>What will be published</Heading>
+            <section aria-label={t('What will be published')}><Card>
+              <Heading level={3}>{t('What will be published')}</Heading>
               <MetadataList>
-                <MetadataListItem label="Post">{`Version ${ready.approval.creative_version}`}</MetadataListItem>
-                <MetadataListItem label="Goes to"><VStack gap={1}>{(several ? sending.map(nameOf) : [accountName(ready.approval, accounts.data?.items)]).map((x, i) => <ChannelLabel key={i} text={x} />)}</VStack></MetadataListItem>
-                {dropped.length > 0 && <MetadataListItem label="Left out"><VStack gap={1}>{dropped.map((id) => <ChannelLabel key={id} text={nameOf(id)} />)}</VStack></MetadataListItem>}
-                <MetadataListItem label="Kind of post">{kindOfPost(ready.approval.manifest)}</MetadataListItem>
-                <MetadataListItem label="Approved by">{ready.approval.approver_name ?? ready.approval.approver_sub}</MetadataListItem>
-                <MetadataListItem label="Approved">{fmtDateTime(ready.approval.created_at)}</MetadataListItem>
-                {ready.approval.expires_at && <MetadataListItem label="Approval valid until">{fmtDateTime(ready.approval.expires_at)}</MetadataListItem>}
+                <MetadataListItem label={t('Post')}>{t('Version {n}', { n: ready.approval.creative_version })}</MetadataListItem>
+                <MetadataListItem label={t('Goes to')}><VStack gap={1}>{(several ? sending.map(nameOf) : [accountName(ready.approval, accounts.data?.items, t)]).map((x, i) => <ChannelLabel key={i} text={x} />)}</VStack></MetadataListItem>
+                {dropped.length > 0 && <MetadataListItem label={t('Left out')}><VStack gap={1}>{dropped.map((id) => <ChannelLabel key={id} text={nameOf(id)} />)}</VStack></MetadataListItem>}
+                <MetadataListItem label={t('Kind of post')}>{kindOfPost(ready.approval.manifest, t)}</MetadataListItem>
+                <MetadataListItem label={t('Approved by')}>{ready.approval.approver_name ?? ready.approval.approver_sub}</MetadataListItem>
+                <MetadataListItem label={t('Approved')}>{fmtDateTime(ready.approval.created_at)}</MetadataListItem>
+                {ready.approval.expires_at && <MetadataListItem label={t('Approval valid until')}>{fmtDateTime(ready.approval.expires_at)}</MetadataListItem>}
               </MetadataList>
               <Text type="supporting" color="secondary">
-                {several ? 'The approval covers these accounts and this exact version. It cannot be sent anywhere else.' : 'The approval covers this account and this exact version. It cannot be sent anywhere else.'}
+                {t(several ? 'The approval covers these accounts and this exact version. It cannot be sent anywhere else.' : 'The approval covers this account and this exact version. It cannot be sent anywhere else.')}
               </Text>
             </Card></section>
 
@@ -234,8 +238,8 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
               </Alert>
             )}
 
-            {!batch.data && !(several && !multi) && <section aria-label="When"><Card>
-              <Heading level={3}>When</Heading>
+            {!batch.data && !(several && !multi) && <section aria-label={t('When')}><Card>
+              <Heading level={3}>{t('When')}</Heading>
               <RadioList label="Send" plain value={when} onChange={(v) => { setWhen(v as 'now' | 'later'); setWhenProblem(null); }} orientation="horizontal">
                 <RadioListItem value="now" label="Now" />
                 <RadioListItem value="later" label="At a set time" />
@@ -249,7 +253,7 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
                   <Selector label="Time zone" plain value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
                 </Grid>
               )}
-              {checkWord && <Alert tone="blocked" title="Blocked">{checkWord}</Alert>}
+              {checkWord && <Alert tone="blocked" title="Blocked">{translateMessage(t, checkWord)}</Alert>}
               {problem && <PublishFailed problem={problem} review={review} />}
               <div>
                 <Button variant="primary" icon="send" loading={create.isPending || createBatch.isPending} disabled={!!checkWord || (several && sending.length === 0)}
@@ -268,26 +272,27 @@ function Publish({ kind }: { kind: CreativeKind }): ReactElement {
 }
 
 /** An account as a person reads it: network and name, and its state when it is not connected. */
-const accountLabelOf = (id: string, list?: { id: string; name: string; channel: ChannelAccountRead['channel']; state: string }[]): string => {
+const accountLabelOf = (id: string, list: { id: string; name: string; channel: ChannelAccountRead['channel']; state: string }[] | undefined, t: Tx): string => {
   const found = list?.find((x) => x.id === id);
-  return found ? `${platformName(found.channel)} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${accountWord(found.state as never)}`}` : 'An account you cannot see';
+  return found ? `${platformName(found.channel)} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${t(accountWord(found.state as never))}`}` : t('An account you cannot see');
 };
 
 /** The accounts a batch was refused for (409): nothing was made; send to the rest, or get a new approval. */
 function Refused({ refusals, nameOf, left, busy, onSendRest }: {
   refusals: BatchRefusal[]; nameOf: (id: string) => string; left: string[]; busy: boolean; onSendRest: () => void;
 }): ReactElement {
+  const t = useT();
   return (
     <Alert tone="blocked" title="Nothing was published"
         action={left.length > 0 ? <Button size="sm" variant="secondary" loading={busy} onClick={onSendRest}>Send without these accounts</Button> : undefined}>
         <VStack gap={2}>
           {refusals.map((r) => (
             <VStack key={r.channel_account_id} gap={1}>
-              <ChannelLabel text={`${nameOf(r.channel_account_id)}: ${refusalWord(r)}`} />
-              {r.publication_id && <Link href={`/marketing/publications/item/${encodeURIComponent(r.publication_id)}`}>Open that publication</Link>}
+              <ChannelLabel text={`${nameOf(r.channel_account_id)}: ${translateMessage(t, refusalWord(r, t))}`} />
+              {r.publication_id && <Link href={`/marketing/publications/item/${encodeURIComponent(r.publication_id)}`}>{t('Open that publication')}</Link>}
             </VStack>
           ))}
-          {left.length === 0 && <Text type="supporting" color="secondary">No account is left to send to. Get an approval that covers the accounts you need.</Text>}
+          {left.length === 0 && <Text type="supporting" color="secondary">{t('No account is left to send to. Get an approval that covers the accounts you need.')}</Text>}
         </VStack>
       </Alert>
   );
@@ -295,6 +300,7 @@ function Refused({ refusals, nameOf, left, busy, onSendRest }: {
 
 /** One row per account of a batch, each with its own state and, when it did not go out, its own retry. */
 function BatchResult({ batch, nameOf, onChanged }: { batch: PublicationBatchRead; nameOf: (id: string) => string; onChanged: () => Promise<void> }): ReactElement {
+  const t = useT();
   const { toast } = useToast();
   const retry = useMutation({ mutationFn: (v: { id: string; version: number }) => publicationsApi.retry(v.id, v.version, newPublicationKey()) });
   const again = async (id: string, version: number) => {
@@ -304,12 +310,12 @@ function BatchResult({ batch, nameOf, onChanged }: { batch: PublicationBatchRead
       toast('Sent again', 'done', 'Only this account was retried.');
     } catch (e) {
       const p = publishProblem(e);
-      toast('Not retried', 'blocked', p.reference ? `${p.message} Reference ${p.reference}.` : p.message);
+      toast('Not retried', 'blocked', p.reference ? `${translateMessage(t, p.message)} ${t('Reference {reference}.', { reference: p.reference })}` : translateMessage(t, p.message));
     }
   };
   return (
-    <section aria-label="Sent to each account"><Card>
-      <Heading level={3}>Sent to each account</Heading>
+    <section aria-label={t('Sent to each account')}><Card>
+      <Heading level={3}>{t('Sent to each account')}</Heading>
       <VStack gap={4}>
         {batch.items.map((p) => {
           const why = p.state === 'FAILED' ? p.state_message : publicationBlocked(p);
@@ -318,32 +324,33 @@ function BatchResult({ batch, nameOf, onChanged }: { batch: PublicationBatchRead
               <StackItem size="fill">
                 <VStack gap={1}>
                   <ChannelLabel text={nameOf(p.channel_account_id)} />
-                  {why && <Text type="supporting" color="secondary">{why}</Text>}
+                  {why && <Text type="supporting" color="secondary">{translateMessage(t, why)}</Text>}
                 </VStack>
               </StackItem>
               <PublicationBadge p={p} />
               {(p.state === 'FAILED' || p.state === 'BLOCKED') && (
                 <Button size="sm" variant="secondary" loading={retry.isPending && retry.variables?.id === p.publication_id} onClick={() => void again(p.publication_id, p.version)}>Retry</Button>
               )}
-              <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>Open</Link>
+              <Link href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}>{t('Open')}</Link>
             </HStack>
           );
         })}
       </VStack>
-      <Text type="supporting" color="secondary">Each account is sent on its own. Retrying one never posts again to an account that already has it.</Text>
+      <Text type="supporting" color="secondary">{t('Each account is sent on its own. Retrying one never posts again to an account that already has it.')}</Text>
     </Card></section>
   );
 }
 
-const accountName = (a: ApprovalRead, list?: { id: string; name: string; channel: ChannelAccountRead['channel']; state: string }[]): string => {
+const accountName = (a: ApprovalRead, list: { id: string; name: string; channel: ChannelAccountRead['channel']; state: string }[] | undefined, t: Tx): string => {
   const id = a.manifest.placement.channel_account_id;
   const found = list?.find((x) => x.id === id);
-  if (!found) return a.manifest.placement.channel === 'facebook' ? 'Facebook Page' : a.manifest.placement.channel;
-  return `${platformName(found.channel)} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${accountWord(found.state as never)}`}`;
+  if (!found) return a.manifest.placement.channel === 'facebook' ? t('Facebook Page') : a.manifest.placement.channel;
+  return `${platformName(found.channel)} · ${found.name}${found.state === 'CONNECTED' ? '' : ` · ${t(accountWord(found.state as never))}`}`;
 };
 
 /** Why this post cannot be published now, and the way back: its review page. */
 function NotReady({ ready, review, canReview }: { ready: Exclude<ReturnType<typeof publishableApproval>, { ok: true }>; review: string; canReview: boolean }): ReactElement {
+  const t = useT();
   const back = canReview ? <Button size="sm" variant="secondary" href={review}>Open the review page</Button> : undefined;
   if (ready.reason === 'EXPIRED') {
     return <Alert tone="blocked" title="Blocked" action={back}>{BLOCKED_EXPIRED}</Alert>;
@@ -351,7 +358,7 @@ function NotReady({ ready, review, canReview }: { ready: Exclude<ReturnType<type
   if (ready.reason === 'CHANGED') {
     return (
       <Alert tone="blocked" title="Blocked" action={back}>
-        {`Blocked: the approval no longer covers the post (${ready.stale.map(staleWord).join(', ')}). Nothing was sent to Meta. Get a new approval.`}
+        {t('Blocked: the approval no longer covers the post ({reasons}). Nothing was sent to Meta. Get a new approval.', { reasons: ready.stale.map((x) => t(staleWord(x))).join(', ') })}
       </Alert>
     );
   }
@@ -364,18 +371,20 @@ function NotReady({ ready, review, canReview }: { ready: Exclude<ReturnType<type
 
 /** A refused request, in words, with the way forward and the reference to quote. */
 function PublishFailed({ problem, review }: { problem: PublishProblem; review: string }): ReactElement {
+  const t = useT();
   const { can } = useAuth();
   return (
     <Alert tone="blocked" title={problem.expired || problem.message.startsWith('Blocked:') ? 'Blocked' : 'The post was not published'}
       action={problem.expired && can('approval:decide') ? <Button size="sm" variant="secondary" href={review}>Open the review page</Button> : undefined}>
       <ProblemText message={problem.message} reference={problem.reference} />
-      {problem.existing && <Link href={`/marketing/publications/item/${encodeURIComponent(problem.existing)}`}>Open that publication</Link>}
+      {problem.existing && <Link href={`/marketing/publications/item/${encodeURIComponent(problem.existing)}`}>{t('Open that publication')}</Link>}
     </Alert>
   );
 }
 
 /** What was already made of this post, newest first, paged by keyset. */
 function PostPublications({ creativeId }: { creativeId: string }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const list = useInfiniteQuery({
@@ -386,17 +395,19 @@ function PostPublications({ creativeId }: { creativeId: string }): ReactElement 
   });
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
   return (
-    <section aria-label="Publications of this post">
+    <section aria-label={t('Publications of this post')}>
       <Card>
-        <Heading level={3}>Publications of this post</Heading>
+        <Heading level={3}>{t('Publications of this post')}</Heading>
         {list.isError && <Alert tone="blocked" title="Could not load the publications"><ProblemText {...problemOf(list.error)} /></Alert>}
         {list.isSuccess && rows.length === 0 && <EmptyState kind="none" icon="send" title="Nothing published from this post yet" />}
         {rows.length > 0 && <PagedRows rows={rows} what="publications">{(shown) => <List hasDividers>
           {shown.map((p) => (
             <ListItem key={p.publication_id} href={`/marketing/publications/item/${encodeURIComponent(p.publication_id)}`}
               endContent={<PublicationBadge p={p} />}
-              label={<Text type="body">{`Version ${p.creative_version} · ${p.publish_now ? 'sent as soon as possible' : `set for ${p.scheduled_local_time?.replace('T', ' ').slice(0, 16)} (${p.timezone})`}`}</Text>}
-              description={`Made ${fmtDateTime(p.created_at)}`} />
+              label={<Text type="body">{p.publish_now
+                ? t('Version {n} · sent as soon as possible', { n: p.creative_version })
+                : t('Version {n} · set for {time} ({zone})', { n: p.creative_version, time: `${p.scheduled_local_time?.replace('T', ' ').slice(0, 16)}`, zone: `${p.timezone}` })}</Text>}
+              description={t('Made {when}', { when: fmtDateTime(p.created_at) })} />
           ))}
         </List>}</PagedRows>}
         {list.hasNextPage && (

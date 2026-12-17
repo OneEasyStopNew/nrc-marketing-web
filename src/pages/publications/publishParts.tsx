@@ -11,20 +11,23 @@ import { Alert } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
 import { fmtDateTime } from '@/lib/utils';
-import { publicationStatus, publishProblem } from './publishRules';
+import { publicationStatus, publishProblem, translateMessage } from './publishRules';
+import { useT } from '@/context/LanguageContext';
 
 /** The status of a publication as a word with its colour, never the colour alone. */
 export function PublicationBadge({ p }: { p: Pick<PublicationSummary, 'state' | 'state_code' | 'simulated'> }): ReactElement {
+  const t = useT();
   const s = publicationStatus(p);
-  return <Badge variant={s.tone}>{s.word}</Badge>;
+  return <Badge variant={s.tone}>{t(s.word)}</Badge>;
 }
 
 /** An error message with the reference the team can look up. */
 export function ProblemText({ message, reference }: { message: string; reference?: string }): ReactElement {
+  const t = useT();
   return (
     <VStack gap={1}>
-      <Text type="body">{message}</Text>
-      {reference && <Text type="supporting" color="secondary">{`Reference ${reference}`}</Text>}
+      <Text type="body">{translateMessage(t, message)}</Text>
+      {reference && <Text type="supporting" color="secondary">{t('Reference {reference}', { reference })}</Text>}
     </VStack>
   );
 }
@@ -35,6 +38,7 @@ export function ProblemText({ message, reference }: { message: string; reference
  * message on the page then holds Resume.
  */
 export function PausePublishing(): ReactElement | null {
+  const t = useT();
   const tenant = useSession().context.tenant.tenant_id;
   const { toast } = useToast();
   const client = useQueryClient();
@@ -54,7 +58,7 @@ export function PausePublishing(): ReactElement | null {
       setAsking(false);
       setReason('');
       await client.invalidateQueries({ queryKey: ['publish', tenant, 'controls'] });
-      toast('Publishing paused', 'waiting', 'Nothing is cancelled. Posts already sent to Meta are not affected.');
+      toast(t('Publishing paused'), 'waiting', t('Nothing is cancelled. Posts already sent to Meta are not affected.'));
     } catch (e) {
       const p = publishProblem(e);
       setProblem({ message: p.message, reference: p.reference });
@@ -73,9 +77,9 @@ export function PausePublishing(): ReactElement | null {
           </>
         )}>
         <VStack gap={4}>
-          <Text type="body">While paused, nothing due is sent to Meta. Nothing is cancelled, and posts already sent are not affected.</Text>
+          <Text type="body">{t('While paused, nothing due is sent to Meta. Nothing is cancelled, and posts already sent are not affected.')}</Text>
           <TextInput label="Why are you pausing publishing?" isRequired value={reason} width="100%" labelTooltip="The reason publishing is paused, 3 to 500 characters. Your team sees it."
-            status={problem ? { type: 'error', message: problem.reference ? `${problem.message} Reference ${problem.reference}.` : problem.message } : undefined}
+            status={problem ? { type: 'error', message: problem.reference ? `${translateMessage(t, problem.message)} ${t('Reference {reference}.', { reference: problem.reference })}` : translateMessage(t, problem.message) } : undefined}
             onChange={(v) => { setReason(v); setProblem(null); }} />
         </VStack>
       </Modal>
@@ -93,6 +97,7 @@ const useControls = () => {
  * never reaches Facebook), or an emergency pause by the operators or by this organisation, with Resume.
  */
 export function PublishingControls(): ReactElement | null {
+  const t = useT();
   const tenant = useSession().context.tenant.tenant_id;
   const { toast } = useToast();
   const client = useQueryClient();
@@ -105,36 +110,37 @@ export function PublishingControls(): ReactElement | null {
     try {
       await resume.mutateAsync(newPublicationKey());
       await reload();
-      toast('Publishing resumed', 'done', 'Posts that are due are sent again.');
+      toast(t('Publishing resumed'), 'done', t('Posts that are due are sent again.'));
     } catch (e) {
       const p = publishProblem(e);
-      toast('Publishing was not resumed', 'blocked', p.reference ? `${p.message} Reference ${p.reference}.` : p.message);
+      const said = translateMessage(t, p.message);
+      toast(t('Publishing was not resumed'), 'blocked', p.reference ? `${said} ${t('Reference {reference}.', { reference: p.reference })}` : said);
     }
   };
 
   if (controls.isError) {
     const p = publishProblem(controls.error);
-    return <Alert tone="blocked" title="Could not load the publishing controls"><ProblemText message={p.message} reference={p.reference} /></Alert>;
+    return <Alert tone="blocked" title={t('Could not load the publishing controls')}><ProblemText message={p.message} reference={p.reference} /></Alert>;
   }
   const c = controls.data;
   if (!c || (c.publishing_mode === 'live' && !c.global_paused && !c.tenant_paused)) return null;
 
   return (
-    <section aria-label="Publishing controls" data-tour={c.tenant_paused ? 'publishing-controls' : undefined}>
+    <section aria-label={t('Publishing controls')} data-tour={c.tenant_paused ? 'publishing-controls' : undefined}>
     <VStack gap={3}>
       {c.publishing_mode === 'simulator' && (
-        <Alert tone="waiting" title="Simulator mode">Posts go to a labelled simulator, not to Facebook. Post ids and links are not real.</Alert>
+        <Alert tone="waiting" title={t('Simulator mode')}>{t('Posts go to a labelled simulator, not to Facebook. Post ids and links are not real.')}</Alert>
       )}
       {c.publishing_mode === 'off' && (
-        <Alert tone="blocked" title="Publishing is switched off">Nothing is sent to Meta until an operator turns publishing on.</Alert>
+        <Alert tone="blocked" title={t('Publishing is switched off')}>{t('Nothing is sent to Meta until an operator turns publishing on.')}</Alert>
       )}
       {c.global_paused && (
-        <Alert tone="blocked" title="Publishing is paused for everyone">An operator paused it. Nothing is sent to Meta until they lift it.</Alert>
+        <Alert tone="blocked" title={t('Publishing is paused for everyone')}>{t('An operator paused it. Nothing is sent to Meta until they lift it.')}</Alert>
       )}
       {c.tenant_paused && (
-        <Alert tone="waiting" title="Publishing is paused for your organisation"
+        <Alert tone="waiting" title={t('Publishing is paused for your organisation')}
           action={<Button size="sm" variant="secondary" loading={resume.isPending} onClick={() => void doResume()}>Resume publishing</Button>}>
-          {`${c.reason ?? 'No reason was given.'}${c.changed_at ? ` Paused ${fmtDateTime(c.changed_at)}.` : ''} Due posts wait until it is resumed.`}
+          {`${c.reason ?? t('No reason was given.')}${c.changed_at ? ` ${t('Paused {when}.', { when: fmtDateTime(c.changed_at) })}` : ''} ${t('Due posts wait until it is resumed.')}`}
         </Alert>
       )}
     </VStack>

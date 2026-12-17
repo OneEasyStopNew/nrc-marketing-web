@@ -7,6 +7,7 @@ import { Button as AxButton } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@/components/ui/Text';
 import { MediaTheme, useTheme } from '@astryxdesign/core/theme';
+import { useTr } from '@/context/LanguageContext';
 
 export type ToastTone = 'info' | 'done' | 'waiting' | 'blocked';
 const STATUS = { info: 'info', done: 'success', waiting: 'warning', blocked: 'error' } as const;
@@ -37,11 +38,13 @@ export function ToastCard({ tone, title, text, more, clampMore = false, action, 
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const { mode } = useTheme();
+  // A plain text title or message is shown in the chosen language; a name or a link stays as it is.
+  const tr = useTr();
   const below = text || more ? (
     <VStack gap={1}>
-      {text && <Text type="supporting" color="secondary">{text}</Text>}
-      {more && clampMore && <Text type="supporting" color="secondary" maxLines={open ? undefined : 2}>{more}</Text>}
-      {more && !clampMore && open && <Text type="supporting" color="secondary">{more}</Text>}
+      {text && <Text type="supporting" color="secondary">{tr(text)}</Text>}
+      {more && clampMore && <Text type="supporting" color="secondary" maxLines={open ? undefined : 2}>{tr(more)}</Text>}
+      {more && !clampMore && open && <Text type="supporting" color="secondary">{tr(more)}</Text>}
       {more && <HStack><MoreLink open={open} onToggle={() => setOpen((o) => !o)} /></HStack>}
     </VStack>
   ) : undefined;
@@ -54,13 +57,13 @@ export function ToastCard({ tone, title, text, more, clampMore = false, action, 
           <Icon name={MARK[tone].icon} size={20} color={MARK[tone].color} />
           <StackItem size="fill">
             <VStack gap={1}>
-              <Text type="body" weight="semibold">{title}</Text>
+              <Text type="body" weight="semibold">{tr(title)}</Text>
               {below}
             </VStack>
           </StackItem>
           {/* The action keeps its whole label (15 Dec 2026: "Stop" was cut to "S…"); the message wraps instead. */}
           {action && <StackItem size="static">{action}</StackItem>}
-          <AxButton label="Close" icon={<Icon name="x" />} isIconOnly variant="ghost" size="sm" onClick={onClose} />
+          <AxButton label={tr('Close')} icon={<Icon name="x" />} isIconOnly variant="ghost" size="sm" onClick={onClose} />
         </HStack>
       </Card>
     </MediaTheme>

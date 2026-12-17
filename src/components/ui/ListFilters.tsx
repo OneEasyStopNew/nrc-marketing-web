@@ -5,6 +5,7 @@ import { useDebounced } from '@/lib/useDebounced';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Button } from './Button';
+import { useT } from '@/context/LanguageContext';
 
 /**
  * The filter bar above every long list. From a laptop up, every filter and Clear
@@ -22,6 +23,7 @@ export function ListFilters({ search, active, onClear, children, 'data-tour': to
   children: ReactNode;
   'data-tour'?: string;
 }): ReactElement {
+  const t = useT();
   const narrow = useMediaQuery('(max-width: 640px)');
   const [open, setOpen] = useState(false);
   const wide = useMediaQuery('(min-width: 1200px)');
@@ -35,7 +37,7 @@ export function ListFilters({ search, active, onClear, children, 'data-tour': to
           {search}
           <HStack gap={2} vAlign="center" wrap="wrap">
             <Button variant="secondary" size="sm" icon="filter" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-              {active ? `Filters · ${active}` : 'Filters'}
+              {active ? `${t('Filters')} · ${active}` : 'Filters'}
             </Button>
             {onClear && <Button variant="ghost" size="sm" icon="x" onClick={onClear}>Clear filters</Button>}
           </HStack>

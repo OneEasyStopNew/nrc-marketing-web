@@ -11,3 +11,9 @@ export function imageAltForBrief(brief: string | null | undefined): string {
   const words = truncateWords(brief ?? '', ALT_BRIEF_WORDS);
   return words ? `Generated image for the brief: ${words}` : 'Generated image (no brief recorded)';
 }
+
+/** An alt text from `imageAltForBrief`, or any other plain one, in the chosen language. The brief's own words stay as written. */
+export function translateImageAlt(t: (text: string, vars?: Record<string, string | number>) => string, alt: string): string {
+  const lead = 'Generated image for the brief: ';
+  return alt.startsWith(lead) ? t('Generated image for the brief: {brief}', { brief: alt.slice(lead.length) }) : t(alt);
+}

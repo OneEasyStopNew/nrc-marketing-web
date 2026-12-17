@@ -4,6 +4,9 @@ import { Theme } from '@astryxdesign/core/theme';
 import { LinkProvider } from '@astryxdesign/core/Link';
 import { LayerProvider } from '@astryxdesign/core/Layer';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { InternationalizationProvider } from '@astryxdesign/core/i18n';
+import esES from '@astryxdesign/core/locales/es-ES.generated.js';
+import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
 import { nrcTheme } from './nrcTheme';
 import { useAnyDrawerOpen } from '@/components/ui/drawerOpen';
@@ -38,8 +41,14 @@ AppLink.displayName = 'AppLink';
  * top on a phone, where a bottom toast would cover the page's main button. While a side drawer
  * is open they sit bottom-left, off the drawer's footer buttons.
  */
+// The name of a scrolling area is missing from Astryx's Spanish words, so it is added here.
+const SPANISH = { 'es-US': { ...esES, '@astryx.scrollRegion.label': 'Contenido' } };
+
 export function AstryxProvider({ children }: { children: ReactNode }): ReactElement {
   const { resolved } = useTheme();
+  // Astryx's own words (page numbers, calendar, "Open navigation", relative times) follow the
+  // language too: US Spanish for dates and numbers, with Astryx's shipped Spanish words.
+  const { language } = useLanguage();
   const phone = useMediaQuery('(max-width: 640px)');
   const drawer = useAnyDrawerOpen();
   const position = phone ? 'topEnd' : drawer ? 'bottomStart' : 'bottomEnd';
@@ -47,7 +56,9 @@ export function AstryxProvider({ children }: { children: ReactNode }): ReactElem
     <Theme theme={nrcTheme} mode={resolved}>
       {/* Links outside, toasts inside: a link in a toast must also go through React Router, or it reloads the app. */}
       <LinkProvider component={AppLink}>
-        <LayerProvider toast={{ position, maxVisible: 5 }}>{children}</LayerProvider>
+        <LayerProvider toast={{ position, maxVisible: 5 }}>
+          <InternationalizationProvider locale={language === 'es' ? 'es-US' : 'en'} messages={SPANISH}>{children}</InternationalizationProvider>
+        </LayerProvider>
       </LinkProvider>
     </Theme>
   );

@@ -2,6 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@astryxdesign/core/Link';
 import { creativesApi } from '@/api/creatives';
+import { useT } from '@/context/LanguageContext';
 import { useSession } from '@/auth/AuthProvider';
 import { HoverText } from '@/components/ui/HoverText';
 import { SkeletonRows } from '@/components/ui/Misc';
@@ -14,6 +15,7 @@ import { shortBrief } from '@/lib/postTitle';
  */
 export function BriefPreview({ id, preview, href }: { id: string; preview: string; href?: string }): ReactElement {
   const { context } = useSession();
+  const t = useT();
   const [asked, setAsked] = useState(false);
   const words = shortBrief(preview);
   const cut = words !== preview;
@@ -26,8 +28,8 @@ export function BriefPreview({ id, preview, href }: { id: string; preview: strin
   const shown = href ? <Link href={href}>{words}</Link> : <span>{words}</span>;
   if (!cut) return shown;
   return (
-    <HoverText label="Full brief" onOpen={() => setAsked(true)}
-      full={full.data?.creative.current_prompt ?? (full.isError ? 'The full brief could not be loaded. Open the draft to read it.' : <SkeletonRows rows={3} />)}>
+    <HoverText label={t('Full brief')} onOpen={() => setAsked(true)}
+      full={full.data?.creative.current_prompt ?? (full.isError ? t('The full brief could not be loaded. Open the draft to read it.') : <SkeletonRows rows={3} />)}>
       {shown}
     </HoverText>
   );

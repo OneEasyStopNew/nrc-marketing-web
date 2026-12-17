@@ -23,6 +23,7 @@ import { listHref } from '@/lib/urlState';
 import { PAGE_SIZES } from '@/lib/listState';
 import { LIST_AREA, useFillPage } from '@/lib/useFillPage';
 import { UI_LOCALE } from '@/lib/utils';
+import { useT, useTr } from '@/context/LanguageContext';
 
 /**
  * Shared page pieces. Each one is a thin composition of Astryx components,
@@ -43,12 +44,13 @@ export interface Tab<T extends string> {
 
 /** Tabs that switch content on the page. A count shows as a Badge after the label. */
 export function Tabs<T extends string>({ tabs, value, onChange, 'data-tour': tour }: { tabs: Tab<T>[]; value: T; onChange: (v: T) => void; pill?: boolean; className?: string; 'data-tour'?: string }): ReactElement {
+  const t = useT();
   return (
     <TabList value={value} onChange={(v) => onChange(v as T)} role="tablist" hasDivider data-tour={tour}>
-      {tabs.map((t) => (
-        <AxTab key={t.id} value={t.id} label={t.label}
-          icon={t.icon ? <Icon name={t.icon} /> : undefined} selectedIcon={t.icon ? selectedIcon(t.icon) : undefined}
-          endContent={t.count !== undefined ? <AxBadge variant={t.attention ? 'blue' : 'neutral'} label={t.count} /> : undefined} />
+      {tabs.map((tab) => (
+        <AxTab key={tab.id} value={tab.id} label={t(tab.label)}
+          icon={tab.icon ? <Icon name={tab.icon} /> : undefined} selectedIcon={tab.icon ? selectedIcon(tab.icon) : undefined}
+          endContent={tab.count !== undefined ? <AxBadge variant={tab.attention ? 'blue' : 'neutral'} label={tab.count} /> : undefined} />
       ))}
     </TabList>
   );
@@ -57,9 +59,10 @@ export function Tabs<T extends string>({ tabs, value, onChange, 'data-tour': tou
 /** Segmented control for a view switch. The chosen option shows its icon filled, in the brand blue (14 Dec 2026). */
 /** `compact`: icons only, each named for screen readers (a half-width card whose heading row is full, 15 Dec 2026). */
 export function Seg<T extends string>({ options, value, onChange, label = 'View', 'data-tour': tour, compact }: { options: { id: T; label: string; icon?: IconName }[]; value: T; onChange: (v: T) => void; className?: string; label?: string; 'data-tour'?: string; compact?: boolean }): ReactElement {
+  const t = useT();
   return (
-    <SegmentedControl label={label} value={value} onChange={(v) => onChange(v as T)} data-tour={tour} size={compact ? 'sm' : undefined}>
-      {options.map((o) => <SegmentedControlItem key={o.id} value={o.id} label={o.label} isLabelHidden={!!compact && !!o.icon} icon={o.icon ? (o.id === value ? selectedIcon(o.icon) : <Icon name={o.icon} />) : undefined} />)}
+    <SegmentedControl label={t(label)} value={value} onChange={(v) => onChange(v as T)} data-tour={tour} size={compact ? 'sm' : undefined}>
+      {options.map((o) => <SegmentedControlItem key={o.id} value={o.id} label={t(o.label)} isLabelHidden={!!compact && !!o.icon} icon={o.icon ? (o.id === value ? selectedIcon(o.icon) : <Icon name={o.icon} />) : undefined} />)}
     </SegmentedControl>
   );
 }
@@ -67,12 +70,13 @@ export function Seg<T extends string>({ options, value, onChange, label = 'View'
 /* ---------- Breadcrumbs, pager ---------- */
 
 export function Breadcrumbs({ items, badge }: { items: { label: ReactNode; to?: string; mono?: boolean }[]; badge?: ReactNode; className?: string }): ReactElement {
+  const tr = useTr();
   return (
     <HStack gap={2} vAlign="center">
       <AxBreadcrumbs variant="supporting">
         {items.map((it, i) => (
           // A step back to a list returns to it as the person left it (tab and filters), not to its default.
-          <BreadcrumbItem key={i} href={i < items.length - 1 && it.to ? listHref(it.to) : undefined} isCurrent={i === items.length - 1}>{it.label}</BreadcrumbItem>
+          <BreadcrumbItem key={i} href={i < items.length - 1 && it.to ? listHref(it.to) : undefined} isCurrent={i === items.length - 1}>{tr(it.label)}</BreadcrumbItem>
         ))}
       </AxBreadcrumbs>
       {badge}
@@ -99,6 +103,7 @@ export function ListPager({ page, pageSize, total, shown, hasMore, sizes = PAGE_
   what: string;
   onPage: (page: number) => void; onPageSize: (size: number) => void;
 }): ReactElement | null {
+  const t = useT();
   const narrow = useMediaQuery('(max-width: 640px)');
   // Astryx reports a new page size and then, in the same click, page 1. Both write the address from
   // the same starting point, so page 1 used to overwrite the new size (it stayed at 20). Every
@@ -113,22 +118,23 @@ export function ListPager({ page, pageSize, total, shown, hasMore, sizes = PAGE_
   const n = (v: number) => v.toLocaleString(UI_LOCALE);
   // With a single page there is nothing to number (client review, 16 Dec 2026).
   const single = counted ? total <= pageSize : page === 1 && !hasMore;
+  const rows = t(what);
   return (
     <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap" data-tour="list-pager">
       <Text type="supporting" color="secondary" hasTabularNumbers>
         {counted
-        ? `Showing ${n(first)}–${n(last)} of ${n(total)} ${what}`
+        ? t('Showing {from}–{to} of {total} {what}', { from: n(first), to: n(last), total: n(total), what: rows })
         // Next is greyed out on the last page; the words say why (14 Dec 2026).
-        : `Showing ${n(first)}–${n(last)} ${what}${single ? '' : ` · page ${n(page)}${hasMore ? '' : ' · last page'}`}`}
+        : `${t('Showing {from}–{to} {what}', { from: n(first), to: n(last), what: rows })}${single ? '' : ` · ${t('page {page}', { page: n(page) })}${hasMore ? '' : ` · ${t('last page')}`}`}`}
       </Text>
       {counted
         ? <Pagination page={page} onChange={changePage} totalItems={total} pageSize={pageSize}
             pageSizeOptions={[...sizes]} onPageSizeChange={changeSize}
-            variant={single ? 'none' : narrow ? 'compact' : 'pages'} label={`Pages of ${what}`} />
+            variant={single ? 'none' : narrow ? 'compact' : 'pages'} label={t('Pages of {what}', { what: rows })} />
         // Without a total the API can only step: back, or on to the next page.
         : <Pagination page={page} onChange={changePage} hasMore={!!hasMore} pageSize={pageSize}
             pageSizeOptions={[...sizes]} onPageSizeChange={changeSize}
-            variant="none" label={`Pages of ${what}`} />}
+            variant="none" label={t('Pages of {what}', { what: rows })} />}
     </HStack>
   );
 }
@@ -176,6 +182,7 @@ export function EmptyState({ icon = 'info', title, description, action, kind = '
   // As the last thing on a page it reaches down to the footer, like a list does (useFillPage).
   const ref = useRef<HTMLElement>(null);
   const fill = useFillPage(ref, true);
+  const tr = useTr();
   const text = typeof description === 'string';
   const rich = !!description && !text;
   return (
@@ -183,8 +190,8 @@ export function EmptyState({ icon = 'info', title, description, action, kind = '
     <Center height="100%" minHeight={Math.max(EMPTY_MIN, fill)}>
     <AxEmptyState
       data-tour={tour}
-      title={title}
-      description={text ? description : undefined}
+      title={tr(title)}
+      description={text ? tr(description) : undefined}
       icon={ring
         ? <span data-ring=""><Icon name={kind === 'locked' ? 'lock' : icon} size={24} color="secondary" /></span>
         : <span data-empty-icon=""><Icon name={kind === 'locked' ? 'lock' : icon} size={24} color="secondary" /></span>}
@@ -206,7 +213,8 @@ export function Spinner({ size = 'md' }: { size?: 'sm' | 'md' | 'lg'; className?
 
 /** Whole-page load. Always says what is loading. */
 export function PageLoader({ label = 'Loading' }: { label?: string }): ReactElement {
-  return <span data-loading=""><Center minHeight={256}><AxSpinner size="lg" label={label} /></Center></span>;
+  const t = useT();
+  return <span data-loading=""><Center minHeight={256}><AxSpinner size="lg" label={t(label)} /></Center></span>;
 }
 
 export function Skeleton({ style }: { className?: string; style?: React.CSSProperties }): ReactElement {
@@ -246,16 +254,17 @@ export function ProgressBar({ value, max = 100, tone, label, valueLabel, ariaLab
   value: number; max?: number; tone?: 'brand' | 'done' | 'waiting' | 'blocked' | 'regulatory' | 'neutral'; label?: ReactNode; valueLabel?: ReactNode; lg?: boolean; className?: string;
   ariaLabel?: string;
 }): ReactElement {
+  const tr = useTr();
   const variant = ({ brand: 'accent', regulatory: 'accent', done: 'success', waiting: 'warning', blocked: 'error', neutral: 'neutral' } as const)[tone ?? 'brand'];
   return (
     <VStack gap={2}>
       {(label || valueLabel) && (
         <HStack hAlign="between" vAlign="center" gap={3}>
-          <Text type="supporting">{label}</Text>
-          <Text type="supporting" color="secondary" hasTabularNumbers>{valueLabel}</Text>
+          <Text type="supporting">{tr(label)}</Text>
+          <Text type="supporting" color="secondary" hasTabularNumbers>{tr(valueLabel)}</Text>
         </HStack>
       )}
-      <AxProgressBar label={ariaLabel ?? (typeof label === 'string' ? label : 'Progress')} isLabelHidden value={value} max={max} variant={variant} />
+      <AxProgressBar label={tr(ariaLabel ?? (typeof label === 'string' ? label : 'Progress'))} isLabelHidden value={value} max={max} variant={variant} />
     </VStack>
   );
 }
@@ -265,7 +274,8 @@ export function ProgressBar({ value, max = 100, tone, label, valueLabel, ariaLab
 export function Avatar({ initials, name, size = 'md', title }: {
   id?: string; initials: string; name?: string; size?: 'sm' | 'md' | 'lg' | 'xl'; square?: boolean; status?: 'online' | 'away'; tone?: 1 | 2 | 3 | 4 | 'muted'; className?: string; title?: string;
 }): ReactElement {
-  return <AxAvatar name={name ?? title ?? initials} size={size} tooltip={title ?? false} />;
+  const tr = useTr();
+  return <AxAvatar name={name ?? tr(title) ?? initials} size={size} tooltip={tr(title) ?? false} />;
 }
 
 /* ---------- List ---------- */
@@ -279,10 +289,11 @@ export function List({ children }: { children: ReactNode; className?: string; la
 export function ListItem({ lead, title, sub, right, onClick, href, chevron, selected }: {
   lead?: ReactNode; title: ReactNode; sub?: ReactNode; right?: ReactNode; onClick?: () => void; href?: string; chevron?: boolean; className?: string; selected?: boolean;
 }): ReactElement {
+  const tr = useTr();
   return (
     <AxListItem
-      label={title}
-      description={sub}
+      label={tr(title)}
+      description={tr(sub)}
       startContent={lead}
       endContent={right || chevron ? <HStack gap={2} vAlign="center">{right}{chevron && <Icon name="chev-right" color="secondary" />}</HStack> : undefined}
       onClick={onClick}
@@ -301,6 +312,8 @@ export function PageHeader({ crumbs, title, description, status, actions, badge,
   /** A line of its own under the title, for a result or a running state (an icon, a word, a note). */
   status?: ReactNode;
 }): ReactElement {
+  const t = useT();
+  const tr = useTr();
   return (
     <VStack gap={2}>
       {crumbs && <Breadcrumbs items={crumbs} />}
@@ -308,11 +321,11 @@ export function PageHeader({ crumbs, title, description, status, actions, badge,
         <StackItem size="fill">
           <VStack gap={1}>
             <HStack gap={3} vAlign="center" wrap="wrap">
-              <Heading level={1}>{title}</Heading>
-              {info && <InfoTip text={info} label={typeof title === 'string' ? `About ${title}` : undefined} />}
+              <Heading level={1}>{tr(title)}</Heading>
+              {info && <InfoTip text={info} label={typeof title === 'string' ? t('About {title}', { title: t(title) }) : undefined} />}
               {badge}
             </HStack>
-            {description && <Text type="body" color="secondary">{description}</Text>}
+            {description && <Text type="body" color="secondary">{tr(description)}</Text>}
             {status}
           </VStack>
         </StackItem>
@@ -345,6 +358,7 @@ export function TwoColumn({ children, scrollSeparately = true, mainLabel, sideLa
   mainScrollbar?: boolean;
 }): ReactElement {
   const narrow = useMediaQuery('(max-width: 1100px)');
+  const tr = useTr();
   const [main, side, ...rest] = Children.toArray(children);
   const split = scrollSeparately && !narrow;
   const { ref, height } = useFillHeight(split);
@@ -359,8 +373,8 @@ export function TwoColumn({ children, scrollSeparately = true, mainLabel, sideLa
             // data-scroll-fade: the column fades at an edge while there is more to scroll that way.
             // tabIndex 0: each column scrolls on its own, so keyboard users can focus it and scroll
             // with the arrow keys even when it holds no button or link (axe scrollable-region-focusable).
-            content={<LayoutContent padding={0} label={mainLabel} {...mainBar} data-scroll-fade="" data-column="main" tabIndex={0}>{main}</LayoutContent>}
-            end={<LayoutPanel width={424} padding={0} label={sideLabel} data-plain-scroll="" data-scroll-fade="" data-column="side" tabIndex={0}><VStack paddingInlineStart={6}>{side}</VStack></LayoutPanel>} />
+            content={<LayoutContent padding={0} label={tr(mainLabel)} {...mainBar} data-scroll-fade="" data-column="main" tabIndex={0}>{main}</LayoutContent>}
+            end={<LayoutPanel width={424} padding={0} label={tr(sideLabel)} data-plain-scroll="" data-scroll-fade="" data-column="side" tabIndex={0}><VStack paddingInlineStart={6}>{side}</VStack></LayoutPanel>} />
         </VStack>
         {rest}
       </>

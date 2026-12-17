@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactElement } from 'react';
 import { Selector as AxSelector } from '@astryxdesign/core/Selector';
-import { fieldProps, type Tipped } from './fields';
+import { useT } from '@/context/LanguageContext';
+import { fieldProps, translateField, translateOption, type Tipped } from './fields';
 import { PlatformLogo, platformOf } from './PlatformLogo';
 
 type AxProps = ComponentProps<typeof AxSelector>;
@@ -27,5 +28,8 @@ function withLogo(o: Option): Option {
  * - An option that names a social network shows that network's logo before its name.
  */
 export function Selector({ options, ...props }: Props): ReactElement {
-  return <AxSelector placement="below" {...(fieldProps(props) as AxProps)} options={options?.map<Option>(withLogo)} />;
+  const t = useT();
+  // Option labels are text for people (their values are what the API gets), so they are translated.
+  const named = options?.map<Option>((o) => withLogo(translateOption(t, o)));
+  return <AxSelector placement="below" {...(translateField(t, fieldProps(props)) as AxProps)} options={named} />;
 }

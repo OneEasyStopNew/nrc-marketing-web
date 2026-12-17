@@ -24,6 +24,8 @@ import { Modal } from '@/components/ui/Overlay';
 import { PlatformName, platformName } from '@/components/ui/PlatformLogo';
 import { Selector } from '@/components/ui/Selector';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
+import type { Tx } from '@/pages/create/tx';
 import { ProblemText } from '@/pages/publications/publishParts';
 import { QueryState } from '@/pages/shared/ui';
 import { useCursorList } from '@/lib/useCursorList';
@@ -43,10 +45,13 @@ const TAB_IDS: TabId[] = ['sets', 'groups', 'history'];
 const PERMISSIONS: SetPermission[] = ['view', 'publish'];
 
 export default function SocialSetsPage(): ReactElement {
+  const t = useT();
+  const setColumns = useMemo(() => setColumnsOf(t), [t]);
+  const groupColumns = useMemo(() => groupColumnsOf(t), [t]);
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const [params, setParams] = useSearchParams();
-  const tab: TabId = TAB_IDS.find((t) => t !== 'sets' && t === params.get('tab')) ?? 'sets';
+  const tab: TabId = TAB_IDS.find((id) => id !== 'sets' && id === params.get('tab')) ?? 'sets';
   const [openSet, setOpenSet] = useState<SocialSetRead | 'new' | null>(null);
   const [openGroup, setOpenGroup] = useState<AccessGroupRead | 'new' | null>(null);
   const setPlugins = useMemo(() => ({ open: rowOpens<SocialSetRead>(setOpenSet) }), []);
@@ -76,7 +81,7 @@ export default function SocialSetsPage(): ReactElement {
           ) : null}>
             <QueryState query={sets.query} what="the social sets">
               {() => sets.items.length
-                ? <Table<SocialSetRead> data-tour="social-sets-list" data={sets.items} columns={SET_COLUMNS} idKey="id" density="balanced" dividers="rows" hasHover plugins={setPlugins} />
+                ? <Table<SocialSetRead> data-tour="social-sets-list" data={sets.items} columns={setColumns} idKey="id" density="balanced" dividers="rows" hasHover plugins={setPlugins} />
                 : <EmptyState icon="globe" title="No social sets yet" description="Make one with New social set, then put connected accounts in it. Nobody can publish to an account that is in no set." />}
             </QueryState>
           </ListArea>
@@ -86,7 +91,7 @@ export default function SocialSetsPage(): ReactElement {
           ) : null}>
             <QueryState query={groups.query} what="the access groups">
               {() => groups.items.length
-                ? <Table<AccessGroupRead> data-tour="access-groups-list" data={groups.items} columns={GROUP_COLUMNS} idKey="id" density="balanced" dividers="rows" hasHover plugins={groupPlugins} />
+                ? <Table<AccessGroupRead> data-tour="access-groups-list" data={groups.items} columns={groupColumns} idKey="id" density="balanced" dividers="rows" hasHover plugins={groupPlugins} />
                 : <EmptyState icon="users" title="No access groups yet" description="Make one with New access group, add people to it, and give it view or publish on some sets." />}
             </QueryState>
           </ListArea>
@@ -104,18 +109,19 @@ const LIMIT_NAME = { max_connected_accounts: 'Connected accounts', max_social_se
 
 /** Usage against the organisation's limits, and each limit it is over (nothing over a limit is deleted). */
 function LimitsSummary(): ReactElement | null {
+  const t = useT();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const limits = useQuery({ queryKey: ['social-limits', tenant], queryFn: ({ signal }) => socialAdminApi.limits(signal) });
   const sets = useQuery({ queryKey: ['social-sets', tenant, 'list', null, 100], queryFn: ({ signal }) => socialSetsApi.list({ limit: 100 }, signal) });
   if (!limits.data) return null;
-  const setName = (id: string | null) => (id ? (sets.data?.items.find((s) => s.id === id)?.name ?? 'One set') : null);
+  const setName = (id: string | null) => (id ? (sets.data?.items.find((s) => s.id === id)?.name ?? t('One set')) : null);
   return (
     <VStack gap={3} data-tour="social-limits">
-      <Text type="supporting" color="secondary">{limitsLine(limits.data).join(' · ')}</Text>
+      <Text type="supporting" color="secondary">{limitsLine(limits.data, t).join(' · ')}</Text>
       {limits.data.overages.map((o) => (
-        <Alert key={`${o.limit}-${o.social_set_id ?? ''}`} tone="waiting" title={`${setName(o.social_set_id) ?? LIMIT_NAME[o.limit]}: ${o.used} of ${o.configured}, over by ${o.over_by}`}>
-          {`Nothing was deleted; only new additions are refused. ${o.remedy}`}
+        <Alert key={`${o.limit}-${o.social_set_id ?? ''}`} tone="waiting" title={t('{name}: {used} of {configured}, over by {over}', { name: setName(o.social_set_id) ?? t(LIMIT_NAME[o.limit]), used: o.used, configured: o.configured, over: o.over_by })}>
+          {t('Nothing was deleted; only new additions are refused. {remedy}', { remedy: o.remedy })}
         </Alert>
       ))}
     </VStack>
@@ -123,6 +129,7 @@ function LimitsSummary(): ReactElement | null {
 }
 
 function HistoryTab(): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const [filter, setFilter] = useState<EventFilter>({});
@@ -142,9 +149,9 @@ function HistoryTab(): ReactElement {
   const whoIs = useWho();
   const who = (e: AccessEventRead) => whoIs(e.actor, people);
   const columns: TableColumn<AccessEventRead>[] = [
-    { key: 'occurred_at', header: 'When', width: pixel(150), renderCell: (e) => <Timestamp value={e.occurred_at} format="relative" type="supporting" color="secondary" /> },
-    { key: 'action', header: 'What happened', width: proportional(3, { minWidth: 240 }), renderCell: (e) => <Text type="body">{eventText(e, names)}</Text> },
-    { key: 'actor', header: 'Who', width: proportional(1, { minWidth: 120 }), renderCell: (e) => <Text type="supporting" color="secondary">{who(e)}</Text> },
+    { key: 'occurred_at', header: t('When'), width: pixel(150), renderCell: (e) => <Timestamp value={e.occurred_at} format="relative" type="supporting" color="secondary" /> },
+    { key: 'action', header: t('What happened'), width: proportional(3, { minWidth: 240 }), renderCell: (e) => <Text type="body">{eventText(e, names, t)}</Text> },
+    { key: 'actor', header: t('Who'), width: proportional(1, { minWidth: 120 }), renderCell: (e) => <Text type="supporting" color="secondary">{who(e)}</Text> },
   ];
   const change = (next: EventFilter) => { setFilter(next); events.restart(); };
   return (
@@ -169,9 +176,9 @@ function HistoryTab(): ReactElement {
 }
 
 /** The whole row opens the set (rowOpens), so there is no Open button. */
-const SET_COLUMNS: TableColumn<SocialSetRead>[] = [
+const setColumnsOf = (t: Tx): TableColumn<SocialSetRead>[] => [
     {
-      key: 'name', header: 'Social set', width: proportional(3, { minWidth: 220 }),
+      key: 'name', header: t('Social set'), width: proportional(3, { minWidth: 220 }),
       renderCell: (s) => (
         <VStack gap={0.5}>
           <Text type="body" weight="semibold">{s.name}</Text>
@@ -179,13 +186,13 @@ const SET_COLUMNS: TableColumn<SocialSetRead>[] = [
         </VStack>
       ),
     },
-    { key: 'account_count', header: 'Accounts', width: pixel(110), renderCell: (s) => <Text type="body">{s.account_count}</Text> },
-    { key: 'updated_at', header: 'Changed', width: pixel(130), renderCell: (s) => <Timestamp value={s.updated_at} format="relative" type="supporting" color="secondary" /> },
+    { key: 'account_count', header: t('Accounts'), width: pixel(110), renderCell: (s) => <Text type="body">{s.account_count}</Text> },
+    { key: 'updated_at', header: t('Changed'), width: pixel(130), renderCell: (s) => <Timestamp value={s.updated_at} format="relative" type="supporting" color="secondary" /> },
 ];
 
-const GROUP_COLUMNS: TableColumn<AccessGroupRead>[] = [
+const groupColumnsOf = (t: Tx): TableColumn<AccessGroupRead>[] => [
     {
-      key: 'name', header: 'Access group', width: proportional(3, { minWidth: 220 }),
+      key: 'name', header: t('Access group'), width: proportional(3, { minWidth: 220 }),
       renderCell: (g) => (
         <VStack gap={0.5}>
           <Text type="body" weight="semibold">{g.name}</Text>
@@ -193,19 +200,20 @@ const GROUP_COLUMNS: TableColumn<AccessGroupRead>[] = [
         </VStack>
       ),
     },
-    { key: 'member_count', header: 'People', width: pixel(100), renderCell: (g) => <Text type="body">{g.member_count}</Text> },
-    { key: 'grant_count', header: 'Sets', width: pixel(90), renderCell: (g) => <Text type="body">{g.grant_count}</Text> },
+    { key: 'member_count', header: t('People'), width: pixel(100), renderCell: (g) => <Text type="body">{g.member_count}</Text> },
+    { key: 'grant_count', header: t('Sets'), width: pixel(90), renderCell: (g) => <Text type="body">{g.grant_count}</Text> },
 ];
 
 /** A section heading with one short line under it and the longer explanation in an info tooltip. */
 function SectionHead({ title, line, info }: { title: string; line: string; info: string }): ReactElement {
+  const t = useT();
   return (
     <VStack gap={1}>
       <HStack gap={2} vAlign="center">
-        <Heading level={3}>{title}</Heading>
-        <InfoTip text={info} label={`About ${title}`} />
+        <Heading level={3}>{t(title)}</Heading>
+        <InfoTip text={info} label={t('About {title}', { title: t(title) })} />
       </HStack>
-      <Text type="supporting" color="secondary">{line}</Text>
+      <Text type="supporting" color="secondary">{t(line)}</Text>
     </VStack>
   );
 }
@@ -225,20 +233,21 @@ function NameFields({ name, description, errors, onName, onDescription }: {
 
 /** Saves a name and description; tells the form which field the API refused. */
 function useNameForm(initial: { name: string; description: string | null } | null) {
+  const t = useT();
   const [name, setName] = useState(initial?.name ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [errors, setErrors] = useState<NameErrors>({});
   const [problem, setProblem] = useState<AccessProblem | null>(null);
   const changed = name.trim() !== initial?.name || (description.trim() || null) !== initial.description;
   const run = async (save: (body: { name: string; description: string | null }) => Promise<unknown>): Promise<boolean> => {
-    const local = checkName(name, description);
+    const local = checkName(name, description, t);
     setErrors(local); setProblem(null);
     if (Object.keys(local).length) return false;
     try {
       await save({ name: name.trim(), description: description.trim() || null });
       return true;
     } catch (e) {
-      const p = accessProblem(e);
+      const p = accessProblem(e, t);
       if (p.field) setErrors({ name: p.message }); else setProblem(p);
       return false;
     }
@@ -257,6 +266,7 @@ function ProblemAlert({ problem, title }: { problem: AccessProblem | null; title
 /* ---------- Social set ---------- */
 
 function SetDialog({ set, onClose, onCreated }: { set: SocialSetRead | null; onClose: () => void; onCreated: () => void }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const client = useQueryClient();
@@ -271,7 +281,7 @@ function SetDialog({ set, onClose, onCreated }: { set: SocialSetRead | null; onC
       void client.invalidateQueries({ queryKey: ['social-limits', tenant] });
       void client.invalidateQueries({ queryKey: ['social-access-events', tenant] });
       if (!set) onCreated();
-      toast(set ? 'Social set saved' : `${form.name.trim()} made`, 'done', set ? undefined : 'Open it to put connected accounts in it.');
+      toast(set ? 'Social set saved' : t('{name} made', { name: form.name.trim() }), 'done', set ? undefined : 'Open it to put connected accounts in it.');
       onClose();
     }
   };
@@ -294,6 +304,7 @@ function SetDialog({ set, onClose, onCreated }: { set: SocialSetRead | null; onC
 }
 
 function SetAccounts({ set }: { set: SocialSetRead }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const client = useQueryClient();
@@ -316,7 +327,7 @@ function SetAccounts({ set }: { set: SocialSetRead }): ReactElement {
   const remove = useMutation({ mutationFn: (accountId: string) => socialSetsApi.removeAccount(set.id, accountId) });
   const here = new Set(inSet.items.map((a) => a.id));
   const options = (all.data?.items ?? []).filter((a) => !here.has(a.id)).map((a) => ({ value: a.id, label: `${platformName(a.channel)} · ${a.name}` }));
-  const setName = (id: string | null) => (id ? (allSets.data?.items.find((s) => s.id === id)?.name ?? 'another set') : null);
+  const setName = (id: string | null) => (id ? (allSets.data?.items.find((s) => s.id === id)?.name ?? t('another set')) : null);
 
   const doAdd = async () => {
     if (!pick) return;
@@ -325,16 +336,16 @@ function SetAccounts({ set }: { set: SocialSetRead }): ReactElement {
     try {
       const bound = await add.mutateAsync(pick);
       setPick(null); changed();
-      toast(movedNote(account?.name ?? 'The account', setName(bound.moved_from)), 'done');
-    } catch (e) { setProblem(accessProblem(e)); }
+      toast(movedNote(account?.name ?? t('The account'), setName(bound.moved_from), t), 'done');
+    } catch (e) { setProblem(accessProblem(e, t)); }
   };
   const doRemove = async () => {
     if (!removing) return;
     try {
       await remove.mutateAsync(removing.id);
-      toast(`${removing.name} taken out of ${set.name}`, 'done', 'It stays connected. Nobody can publish to it until it is in a set.');
+      toast(t('{name} taken out of {set}', { name: removing.name, set: set.name }), 'done', 'It stays connected. Nobody can publish to it until it is in a set.');
       changed();
-    } catch (e) { setProblem(accessProblem(e)); }
+    } catch (e) { setProblem(accessProblem(e, t)); }
     setRemoving(null);
   };
 
@@ -364,16 +375,16 @@ function SetAccounts({ set }: { set: SocialSetRead }): ReactElement {
                     <PlatformName platform={a.channel} supporting />
                   </VStack>
                 </StackItem>
-                <Button variant="ghost" size="sm" aria-label={`Take ${a.name} out of this set`} onClick={() => setRemoving(a)}>Take out</Button>
+                <Button variant="ghost" size="sm" aria-label={t('Take {name} out of this set', { name: a.name })} onClick={() => setRemoving(a)}>Take out</Button>
               </HStack>
             ))}
           </VStack>
         ) : <EmptyState kind="none" icon="globe" title="No accounts in this set" description="Nobody can publish through this set until it holds an account." />}
       </QueryState>
       </ListArea>
-      <AlertDialog isOpen={!!removing} onOpenChange={(o) => { if (!o) setRemoving(null); }} title={`Take ${removing?.name ?? 'this account'} out of ${set.name}?`}
-        description="The account stays connected and keeps its history. Nobody can publish to it until it is in a set again. Posts already scheduled to it are checked again before they are sent."
-        actionLabel="Take out" isActionLoading={remove.isPending} onAction={() => void doRemove()} />
+      <AlertDialog isOpen={!!removing} onOpenChange={(o) => { if (!o) setRemoving(null); }} title={t('Take {name} out of {set}?', { name: removing?.name ?? t('this account'), set: set.name })}
+        description={t('The account stays connected and keeps its history. Nobody can publish to it until it is in a set again. Posts already scheduled to it are checked again before they are sent.')}
+        actionLabel={t('Take out')} isActionLoading={remove.isPending} onAction={() => void doRemove()} />
     </VStack>
   );
 }
@@ -381,6 +392,7 @@ function SetAccounts({ set }: { set: SocialSetRead }): ReactElement {
 /* ---------- Access group ---------- */
 
 function GroupDialog({ group, onClose, onCreated }: { group: AccessGroupRead | null; onClose: () => void; onCreated: () => void }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const client = useQueryClient();
@@ -394,7 +406,7 @@ function GroupDialog({ group, onClose, onCreated }: { group: AccessGroupRead | n
       void client.invalidateQueries({ queryKey: ['social-limits', tenant] });
       void client.invalidateQueries({ queryKey: ['social-access-events', tenant] });
       if (!group) onCreated();
-      toast(group ? 'Access group saved' : `${form.name.trim()} made`, 'done', group ? undefined : 'Open it to add people and give it sets.');
+      toast(group ? 'Access group saved' : t('{name} made', { name: form.name.trim() }), 'done', group ? undefined : 'Open it to add people and give it sets.');
       onClose();
     }
   };
@@ -465,6 +477,7 @@ function personSource(inGroup: ReadonlySet<string>): NonNullable<ComponentProps<
 }
 
 function GroupMembers({ group }: { group: AccessGroupDetail }): ReactElement {
+  const t = useT();
   const { toast } = useToast();
   const changed = useGroupChanged();
   const [person, setPerson] = useState<PersonItem | null>(null);
@@ -483,16 +496,16 @@ function GroupMembers({ group }: { group: AccessGroupDetail }): ReactElement {
     try {
       const m = await add.mutateAsync(sub);
       setPerson(null); changed();
-      toast(`${m.display_name ?? person?.label ?? m.user_sub} added to ${group.name}`, 'done');
-    } catch (e) { setProblem(accessProblem(e)); }
+      toast(t('{name} added to {group}', { name: m.display_name ?? person?.label ?? m.user_sub, group: group.name }), 'done');
+    } catch (e) { setProblem(accessProblem(e, t)); }
   };
   const doRemove = async (sub: string, name: string) => {
     setProblem(null);
     try {
       await remove.mutateAsync(sub);
       changed();
-      toast(`${name} taken out of ${group.name}`, 'done');
-    } catch (e) { setProblem(accessProblem(e)); }
+      toast(t('{name} taken out of {group}', { name, group: group.name }), 'done');
+    } catch (e) { setProblem(accessProblem(e, t)); }
   };
   return (
     <VStack gap={4} data-tour="group-members">
@@ -519,7 +532,7 @@ function GroupMembers({ group }: { group: AccessGroupDetail }): ReactElement {
                   {nameOf(m) !== m.user_sub && <Text type="supporting" color="secondary">{m.user_sub}</Text>}
                 </VStack>
               </StackItem>
-              <Button variant="ghost" size="sm" aria-label={`Take ${nameOf(m)} out of this group`}
+              <Button variant="ghost" size="sm" aria-label={t('Take {name} out of this group', { name: nameOf(m) })}
                 onClick={() => void doRemove(m.user_sub, nameOf(m))}>Take out</Button>
             </HStack>
           ))}
@@ -530,6 +543,7 @@ function GroupMembers({ group }: { group: AccessGroupDetail }): ReactElement {
 }
 
 function GroupGrants({ group }: { group: AccessGroupDetail }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const { toast } = useToast();
@@ -550,16 +564,16 @@ function GroupGrants({ group }: { group: AccessGroupDetail }): ReactElement {
     try {
       const g = await grant.mutateAsync({ setId, permission: p });
       setPick(null); changed();
-      toast(`${group.name}: ${PERMISSION_LABEL[g.permission].toLowerCase()} on ${g.social_set_name}`, 'done', 'Posts already scheduled are checked again right before sending.');
-    } catch (e) { setProblem(accessProblem(e)); }
+      toast(t('{group}: {permission} on {set}', { group: group.name, permission: t(PERMISSION_LABEL[g.permission].toLowerCase()), set: g.social_set_name }), 'done', 'Posts already scheduled are checked again right before sending.');
+    } catch (e) { setProblem(accessProblem(e, t)); }
   };
   const doRevoke = async (setId: string, name: string) => {
     setProblem(null);
     try {
       await revoke.mutateAsync(setId);
       changed();
-      toast(`${group.name} no longer reaches ${name}`, 'done');
-    } catch (e) { setProblem(accessProblem(e)); }
+      toast(t('{group} no longer reaches {set}', { group: group.name, set: name }), 'done');
+    } catch (e) { setProblem(accessProblem(e, t)); }
   };
 
   return (
@@ -584,9 +598,9 @@ function GroupGrants({ group }: { group: AccessGroupDetail }): ReactElement {
                   <Badge variant={g.permission === 'publish' ? 'brand' : 'neutral'}>{PERMISSION_LABEL[g.permission]}</Badge>
                 </HStack>
               </StackItem>
-              <Selector label="Permission" labelTooltip={`What this group may do on ${g.social_set_name}. View lets people see it, publish lets them publish to it.`} width={160} value={g.permission}
+              <Selector label="Permission" labelTooltip={t('What this group may do on {name}. View lets people see it, publish lets them publish to it.', { name: g.social_set_name })} width={160} value={g.permission}
                 onChange={(v) => { const p: SetPermission = v === 'publish' ? 'publish' : 'view'; if (p !== g.permission) void doGrant(g.social_set_id, p); }} options={permissionOptions} />
-              <Button variant="ghost" size="sm" aria-label={`Take ${g.social_set_name} away from this group`} onClick={() => void doRevoke(g.social_set_id, g.social_set_name)}>Take away</Button>
+              <Button variant="ghost" size="sm" aria-label={t('Take {name} away from this group', { name: g.social_set_name })} onClick={() => void doRevoke(g.social_set_id, g.social_set_name)}>Take away</Button>
             </HStack>
           ))}
         </VStack>}</PagedRows>

@@ -7,7 +7,9 @@ import type { Publication, PublicationQuery, PublicationState } from '@/api/work
 import { Seg } from '@/components/ui/Misc';
 import { PlatformLogo } from '@/components/ui/PlatformLogo';
 import { Text } from '@/components/ui/Text';
+import { useT } from '@/context/LanguageContext';
 import { postTitle } from '@/lib/postTitle';
+import type { Tx } from '@/pages/create/tx';
 import { whyOf } from '@/pages/publications/pubList';
 import { usePublicationSearch } from './shared/queries';
 import { PublicationBadge, QueryState } from './shared/ui';
@@ -31,6 +33,7 @@ type Pick3 = 'all' | 'first' | 'second';
  * are, arrows to step through and a link to the full list.
  */
 export function PublicationPages({ query, what, href }: { query: Pick<PublicationQuery, 'sort' | 'direction'> & { view: keyof typeof ROOM }; what: string; href: string }): ReactElement {
+  const t = useT();
   const [page, setPage] = useState(1);
   const [kind, setKind] = useState<Pick3>('all');
   const [first, second] = KINDS[query.view];
@@ -41,7 +44,7 @@ export function PublicationPages({ query, what, href }: { query: Pick<Publicatio
   const seconds = usePublicationSearch({ ...ask, state: second.state });
   const state = kind === 'first' ? first.state : kind === 'second' ? second.state : undefined;
   const list = usePublicationSearch({ ...ask, ...(state ? { state } : {}), page: Math.ceil(page / 2) });
-  const named = (label: string, n: number | undefined) => (n === undefined ? label : `${label} ${n.toLocaleString('en-US')}`);
+  const named = (label: string, n: number | undefined) => (n === undefined ? t(label) : `${t(label)} ${n.toLocaleString('en-US')}`);
   const total = list.data?.total ?? 0;
   const from = page % 2 ? 0 : CARD_ROWS;
   const rows = (list.data?.items ?? []).slice(from, from + CARD_ROWS);
@@ -50,7 +53,7 @@ export function PublicationPages({ query, what, href }: { query: Pick<Publicatio
   return (
     <>
     <HStack>
-      <Seg<Pick3> label={`Which ${what}`} value={kind} onChange={(k) => { setKind(k); setPage(1); }} options={[
+      <Seg<Pick3> label={t('Which {what}', { what: t(what) })} value={kind} onChange={(k) => { setKind(k); setPage(1); }} options={[
         { id: 'all', label: named('All', all.data?.total) },
         { id: 'first', label: named(first.label, firsts.data?.total) },
         { id: 'second', label: named(second.label, seconds.data?.total) },
@@ -61,11 +64,11 @@ export function PublicationPages({ query, what, href }: { query: Pick<Publicatio
         <StackItem size="fill">
           <VStack gap={3} height="100%" vAlign="between">
             <VStack minHeight={tall ? ROOM[query.view] : undefined}>
-              {rows.length ? <PublicationList rows={rows} /> : <Text type="supporting" color="secondary">No posts of this kind.</Text>}
+              {rows.length ? <PublicationList rows={rows} /> : <Text type="supporting" color="secondary">{t('No posts of this kind.')}</Text>}
             </VStack>
             <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
-              <Link href={href}>Open the full list</Link>
-              {many && <Pagination page={page} onChange={setPage} totalItems={total} pageSize={CARD_ROWS} variant="count" size="sm" label={`Pages of ${what}`} />}
+              <Link href={href}>{t('Open the full list')}</Link>
+              {many && <Pagination page={page} onChange={setPage} totalItems={total} pageSize={CARD_ROWS} variant="count" size="sm" label={t('Pages of {what}', { what: t(what) })} />}
             </HStack>
           </VStack>
         </StackItem>
@@ -76,14 +79,15 @@ export function PublicationPages({ query, what, href }: { query: Pick<Publicatio
 }
 
 /** The accounts and the planned time. A post sent at once has no planned time: only one still waiting to go says so. */
-function whereAndWhen(p: Publication): string {
+function whereAndWhen(p: Publication, t: Tx): string {
   const when = p.publish_at ? `${p.publish_at.replace('T', ' ').slice(0, 16)} ${p.timezone}`
-    : ['SCHEDULED', 'QUEUED', 'PROCESSING'].includes(p.state) ? 'As soon as possible' : '';
+    : ['SCHEDULED', 'QUEUED', 'PROCESSING'].includes(p.state) ? t('As soon as possible') : '';
   return [p.channels.map((c) => c.account_name).join(', '), when].filter(Boolean).join(' · ');
 }
 
 /** Each row opens the post's own page: what happened on every account, the reason and what to do next. */
 function PublicationList({ rows }: { rows: Publication[] }): ReactElement {
+  const t = useT();
   return (
     <List hasDividers>
       {rows.map((p) => {
@@ -94,7 +98,7 @@ function PublicationList({ rows }: { rows: Publication[] }): ReactElement {
             startContent={<HStack gap={1}>{[...new Set(p.channels.map((c) => c.channel))].map((ch) => <PlatformLogo key={ch} platform={ch} size={16} />)}</HStack>}
             description={(
               <VStack gap={0}>
-                <Text type="supporting" color="secondary" maxLines={1}>{whereAndWhen(p)}</Text>
+                <Text type="supporting" color="secondary" maxLines={1}>{whereAndWhen(p, t)}</Text>
                 {why && <Text type="supporting" maxLines={1}>{why}</Text>}
               </VStack>
             )}

@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore, type ReactElement } from 'react';
 import { useSession, type ReadySession } from '@/auth/AuthProvider';
 import { MAX_LOOKUP_IDS, membersApi } from '@/api/members';
+import { useT } from '@/context/LanguageContext';
 
 /**
  * Names for the user ids the API returns in "who did it" fields. Each id is looked up once per
@@ -94,9 +95,10 @@ export function useNames(ids: readonly (string | null | undefined)[]): ReadonlyM
  */
 export function useWho(): (value: string | null | undefined, names?: ReadonlyMap<string, string>) => string {
   const { me, myName } = useViewer();
+  const t = useT();
   return (value, names) => {
     const system = systemName(value);
-    if (system) return system;
+    if (system) return t(system);
     const v = value ?? '';
     return names?.get(v) ?? (me && v === me ? myName : null) ?? v;
   };
@@ -114,6 +116,7 @@ export function Person({ id, name }: { id: string | null | undefined; name?: str
 export function usePersonName(id: string | null | undefined, name?: string | null): string {
   const names = useNames([name ? null : id]);
   const who = useWho();
-  if (name) return systemName(name) ?? name;
+  const t = useT();
+  if (name) { const system = systemName(name); return system ? t(system) : name; }
   return who(id, names);
 }

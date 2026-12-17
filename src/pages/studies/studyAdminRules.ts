@@ -1,6 +1,7 @@
 import type { StudyFileRejected, StudyImportRow, StudySnapshotFull, StudySnapshotWrite, Wording } from '@/api/studies';
 import { SAFE_REF } from '@/api/studies';
 import type { BadgeVariant } from '@/components/ui/Badge';
+import { plainTx, type Tx } from '@/pages/create/tx';
 
 /**
  * Pure rules for adding, editing and importing studies (NRC-73) on Dinesh's API PR #94 (NRC-72).
@@ -110,35 +111,35 @@ function age(v: string): number | null | 'bad' {
  * The request body for a new study or a new version, or the fields to fix. `today` is the viewer's
  * YYYY-MM-DD; an approval date after it is refused, as #94 refuses one in the future.
  */
-export function toWrite(f: StudyForm, today: string): { body: StudySnapshotWrite & { external_ref?: string | null }; errors: null } | { body: null; errors: FormErrors } {
+export function toWrite(f: StudyForm, today: string, t: Tx = plainTx): { body: StudySnapshotWrite & { external_ref?: string | null }; errors: null } | { body: null; errors: FormErrors } {
   const e: FormErrors = {};
-  if (f.externalRef.trim() && !SAFE_REF.test(f.externalRef.trim())) e.externalRef = 'Use letters, digits and . _ : / @ - only, starting with a letter or digit.';
-  if (!f.title.trim()) e.title = 'Enter the study title.';
-  else if (f.title.trim().startsWith('[SYNTHETIC]')) e.title = 'A study added here is a real study: remove [SYNTHETIC].';
-  if (!f.condition.trim()) e.condition = 'Enter the condition the study is about.';
-  if (!f.eligibility.trim()) e.eligibility = 'Enter the eligibility summary.';
-  else if (f.eligibility.trim().length > LIMITS.eligibility) e.eligibility = `Keep it to ${LIMITS.eligibility} characters.`;
+  if (f.externalRef.trim() && !SAFE_REF.test(f.externalRef.trim())) e.externalRef = t('Use letters, digits and . _ : / @ - only, starting with a letter or digit.');
+  if (!f.title.trim()) e.title = t('Enter the study title.');
+  else if (f.title.trim().startsWith('[SYNTHETIC]')) e.title = t('A study added here is a real study: remove [SYNTHETIC].');
+  if (!f.condition.trim()) e.condition = t('Enter the condition the study is about.');
+  if (!f.eligibility.trim()) e.eligibility = t('Enter the eligibility summary.');
+  else if (f.eligibility.trim().length > LIMITS.eligibility) e.eligibility = t('Keep it to {n} characters.', { n: LIMITS.eligibility });
   const min = age(f.minAge);
   const max = age(f.maxAge);
-  if (min === 'bad') e.minAge = 'Enter a whole number from 0 to 120.';
-  if (max === 'bad') e.maxAge = 'Enter a whole number from 0 to 120.';
-  if (typeof min === 'number' && typeof max === 'number' && min > max) e.maxAge = 'The maximum age must not be below the minimum.';
+  if (min === 'bad') e.minAge = t('Enter a whole number from 0 to 120.');
+  if (max === 'bad') e.maxAge = t('Enter a whole number from 0 to 120.');
+  if (typeof min === 'number' && typeof max === 'number' && min > max) e.maxAge = t('The maximum age must not be below the minimum.');
   const sites = sitesOf(f.sites);
-  if (!sites.length) e.sites = 'Enter at least one site.';
-  else if (sites.length > LIMITS.sites) e.sites = `At most ${LIMITS.sites} sites.`;
-  if (f.startsOn && f.endsOn && f.endsOn <= f.startsOn) e.endsOn = 'The end must be after the start.';
-  if (f.contactUrl.trim() && !/^https:\/\/\S+$/.test(f.contactUrl.trim())) e.contactUrl = 'Use a full https:// address.';
+  if (!sites.length) e.sites = t('Enter at least one site.');
+  else if (sites.length > LIMITS.sites) e.sites = t('At most {n} sites.', { n: LIMITS.sites });
+  if (f.startsOn && f.endsOn && f.endsOn <= f.startsOn) e.endsOn = t('The end must be after the start.');
+  if (f.contactUrl.trim() && !/^https:\/\/\S+$/.test(f.contactUrl.trim())) e.contactUrl = t('Use a full https:// address.');
   const claims = f.claims.map((r) => ({ ...r, text: r.text.trim() }));
   const disclosures = f.disclosures.map((r) => ({ ...r, text: r.text.trim() }));
-  claims.forEach((r, i) => { if (!r.text) e[`claims.${i}`] = 'Enter the claim, or remove the row.'; });
-  disclosures.forEach((r, i) => { if (!r.text) e[`disclosures.${i}`] = 'Enter the disclosure, or remove the row.'; });
-  if (!claims.length) e.claims = 'Add at least one approved claim.';
-  else if (claims.length > LIMITS.claims) e.claims = `At most ${LIMITS.claims} claims.`;
-  if (disclosures.length > LIMITS.disclosures) e.disclosures = `At most ${LIMITS.disclosures} disclosures.`;
-  if (!f.approvedBy.trim()) e.approvedBy = 'Enter who approved these facts: an e-mail address or a record id.';
-  else if (!SAFE_REF.test(f.approvedBy.trim())) e.approvedBy = 'Use an e-mail address or a record id, without spaces.';
-  if (!f.approvedOn) e.approvedOn = 'Enter the approval date.';
-  else if (f.approvedOn > today) e.approvedOn = 'The approval date cannot be in the future.';
+  claims.forEach((r, i) => { if (!r.text) e[`claims.${i}`] = t('Enter the claim, or remove the row.'); });
+  disclosures.forEach((r, i) => { if (!r.text) e[`disclosures.${i}`] = t('Enter the disclosure, or remove the row.'); });
+  if (!claims.length) e.claims = t('Add at least one approved claim.');
+  else if (claims.length > LIMITS.claims) e.claims = t('At most {n} claims.', { n: LIMITS.claims });
+  if (disclosures.length > LIMITS.disclosures) e.disclosures = t('At most {n} disclosures.', { n: LIMITS.disclosures });
+  if (!f.approvedBy.trim()) e.approvedBy = t('Enter who approved these facts: an e-mail address or a record id.');
+  else if (!SAFE_REF.test(f.approvedBy.trim())) e.approvedBy = t('Use an e-mail address or a record id, without spaces.');
+  if (!f.approvedOn) e.approvedOn = t('Enter the approval date.');
+  else if (f.approvedOn > today) e.approvedOn = t('The approval date cannot be in the future.');
   if (Object.keys(e).length) return { body: null, errors: e };
   const wording = (rows: WordingRow[]): Wording[] => rows.map((r) => ({ key: r.key, text: r.text }));
   return {
@@ -170,10 +171,10 @@ export function toWrite(f: StudyForm, today: string): { body: StudySnapshotWrite
 }
 
 /** What a save did, in words. */
-export function savedText(r: { result: 'created' | 'new_version' | 'unchanged'; version: number }, title: string): string {
-  if (r.result === 'created') return `${title} added as version 1. Creators can pick it on Create post.`;
-  if (r.result === 'new_version') return `${title} saved as version ${r.version}. Drafts already made keep the version they were made with.`;
-  return `Nothing changed: these are the facts of version ${r.version}, so no new version was saved.`;
+export function savedText(r: { result: 'created' | 'new_version' | 'unchanged'; version: number }, title: string, t: Tx = plainTx): string {
+  if (r.result === 'created') return t('{title} added as version 1. Creators can pick it on Create post.', { title });
+  if (r.result === 'new_version') return t('{title} saved as version {n}. Drafts already made keep the version they were made with.', { title, n: r.version });
+  return t('Nothing changed: these are the facts of version {n}, so no new version was saved.', { n: r.version });
 }
 
 /** Each row of an import check as a word and a colour. */
@@ -185,12 +186,12 @@ export const IMPORT_RESULT: Record<StudyImportRow['result'], { word: string; var
 };
 
 /** A file refused before any row was checked: which columns, in plain words. */
-export function fileRejectedLines(d: StudyFileRejected): string[] {
+export function fileRejectedLines(d: StudyFileRejected, t: Tx = plainTx): string[] {
   const out: string[] = [];
-  if (d.patient_data_columns.length) out.push(`Looks like patient data, remove: ${d.patient_data_columns.join(', ')}.`);
-  if (d.missing_columns.length) out.push(`Missing: ${d.missing_columns.join(', ')}.`);
-  if (d.unknown_columns.length) out.push(`Not a study column, remove: ${d.unknown_columns.join(', ')}.`);
-  if (d.duplicate_columns.length) out.push(`Given twice: ${d.duplicate_columns.join(', ')}.`);
+  if (d.patient_data_columns.length) out.push(t('Looks like patient data, remove: {cols}.', { cols: d.patient_data_columns.join(', ') }));
+  if (d.missing_columns.length) out.push(t('Missing: {cols}.', { cols: d.missing_columns.join(', ') }));
+  if (d.unknown_columns.length) out.push(t('Not a study column, remove: {cols}.', { cols: d.unknown_columns.join(', ') }));
+  if (d.duplicate_columns.length) out.push(t('Given twice: {cols}.', { cols: d.duplicate_columns.join(', ') }));
   return out;
 }
 

@@ -195,6 +195,12 @@ export const IN_DEVELOPMENT = {
    * ships API #90 with this web build.
    */
   optionalIrb: true,
+  /**
+   * The Language choice (English or Español) in the account menu. Turned on 15 Dec 2026
+   * (Praneeth: "apply the Spanish and English selection switch in the profile"). The Spanish is a
+   * draft by the web team that NRC has not checked yet; set to true to hide the choice again.
+   */
+  spanish: false,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;

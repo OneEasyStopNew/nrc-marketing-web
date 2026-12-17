@@ -31,6 +31,8 @@ import { fmtDateTime } from '@/lib/utils';
 import { QueryState, StatCard, useInDevelopment } from '@/pages/shared/ui';
 import { csvCell } from '@/pages/usage/parts';
 import { AnalyticsExport } from './AnalyticsExport';
+import { useT } from '@/context/LanguageContext';
+import type { Tx } from '@/pages/create/tx';
 import { MissedRules, ProblemRules } from './ComplianceRules';
 import { fmtNumber as n } from './numbers';
 import { fmtUsd } from '@/api/usage';
@@ -67,6 +69,7 @@ const METRIC_WORD: Record<S.CanonicalMetric, string> = {
  * the API cannot give shows its reason, never 0.
  */
 export default function DashboardsPage(): ReactElement {
+  const t = useT();
   const { context } = useSession();
   // The tab and the filters are in the address, so Back and a refresh keep them.
   // The side menu picks the view (Analytics > Content generation, Compliance checks, Social posts), so the page has no tabs of its own (15 Dec 2026).
@@ -93,19 +96,19 @@ export default function DashboardsPage(): ReactElement {
 
   return (
     <VStack gap={8}>
-      <PageHeader title={VIEW_TITLE[view]} description={`${VIEW_ABOUT[view]}, for the dates you choose. Days are in your time zone (${timeZone}).`}
+      <PageHeader title={VIEW_TITLE[view]} description={t('{about}, for the dates you choose. Days are in your time zone ({zone}).', { about: t(VIEW_ABOUT[view]), zone: timeZone })}
         actions={(shown || !exportHidden) ? (
           <HStack gap={2} wrap="wrap">
-            {shown && <Button variant="secondary" icon="dl" data-tour="download-csv" tip="Save the figures on this page, for the dates and study you chose, as a CSV file." onClick={() => exportCsv(view, shown, query, engagementHidden)}>Download CSV</Button>}
+            {shown && <Button variant="secondary" icon="dl" data-tour="download-csv" tip="Save the figures on this page, for the dates and study you chose, as a CSV file." onClick={() => exportCsv(view, shown, query, engagementHidden, t)}>Download CSV</Button>}
             {!exportHidden && <AnalyticsExport query={query} />}
           </HStack>
         ) : undefined} />
 
-      <Grid columns={{ minWidth: 180 }} gap={3} data-tour="dashboard-filters">
+      <Grid columns={{ minWidth: 215 }} gap={3} data-tour="dashboard-filters">
         <DateInput label="From" labelTooltip="The first day to count. Pick a day on or before the last day." value={query.from_date as ISODate} max={query.to_date as ISODate} onChange={(v) => set({ from: v })} width="100%" />
         <DateInput label="To" labelTooltip="The last day to count. Pick a day on or after the first day." value={query.to_date as ISODate} min={query.from_date as ISODate} onChange={(v) => set({ to: v })} width="100%" />
         <Select label="Study" plain value={query.study_id ?? 'all'} onChange={(e) => set({ study_id: e.target.value === 'all' ? undefined : e.target.value })}>
-          <option value="all">All studies</option>
+          <option value="all">{t('All studies')}</option>
           {context.studies.map((s) => <option key={s.study_id} value={s.study_id}>{s.study_title}</option>)}
         </Select>
       </Grid>
@@ -127,27 +130,29 @@ const dayLabel = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleD
 
 /** How current the figures are, in one short line; the detail per source is behind the (i). */
 function Freshness({ sources }: { sources: AnalyticsSourceRead[] }): ReactElement {
+  const t = useT();
   const live = sources.filter((s): s is S.LiveSource => !('reason' in s));
   const latest = live.map((s) => s.as_of).sort().at(-1);
   const changing = live.some((s) => !s.complete);
   return (
     <HStack gap={2} vAlign="center" wrap="wrap" data-tour="dashboard-sources">
-      <Text type="supporting" color="secondary">{latest ? `Updated ${when(latest)}` : 'Not read yet'}</Text>
+      <Text type="supporting" color="secondary">{latest ? t('Updated {when}', { when: when(latest) }) : t('Not read yet')}</Text>
       {changing && (
-        <Tooltip content={sources.map((s) => sourceText(s, when)).join(' ')}>
+        <Tooltip content={sources.map((s) => sourceText(s, when, t)).join(' ')}>
           <HStack gap={1.5} vAlign="center" tabIndex={0}>
-            <StatusDot variant="success" label="Still counting" isPulsing />
-            <Text type="supporting">{stillCounting(live)}</Text>
+            <StatusDot variant="success" label={t('Still counting')} isPulsing />
+            <Text type="supporting">{stillCounting(live, t)}</Text>
           </HStack>
         </Tooltip>
       )}
-      {!changing && <InfoTip label="How current these figures are" text={sources.map((s) => sourceText(s, when)).join(' ')} />}
+      {!changing && <InfoTip label="How current these figures are" text={sources.map((s) => sourceText(s, when, t)).join(' ')} />}
     </HStack>
   );
 }
 
 /** Figures the API cannot give yet: one quiet card that says why, never a zero. */
 function Unavailable({ items }: { items: [string, Unavailable][] }): ReactElement | null {
+  const t = useT();
   if (!items.length) return null;
   return (
     <Card aria-label="Not available yet">
@@ -155,7 +160,7 @@ function Unavailable({ items }: { items: [string, Unavailable][] }): ReactElemen
       <CardBody>
         <List hasDividers density="compact">
           {items.map(([title, u]) => (
-            <ListItem key={title} label={title}
+            <ListItem key={title} label={t(title)}
               description={u.message} />
           ))}
         </List>
@@ -172,8 +177,9 @@ const Charts = ({ children }: { children: ReactNode }): ReactElement => <Grid co
 /* ---------- Views ---------- */
 
 function GenerationView({ d }: { d: GenerationAnalytics }): ReactElement {
+  const t = useT();
   const hidden = useInDevelopment('engagement');
-  const t = d.totals;
+  const tot = d.totals;
   const spend = isUnavailable(d.spend) ? null : d.spend;
   const parts = spend ? spendParts(spend) : null;
   const days: Row[] = d.daily.map((x) => ({ name: dayLabel(x.day), day: x.day, made: x.succeeded, failed: x.failed, other: Math.max(0, x.jobs - x.succeeded - x.failed) }));
@@ -183,19 +189,19 @@ function GenerationView({ d }: { d: GenerationAnalytics }): ReactElement {
     <VStack gap={6}>
       <Freshness sources={d.sources} />
       <Figures tour="dashboard-figures">
-        <StatCard label="Image jobs" art="picture" value={n(t.jobs)} note={`${n(t.in_progress)} running · ${n(t.unknown)} outcome unknown`} info="Every request to make an image in these dates." />
-        <StatCard label="Success rate" art="check" value={rateText(t.success_rate)} note={`${n(t.succeeded)} made, ${n(t.failed)} failed`} info="Images made out of the jobs that finished. Jobs still running or with an unknown outcome are left out." />
-        <StatCard label="Images made" art="draft" value={n(t.assets_generated)} info="Pictures the provider returned and saved to the library." />
-        <StatCard label="Typical time" art="clock" value={durationText(d.durations.p50_ms)} note={d.durations.p95_ms != null ? `Slowest 1 in 20: over ${durationText(d.durations.p95_ms)}` : 'Shown once a job finishes'} info="How long half of the images took, from request to picture." />
+        <StatCard label="Image jobs" art="picture" value={n(tot.jobs)} note={t('{running} running · {unknown} outcome unknown', { running: n(tot.in_progress), unknown: n(tot.unknown) })} info="Every request to make an image in these dates." />
+        <StatCard label="Success rate" art="check" value={rateText(tot.success_rate, t)} note={t('{made} made, {failed} failed', { made: n(tot.succeeded), failed: n(tot.failed) })} info="Images made out of the jobs that finished. Jobs still running or with an unknown outcome are left out." />
+        <StatCard label="Images made" art="draft" value={n(tot.assets_generated)} info="Pictures the provider returned and saved to the library." />
+        <StatCard label="Typical time" art="clock" value={durationText(d.durations.p50_ms, t)} note={d.durations.p95_ms != null ? t('Slowest 1 in 20: over {time}', { time: durationText(d.durations.p95_ms, t) }) : 'Shown once a job finishes'} info="How long half of the images took, from request to picture." />
       </Figures>
       {parts && spend && (
         <Figures>
-          <StatCard label="Cost from the provider" art="money" value={parts.stated} note={`${n(spend.provider_reported_jobs)} jobs`} info="What the provider said each job cost. An estimate is never counted here." />
-          <StatCard label="Estimated cost" art="book" value={parts.estimate} note={`${n(spend.estimate_only_jobs)} jobs without a stated cost`} info="Jobs whose provider gave no cost: our estimate, kept apart from real cost." />
-          {parts.reserved && <StatCard label="Held for running jobs" art="clock" value={parts.reserved} note={`${n(spend.reserved_jobs)} jobs running or unknown`} info="Credits held until the provider says how the job ended." />}
+          <StatCard label="Cost from the provider" art="money" value={parts.stated} note={t('{n} jobs', { n: n(spend.provider_reported_jobs) })} info="What the provider said each job cost. An estimate is never counted here." />
+          <StatCard label="Estimated cost" art="book" value={parts.estimate} note={t('{n} jobs without a stated cost', { n: n(spend.estimate_only_jobs) })} info="Jobs whose provider gave no cost: our estimate, kept apart from real cost." />
+          {parts.reserved && <StatCard label="Held for running jobs" art="clock" value={parts.reserved} note={t('{n} jobs running or unknown', { n: n(spend.reserved_jobs) })} info="Credits held until the provider says how the job ended." />}
           {!hidden && !isUnavailable(spend.cost_per_usable_output) && (
-            <StatCard label="Cost per usable image" art="picture" value={spend.cost_per_usable_output.cost_usd == null ? 'Not available' : fmtUsd(spend.cost_per_usable_output.cost_usd)}
-              note={`${n(spend.cost_per_usable_output.usable_outputs)} images passed their check`} info="Spend divided by the images that passed their image check. Includes estimates, so it is not a bill." />
+            <StatCard label="Cost per usable image" art="picture" value={spend.cost_per_usable_output.cost_usd == null ? t('Not available') : fmtUsd(spend.cost_per_usable_output.cost_usd)}
+              note={t('{n} images passed their check', { n: n(spend.cost_per_usable_output.usable_outputs) })} info="Spend divided by the images that passed their image check. Includes estimates, so it is not a bill." />
           )}
         </Figures>
       )}
@@ -208,7 +214,7 @@ function GenerationView({ d }: { d: GenerationAnalytics }): ReactElement {
         <ChartCard title="Why jobs failed" info="The reasons providers gave for failed jobs, most common first." horizontal nameHeader="Reason"
           rows={d.top_failure_codes.map((f) => ({ name: failureWord(f.failure_code), jobs: f.jobs }))} series={[{ key: 'jobs', label: 'Jobs', tone: 'bad' }]} />
       )}
-      <Link href="/marketing/usage">Every attempt, with its bill, on Billing and usage</Link>
+      <Link href="/marketing/usage">{t('Every attempt, with its bill, on Billing and usage')}</Link>
     </VStack>
   );
 }
@@ -217,15 +223,16 @@ const PART_WORD: Record<string, string> = { brief: 'Brief', text: 'Caption', ima
 
 /** One card per part that was checked: its pass rate, and what did not pass. */
 function PartCard({ title, rate, runs, failed, review, note }: { title: string; rate: number | null; runs: number; failed: number; review: number; note?: string }): ReactElement {
+  const t = useT();
   return (
     <AxCard padding={5} elevation="low">
       <VStack gap={2}>
-        <Text type="label" color="secondary">{title}</Text>
-        <Heading level={2} accessibilityLevel={4}>{rate == null ? 'Not available' : `${rateText(rate)} passed`}</Heading>
-        <Text type="supporting" color="secondary">{`${n(runs)} ${runs === 1 ? 'check' : 'checks'}`}</Text>
+        <Text type="label" color="secondary">{t(title)}</Text>
+        <Heading level={2} accessibilityLevel={4}>{rate == null ? t('Not available') : t('{rate} passed', { rate: rateText(rate, t) })}</Heading>
+        <Text type="supporting" color="secondary">{t(runs === 1 ? '{n} check' : '{n} checks', { n: n(runs) })}</Text>
         <HStack gap={2} wrap="wrap">
-          <Badge variant={failed ? 'blocked' : 'neutral'}>{`${n(failed)} failed`}</Badge>
-          <Badge variant={review ? 'waiting' : 'neutral'}>{`${n(review)} need review`}</Badge>
+          <Badge variant={failed ? 'blocked' : 'neutral'}>{t('{n} failed', { n: n(failed) })}</Badge>
+          <Badge variant={review ? 'waiting' : 'neutral'}>{t('{n} need review', { n: n(review) })}</Badge>
         </HStack>
         {note && <Text type="supporting" color="secondary" wordBreak="break-word">{note}</Text>}
       </VStack>
@@ -234,8 +241,9 @@ function PartCard({ title, rate, runs, failed, review, note }: { title: string; 
 }
 
 function ValidationView({ d }: { d: ValidationAnalytics }): ReactElement {
+  const t = useT();
   const hidden = useInDevelopment('engagement');
-  const t = d.totals;
+  const tot = d.totals;
   const c = d.corrections;
   // Image checks come with API #101 (NRC-45); an older API says they are not counted yet.
   const image = !hidden && !isUnavailable(d.image) && 'assets_checked' in d.image ? d.image : null;
@@ -244,36 +252,37 @@ function ValidationView({ d }: { d: ValidationAnalytics }): ReactElement {
     <VStack gap={6}>
       <Freshness sources={d.sources} />
       <Figures tour="dashboard-figures">
-        <StatCard label="Checks run" art="review" value={n(t.runs)} note={`${n(t.finished)} finished`} info="Every check of a brief, caption or image in these dates." />
-        <StatCard label="Passed" art="check" value={rateText(t.pass_rate)} note={`${n(t.passed)} of ${n(t.finished)} finished`} info="No rule failed on that version. A pass is not an approval: a reviewer still decides." />
-        <StatCard label="Failed" art="failed" value={rateText(t.fail_rate)} note={`${n(t.failed)} of ${n(t.finished)} finished`} info="At least one rule failed. The writer fixes it and checks again." />
-        <StatCard label="Needs review" art="people" value={rateText(t.needs_review_rate)} note={`${n(t.needs_review)} need a person`} info="The check could not decide alone, so a person must look." />
-        <StatCard label="Passed first time" art="draft" value={n(c.passed_first_run)} note={`${n(c.passed_after_correction)} more after a fix; ${n(c.not_passed)} not yet`} info="A brief or caption that passed on its very first check." />
+        <StatCard label="Checks run" art="review" value={n(tot.runs)} note={t('{n} finished', { n: n(tot.finished) })} info="Every check of a brief, caption or image in these dates." />
+        <StatCard label="Passed" art="check" value={rateText(tot.pass_rate, t)} note={t('{n} of {total} finished', { n: n(tot.passed), total: n(tot.finished) })} info="No rule failed on that version. A pass is not an approval: a reviewer still decides." />
+        <StatCard label="Failed" art="failed" value={rateText(tot.fail_rate, t)} note={t('{n} of {total} finished', { n: n(tot.failed), total: n(tot.finished) })} info="At least one rule failed. The writer fixes it and checks again." />
+        <StatCard label="Needs review" art="people" value={rateText(tot.needs_review_rate, t)} note={t('{n} need a person', { n: n(tot.needs_review) })} info="The check could not decide alone, so a person must look." />
+        <StatCard label="Passed first time" art="draft" value={n(c.passed_first_run)} note={t('{fixed} more after a fix; {not} not yet', { fixed: n(c.passed_after_correction), not: n(c.not_passed) })} info="A brief or caption that passed on its very first check." />
       </Figures>
       <ChartCard title="Checks per day" info="Checks finished each day, by result." rows={days} nameHeader="Day"
         series={[{ key: 'passed', label: 'Passed', tone: 'good' }, { key: 'failed', label: 'Failed', tone: 'bad' }, { key: 'review', label: 'Needs review', tone: 'waiting' }]} />
       <VStack gap={3} data-tour="dashboard-chart">
-        <HStack gap={2} vAlign="center"><Heading level={3}>{image ? 'Results by part' : 'Results by text'}</Heading><InfoTip label="About results by part" text="How each part of a post did: the brief, the caption and the image are checked on their own." /></HStack>
+        <HStack gap={2} vAlign="center"><Heading level={3}>{image ? t('Results by part') : t('Results by text')}</Heading><InfoTip label="About results by part" text="How each part of a post did: the brief, the caption and the image are checked on their own." /></HStack>
         <Grid columns={{ minWidth: 220, repeat: 'fit' }} gap={4}>
           {d.by_input_kind.map((k) => <PartCard key={k.input_kind} title={PART_WORD[k.input_kind] ?? k.input_kind} rate={k.pass_rate} runs={k.runs} failed={k.failed} review={k.needs_review} />)}
           {image && <PartCard title="Image" rate={image.pass_rate} runs={image.runs} failed={image.runs - Math.round((image.pass_rate ?? 0) * image.runs)} review={0}
-            note={`${n(image.assets_passed)} of ${n(image.assets_checked)} images passed${image.reused_runs ? `; ${n(image.reused_runs)} reused an earlier result` : ''}`} />}
+            note={`${t('{n} of {total} images passed', { n: n(image.assets_passed), total: n(image.assets_checked) })}${image.reused_runs ? `; ${t('{n} reused an earlier result', { n: n(image.reused_runs) })}` : ''}`} />}
         </Grid>
       </VStack>
       <Unavailable items={isUnavailable(d.image) ? [['Image checks', d.image]] : []} />
       <VStack gap={3}>
         <ProblemRules rows={d.rule_issues} />
-        {d.rules_with_issues > d.rule_issues.length && <Text type="supporting" color="secondary">{`${d.rules_with_issues} rules had problems. Only the ${d.rule_issues.length} with the most are listed.`}</Text>}
+        {d.rules_with_issues > d.rule_issues.length && <Text type="supporting" color="secondary">{t('{n} rules had problems. Only the {shown} with the most are listed.', { n: d.rules_with_issues, shown: d.rule_issues.length })}</Text>}
       </VStack>
       {d.coverage.runs_with_gaps > 0 && (
         <MissedRules c={d.coverage} />
       )}
-      <Link href="/marketing/validation">Open the checks and their evidence</Link>
+      <Link href="/marketing/validation">{t('Open the checks and their evidence')}</Link>
     </VStack>
   );
 }
 
 function SocialView({ d }: { d: SocialAnalytics }): ReactElement {
+  const t = useT();
   // While hidden, real builds show only what an API without #101 sends: every section unavailable.
   const hidden = useInDevelopment('engagement');
   const sections: [string, SocialAnalytics['approvals' | 'publications' | 'engagement' | 'per_post_usage' | 'cost_per_published_post']][] = [
@@ -289,11 +298,11 @@ function SocialView({ d }: { d: SocialAnalytics }): ReactElement {
       <Freshness sources={d.sources} />
       {(approvals ?? pubs) && (
         <Figures tour="dashboard-figures">
-          {approvals && <StatCard label="Approved" art="check" value={n(approvals.approved)} note={`${n(approvals.approved_creatives)} posts · ${n(approvals.fresh)} still current`} info="Approvals given in these dates. An approval ends when its post changes." />}
-          {approvals && <StatCard label="Rejected" art="failed" value={n(approvals.rejected)} note={`${n(approvals.changes_requested)} sent back for changes`} info="Posts a reviewer turned down or sent back." />}
+          {approvals && <StatCard label="Approved" art="check" value={n(approvals.approved)} note={t('{n} posts · {fresh} still current', { n: n(approvals.approved_creatives), fresh: n(approvals.fresh) })} info="Approvals given in these dates. An approval ends when its post changes." />}
+          {approvals && <StatCard label="Rejected" art="failed" value={n(approvals.rejected)} note={t('{n} sent back for changes', { n: n(approvals.changes_requested) })} info="Posts a reviewer turned down or sent back." />}
           {pubs && <StatCard label="Published" art="calendar" value={n(pubs.published)} note="Confirmed by the network" info="Posts the network confirmed are live." />}
           {pubs && <StatCard label="Outcome unknown" art="clock" value={n(pubs.unknown)} note="May be live. Open it to check" info="The network did not answer. The post may be live; open it to check." />}
-          {pubs && <StatCard label="Failed" art="failed" value={n(pubs.failed)} note={pubs.simulated ? `${n(pubs.simulated)} sent to the simulator, not counted` : 'The network refused them'} info="Posts the network did not publish." />}
+          {pubs && <StatCard label="Failed" art="failed" value={n(pubs.failed)} note={pubs.simulated ? t('{n} sent to the simulator, not counted', { n: n(pubs.simulated) }) : 'The network refused them'} info="Posts the network did not publish." />}
         </Figures>
       )}
       {pubs && (
@@ -311,18 +320,19 @@ function SocialView({ d }: { d: SocialAnalytics }): ReactElement {
       <Unavailable items={missing} />
       {engagement && <EngagementView e={engagement} />}
       <NetworkReports d={d} />
-      <Link href="/marketing/publications">Open the publications</Link>
+      <Link href="/marketing/publications">{t('Open the publications')}</Link>
     </VStack>
   );
 }
 
 /** What each network gives, as one table: a row per figure, a column per network. */
 function NetworkReports({ d }: { d: SocialAnalytics }): ReactElement {
+  const t = useT();
   const nets = d.channel_capabilities;
   const metrics = [...new Set(nets.flatMap((c) => c.metrics.map((m) => m.metric)))];
   type R = { metric: S.CanonicalMetric } & Record<string, unknown>;
   const columns: TableColumn<R>[] = [
-    { key: 'metric', header: 'Figure', width: proportional(1, { minWidth: 120 }), renderCell: (r) => <Text type="body">{METRIC_WORD[r.metric]}</Text> },
+    { key: 'metric', header: t('Figure'), width: proportional(1, { minWidth: 120 }), renderCell: (r) => <Text type="body">{t(METRIC_WORD[r.metric])}</Text> },
     ...nets.map((c): TableColumn<R> => ({
       key: c.network, width: proportional(1, { minWidth: 130 }),
       header: <HStack gap={1.5} vAlign="center"><PlatformLogo platform={c.network as Platform} size={16} decorative />{networkName(c.network)}</HStack>,
@@ -330,7 +340,7 @@ function NetworkReports({ d }: { d: SocialAnalytics }): ReactElement {
         const m = c.metrics.find((x) => x.metric === r.metric);
         if (!m) return <Text type="supporting" color="secondary">—</Text>;
         const badge = <Badge variant={SUPPORT[m.support].variant}>{SUPPORT[m.support].word}</Badge>;
-        return m.note ? <HStack gap={1} vAlign="center">{badge}<InfoTip label={`${networkName(c.network)} ${METRIC_WORD[r.metric]}`} text={m.note} /></HStack> : badge;
+        return m.note ? <HStack gap={1} vAlign="center">{badge}<InfoTip label={`${networkName(c.network)} ${t(METRIC_WORD[r.metric])}`} text={m.note} /></HStack> : badge;
       },
     })),
   ];
@@ -343,8 +353,8 @@ function NetworkReports({ d }: { d: SocialAnalytics }): ReactElement {
             <HStack key={c.network} gap={1} vAlign="center">
               <PlatformLogo platform={c.network as Platform} size={16} />
               <Text type="supporting">{networkName(c.network)}</Text>
-              <Badge variant={c.collecting ? 'done' : 'waiting'}>{c.collecting ? 'Collecting' : 'Not collected yet'}</Badge>
-              <InfoTip label={`${networkName(c.network)} source`} text={`${c.api} ${c.api_version}, checked ${c.checked_on}.`} />
+              <Badge variant={c.collecting ? 'done' : 'waiting'}>{c.collecting ? t('Collecting') : t('Not collected yet')}</Badge>
+              <InfoTip label={t('{network} source', { network: networkName(c.network) })} text={t('{api} {version}, checked {date}.', { api: c.api, version: c.api_version, date: c.checked_on })} />
             </HStack>
           ))}
         </HStack>
@@ -366,6 +376,7 @@ type DayFigure = (typeof DAY_FIGURES)[number];
  * added up, and a figure Meta did not give says why instead of showing 0.
  */
 function EngagementView({ e }: { e: SocialEngagement }): ReactElement {
+  const t = useT();
   const [figure, setFigure] = useState<DayFigure>('views');
   const nets = [...new Set(e.by_day.map((x) => x.network))];
   const dayKeys = [...new Set(e.by_day.map((x) => x.day))].sort();
@@ -373,51 +384,51 @@ function EngagementView({ e }: { e: SocialEngagement }): ReactElement {
   const days: Row[] = dayKeys.map((day) => {
     const row: Row = { name: dayLabel(day), day };
     for (const net of nets) {
-      const t = e.by_day.find((x) => x.day === day && x.network === net)?.metrics.find((m) => m.metric === figure);
-      row[net] = t?.total ?? 0;
+      const cell = e.by_day.find((x) => x.day === day && x.network === net)?.metrics.find((m) => m.metric === figure);
+      row[net] = cell?.total ?? 0;
     }
     return row;
   });
   return (
     <VStack gap={4} data-tour="dashboard-engagement">
       <HStack gap={2} vAlign="center">
-        <Heading level={2}>Engagement</Heading>
-        <InfoTip label="About engagement" text={`Lifetime figures from Meta for the ${n(e.posts_total)} posts published in these dates, as last read. Each network counts its own way, so nothing is added up across networks.`} />
+        <Heading level={2}>{t('Engagement')}</Heading>
+        <InfoTip label="About engagement" text={t('Lifetime figures from Meta for the {n} posts published in these dates, as last read. Each network counts its own way, so nothing is added up across networks.', { n: n(e.posts_total) })} />
       </HStack>
-      {!e.posts_total ? <Text type="body" color="secondary">No confirmed post was published in these dates.</Text> : (
+      {!e.posts_total ? <Text type="body" color="secondary">{t('No confirmed post was published in these dates.')}</Text> : (
         <>
           {/* A list of any length: 'fill' keeps one card at its normal width instead of stretching it across the page (review of #65). */}
           <Grid columns={{ minWidth: 300, repeat: 'fill' }} gap={4}>
             {e.by_network.map((g) => {
               const reported = g.metrics.filter((m) => m.posts_reporting > 0);
-              const none = g.metrics.filter((m) => m.posts_reporting === 0).map((m) => METRIC_WORD[m.metric]);
+              const none = g.metrics.filter((m) => m.posts_reporting === 0).map((m) => t(METRIC_WORD[m.metric]));
               return (
-                <Card key={g.network} aria-label={`${networkName(g.network)} engagement`}>
+                <Card key={g.network} aria-label={t('{network} engagement', { network: networkName(g.network) })}>
                   <CardHead title={networkName(g.network)} lead={<PlatformLogo platform={g.network} size={24} />}>
-                    <Badge variant="neutral">{`${n(g.posts)} ${g.posts === 1 ? 'post' : 'posts'}`}</Badge>
+                    <Badge variant="neutral">{t(g.posts === 1 ? '{n} post' : '{n} posts', { n: n(g.posts) })}</Badge>
                   </CardHead>
                   <Grid columns={{ minWidth: 110 }} gap={4}>
                     {reported.map((m) => {
-                      const t = totalText(m);
+                      const tt = totalText(m, t);
                       return (
                         <VStack key={m.metric} gap={0}>
-                          <HStack gap={1} vAlign="center"><Text type="supporting" color="secondary">{METRIC_WORD[m.metric]}</Text><InfoTip label={`About ${METRIC_WORD[m.metric]}`} text={t.note} /></HStack>
-                          <Heading level={3} accessibilityLevel={4}>{t.text}</Heading>
+                          <HStack gap={1} vAlign="center"><Text type="supporting" color="secondary">{t(METRIC_WORD[m.metric])}</Text><InfoTip label={t('About {figure}', { figure: t(METRIC_WORD[m.metric]) })} text={tt.note} /></HStack>
+                          <Heading level={3} accessibilityLevel={4}>{tt.text}</Heading>
                         </VStack>
                       );
                     })}
                   </Grid>
-                  {none.length > 0 && <Text type="supporting" color="secondary" wordBreak="break-word">{`No post reported: ${none.join(', ')}.`}</Text>}
+                  {none.length > 0 && <Text type="supporting" color="secondary" wordBreak="break-word">{t('No post reported: {figures}.', { figures: none.join(', ') })}</Text>}
                 </Card>
               );
             })}
           </Grid>
-          <ChartCard title={`${METRIC_WORD[figure]} by publish day`} info="Each day's posts, one bar per network. Networks are never added together." rows={days} nameHeader="Day" tour="dashboard-engagement-days"
+          <ChartCard title={t('{figure} by publish day', { figure: t(METRIC_WORD[figure]) })} info="Each day's posts, one bar per network. Networks are never added together." rows={days} nameHeader="Day" tour="dashboard-engagement-days"
             series={nets.map((net, i) => ({ key: net, label: networkName(net), tone: CATEGORY_TONES[i % CATEGORY_TONES.length] }))}
             actions={(
               <VStack width={180}>
                 <Select label="Figure" plain value={figure} onChange={(ev) => setFigure(ev.target.value as DayFigure)}>
-                  {DAY_FIGURES.map((f) => <option key={f} value={f}>{METRIC_WORD[f]}</option>)}
+                  {DAY_FIGURES.map((f) => <option key={f} value={f}>{t(METRIC_WORD[f])}</option>)}
                 </Select>
               </VStack>
             )} />
@@ -438,6 +449,7 @@ const valueOf = (p: PostEngagement, metric: string): number => p.metrics.find((m
 
 /** One row per post: search, a network filter, an order and pages, as every list has. */
 function PostsTable({ e }: { e: SocialEngagement }): ReactElement {
+  const t = useT();
   const [search, setSearch] = useState('');
   const [network, setNetwork] = useState('all');
   const [sort, setSort] = useState<PostSort>('newest');
@@ -453,25 +465,25 @@ function PostsTable({ e }: { e: SocialEngagement }): ReactElement {
   const shown = rows.slice((page - 1) * pageSize, page * pageSize);
   const reset = (): void => setPage(1);
   const columns: TableColumn<PostRow>[] = [
-    { key: 'account_name', header: 'Post', width: proportional(2, { minWidth: 180 }), renderCell: (p) => (
+    { key: 'account_name', header: t('Post'), width: proportional(2, { minWidth: 180 }), renderCell: (p) => (
       <VStack gap={0}>
         <Text type="body" weight="semibold" wordBreak="break-word">{p.account_name}</Text>
         <ChannelLabel supporting text={`${networkName(p.network)} · ${fmtDateTime(p.published_at)}`} />
-        {p.permalink_url && <Link href={p.permalink_url} target="_blank">{`Open on ${networkName(p.network)}`}</Link>}
+        {p.permalink_url && <Link href={p.permalink_url} target="_blank">{t('Open on {network}', { network: networkName(p.network) })}</Link>}
       </VStack>
     ) },
     ...POST_FIGURES.map((f): TableColumn<PostRow> => ({
-      key: f, header: METRIC_WORD[f], width: proportional(1, { minWidth: 88 }), renderCell: (p) => {
-        const x = postFigure(p.metrics.find((m) => m.metric === f));
+      key: f, header: t(METRIC_WORD[f]), width: proportional(1, { minWidth: 88 }), renderCell: (p) => {
+        const x = postFigure(p.metrics.find((m) => m.metric === f), t);
         return <VStack gap={0}><Text type="body" hasTabularNumbers>{x.text}</Text>{x.note && <Text type="supporting" color="secondary" wordBreak="break-word">{x.note}</Text>}</VStack>;
       },
     })),
-    { key: 'freshness', header: 'Read', width: proportional(1.5, { minWidth: 130 }), renderCell: (p) => {
+    { key: 'freshness', header: t('Read'), width: proportional(1.5, { minWidth: 130 }), renderCell: (p) => {
       const f = p.freshness;
-      const state = f.last_error ? postFigure({ value: null, unit: 'count', reason: f.last_error }).note : f.complete ? null : 'Some figures still to come';
+      const state = f.last_error ? postFigure({ value: null, unit: 'count', reason: f.last_error }, t).note : f.complete ? null : t('Some figures still to come');
       return (
         <VStack gap={0}>
-          <Text type="supporting">{f.collected_at ? fmtDateTime(f.collected_at) : 'Not read yet'}</Text>
+          <Text type="supporting">{f.collected_at ? fmtDateTime(f.collected_at) : t('Not read yet')}</Text>
           {state && <Text type="supporting" color="secondary" wordBreak="break-word">{state}</Text>}
         </VStack>
       );
@@ -485,19 +497,19 @@ function PostsTable({ e }: { e: SocialEngagement }): ReactElement {
           <Grid columns={{ minWidth: 180 }} gap={3}>
             <TextInput label="Search posts" labelTooltip="Search the posts by the name of the account that published them." type="search" placeholder="Account name" value={search} onChange={(v) => { setSearch(v); reset(); }} hasClear width="100%" />
             <Select label="Network" plain value={network} onChange={(ev) => { setNetwork(ev.target.value); reset(); }}>
-              <option value="all">All networks</option>
+              <option value="all">{t('All networks')}</option>
               {networks.map((x) => <option key={x} value={x}>{networkName(x)}</option>)}
             </Select>
             <Select label="Order" plain value={sort} onChange={(ev) => { setSort(ev.target.value as PostSort); reset(); }}>
-              {(Object.keys(POST_SORTS) as PostSort[]).map((k) => <option key={k} value={k}>{POST_SORTS[k]}</option>)}
+              {(Object.keys(POST_SORTS) as PostSort[]).map((k) => <option key={k} value={k}>{t(POST_SORTS[k])}</option>)}
             </Select>
           </Grid>
           <ListArea
             pager={<ListPager page={page} pageSize={pageSize} total={rows.length} what="posts" onPage={setPage} onPageSize={(v) => { setPageSize(v); reset(); }} />}>
-            {!rows.length ? <Text type="body" color="secondary">No post matches. Clear the search or choose All networks.</Text>
+            {!rows.length ? <Text type="body" color="secondary">{t('No post matches. Clear the search or choose All networks.')}</Text>
               : <Table<PostRow> data={shown.map((p) => ({ ...p }))} columns={columns} idKey="publication_id" density="balanced" dividers="rows" />}
           </ListArea>
-          {e.posts_total > e.posts.length && <Text type="supporting" color="secondary">{`The list holds the newest ${n(e.posts.length)} of ${n(e.posts_total)} posts; the totals above count them all.`}</Text>}
+          {e.posts_total > e.posts.length && <Text type="supporting" color="secondary">{t('The list holds the newest {n} of {total} posts; the totals above count them all.', { n: n(e.posts.length), total: n(e.posts_total) })}</Text>}
         </VStack>
       </CardBody>
     </Card>
@@ -506,27 +518,27 @@ function PostsTable({ e }: { e: SocialEngagement }): ReactElement {
 
 /* ---------- CSV ---------- */
 
-function exportCsv(view: View, d: GenerationAnalytics | ValidationAnalytics | SocialAnalytics, q: AnalyticsQuery, engagementHidden: boolean): void {
-  const scope = [`Dates: ${q.from_date} to ${q.to_date} (${q.time_zone}); study ${q.study_id ?? 'all'}`, `Read ${d.window.as_of} (UTC)`];
+function exportCsv(view: View, d: GenerationAnalytics | ValidationAnalytics | SocialAnalytics, q: AnalyticsQuery, engagementHidden: boolean, t: Tx): void {
+  const scope = [t('Dates: {from} to {to} ({zone}); study {study}', { from: q.from_date, to: q.to_date, zone: q.time_zone, study: q.study_id ?? t('all') }), t('Read {when} (UTC)', { when: d.window.as_of })];
   let rows: (string | number | null)[][];
   if (view === 'generation') {
     const g = d as GenerationAnalytics;
-    rows = [['Day', 'Jobs', 'Made', 'Failed'], ...g.daily.map((x) => [x.day, x.jobs, x.succeeded, x.failed]),
-      [], ['Model', 'Jobs', 'Made', 'Failed', 'Unknown'], ...g.by_model.map((m) => [m.model ?? 'Not recorded', m.jobs, m.succeeded, m.failed, m.unknown])];
+    rows = [[t('Day'), t('Jobs'), t('Made'), t('Failed')], ...g.daily.map((x) => [x.day, x.jobs, x.succeeded, x.failed]),
+      [], [t('Model'), t('Jobs'), t('Made'), t('Failed'), t('Unknown')], ...g.by_model.map((m) => [m.model ?? t('Not recorded'), m.jobs, m.succeeded, m.failed, m.unknown])];
     if (!isUnavailable(g.spend)) {
       const s = g.spend;
-      rows.push([], ['Cost stated by the provider USD', s.provider_reported_usd], ['Estimated, cost not stated USD', s.estimate_only_usd], ['Still reserved USD', s.reserved_usd]);
+      rows.push([], [t('Cost stated by the provider USD'), s.provider_reported_usd], [t('Estimated, cost not stated USD'), s.estimate_only_usd], [t('Still reserved USD'), s.reserved_usd]);
     }
   } else if (view === 'validation') {
     const v = d as ValidationAnalytics;
-    rows = [['Day', 'Checks', 'Passed', 'Failed', 'Needs review'], ...v.daily.map((x) => [x.day, x.runs, x.passed, x.failed, x.needs_review]),
-      [], ['Rule', 'Mandatory', 'Failed', 'Needs review', 'Could not be checked'], ...v.rule_issues.map((r) => [r.rule_id, r.mandatory ? 'yes' : 'no', r.failed, r.needs_review, r.unable_to_assess])];
+    rows = [[t('Day'), t('Checks'), t('Passed'), t('Failed'), t('Needs review')], ...v.daily.map((x) => [x.day, x.runs, x.passed, x.failed, x.needs_review]),
+      [], [t('Rule'), t('Mandatory'), t('Failed'), t('Needs review'), t('Could not be checked')], ...v.rule_issues.map((r) => [r.rule_id, r.mandatory ? t('yes') : t('no'), r.failed, r.needs_review, r.unable_to_assess])];
   } else {
     const s = d as SocialAnalytics;
-    rows = [['Network', 'Figure', 'From the network', 'Note'], ...s.channel_capabilities.flatMap((c) => c.metrics.map((m) => [c.network, m.metric, m.support, m.note ?? null]))];
+    rows = [[t('Network'), t('Figure'), t('From the network'), t('Note')], ...s.channel_capabilities.flatMap((c) => c.metrics.map((m) => [c.network, m.metric, m.support, m.note ?? null]))];
     // API codes, like the rows above; an empty value is a figure Meta did not give, never 0.
     if (!engagementHidden && !isUnavailable(s.engagement)) {
-      rows.push([], ['Published at', 'Network', 'Account', 'Publication', 'Figure', 'Unit', 'Value', 'Why not available', 'Read at'],
+      rows.push([], [t('Published at'), t('Network'), t('Account'), t('Publication'), t('Figure'), t('Unit'), t('Value'), t('Why not available'), t('Read at')],
         ...s.engagement.posts.flatMap((p) => p.metrics.map((m) => [p.published_at, p.network, p.account_name, p.publication_id, m.metric, m.unit, m.value, m.reason, m.collected_at])));
     }
   }

@@ -21,6 +21,8 @@ import { AccountCell, PostedBy, WhenText, useAccountSets, usePostName, useWhyRow
 import { PausePublishing, ProblemText, PublicationBadge, PublishingControls } from './publishParts';
 import { publicationKind, publicationName, publicationStatus, publicationWhen, publicationWhy, publishProblem } from './publishRules';
 import ReadyToPublish from './ReadyToPublish';
+import { useT } from '@/context/LanguageContext';
+import type { Tx } from '@/pages/create/tx';
 
 /**
  * Publications (NRC-14, NRC-49) on the backend's GET /publications: every post sent to a connected
@@ -33,6 +35,7 @@ import ReadyToPublish from './ReadyToPublish';
  * networks, search) is at /marketing/publications/planner, shown only in the simulation.
  */
 export default function PublicationsList(): ReactElement {
+  const t = useT();
   const { can } = useAuth();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
@@ -66,11 +69,13 @@ export default function PublicationsList(): ReactElement {
   });
   const accountName = useMemo(() => new Map((accounts.data?.items ?? []).map((a) => [a.id, a.name])), [accounts.data]);
   const sets = useAccountSets();
-  const columns = useMemo(() => publicationColumns(accountName, sets), [accountName, sets]);
+  const columns = useMemo(() => publicationColumns(accountName, sets, t), [accountName, sets, t]);
   const navigate = useNavigate();
   const postName = usePostName(query.creativeId ?? '', query.creativeId ?? '', !!query.creativeId);
   const openPost = useCallback((p: PublicationSummary) => { void navigate(publicationHref(p)); }, [navigate]);
-  const plugins = useWhyRows<PublicationSummary>({ keyOf, whyOf: publicationWhy, nameOf: publicationName, onOpen: openPost });
+  const whyShown = useCallback((p: PublicationSummary) => publicationWhy(p, t), [t]);
+  const nameShown = useCallback((p: PublicationSummary) => publicationName(p, t), [t]);
+  const plugins = useWhyRows<PublicationSummary>({ keyOf, whyOf: whyShown, nameOf: nameShown, onOpen: openPost });
 
   if (!can('creative:read')) return <NoPermission section="Publications" />;
 
@@ -99,9 +104,9 @@ export default function PublicationsList(): ReactElement {
       <VStack gap={4}>
         <ListFilters data-tour="publication-filters" search={null} active={active} onClear={active ? clearFilters : undefined}>
           <Selector label="Status" labelTooltip="Show only the publications in one status. Clear it to see every status." width="100%" hasClear placeholder="Any status" value={query.state ?? null}
-            options={S.PublicationState.options.map((s) => ({ value: s, label: publicationStatus({ state: s, state_code: null, simulated: false }).word }))}
+            options={S.PublicationState.options.map((s) => ({ value: s, label: t(publicationStatus({ state: s, state_code: null, simulated: false }).word) }))}
             onChange={(v) => setFilter('state', v ?? null)} />
-          <Selector label="Account" labelTooltip="Show only the publications sent to one connected account. Clear it to see every account." width="100%" hasClear placeholder={accounts.isError ? 'Accounts could not be loaded' : 'Every account'}
+          <Selector label="Account" labelTooltip="Show only the publications sent to one connected account. Clear it to see every account." width="100%" hasClear placeholder={t(accounts.isError ? 'Accounts could not be loaded' : 'Every account')}
             value={query.channelAccountId ?? null}
             options={(accounts.data?.items ?? []).map((a) => ({ value: a.id, label: a.name }))}
             onChange={(v) => setFilter('account', v ?? null)} />
@@ -111,14 +116,14 @@ export default function PublicationsList(): ReactElement {
               onChange={(v) => setFilter('post', v ?? null)} />
           )}
         </ListFilters>
-        <section aria-label="Publications" data-tour="publication-list">
+        <section aria-label={t('Publications')} data-tour="publication-list">
           {list.isError ? (
-            <Alert tone="blocked" title="Could not load the publications"
+            <Alert tone="blocked" title={t('Could not load the publications')}
               action={<Button size="sm" variant="secondary" icon="refresh" onClick={() => void list.refetch()}>Try again</Button>}>
               <ProblemText {...problemOf(list.error)} />
             </Alert>
           ) : !list.data ? (
-            <Text type="supporting" color="secondary">Loading the publications.</Text>
+            <Text type="supporting" color="secondary">{t('Loading the publications.')}</Text>
           ) : rows.length ? (
             <ListArea pager={(
               <ListPager page={at.page} pageSize={size} shown={rows.length} hasMore={hasMore} what="publications"
@@ -147,29 +152,30 @@ const keyOf = (p: PublicationSummary): string => p.publication_id;
 /** The post by its brief (a list row has no brief of its own), then its kind and version. */
 function PostCell({ p }: { p: PublicationSummary }): ReactElement {
   // A checked client post is not a draft of Marketing, so it has no brief to read.
+  const t = useT();
   const own = p.creative_kind !== 'client_creative';
-  const name = usePostName(p.creative_id, publicationName(p), own);
+  const name = usePostName(p.creative_id, publicationName(p, t), own);
   return (
     <VStack gap={0.5} hAlign="start">
       <Link href={publicationHref(p)}>{name}</Link>
-      {name !== publicationName(p) && <Text type="supporting" color="secondary">{`${publicationKind(p)} · version ${p.creative_version}`}</Text>}
+      {name !== publicationName(p, t) && <Text type="supporting" color="secondary">{t('{kind} · version {n}', { kind: t(publicationKind(p)), n: p.creative_version })}</Text>}
     </VStack>
   );
 }
 
-function publicationColumns(accountName: ReadonlyMap<string, string>, sets: ReadonlyMap<string, string>): TableColumn<PublicationSummary>[] {
+function publicationColumns(accountName: ReadonlyMap<string, string>, sets: ReadonlyMap<string, string>, t: Tx): TableColumn<PublicationSummary>[] {
   return [
-    { key: 'post', header: 'Post', width: proportional(3, { minWidth: 200 }), renderCell: (p) => <PostCell p={p} /> },
+    { key: 'post', header: t('Post'), width: proportional(3, { minWidth: 200 }), renderCell: (p) => <PostCell p={p} /> },
     {
-      key: 'page', header: 'Account', width: proportional(2, { minWidth: 170 }),
+      key: 'page', header: t('Account'), width: proportional(2, { minWidth: 170 }),
       renderCell: (p) => (
         <AccountCell channel={p.channel} accountId={p.channel_account_id} name={accountName.get(p.channel_account_id)} set={sets.get(p.channel_account_id)}
           permalink={p.simulated ? null : p.permalink_url} />
       ),
     },
-    { key: 'when', header: 'When', width: pixel(190), renderCell: (p) => <WhenText when={publicationWhen(p)} /> },
-    { key: 'by', header: 'Posted by', width: pixel(160), renderCell: (p) => <PostedBy id={p.created_by} /> },
-    { key: 'state', header: 'Status', width: pixel(150), renderCell: (p) => <PublicationBadge p={p} /> },
+    { key: 'when', header: t('When'), width: pixel(190), renderCell: (p) => <WhenText when={publicationWhen(p)} /> },
+    { key: 'by', header: t('Posted by'), width: pixel(160), renderCell: (p) => <PostedBy id={p.created_by} /> },
+    { key: 'state', header: t('Status'), width: pixel(150), renderCell: (p) => <PublicationBadge p={p} /> },
   ];
 }
 

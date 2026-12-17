@@ -5,6 +5,7 @@ import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Heading } from '@/components/ui/Text';
 import { Icon, type IconName } from './Icon';
 import { InfoTip } from './InfoTip';
+import { useTr } from '@/context/LanguageContext';
 
 /**
  * Card, the way the Astryx templates compose it: an Astryx Card with one
@@ -25,8 +26,9 @@ export interface CardProps {
 }
 
 export function Card({ children, ref, 'aria-label': ariaLabel, 'data-tour': tour, selected }: CardProps): ReactElement {
+  const tr = useTr();
   return (
-    <AxCard ref={ref} data-card="" data-tour={tour} aria-label={ariaLabel} padding={6} elevation="low" {...(selected ? { 'data-marked': '' } : {})}>
+    <AxCard ref={ref} data-card="" data-tour={tour} aria-label={tr(ariaLabel)} padding={6} elevation="low" {...(selected ? { 'data-marked': '' } : {})}>
       <VStack gap={4}>{children}</VStack>
     </AxCard>
   );
@@ -39,12 +41,13 @@ export function CardHead({ title, icon, lead, regulatory, badge, children, info 
   /** "What is this?" behind an info icon after the title. */
   info?: string;
 }): ReactElement {
+  const tr = useTr();
   return (
     <HStack gap={3} vAlign="center">
       {lead ?? (icon && <Icon name={icon} size={20} color={regulatory ? 'purple' : 'secondary'} />)}
       <StackItem size="fill">
         <HStack gap={2} vAlign="center" wrap="wrap">
-          <Heading level={3}>{title}</Heading>
+          <Heading level={3}>{tr(title)}</Heading>
           {info && <InfoTip text={info} label={typeof title === 'string' ? title : undefined} />}
           {badge}
         </HStack>

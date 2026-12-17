@@ -28,6 +28,7 @@ import { QueryState, useInDevelopment } from '@/pages/shared/ui';
 import { STUDY_ORDERS, studiesQuery, type StudyOrder } from './studyList';
 import { AVAILABILITY, changedBy, missingWordingText, publishState, recruitmentWindow, sitesText } from './studyRules';
 import { ImportDrawer, StudyFormDrawer } from './StudyAdmin';
+import { useT } from '@/context/LanguageContext';
 
 /**
  * Studies (API main): the studies posts are written for, whether each takes new drafts, and the
@@ -83,19 +84,20 @@ export default function StudiesPage(): ReactElement {
  * version saved before the API kept it (studyRules changedBy).
  */
 function ChangedBy({ id }: { id: string | null | undefined }): ReactElement {
+  const t = useT();
   const { me } = useSession();
   const names = useNames([id]);
-  return <>{id && systemName(id) ? SYSTEM_NAME : changedBy(id, names, me)}</>;
+  return <>{id && systemName(id) ? t(SYSTEM_NAME) : changedBy(id, names, me, t)}</>;
 }
 function useChangedBy(): (recordedBy: string | null | undefined) => ReactElement {
   return (recordedBy) => <ChangedBy id={recordedBy} />;
 }
 
 /** The whole row opens the study (rowOpens), so there is no Open button. */
-function studyColumns(who: (recordedBy: string | null | undefined) => ReactElement): TableColumn<StudyRead>[] {
+function studyColumns(who: (recordedBy: string | null | undefined) => ReactElement, t: ReturnType<typeof useT>): TableColumn<StudyRead>[] {
 return [
   {
-    key: 'title', header: 'Study', width: proportional(3, { minWidth: 220 }),
+    key: 'title', header: t('Study'), width: proportional(3, { minWidth: 220 }),
     renderCell: (s) => (
       <VStack gap={0.5}>
         <Text type="body" weight="semibold">{stagingLabel(s.title)}</Text>
@@ -104,39 +106,40 @@ return [
     ),
   },
   {
-    key: 'availability', header: 'Availability', width: pixel(190),
+    key: 'availability', header: t('Availability'), width: pixel(190),
     renderCell: (s) => (
       <VStack gap={1}>
         <Badge variant={AVAILABILITY[s.availability].variant}>{AVAILABILITY[s.availability].word}</Badge>
         {s.internal_draft && <Badge variant="blocked">Internal draft</Badge>}
-        {s.internal_draft && <Text type="supporting" color="secondary">{s.missing_wording?.length ? `Missing: ${missingWordingText(s.missing_wording)}` : 'Approved wording missing'}</Text>}
+        {s.internal_draft && <Text type="supporting" color="secondary">{s.missing_wording?.length ? t('Missing: {what}', { what: missingWordingText(s.missing_wording, t) }) : t('Approved wording missing')}</Text>}
       </VStack>
     ),
   },
   {
-    key: 'sites', header: 'Sites', width: proportional(2, { minWidth: 150 }),
-    renderCell: (s) => <Text type="body">{s.latest_snapshot ? sitesText(s.latest_snapshot.facts.sites) : 'None given'}</Text>,
+    key: 'sites', header: t('Sites'), width: proportional(2, { minWidth: 150 }),
+    renderCell: (s) => <Text type="body">{s.latest_snapshot ? sitesText(s.latest_snapshot.facts.sites, t) : t('None given')}</Text>,
   },
-  { key: 'version', header: 'Facts version', width: pixel(110), renderCell: (s) => <Text type="body">{s.latest_snapshot ? `Version ${s.latest_snapshot.version}` : 'None'}</Text> },
+  { key: 'version', header: t('Facts version'), width: pixel(110), renderCell: (s) => <Text type="body">{s.latest_snapshot ? t('Version {n}', { n: s.latest_snapshot.version }) : t('None')}</Text> },
   {
-    key: 'changed', header: 'Last changed by', width: proportional(2, { minWidth: 170 }),
+    key: 'changed', header: t('Last changed by'), width: proportional(2, { minWidth: 170 }),
     renderCell: (s) => s.latest_snapshot
       ? (
         <VStack gap={0.5}>
           <Text type="body">{who(s.latest_snapshot.recorded_by)}</Text>
           <Text type="supporting" color="secondary">
-            Approved by <Person id={s.latest_snapshot.approved_by} />,{' '}
+            {t('Approved by')} <Person id={s.latest_snapshot.approved_by} />,{' '}
             <Timestamp value={s.latest_snapshot.approved_at} format="relative" type="supporting" color="secondary" />
           </Text>
         </VStack>
       )
-      : <Text type="supporting" color="secondary">Not yet</Text>,
+      : <Text type="supporting" color="secondary">{t('Not yet')}</Text>,
   },
 ];
 }
 
 /** The list as GET /studies gives it: by title, paged with a cursor, no search or total. */
 function PlainStudies({ open }: { open: (id: string) => void }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const who = useChangedBy();
   const studies = useCursorList(['studies', context.tenant.tenant_id, 'list'], (q, s) => studiesApi.list(q, s), PAGE_SIZES[0]);
@@ -144,7 +147,7 @@ function PlainStudies({ open }: { open: (id: string) => void }): ReactElement {
     <VStack gap={4} data-tour="studies-list">
       <QueryState query={studies.query} what="the studies">
         {() => studies.items.length
-          ? <Table<StudyRead> data={studies.items} columns={studyColumns(who)} idKey="study_id" density="balanced" dividers="rows" hasHover plugins={{ open: rowOpens<StudyRead>((s) => open(s.study_id)) }} />
+          ? <Table<StudyRead> data={studies.items} columns={studyColumns(who, t)} idKey="study_id" density="balanced" dividers="rows" hasHover plugins={{ open: rowOpens<StudyRead>((s) => open(s.study_id)) }} />
           : <EmptyState kind="none" icon="study" title="No studies yet" description="Studies appear here once the study team's approved facts are imported." />}
       </QueryState>
       {studies.query.isSuccess && (
@@ -159,6 +162,7 @@ function PlainStudies({ open }: { open: (id: string) => void }): ReactElement {
  * reload keeps them; the typed search stays on the page only (useListSearch).
  */
 function SearchedStudies({ open }: { open: (id: string) => void }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const [f, setF] = useUrlFilters(FILTER_KEYS, ['from', 'to']);
   const page = readPage(f.page ?? null);
@@ -195,14 +199,14 @@ function SearchedStudies({ open }: { open: (id: string) => void }): ReactElement
           options={STUDY_ORDERS.map((o) => ({ value: o.value, label: o.label }))}
           onChange={(v) => choose({ order: v && v !== 'title-asc' ? STUDY_ORDERS.find((o) => o.value === v)?.value : undefined })} />
       </ListFilters>
-      <section aria-label="Studies" data-tour="studies-list">
+      <section aria-label={t('Studies')} data-tour="studies-list">
         <ListArea pager={studies.data && studies.data.total > 0 ? (
           <ListPager page={studies.data.page} pageSize={pageSize} total={studies.data.total} sizes={SEARCH_SIZES} what="studies"
             onPage={setPage} onPageSize={(s) => setF({ size: s === SEARCH_SIZES[0] ? undefined : String(s), page: undefined })} />
         ) : null}>
         <QueryState query={studies} what="the studies">
           {(data) => data.items.length
-            ? <Table<StudyRead> data={data.items} columns={studyColumns(who)} idKey="study_id" density="balanced" dividers="rows" hasHover plugins={{ open: rowOpens<StudyRead>((s) => open(s.study_id)) }} />
+            ? <Table<StudyRead> data={data.items} columns={studyColumns(who, t)} idKey="study_id" density="balanced" dividers="rows" hasHover plugins={{ open: rowOpens<StudyRead>((s) => open(s.study_id)) }} />
             : filtered
               ? <EmptyState icon="search" title="No studies match" description="Change or clear the search and filters."
                   action={<Button variant="secondary" onClick={clear}>Clear filters</Button>} />
@@ -215,6 +219,7 @@ function SearchedStudies({ open }: { open: (id: string) => void }): ReactElement
 }
 
 function StudyDrawer({ studyId, onClose, onEdit }: { studyId: string; onClose: () => void; onEdit?: () => void }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const study = useQuery({ queryKey: ['studies', tenant, 'one', studyId], queryFn: ({ signal }) => studiesApi.get(studyId, signal) });
@@ -233,7 +238,7 @@ function StudyDrawer({ studyId, onClose, onEdit }: { studyId: string; onClose: (
         {(s) => (
           <VStack gap={6}>
             {!publishState(s).canPublish && (
-              <Alert tone="blocked" title="Internal draft: restricted">{publishState(s).reason}</Alert>
+              <Alert tone="blocked" title="Internal draft: restricted">{publishState(s, t).reason}</Alert>
             )}
             {!AVAILABILITY[s.availability].takesDrafts && (
               <Alert tone="waiting" title="Takes no new drafts">
@@ -245,10 +250,10 @@ function StudyDrawer({ studyId, onClose, onEdit }: { studyId: string; onClose: (
             {s.latest_snapshot && (
               <>
                 <MetadataList columns={2}>
-                  <MetadataListItem label="Recruitment dates">{recruitmentWindow(s.latest_snapshot.recruitment_starts_at, s.latest_snapshot.recruitment_ends_at, day)}</MetadataListItem>
-                  <MetadataListItem label="Facts version">{`Version ${s.latest_snapshot.version}`}</MetadataListItem>
-                  <MetadataListItem label="Approved by"><Person id={s.latest_snapshot.approved_by} /></MetadataListItem>
-                  <MetadataListItem label="Approved">{day(s.latest_snapshot.approved_at)}</MetadataListItem>
+                  <MetadataListItem label={t('Recruitment dates')}>{recruitmentWindow(s.latest_snapshot.recruitment_starts_at, s.latest_snapshot.recruitment_ends_at, day, t)}</MetadataListItem>
+                  <MetadataListItem label={t('Facts version')}>{t('Version {n}', { n: s.latest_snapshot.version })}</MetadataListItem>
+                  <MetadataListItem label={t('Approved by')}><Person id={s.latest_snapshot.approved_by} /></MetadataListItem>
+                  <MetadataListItem label={t('Approved')}>{day(s.latest_snapshot.approved_at)}</MetadataListItem>
                 </MetadataList>
                 <StudyFacts study={s.latest_snapshot} />
               </>
@@ -262,28 +267,29 @@ function StudyDrawer({ studyId, onClose, onEdit }: { studyId: string; onClose: (
 }
 
 function SnapshotHistory({ studyId }: { studyId: string }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const snapshots = useCursorList<StudySnapshotRead, number>(['studies', tenant, 'snapshots', studyId], (q, s) => studiesApi.snapshots(studyId, q, s), SNAPSHOT_SIZES[0]);
   const columns: TableColumn<StudySnapshotRead>[] = [
-    { key: 'version', header: 'Version', width: pixel(90), renderCell: (x) => <Text type="body">{x.version}</Text> },
+    { key: 'version', header: t('Version'), width: pixel(90), renderCell: (x) => <Text type="body">{x.version}</Text> },
     {
-      key: 'study_title', header: 'Title approved', width: proportional(2, { minWidth: 160 }),
+      key: 'study_title', header: t('Title approved'), width: proportional(2, { minWidth: 160 }),
       renderCell: (x) => (
         <VStack gap={0.5}>
           <Text type="body">{stagingLabel(x.study_title)}</Text>
-          {x.study_title_source === 'inferred' && <Text type="supporting" color="secondary">Title at that time; titles were not kept per version then</Text>}
+          {x.study_title_source === 'inferred' && <Text type="supporting" color="secondary">{t('Title at that time; titles were not kept per version then')}</Text>}
         </VStack>
       ),
     },
-    { key: 'recruitment_status', header: 'Status', width: pixel(110), renderCell: (x) => <Text type="body">{x.recruitment_status === 'closed' ? 'Closed' : 'Recruiting'}</Text> },
-    { key: 'approved_at', header: 'Approved', width: pixel(130), renderCell: (x) => <Text type="supporting" color="secondary">{day(x.approved_at)}</Text> },
+    { key: 'recruitment_status', header: t('Status'), width: pixel(110), renderCell: (x) => <Text type="body">{x.recruitment_status === 'closed' ? t('Closed') : t('Recruiting')}</Text> },
+    { key: 'approved_at', header: t('Approved'), width: pixel(130), renderCell: (x) => <Text type="supporting" color="secondary">{day(x.approved_at)}</Text> },
   ];
   return (
     <VStack gap={3} data-tour="study-snapshots">
       <VStack gap={1}>
-        <Heading level={3}>Versions of the facts</Heading>
-        <Text type="supporting" color="secondary">Newest first. A draft keeps the version it was made with, so a newer version does not change it.</Text>
+        <Heading level={3}>{t('Versions of the facts')}</Heading>
+        <Text type="supporting" color="secondary">{t('Newest first. A draft keeps the version it was made with, so a newer version does not change it.')}</Text>
       </VStack>
       <QueryState query={snapshots.query} what="the versions">
         {() => <Table<StudySnapshotRead> data={snapshots.items} columns={columns} idKey="snapshot_id" density="compact" dividers="rows" />}

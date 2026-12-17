@@ -21,10 +21,11 @@ export const deviceZone = (): string => new Intl.DateTimeFormat(UI_LOCALE).resol
 /** Names some browsers still use for a city that is called something else now. */
 const NOW_CALLED: Record<string, string> = { Calcutta: 'Kolkata', Saigon: 'Ho Chi Minh', Katmandu: 'Kathmandu', Rangoon: 'Yangon' };
 
-/** "America/New_York" as "New York time"; a zone that is no city ("UTC") stays as it is. */
-export function zoneWords(zone: string | null | undefined): string {
-  if (!zone) return 'Local time';
+/** "America/New_York" as "New York time"; a zone that is no city ("UTC") stays as it is. `t` (from useT) puts it in the chosen language; without it the words are English. */
+export function zoneWords(zone: string | null | undefined, t?: (text: string, vars?: Record<string, string | number>) => string): string {
+  if (!zone) return t ? t('Local time') : 'Local time';
   if (!zone.includes('/') || zone.startsWith('Etc/')) return zone.replace('Etc/', '');
   const city = (zone.split('/').at(-1) ?? zone).replace(/_/g, ' ');
-  return `${NOW_CALLED[city] ?? city} time`;
+  const named = NOW_CALLED[city] ?? city;
+  return t ? t('{city} time', { city: named }) : `${named} time`;
 }

@@ -1,5 +1,6 @@
 import { isNoActivePolicy, type ActiveRule } from '@/api/policy';
 import type { ValidationInputKind } from '@/api/schemas.gen';
+import { plainTx, type Tx } from '@/pages/create/tx';
 
 /**
  * What the viewer shows. No policy is a setup gap, never a clean result: GET /context reports
@@ -75,7 +76,7 @@ export function filterRules(rules: readonly ActiveRule[], f: PolicyFilter): Acti
 export const isFiltered = (f: PolicyFilter): boolean => f.severity !== 'any' || f.mandatory !== 'any' || f.search.trim() !== '';
 
 /** Unknown inputs from a newer backend show as sent rather than disappearing. */
-export const inputsLabel = (inputs: readonly string[]): string => inputs.map((i) => labelFor(INPUT_LABEL, i)).join(', ');
+export const inputsLabel = (inputs: readonly string[], t: Tx = plainTx): string => inputs.map((i) => t(labelFor(INPUT_LABEL, i))).join(', ');
 
 // Filters live in the URL so a filtered view can be shared and survives going to Rulebooks and back.
 export const FILTER_PARAM = { search: 'q', severity: 'severity', mandatory: 'mandatory' } as const;

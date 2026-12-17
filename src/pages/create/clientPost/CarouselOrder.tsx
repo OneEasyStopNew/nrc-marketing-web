@@ -7,6 +7,7 @@ import type * as S from '@/api/schemas.gen';
 import { GeneratedImagePreview } from '@/components/media/GeneratedImagePreview';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
+import { useT } from '@/context/LanguageContext';
 import { MoveButtons, moveItem } from './order';
 
 /** Saves a new version from a manual change; false when it was not saved. */
@@ -23,6 +24,7 @@ export function CarouselOrder({ creative, canEdit, saving, onSave }: {
   saving: boolean;
   onSave: SaveVersion;
 }): ReactElement | null {
+  const t = useT();
   const media = creative.current.media;
   const [order, setOrder] = useState(() => media.map((m) => m.asset_id));
   if (media.length < 2) return null;
@@ -32,20 +34,20 @@ export function CarouselOrder({ creative, canEdit, saving, onSave }: {
 
   return (
     <Card>
-      <CardHead title="Image order" icon="sort" />
+      <CardHead title={t('Image order')} icon="sort" />
       <CardBody>
         <Text type="body" color="secondary">
-          The carousel shows the images in this order. A new order saves as version {creative.version + 1} and is checked again.
+          {t('The carousel shows the images in this order. A new order saves as version {n} and is checked again.', { n: creative.version + 1 })}
         </Text>
-        <List hasDividers density="compact" aria-label="Carousel order">
+        <List hasDividers density="compact" aria-label={t('Carousel order')}>
           {order.map((assetId, i) => {
-            const name = `Image ${(was.get(assetId) ?? i) + 1}`;
+            const name = t('Image {n}', { n: (was.get(assetId) ?? i) + 1 });
             return (
               <ListItem key={assetId}
                 label={(
                   <HStack gap={3} vAlign="center">
                     <VStack width={48}><GeneratedImagePreview assetId={assetId} alt={name} thumbnail provenance={false} /></VStack>
-                    <Text type="body">{i + 1}. {name}{was.get(assetId) !== i ? ` (was ${(was.get(assetId) ?? i) + 1})` : ''}</Text>
+                    <Text type="body">{i + 1}. {name}{was.get(assetId) !== i ? ` ${t('(was {n})', { n: (was.get(assetId) ?? i) + 1 })}` : ''}</Text>
                   </HStack>
                 )}
                 endContent={canEdit ? <MoveButtons index={i} count={order.length} name={name} disabled={saving} onMove={(from, to) => setOrder((o) => moveItem(o, from, to))} /> : undefined} />
@@ -56,7 +58,7 @@ export function CarouselOrder({ creative, canEdit, saving, onSave }: {
           <HStack gap={2} wrap="wrap">
             <Button variant="secondary" icon="check" loading={saving}
               onClick={() => void onSave({ media_asset_ids: order, note: 'Changed the image order' })}>
-              Save order as version {creative.version + 1}
+              {t('Save order as version {n}', { n: creative.version + 1 })}
             </Button>
             <Button variant="ghost" onClick={() => setOrder(media.map((m) => m.asset_id))}>Undo</Button>
           </HStack>

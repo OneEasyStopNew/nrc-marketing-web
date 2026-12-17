@@ -1,4 +1,5 @@
 import { MAX_IMAGES } from '@/api/clientCreatives';
+import { plainTx, type Tx } from '../tx';
 
 export type MediaKind = 'image' | 'video';
 
@@ -27,16 +28,14 @@ export interface AddPlan {
   notes: string[];
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
 /**
  * Which chosen files go in, given the files already there. The backend checks the
  * same limits again; this only keeps the screen from showing a post that cannot be saved.
  */
-export function planAdd(existing: readonly MediaKind[], incoming: readonly (MediaKind | null)[], max = MAX_IMAGES): AddPlan {
+export function planAdd(existing: readonly MediaKind[], incoming: readonly (MediaKind | null)[], max = MAX_IMAGES, t: Tx = plainTx): AddPlan {
   const notes: string[] = [];
   const skipped = incoming.filter((k) => k === null).length;
-  if (skipped) notes.push(`${plural(skipped, 'file was', 'files were')} skipped: only images and videos are accepted.`);
+  if (skipped) notes.push(t(skipped === 1 ? '{n} file was skipped: only images and videos are accepted.' : '{n} files were skipped: only images and videos are accepted.', { n: skipped }));
 
   const videos = incoming.flatMap((k, i) => (k === 'video' ? [i] : []));
   const images = incoming.flatMap((k, i) => (k === 'image' ? [i] : []));
@@ -45,13 +44,13 @@ export function planAdd(existing: readonly MediaKind[], incoming: readonly (Medi
   // One-file post: the first usable file goes in and takes the place of the one already there.
   if (max === 1) {
     const usable = incoming.flatMap((k, i) => (k ? [i] : []));
-    if (usable.length > 1) notes.push('A feed post takes one image or one video, so only the first file was used.');
+    if (usable.length > 1) notes.push(t('A feed post takes one image or one video, so only the first file was used.'));
     const replaces = existing.includes('video') ? 'video' : existing.length ? 'images' : null;
     return { accepted: [usable[0]], replaces, notes };
   }
 
   if (videos.length) {
-    if (videos.length > 1 || images.length) notes.push(`A post takes one video or up to ${max} images, so only the first video was added.`);
+    if (videos.length > 1 || images.length) notes.push(t('A post takes one video or up to {max} images, so only the first video was added.', { max }));
     const replaces = existing.includes('video') ? 'video' : existing.length ? 'images' : null;
     return { accepted: [videos[0]], replaces, notes };
   }
@@ -60,13 +59,13 @@ export function planAdd(existing: readonly MediaKind[], incoming: readonly (Medi
   const room = hadVideo ? max : max - existing.length;
   const accepted = images.slice(0, Math.max(0, room));
   const left = images.length - accepted.length;
-  if (left) notes.push(`${plural(left, 'image was', 'images were')} not added: the limit is ${max} images.`);
+  if (left) notes.push(t(left === 1 ? '{n} image was not added: the limit is {max} images.' : '{n} images were not added: the limit is {max} images.', { n: left, max }));
   return { accepted, replaces: hadVideo ? 'video' : null, notes };
 }
 
 /** The counter beside the label: "3 of 10 images", "1 video", or nothing. */
-export function countLabel(kinds: readonly MediaKind[], max = MAX_IMAGES): string {
+export function countLabel(kinds: readonly MediaKind[], max = MAX_IMAGES, t: Tx = plainTx): string {
   if (!kinds.length) return '';
-  if (kinds.includes('video')) return '1 video';
-  return `${kinds.length} of ${max} images`;
+  if (kinds.includes('video')) return t('1 video');
+  return t('{n} of {max} images', { n: kinds.length, max });
 }

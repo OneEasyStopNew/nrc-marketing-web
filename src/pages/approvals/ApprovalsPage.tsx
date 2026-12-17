@@ -21,6 +21,8 @@ import { approvalQueryOf, reviewHref, QUEUE_DATE_KEYS, QUEUE_FILTER_KEYS, VIEW_S
 import PostReview from './PostReview';
 import { PostTitleLink } from '@/pages/shared/PostTitleLink';
 import { Person } from '@/lib/people';
+import { useT } from '@/context/LanguageContext';
+import type { Tx } from '@/pages/create/tx';
 
 /**
  * The review queue at /marketing/approvals (POST /approvals/search, NRC-23) and the review of one
@@ -55,6 +57,7 @@ function ApprovalsQueue(): ReactElement {
 /* ---------- Queue ---------- */
 
 function Queue() {
+  const t = useT();
   const list = useUrlList({ filters: QUEUE_FILTER_KEYS, dates: QUEUE_DATE_KEYS, sorts: APPROVAL_SORTS, defaultSort: DEFAULT_SORT });
   const { setPage, setSort, setFilters } = list;
   // The tab is in the address (?view=decided), so Back and the links back return to it.
@@ -66,6 +69,8 @@ function Queue() {
   const sortPlugin = useTableSortable<ApprovalRequest>({ sort: [list.sort], onSortChange: (st) => setSort(asApprovalSort(st[0])), allowUnsortedState: false });
   const openRow = useRowLink(requestHref);
   const plugins = useMemo(() => ({ open: openRow, sort: sortPlugin }), [openRow, sortPlugin]);
+  const columns = useMemo(() => queueColumns(t), [t]);
+  const datePresets = useMemo(() => DATE_PRESETS.map((p) => ({ ...p, label: t(p.label) })), [t]);
   const active = (['decision', 'check'] as const).filter((k) => list.filters[k]).length + (list.filters.submitted_from ? 1 : 0);
   const filtered = !!settled.trim() || active > 0;
   const clearFilters = () => {
@@ -76,7 +81,7 @@ function Queue() {
 
   return (
     <VStack gap={8}>
-      <PageHeader title="Needs approval" description="Review posts before they can be published. Approval binds to the exact version you see." info={TERMS.approvals.exactVersion.meaning} />
+      <PageHeader title="Needs approval" description="Review posts before they can be published. Approval binds to the exact version you see." info={t(TERMS.approvals.exactVersion.meaning)} />
       <VStack gap={4}>
         <Tabs<View> data-tour="queue-tabs" value={view} onChange={(v) => setFilters({ view: v === 'waiting' ? undefined : v, decision: undefined })} tabs={[
           { id: 'waiting', label: 'Waiting for review', count: waiting, attention: !!waiting },
@@ -88,22 +93,22 @@ function Queue() {
             startIcon={<Icon name="search" />} />}>
           {view === 'decided' && (
             <Selector label="Decision" plain width="100%" hasClear placeholder="Any decision" value={list.filters.decision ?? null}
-              options={VIEW_STATES.decided.map((v) => ({ value: v, label: reviewWord(v) }))}
+              options={VIEW_STATES.decided.map((v) => ({ value: v, label: t(reviewWord(v)) }))}
               onChange={(v) => setFilters({ decision: v ?? undefined })} />
           )}
           <Selector label="Check result" plain width="100%" hasClear placeholder="Any result" value={list.filters.check ?? null}
-            options={ApprovalCheck.options.map((v) => ({ value: v, label: validationWord(v) }))}
+            options={ApprovalCheck.options.map((v) => ({ value: v, label: t(validationWord(v)) }))}
             onChange={(v) => setFilters({ check: v ?? undefined })} />
-          <DateRangeInput label="Submitted" plain width="100%" placeholder="Any date" presets={DATE_PRESETS}
+          <DateRangeInput label="Submitted" plain width="100%" placeholder="Any date" presets={datePresets}
             value={rangeOf(list.filters.submitted_from, list.filters.submitted_to)}
             onChange={(r) => setFilters({ submitted_from: r?.start, submitted_to: r?.end })} />
         </ListFilters>
-        <section aria-label="Review queue" data-tour="queue-list">
+        <section aria-label={t('Review queue')} data-tour="queue-list">
           <QueryState query={approvals} what="the review queue">
             {() => rows.length && page
               ? (
                 <ListArea pager={<ListPager page={page.page} pageSize={page.page_size} total={page.total} what="requests" onPage={setPage} onPageSize={list.setPageSize} />}>
-                  <Table<ApprovalRequest> data={rows} columns={queueColumns} idKey="approval_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
+                  <Table<ApprovalRequest> data={rows} columns={columns} idKey="approval_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
                 </ListArea>
               )
               : filtered
@@ -123,9 +128,9 @@ const DEFAULT_SORT: SortEntry<ApprovalSort> = { sortKey: 'submitted_at', directi
 const asApprovalSort = (e: { sortKey: string; direction: SortEntry['direction'] } | undefined): SortEntry<ApprovalSort> | undefined =>
   e && (APPROVAL_SORTS as readonly string[]).includes(e.sortKey) ? { sortKey: e.sortKey as ApprovalSort, direction: e.direction } : undefined;
 
-const queueColumns: TableColumn<ApprovalRequest>[] = [
+const queueColumns = (t: Tx): TableColumn<ApprovalRequest>[] => [
   {
-    key: 'caption', header: 'Post', width: proportional(3, { minWidth: 220 }), sortable: { sortKey: 'creative_id' },
+    key: 'caption', header: t('Post'), width: proportional(3, { minWidth: 220 }), sortable: { sortKey: 'creative_id' },
     renderCell: (a) => (
       <VStack gap={0.5}>
         <PostTitleLink post={a} version={a.creative_version} href={reviewHref(a.creative_id)} />
@@ -133,10 +138,10 @@ const queueColumns: TableColumn<ApprovalRequest>[] = [
       </VStack>
     ),
   },
-  { key: 'submitted_by', header: 'Submitted', width: pixel(170), sortable: { sortKey: 'submitted_at' }, renderCell: (a) => <VStack gap={0.5}><Text type="body"><Person id={a.submitted_by} name={a.submitted_by_name} /></Text><Timestamp value={a.submitted_at} format="relative" type="supporting" color="secondary" /></VStack> },
-  { key: 'validation', header: 'Validation', width: pixel(150), renderCell: (a) => <ValidationBadge value={a.validation.is_current ? a.validation.outcome : 'STALE'} /> },
+  { key: 'submitted_by', header: t('Submitted'), width: pixel(170), sortable: { sortKey: 'submitted_at' }, renderCell: (a) => <VStack gap={0.5}><Text type="body"><Person id={a.submitted_by} name={a.submitted_by_name} /></Text><Timestamp value={a.submitted_at} format="relative" type="supporting" color="secondary" /></VStack> },
+  { key: 'validation', header: t('Validation'), width: pixel(150), renderCell: (a) => <ValidationBadge value={a.validation.is_current ? a.validation.outcome : 'STALE'} /> },
   {
-    key: 'state', header: 'Status', width: pixel(170),
+    key: 'state', header: t('Status'), width: pixel(170),
     // "For ad": the approval was marked "Post for ad" (API #81).
     renderCell: (a) => (
       <HStack gap={1} wrap="wrap">

@@ -3,6 +3,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Stack } from '@astryxdesign/core/Stack';
+import { useT } from '@/context/LanguageContext';
 import { Selector } from '@/components/ui/Selector';
 import { Text } from '@/components/ui/Text';
 import { useSession } from '@/auth/AuthProvider';
@@ -101,6 +102,7 @@ export function ModelChoice({ value, onChange, brief, problem, disabled, action,
   /** Told how many characters the chosen model leaves, or null while unknown. */
   onCharsLeft?: (left: number | null) => void;
 }): ReactElement {
+  const t = useT();
   const q = useGenerationModels(true);
   // Phones stack the controls; wider screens keep one row and shorten a long model name instead.
   const narrow = useMediaQuery('(max-width: 640px)');
@@ -109,7 +111,7 @@ export function ModelChoice({ value, onChange, brief, problem, disabled, action,
   useEffect(() => { onCharsLeft?.(leftNow); }, [leftNow, onCharsLeft]);
   useEffect(() => () => onCharsLeft?.(null), [onCharsLeft]);
   if (q.isPending) return <SkeletonRows rows={2} />;
-  if (q.isError) return <Alert tone="waiting" title="The image models could not be loaded">Reload the page to try again. Nothing is generated without a model.</Alert>;
+  if (q.isError) return <Alert tone="waiting" title={t('The image models could not be loaded')}>{t('Reload the page to try again. Nothing is generated without a model.')}</Alert>;
 
   const models = q.data;
   const chosen = chosenModel(value, models);
@@ -122,9 +124,9 @@ export function ModelChoice({ value, onChange, brief, problem, disabled, action,
         <StackItem size="fill">
           <VStack width="100%">
             {/* Never disabled for having one model: the list is whatever the backend offers for this answer. */}
-            <Selector label="Image model" labelTooltip="The AI model that makes the picture. Pick one from the list; the list changes if the picture has words on it." width="100%" isDisabled={disabled}
+            <Selector label={t('Image model')} labelTooltip={t('The AI model that makes the picture. Pick one from the list; the list changes if the picture has words on it.')} width="100%" isDisabled={disabled}
               value={chosen?.model}
-              options={offered.map((m) => ({ value: m.model, label: modelLabel(m) }))}
+              options={offered.map((m) => ({ value: m.model, label: `${m.label}${m.is_default ? ` · ${t('default')}` : ''}` }))}
               onChange={(v) => v && onChange({ ...value, model: v })}
               status={problem?.field === 'model' ? { type: 'error', message: problem.message } : undefined} statusVariant="detached" />
           </VStack>
@@ -136,12 +138,12 @@ export function ModelChoice({ value, onChange, brief, problem, disabled, action,
 
       {problem?.field === 'image_text' && <Alert tone="blocked" title={problem.message} />}
       {left != null && left < 0
-        ? <Alert tone="blocked" title={`${-left} characters too long for ${chosen?.label ?? 'this model'}`}>Shorten the {value.text ? 'brief or the text on the image' : 'brief'}, validate it again, then generate.</Alert>
+        ? <Alert tone="blocked" title={t('{n} characters too long for {model}', { n: -left, model: chosen?.label ?? t('this model') })}>{t(value.text ? 'Shorten the brief or the text on the image, validate it again, then generate.' : 'Shorten the brief, validate it again, then generate.')}</Alert>
         : !compact && (
           <HStack gap={4} vAlign="center" wrap="wrap" justify="end">
             {left != null && (
               <Text type="supporting" color="secondary">
-                <Text type="code" color="primary">{left}</Text> characters left for the brief{value.text ? ' and the words' : ''}
+                <Text type="code" color="primary">{left}</Text> {t(value.text ? 'characters left for the brief and the words' : 'characters left for the brief')}
               </Text>
             )}
           </HStack>

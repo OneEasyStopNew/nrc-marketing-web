@@ -5,6 +5,7 @@ import { Link as AxLink } from '@astryxdesign/core/Link';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Text } from '@/components/ui/Text';
+import { useT } from '@/context/LanguageContext';
 import { useSession } from '@/auth/AuthProvider';
 import { useAsset } from '@/api/assets';
 import type { Creative, GenerationEligibility } from '@/api/creatives';
@@ -78,16 +79,17 @@ export function VideoGenerationStep({ creative, editing, canGenerate, eligibilit
   onCheckClip?: (() => void) | undefined;
   checkingClip?: boolean;
 }): ReactElement {
+  const t = useT();
   const q = useVideoModels(true);
   const [value, setValue] = useState<VideoChoiceValue>(EMPTY_VIDEO_CHOICE);
   // The clip of this tab's job when it has finished, else the one the version already has.
   const result = useAsset((job?.state === 'SUCCEEDED' ? job.result_asset_id : null) ?? clipAssetId ?? null);
 
   if (q.isPending) return <SkeletonRows rows={3} />;
-  if (q.isError) return <Alert tone="waiting" title="The video models could not be loaded">Reload the page to try again. Nothing is generated without a model.</Alert>;
+  if (q.isError) return <Alert tone="waiting" title={t('The video models could not be loaded')}>{t('Reload the page to try again. Nothing is generated without a model.')}</Alert>;
   const list = q.data;
   const model = chosenVideoModel(value, list.items);
-  if (!model) return <Alert tone="waiting" title="No video models are enabled for your organisation">Ask an administrator to enable one.</Alert>;
+  if (!model) return <Alert tone="waiting" title={t('No video models are enabled for your organisation')}>{t('Ask an administrator to enable one.')}</Alert>;
 
   const v = settle(value, model);
   const shapes = shapesFor(model);
@@ -107,34 +109,34 @@ export function VideoGenerationStep({ creative, editing, canGenerate, eligibilit
   return (
     <VStack gap={4}>
       <Grid columns={{ minWidth: 200 }} gap={4}>
-        <Selector label="Video model" labelTooltip="The model that makes the clip. Each one has its own lengths, shapes, resolution and sound." width="100%" isDisabled={locked}
+        <Selector label={t('Video model')} labelTooltip={t('The model that makes the clip. Each one has its own lengths, shapes, resolution and sound.')} width="100%" isDisabled={locked}
           value={model.model}
-          options={list.items.map((m) => ({ value: m.model, label: `${m.label}${m.is_default ? ' · default' : ''}` }))}
+          options={list.items.map((m) => ({ value: m.model, label: `${m.label}${m.is_default ? ` · ${t('default')}` : ''}` }))}
           onChange={(id) => id && change({ model: id })}
           status={fieldError('model')} statusVariant="detached" />
-        <Selector label="Length" labelTooltip="How long the clip runs. The lengths offered are the ones this model makes." width="100%" isDisabled={locked}
+        <Selector label={t('Length')} labelTooltip={t('How long the clip runs. The lengths offered are the ones this model makes.')} width="100%" isDisabled={locked}
           value={String(v.seconds)}
-          options={lengthsFor(model).map((s) => ({ value: String(s), label: `${s} seconds` }))}
+          options={lengthsFor(model).map((s) => ({ value: String(s), label: t('{n} seconds', { n: s }) }))}
           onChange={(s) => s && change({ seconds: Number(s) })}
           status={fieldError('length')} statusVariant="detached" />
         {/* A list with one choice is the model's own: shown, and locked. */}
-        <Selector label="Shape" labelTooltip="The clip's shape. A model with one shape shows it locked." width="100%" isDisabled={locked || shapes.length < 2}
+        <Selector label={t('Shape')} labelTooltip={t('The clip\'s shape. A model with one shape shows it locked.')} width="100%" isDisabled={locked || shapes.length < 2}
           value={v.shape}
-          options={shapes.map((s) => ({ value: s, label: shapeLabel(s) }))}
+          options={shapes.map((s) => ({ value: s, label: t(shapeLabel(s)) }))}
           onChange={(s) => s && change({ shape: s })}
           status={fieldError('shape')} statusVariant="detached" />
         {/* No resolution is sent: each model makes one, so choosing a resolution chooses a model that makes it. */}
-        <Selector label="Resolution" labelTooltip="Each model makes one resolution, so choosing a resolution chooses the model that makes it." width="100%" isDisabled={locked || resolutions.length < 2}
+        <Selector label={t('Resolution')} labelTooltip={t('Each model makes one resolution, so choosing a resolution chooses the model that makes it.')} width="100%" isDisabled={locked || resolutions.length < 2}
           value={model.resolution}
           options={resolutions.map((r) => ({ value: r, label: r }))}
           onChange={(r) => { const m = r ? modelForResolution(r, model, list.items) : undefined; if (m) change({ model: m.model }); }} />
         {/* Sound is one more input of the clip: a model without sound shows Silent, locked. */}
         <VStack gap={2}>
-          <HStack gap={1} vAlign="center"><Text type="label">Sound</Text><InfoTip label="About Sound" text="Whether the clip has sound. A model without sound makes silent clips." /></HStack>
-          <SegmentedControl label="Sound" layout="fill" value={v.sound ? 'on' : 'off'} onChange={(s) => change({ sound: s === 'on' })}
-            isDisabled={locked || !offersSound(model)} disabledMessage={offersSound(model) ? undefined : 'This model makes silent videos.'}>
-            <SegmentedControlItem value="on" label="On" icon={<Icon name="sound" />} />
-            <SegmentedControlItem value="off" label="Off" icon={<Icon name="muted" />} />
+          <HStack gap={1} vAlign="center"><Text type="label">{t('Sound')}</Text><InfoTip label="About Sound" text="Whether the clip has sound. A model without sound makes silent clips." /></HStack>
+          <SegmentedControl label={t('Sound')} layout="fill" value={v.sound ? 'on' : 'off'} onChange={(s) => change({ sound: s === 'on' })}
+            isDisabled={locked || !offersSound(model)} disabledMessage={offersSound(model) ? undefined : t('This model makes silent videos.')}>
+            <SegmentedControlItem value="on" label={t('On')} icon={<Icon name="sound" />} />
+            <SegmentedControlItem value="off" label={t('Off')} icon={<Icon name="muted" />} />
           </SegmentedControl>
         </VStack>
       </Grid>
@@ -142,34 +144,34 @@ export function VideoGenerationStep({ creative, editing, canGenerate, eligibilit
 
       <HStack gap={3} vAlign="center" wrap="wrap" justify="between">
         <Text type="supporting" color="secondary">
-          Estimated cost about <Text type="code" color="primary">{usd(cost)}</Text> · limit {usd(Number(list.max_cost_usd_per_clip))} a clip
+          {t('Estimated cost about')} <Text type="code" color="primary">{usd(cost)}</Text> · {t('limit {amount} a clip', { amount: usd(Number(list.max_cost_usd_per_clip)) })}
         </Text>
         {/* Blue until a video is made, as "Generate image" is (Praneeth, 10 Dec 2026). */}
         <Button variant={eligible && job?.state !== 'SUCCEEDED' && !video ? 'primary' : 'secondary'} icon="video" loading={starting} disabled={!eligible || locked || !request}
           onClick={() => request && onGenerate(request)}>
-          {video && !busy ? 'Generate again' : 'Generate video'}
+          {t(video && !busy ? 'Generate again' : 'Generate video')}
         </Button>
       </HStack>
       {tooDear && (
-        <Alert tone="blocked" title="This clip costs more than the per-clip limit">
-          {longest ? `Choose ${longest} seconds or less${v.sound ? ', or turn sound off' : ''}.` : 'Choose a shorter length or another model.'}
+        <Alert tone="blocked" title={t('This clip costs more than the per-clip limit')}>
+          {longest ? t(v.sound ? 'Choose {n} seconds or less, or turn sound off.' : 'Choose {n} seconds or less.', { n: longest }) : t('Choose a shorter length or another model.')}
         </Alert>
       )}
       {!editing && eligibility.data && !eligibility.data.eligible && <Text type="supporting" color="secondary">{eligibility.data.message}</Text>}
-      {editing && <Text type="supporting" color="secondary">Wait for the draft to save, then validate the brief before generating.</Text>}
+      {editing && <Text type="supporting" color="secondary">{t('Wait for the draft to save, then validate the brief before generating.')}</Text>}
       {problem?.field === 'brief' && <Alert tone="blocked" title={problem.message} />}
 
       {job && words && (
-        <Alert tone={words.tone} title={words.title}
-          action={canStop ? <Button variant="ghost" size="sm" loading={stopping} onClick={() => void onStop()}>Stop</Button> : undefined}>
-          {job.state === 'FAILED' ? (job.failure_message ?? 'The video service reported a failure. Try again.') : words.detail}
+        <Alert tone={words.tone} title={t(words.title)}
+          action={canStop ? <Button variant="ghost" size="sm" loading={stopping} onClick={() => void onStop()}>{t('Stop')}</Button> : undefined}>
+          {job.state === 'FAILED' ? (job.failure_message ?? t('The video service reported a failure. Try again.')) : (words.detail && t(words.detail))}
         </Alert>
       )}
       {job && (
         <HStack gap={2} wrap="wrap">
-          {job.duration_seconds != null && <Badge>{`${job.duration_seconds} seconds`}</Badge>}
-          {job.aspect_ratio && <Badge>{shapeLabel(job.aspect_ratio)}</Badge>}
-          {job.audio != null && <Badge>{job.audio ? 'With sound' : 'Silent'}</Badge>}
+          {job.duration_seconds != null && <Badge>{t('{n} seconds', { n: job.duration_seconds })}</Badge>}
+          {job.aspect_ratio && <Badge>{t(shapeLabel(job.aspect_ratio))}</Badge>}
+          {job.audio != null && <Badge>{t(job.audio ? 'With sound' : 'Silent')}</Badge>}
         </HStack>
       )}
       {/* A clip the version already had when the page opened: no job of this tab says so, so this line does. */}
@@ -180,7 +182,7 @@ export function VideoGenerationStep({ creative, editing, canGenerate, eligibilit
         <VStack gap={3}>
           <ImageFrame ratio={videoFrameRatio(video.width_px / video.height_px)} fit="contain">
             {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the API gives no captions file for a generated video yet */}
-            <video src={video.download_url} controls preload="metadata" playsInline aria-label={`Generated video for version ${creative.version}`} />
+            <video src={video.download_url} controls preload="metadata" playsInline aria-label={t('Generated video for version {n}', { n: creative.version })} />
           </ImageFrame>
           {/* This tab's job already says the length and sound above; a clip from before says them here. */}
           {!job && video.video && (
@@ -193,11 +195,11 @@ export function VideoGenerationStep({ creative, editing, canGenerate, eligibilit
           {(videoCheck ?? onCheckClip) && (
             <HStack gap={3} vAlign="center" wrap="wrap" justify="between">
               <HStack gap={2} vAlign="center" wrap="wrap">
-                <Text type="body" weight="semibold">Video check</Text>
+                <Text type="body" weight="semibold">{t('Video check')}</Text>
                 {videoCheck && <Badge variant={videoCheck.variant}>{videoCheck.text}</Badge>}
                 {videoCheck?.runId && (
                   <AxLink href={`/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(videoCheck.runId)}`}>
-                    {videoCheck.inProgress ? 'Follow the running check' : 'Video results'}
+                    {t(videoCheck.inProgress ? 'Follow the running check' : 'Video results')}
                   </AxLink>
                 )}
               </HStack>
@@ -213,7 +215,7 @@ export function VideoGenerationStep({ creative, editing, canGenerate, eligibilit
         </VStack>
       )}
       {job?.state === 'SUCCEEDED' && !job.result_asset_id && (
-        <Text type="supporting" color="secondary">The video service finished, but the API does not name the video yet.</Text>
+        <Text type="supporting" color="secondary">{t('The video service finished, but the API does not name the video yet.')}</Text>
       )}
     </VStack>
   );

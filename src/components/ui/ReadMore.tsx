@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } 
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@/components/ui/Text';
 import { Link } from '@astryxdesign/core/Link';
+import { useT } from '@/context/LanguageContext';
 
 /**
  * The one "Read more" of the app (Praneeth, 16 Dec 2026, option 1B): a blue link in the sentence itself, at the
@@ -9,8 +10,9 @@ import { Link } from '@astryxdesign/core/Link';
  * Used by ReadMore, the toasts and the suggestion cards, so it looks the same everywhere.
  */
 export function MoreLink({ open, onToggle, less = 'Read less' }: { open: boolean; onToggle: () => void; less?: string }): ReactElement {
+  const t = useT();
   return (
-    <Link type="supporting" aria-expanded={open} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{open ? less : 'Read more'}</Link>
+    <Link type="supporting" aria-expanded={open} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{t(open ? less : 'Read more')}</Link>
   );
 }
 

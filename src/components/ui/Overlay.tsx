@@ -4,6 +4,7 @@ import { Drawer as AxDrawer, DrawerHeader } from '@astryxdesign/core/Drawer';
 import { HStack, Layout, LayoutContent, LayoutFooter, VStack } from '@astryxdesign/core/Layout';
 import { Icon, type IconName } from './Icon';
 import { useMarkDrawerOpen } from './drawerOpen';
+import { useT, useTr } from '@/context/LanguageContext';
 
 const SIZES = { md: 480, lg: 560, xl: 820 };
 
@@ -21,11 +22,12 @@ export function Modal({ open, onClose, title, subtitle, icon, lead, regulatory, 
   /** A long body with no button or link: keyboard users can focus it and scroll with the arrow keys (axe scrollable-region-focusable). */
   readOnlyBody?: boolean;
 }): ReactElement {
+  const tr = useTr();
   const close = (o: boolean) => { if (!o) onClose(); };
   return (
     <Dialog isOpen={open} onOpenChange={close} width={SIZES[size]} maxHeight="92dvh" purpose={regulatory ? 'required' : 'info'}>
       <Layout padding={6}
-        header={<DialogHeader title={title} subtitle={subtitle} startContent={lead ?? (icon || regulatory ? <Icon name={icon ?? 'shield'} color={regulatory ? 'purple' : undefined} /> : undefined)} onOpenChange={close} />}
+        header={<DialogHeader title={tr(title)} subtitle={tr(subtitle)} startContent={lead ?? (icon || regulatory ? <Icon name={icon ?? 'shield'} color={regulatory ? 'purple' : undefined} /> : undefined)} onOpenChange={close} />}
         content={<LayoutContent padding={6} tabIndex={readOnlyBody ? 0 : undefined}>{children}</LayoutContent>}
         footer={footer ? <LayoutFooter hasDivider><HStack gap={2} hAlign="end" vAlign="center" wrap="wrap">{footer}</HStack></LayoutFooter> : undefined}
       />
@@ -42,12 +44,14 @@ export function Drawer({ open, onClose, title, subtitle, badge, children, footer
   /** An image shown edge to edge under the header, with no space around it (the Media panel, 8 Dec 2026). */
   media?: ReactNode;
 }): ReactElement {
+  const t = useT();
+  const tr = useTr();
   const close = (o: boolean) => { if (!o) onClose(); };
   useMarkDrawerOpen(open);
   return (
-    <AxDrawer isOpen={open} onOpenChange={close} label={typeof title === 'string' ? title : 'Details'} width={width ?? DRAWER_WIDTH}>
+    <AxDrawer isOpen={open} onOpenChange={close} label={typeof title === 'string' ? t(title) : t('Details')} width={width ?? DRAWER_WIDTH}>
       <Layout
-        header={<DrawerHeader title={title} subtitle={subtitle} endContent={badge} onOpenChange={close} hasDivider />}
+        header={<DrawerHeader title={tr(title)} subtitle={tr(subtitle)} endContent={badge} onOpenChange={close} hasDivider />}
         content={media
           ? <LayoutContent padding={0}><VStack>{media}<VStack padding={5}>{children}</VStack></VStack></LayoutContent>
           : <LayoutContent>{children}</LayoutContent>}
