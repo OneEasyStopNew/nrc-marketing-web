@@ -21,7 +21,7 @@ Funds are added in the provider console, not here.
 
 ## Cost calculator
 
-Enter the **Images needed**. Every model is listed with the price of **One try**, **Your total**, how many your balance can make, and whether it **Fits your balance**. Use the **Images** and **Videos** switch to compare video models, where you also pick the **Length**:
+Enter the **Images needed**. Every model is listed with the price of **One try**, **Your total**, how many your balance can make, and whether it **Fits your balance**. Use the **Images** and **Videos** switch to compare video models, where you also pick the **Length**. When the recorded balance is too old, the calculator says "The balance was recorded too long ago to compare with. Record the new balance first.", and **Fits your balance** shows **Not known** until you do:
 
 ![The cost calculator table for 10 images, with the price of each model](../../images/s-billing-calculator.png)
 

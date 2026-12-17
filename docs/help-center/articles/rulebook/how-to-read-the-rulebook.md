@@ -8,9 +8,11 @@ related: [how-a-rulebook-version-becomes-active, how-to-read-your-check-results]
 
 **Settings > Rulebook** shows the active policy that every brief, caption and image is checked against. It is read-only.
 
-Under **Rules in this policy**, **Search rules** finds a rule by its ID, wording or clause. **Severity** and **Must pass** filter the list. The **Grid** and **List** switch shows the rules as cards or as a short list. In the grid, each rule has a card:
+Under **Rules in this policy**, **Search rules** finds a rule by its ID, wording or clause. **Severity** and **Must pass** filter the list. The **Grid** and **List** switch shows the rules as cards or as a short list.
 
 ![The Rulebook page with the Must pass filter and the Grid and List switch marked](../../images/s-rulebook-rule.png)
+
+In the grid, each rule has a card:
 
 - The ID and version, such as **REC-01 · rule version 1**.
 - **Critical** and **Must pass**: a failed must-pass rule fails the check. A failed optional rule needs a person to decide.

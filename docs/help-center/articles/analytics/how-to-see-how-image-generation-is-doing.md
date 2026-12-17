@@ -26,4 +26,6 @@ Click **Table** to read the same figures as rows:
 
 ![Jobs per day as a table with one row per day](../../images/s-analytics-table.png)
 
+**Why jobs failed** lists the reasons providers gave for failed jobs, most common first.
+
 **Still counting** next to **Updated** means the figures are not final yet. It says "Includes today" or "Some are still running".

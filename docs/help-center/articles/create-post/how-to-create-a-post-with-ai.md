@@ -54,7 +54,7 @@ Scroll to **Write the post**:
 
 ![Write the post with the Media choice and the Brief box numbered](../../images/s-create-write-section.png)
 
-1. **Media**: keep **Image** to have an AI picture made, or choose **Video** to have a short clip made. A video needs a video model enabled for your organisation.
+1. **Media**: keep **Image** to have an AI picture made, or choose **Video** to have a short clip made. A video needs a video model enabled for your organisation. How the clip is made is in [How to generate a video](how-to-generate-a-video.md).
 2. **Brief**: describe the picture you want: who is in it, where, the light and the mood.
 
 Hover the small **i** next to a field to read what it is for:

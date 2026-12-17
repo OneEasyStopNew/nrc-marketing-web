@@ -12,7 +12,7 @@ A **social set** groups connected accounts, for example by brand or region. An *
 
 On **Settings > Social sets**, the **Social sets** tab lists the sets. Click the set's row, or click **New social set** to make one:
 
-![The Social sets tab with New social set and the NRC Demo set](../../images/s-socialsets-list.png)
+![The Social sets tab with New social set and the sets, the NRC Demo row marked](../../images/s-socialsets-list.png)
 
 The set shows its name and the accounts in it. **Add an account** puts another connected account in the set. An account is in one set only, so adding it here moves it out of its current set:
 

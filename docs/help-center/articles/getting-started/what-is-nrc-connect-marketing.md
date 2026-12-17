@@ -34,6 +34,10 @@ Everything starts from the same places on screen:
 3. **Home** shows the figures and lists for your roles, such as your drafts, posts waiting for review and scheduled posts.
 4. **Help** walks you through the page you are on, or opens this help center in a new tab.
 
+To give the page more room, click **Collapse** at the bottom of the menu. The menu folds to a narrow strip of icons; point at an icon to see its name. A group, such as **Content**, shows its pages in a small panel beside the strip. Click the arrow at the bottom of the strip to open the menu again.
+
+At the bottom right of every page, **Version** shows which version of Marketing you are using. Point at it to see the build number and date. Give this when you report a problem, so the team knows exactly what you saw.
+
 ## What each area is for
 
 | Area | What you do there |
