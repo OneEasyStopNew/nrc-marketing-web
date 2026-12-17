@@ -63,9 +63,9 @@ If you publish, **Publishing** shows the **Scheduled** posts, the ones that **Ne
 
 ## Your account menu
 
-Click your initials at the top right to see your name, organisation and roles, to switch between **Light**, **Dark** and **System** colours, to pick the **Language** (**English** or **Español**), and to **Sign out**. If you belong to more than one organisation, it also has **Change organisation**:
+Click your initials at the top right to see your name, organisation and roles, to switch between **Light**, **Dark** and **System** colours, and to **Sign out**. If you belong to more than one organisation, it also has **Change organisation**:
 
-![The account menu with the theme choices and Sign out](../../images/s-account-menu.png)
+[SCREENSHOT: The account menu with the theme choices and Sign out. Retake s-account-menu.png on staging once the language choice is hidden there]
 
 > [!NOTE]
 > For your security you are signed out after a while without activity. Sign in again to carry on; your saved drafts stay as they were.

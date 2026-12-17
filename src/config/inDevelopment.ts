@@ -198,9 +198,11 @@ export const IN_DEVELOPMENT = {
   /**
    * The Language choice (English or Español) in the account menu. Turned on 15 Dec 2026
    * (Praneeth: "apply the Spanish and English selection switch in the profile"). The Spanish is a
-   * draft by the web team that NRC has not checked yet; set to true to hide the choice again.
+   * draft by the web team that NRC has not checked yet. Hidden again on 17 Dec 2026: the Spanish
+   * work continues under NRC-102 (saved choice, dates, reports, tests); until then a real build is
+   * English only. Development and simulation builds still show the choice.
    */
-  spanish: false,
+  spanish: true,
 } as const;
 
 export type InDevelopmentFeature = keyof typeof IN_DEVELOPMENT;

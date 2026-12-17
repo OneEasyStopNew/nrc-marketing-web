@@ -50,7 +50,7 @@ staging (real data, no personal data in view), keep the same file name unless a 
 
 ## State after the retake of 17 Dec 2026
 
-46 pictures were retaken from staging with the all-roles account. These nine still show the older screen, because staging had no matching data or the picture needs an action that changes staging:
+46 pictures were retaken from staging with the all-roles account. These ten still show the older screen, because staging had no matching data or the picture needs an action that changes staging:
 
 | Picture | Why it was not retaken |
 | --- | --- |
@@ -63,5 +63,6 @@ staging (real data, no personal data in view), keep the same file name unless a 
 | `s-accounts-check.png` | Needs a click on Check |
 | `s-group-added.png` | Needs a click on Add |
 | `s-run-ad-site-error.png` | Needs a submit |
+| `s-account-menu.png` | The language choice was hidden on 17 Dec (NRC-102). Retake on staging once that build is deployed; the article shows a placeholder until then |
 
 Text still to confirm against the screen: the Billing calculator when the balance is old ("Not known"), the "Why jobs failed" card on Content generation, the status words of Other versions in the rulebook list, and the Social sets article naming only one set.
