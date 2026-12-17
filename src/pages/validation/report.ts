@@ -1,6 +1,7 @@
 import {
   GATES,
   unassessedMandatory,
+  worstOutcome,
   type ExecutionState,
   type Finding,
   type Gate,
@@ -23,6 +24,12 @@ import type { RuleResultValue } from '@/api/schemas.gen';
 
 export interface ValidationReportInput {
   run: ValidationRun;
+  /**
+   * The other parts of the same version (caption, text on the image, image), read fresh.
+   * When given, the outcome is the worst of all parts and each part gets its own section,
+   * so a passed brief never hides a failed caption (NRC-30). Empty or absent: one-run report.
+   */
+  otherRuns?: readonly ValidationRun[];
   creative: { id: string; version: number; studySnapshotVersion: number };
   /** Undefined when the study is no longer available to this user. */
   study: { title: string } | undefined;
@@ -131,6 +138,18 @@ const INPUT_KIND_LABEL: Record<RunKind, string> = {
   video: 'Video',
 };
 
+/** A part's name as the draft's checklist says it ("Caption", not "Text"). */
+const PART_LABEL: Record<RunKind, string> = {
+  brief: 'Brief',
+  image_text: 'Text on the image',
+  text: 'Caption',
+  image: 'Image',
+  video: 'Video',
+};
+
+/** Checklist order: brief, text on the image, caption, image, video. */
+const PART_ORDER: readonly RunKind[] = ['brief', 'image_text', 'text', 'image', 'video'];
+
 /**
  * Label for a value the server sent. A plain index would return inherited members
  * ("constructor") for a hostile or unexpected value, so check own keys first.
@@ -183,6 +202,22 @@ function describeImage(input: ValidationReportInput): string {
 const row = (label: string, value: Interpolation): SafeHtml => html`
 <tr><th scope="row">${label}</th><td class="evidence">${value}</td></tr>`;
 
+/** Section headings: h2 in a one-part report, one level lower inside a part's own section. */
+type Level = 2 | 3 | 4;
+const heading = (level: Level, text: string): SafeHtml =>
+  level === 2 ? html`<h2>${text}</h2>` : level === 3 ? html`<h3>${text}</h3>` : html`<h4>${text}</h4>`;
+const below = (level: Level): Level => (level === 2 ? 3 : 4);
+
+/** Every run the report covers, in checklist order; the preview's own run alone when there are no others. */
+function partsOf(input: ValidationReportInput): ValidationRun[] {
+  const all = [input.run, ...(input.otherRuns ?? [])];
+  return all.sort((a, b) => PART_ORDER.indexOf(a.input_kind) - PART_ORDER.indexOf(b.input_kind));
+}
+
+const outcomeText = (outcome: Outcome | null): SafeHtml => outcome === null
+  ? html`<strong>${NOT_FINISHED}</strong>`
+  : html`<strong>${outcome}</strong> ${label(OUTCOME_LABEL, outcome)}`;
+
 function banners(input: ValidationReportInput): SafeHtml {
   const { run, isCurrent, simulation } = input;
   return html`
@@ -201,8 +236,9 @@ ${simulation && html`
 </section>`}`;
 }
 
-function summary(input: ValidationReportInput): SafeHtml {
+function summary(input: ValidationReportInput, parts: readonly ValidationRun[]): SafeHtml {
   const { run, creative, isCurrent } = input;
+  const several = parts.length > 1;
   return html`
 <h2>Summary</h2>
 <table>
@@ -212,32 +248,53 @@ ${row('Study', describeStudy(input))}
 ${row('Policy bundle', run.policy_bundle_version === null ? NOT_REPORTED : `version ${run.policy_bundle_version}`)}
 ${row('Draft', `${creative.id} · version ${run.creative_version}`)}
 ${row('Image', describeImage(input))}
-${row('Validation run id', run.validation_run_id)}
+${!several && html`${row('Validation run id', run.validation_run_id)}
 ${row('Input kind', label(INPUT_KIND_LABEL, run.input_kind))}
 ${row('Execution state', label(STATE_LABEL, run.state))}
-${row('Evaluated at', run.evaluated_at === null ? NOT_FINISHED : formatUtc(run.evaluated_at))}
+${row('Evaluated at', run.evaluated_at === null ? NOT_FINISHED : formatUtc(run.evaluated_at))}`}
 ${row('Report generated at', formatUtc(input.generatedAt.toISOString()))}
-</table>`;
+</table>
+${several && html`
+<h2>Parts checked</h2>
+<table>
+<thead><tr><th scope="col">Part</th><th scope="col">Result</th><th scope="col">Execution state</th><th scope="col">Evaluated at</th><th scope="col">Validation run id</th></tr></thead>
+<tbody>${parts.map((p) => html`
+<tr><th scope="row">${label(PART_LABEL, p.input_kind)}</th><td>${outcomeText(p.outcome)}</td><td>${label(STATE_LABEL, p.state)}</td><td>${p.evaluated_at === null ? NOT_FINISHED : formatUtc(p.evaluated_at)}</td><td class="evidence">${p.validation_run_id}</td></tr>`)}</tbody>
+</table>`}`;
 }
 
-function outcomeSection(run: ValidationRun): SafeHtml {
-  const unassessed = unassessedMandatory(run).length;
+/** The overall outcome: the run's own, or with several parts the worst of them. */
+function outcomeSection(parts: readonly ValidationRun[]): SafeHtml {
+  const unassessed = parts.reduce((n, p) => n + unassessedMandatory(p).length, 0);
+  const several = parts.length > 1;
   return html`
 <h2>Outcome</h2>
-<p class="outcome">${run.outcome === null
-    ? html`<strong>${NOT_FINISHED}</strong>`
-    : html`<strong>${run.outcome}</strong> ${label(OUTCOME_LABEL, run.outcome)}`}</p>
+<p class="outcome">${outcomeText(worstOutcome(parts.map((p) => p.outcome)))}</p>
+${several && html`<p>The worst result of the ${parts.length} parts checked. Each part's own result and evidence follow.</p>`}
 ${unassessed > 0 && html`<p class="notice"><strong>${unassessed} required ${unassessed === 1 ? 'check' : 'checks'} could not be assessed. This result does not pass.</strong></p>`}`;
 }
 
-function gatesSection(run: ValidationRun): SafeHtml {
+/** One part's own result, used when the report covers several parts. */
+function partSection(run: ValidationRun): SafeHtml {
+  return html`
+<section class="part">
+<h2>${`Part: ${label(PART_LABEL, run.input_kind)}`}</h2>
+<p class="outcome">${outcomeText(run.outcome)}</p>
+${gatesSection(run, 3)}
+${rulesSection(run, 3)}
+${findingsSection(run, 3)}
+${gapsSection(run, 3)}
+</section>`;
+}
+
+function gatesSection(run: ValidationRun, level: Level = 2): SafeHtml {
   const rows = GATES.map((gate) => {
     const result = run.gates.find((g) => g.gate === gate);
     return html`
 <tr><th scope="row">${label(GATE_LABEL, gate)}</th><td>${result ? html`<strong>${result.outcome}</strong> ${label(OUTCOME_LABEL, result.outcome)}` : NOT_ASSESSED}</td></tr>`;
   });
   return html`
-<h2>Gates</h2>
+${heading(level, 'Gates')}
 <table>
 <thead><tr><th scope="col">Gate</th><th scope="col">Result</th></tr></thead>
 <tbody>${rows}</tbody>
@@ -249,24 +306,24 @@ function ruleRow(r: RuleResult): SafeHtml {
 <tr><td class="evidence">${r.rule_id}</td><td>${r.rule_version}</td><td>${yesNo(r.mandatory)}</td><td><strong>${label(RULE_RESULT_LABEL, r.result)}</strong></td><td class="evidence">${r.reason ?? 'No reason given'}</td></tr>`;
 }
 
-function rulesSection(run: ValidationRun): SafeHtml {
+function rulesSection(run: ValidationRun, level: Level = 2): SafeHtml {
   if (run.rule_results.length === 0) {
     return html`
-<h2>Rule results</h2>
+${heading(level, 'Rule results')}
 <p>No rule results were reported.</p>`;
   }
   return html`
-<h2>Rule results</h2>
+${heading(level, 'Rule results')}
 <table>
 <thead><tr><th scope="col">Rule</th><th scope="col">Version</th><th scope="col">Mandatory</th><th scope="col">Result</th><th scope="col">Reason</th></tr></thead>
 <tbody>${run.rule_results.map(ruleRow)}</tbody>
 </table>`;
 }
 
-function findingBlock(f: Finding, index: number): SafeHtml {
+function findingBlock(f: Finding, index: number, level: Level = 3): SafeHtml {
   return html`
 <article class="finding">
-<h3>Finding ${index + 1}: ${label(SEVERITY_LABEL, f.severity)} severity</h3>
+${heading(level, `Finding ${index + 1}: ${label(SEVERITY_LABEL, f.severity)} severity`)}
 <dl>
 <dt>Rule</dt><dd class="evidence">${f.rule_id} · version ${f.rule_version}</dd>
 <dt>Explanation</dt><dd class="evidence">${f.explanation}</dd>
@@ -280,15 +337,15 @@ function findingBlock(f: Finding, index: number): SafeHtml {
 </article>`;
 }
 
-function findingsSection(run: ValidationRun): SafeHtml {
+function findingsSection(run: ValidationRun, level: Level = 2): SafeHtml {
   return html`
-<h2>Findings</h2>
-${run.findings.length === 0 ? html`<p>No findings were reported.</p>` : run.findings.map(findingBlock)}`;
+${heading(level, 'Findings')}
+${run.findings.length === 0 ? html`<p>No findings were reported.</p>` : run.findings.map((f, i) => findingBlock(f, i, below(level)))}`;
 }
 
-function gapsSection(run: ValidationRun): SafeHtml {
+function gapsSection(run: ValidationRun, level: Level = 2): SafeHtml {
   return html`
-<h2>Coverage gaps</h2>
+${heading(level, 'Coverage gaps')}
 ${run.coverage_gaps.length === 0
     ? html`<p>No coverage gaps were reported.</p>`
     : html`<ul>${run.coverage_gaps.map((g) => html`
@@ -303,6 +360,8 @@ body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Ari
 h1 { font-size: 1.6rem; margin: 0 0 8px; }
 h2 { font-size: 1.2rem; margin: 28px 0 8px; }
 h3 { font-size: 1rem; margin: 0 0 8px; }
+h4 { font-size: 1rem; margin: 0 0 8px; }
+.part { border-top: 2px solid #111; margin-top: 28px; }
 table { border-collapse: collapse; width: 100%; table-layout: auto; }
 th, td { border: 1px solid #555; padding: 6px 8px; text-align: left; vertical-align: top; }
 thead th { font-weight: 700; }
@@ -318,12 +377,14 @@ dd { margin: 0; }
 @media print {
   body { max-width: none; padding: 0; }
   .finding, tr, .banner { break-inside: avoid; page-break-inside: avoid; }
-  h2, h3 { break-after: avoid; page-break-after: avoid; }
+  h2, h3, h4 { break-after: avoid; page-break-after: avoid; }
 }
 `);
 
 export function buildValidationReport(input: ValidationReportInput): string {
   const { run, creative } = input;
+  const parts = partsOf(input);
+  const several = parts.length > 1;
   const doc = html`<!doctype html>
 <html lang="en">
 <head>
@@ -335,12 +396,14 @@ export function buildValidationReport(input: ValidationReportInput): string {
 </head>
 <body>
 ${banners(input)}
-${summary(input)}
-${outcomeSection(run)}
-${gatesSection(run)}
+${summary(input, parts)}
+${outcomeSection(parts)}
+${several
+    ? parts.map(partSection)
+    : html`${gatesSection(run)}
 ${rulesSection(run)}
 ${findingsSection(run)}
-${gapsSection(run)}
+${gapsSection(run)}`}
 </body>
 </html>
 `;

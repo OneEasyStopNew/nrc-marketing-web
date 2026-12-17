@@ -283,6 +283,82 @@ describe('useValidationReport', () => {
     );
   });
 
+  // Staging, 17 Dec 2026 (draft 30acc8b8 v1): the preview's run was the passed brief and the
+  // caption had failed; the report said PASS. Every current part is read and put in the file.
+  describe('a version checked in several parts', () => {
+    const CAPTION_RUN_ID = OTHER_RUN_ID;
+    const IMAGE_RUN_ID = 'rrrrrrrr-0000-4000-8000-000000000003';
+    const passedRun = { outcome: 'PASS', gates: [], rule_results: [], findings: [], coverage_gaps: [] };
+    const runsById: Record<string, Record<string, unknown>> = {
+      [RUN_ID]: runBody({ ...passedRun, input_kind: 'brief' }),
+      [CAPTION_RUN_ID]: runBody({ validation_run_id: CAPTION_RUN_ID, input_kind: 'text' }),
+      [IMAGE_RUN_ID]: runBody({ ...passedRun, validation_run_id: IMAGE_RUN_ID, input_kind: 'image', asset_id: ASSET_ID }),
+    };
+    const parts = [
+      summary({ input_kind: 'brief', outcome: 'PASS' }),
+      summary({ validation_run_id: CAPTION_RUN_ID, input_kind: 'text', outcome: 'FAIL' }),
+      summary({ validation_run_id: IMAGE_RUN_ID, input_kind: 'image', outcome: 'PASS' }),
+    ];
+    function partsApi(patchRun: (id: string, body: Record<string, unknown>) => Record<string, unknown> = (_, b) => b) {
+      server.use(
+        mock.get(`${BASE}/creatives/:id`, () => {
+          creativeReads += 1;
+          return HttpResponse.json(creativeBody({ validation_runs: parts }));
+        }),
+        mock.get(`${BASE}/validations/:id`, ({ params }) => {
+          runReads += 1;
+          const id = String(params.id);
+          return HttpResponse.json(patchRun(id, runsById[id]));
+        }),
+      );
+    }
+
+    it('a failed caption makes the report FAIL and keeps its findings, even when the preview run passed', async () => {
+      partsApi();
+      await run(setup());
+      expect(runReads).toBe(3);
+      expect(blobs).toHaveLength(1);
+      const text = await readBlob(blobs[0]);
+      expect(text).toContain('<p class="outcome"><strong>FAIL</strong> Failed</p>');
+      for (const part of ['Part: Brief', 'Part: Caption', 'Part: Image']) expect(text).toContain(part);
+      expect(text.slice(text.indexOf('Part: Caption'))).toContain('Synthetic finding explanation');
+    });
+
+    it('waits while another part is still running', async () => {
+      partsApi((id, body) => (id === IMAGE_RUN_ID ? { ...body, state: 'RUNNING', outcome: null, evaluated_at: null } : body));
+      await run(setup());
+      expect(blobs).toHaveLength(0);
+      expect(h.toast).toHaveBeenCalledWith('The validation is still running', 'waiting', 'Download the report once it has finished.');
+    });
+
+    it('refuses when another part is no longer current', async () => {
+      partsApi((id, body) => (id === CAPTION_RUN_ID ? { ...body, is_current: false } : body));
+      await run(setup());
+      expect(blobs).toHaveLength(0);
+      expect(h.toast).toHaveBeenCalledWith(...STALE_ARGS);
+    });
+
+    it("refuses when the image part checked another image", async () => {
+      partsApi((id, body) => (id === IMAGE_RUN_ID ? { ...body, asset_id: 'aaaaaaaa-0000-4000-8000-000000000002' } : body));
+      await run(setup());
+      expect(blobs).toHaveLength(0);
+      expect(h.toast).toHaveBeenCalledWith(...STALE_ARGS);
+    });
+
+    it('a historical report stays about its own run: newer parts are not read', async () => {
+      server.use(
+        mock.get(`${BASE}/creatives/:id`, () => HttpResponse.json(creativeBody({ validation_runs: [summary({ is_current: false }), ...parts.slice(1)] }))),
+        mock.get(`${BASE}/validations/:id`, () => {
+          runReads += 1;
+          return HttpResponse.json(runBody({ is_current: false }));
+        }),
+      );
+      await run(setup());
+      expect(runReads).toBe(1);
+      expect(await readBlob(blobs[0])).not.toContain('Parts checked');
+    });
+  });
+
   it('waits for a run that is still running', async () => {
     api({
       creative: () => HttpResponse.json(creativeBody({ validation_runs: [summary({ state: 'RUNNING', outcome: null })] })),

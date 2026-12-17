@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { useToast, type ToastKind } from '@/components/ui/Toast';
-import { creativesApi, latestValidation } from '@/api/creatives';
+import { creativesApi, currentParts, latestValidation } from '@/api/creatives';
 import { isApiError, type ApiError, type ErrorKind } from '@/api/errors';
 import { isInProgress, validationsApi } from '@/api/validations';
 import { saveFile } from '@/lib/download';
@@ -123,9 +123,21 @@ export function useValidationReport(preview: ReportPreview): { download: () => P
 
       const study = context.studies.find((s) => s.study_id === creative.study_id);
       const isCurrent = run.is_current && run.creative_version === creative.version;
+      // The other parts of this version (caption, text on the image, image), each read fresh, so the
+      // report carries every part's result and a passed brief never hides a failed caption (NRC-30).
+      // A historical report stays about its own run: parts of a newer version are not mixed in.
+      const otherIds = isCurrent ? currentParts(creative).map((p) => p.validation_run_id).filter((id) => id !== runId) : [];
+      const otherRuns = await Promise.all(otherIds.map((id) => validationsApi.get(id, signal)));
+      if (signal.aborted) return;
+      for (const other of otherRuns) {
+        if (!other.is_current || other.creative_version !== creative.version) return show(STALE);
+        if (other.asset_id && other.asset_id !== preview.asset?.id) return show(STALE);
+      }
+      if (otherRuns.some((other) => isInProgress(other.state))) return show(STILL_RUNNING);
       const draft = { id: creative.id, version: creative.version, studySnapshotVersion: creative.study_snapshot_version };
       const report = buildValidationReport({
         run,
+        otherRuns,
         creative: draft,
         study: study ? { title: study.study_title } : undefined,
         tenantName: context.tenant.name,

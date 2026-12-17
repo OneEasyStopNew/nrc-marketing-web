@@ -99,6 +99,18 @@ export const TERMINAL_STATES: readonly ExecutionState[] = ['SUCCEEDED', 'FAILED'
 export const isTerminal = (s: ExecutionState): boolean => TERMINAL_STATES.includes(s);
 export const isInProgress = (s: ExecutionState): boolean => s === 'QUEUED' || s === 'RUNNING' || s === 'WAITING_PROVIDER';
 
+/**
+ * The result of a version checked in several parts (brief, caption, text on the image, image):
+ * the worst of them (NRC-30). A failed caption is never hidden by a passed brief. Null when a
+ * part has no outcome yet, so an unfinished part never reads as a pass.
+ */
+export function worstOutcome(outcomes: readonly (Outcome | null)[]): Outcome | null {
+  if (outcomes.includes('FAIL')) return 'FAIL';
+  if (outcomes.includes('NEEDS_REVIEW')) return 'NEEDS_REVIEW';
+  if (outcomes.length === 0 || outcomes.includes(null)) return null;
+  return 'PASS';
+}
+
 /** Every gate the contract defines, in display order. A gate missing from a run is "not assessed", never green. */
 export const GATES: readonly Gate[] = ['completeness', 'study_facts', 'policy', 'media'];
 
