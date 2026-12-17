@@ -2,7 +2,7 @@
 title: How to preview a draft and download it for review
 description: See exactly what would be posted, and download the review draft and the validation report.
 type: tutorial
-updated: December 17, 2026
+updated: December 15, 2026
 related: [how-to-generate-the-image, how-to-approve-a-post, how-to-read-your-check-results]
 ---
 
@@ -10,7 +10,7 @@ The final preview shows exactly what a version would post. Nothing on it can be 
 
 ## 1. Open the final preview
 
-Click **Open final preview** under the picture in the **Preview** card on the draft page. Before an image exists, it is the **Open final preview** link at the top of the side panel:
+Scroll to the picture on the draft page and click **Open final preview**:
 
 ![The generated picture with Open final preview marked](../../images/s-draft-preview-image.png)
 
@@ -22,8 +22,7 @@ The preview shows the post as the network will show it, with the page name, the 
 
 ![Final preview with Download validation report and Download review draft marked](../../images/s-final-preview.png)
 
-- The result beside the preview is the worst result of every part checked for this version: the brief, the text on the image, the caption and the image. If the caption failed, the preview says **Failed**, even when the brief passed.
-- **Download validation report** saves the results of the checks for this version. When several parts were checked, the report lists each part with its own result and evidence. It waits until every part has finished checking.
+- **Download validation report** saves the results of the checks for this version.
 - **Download review draft** saves the post as a file to share with someone who reviews outside the app.
 - **Back to the draft** returns to the draft.
 

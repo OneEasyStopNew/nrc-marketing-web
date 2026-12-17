@@ -8,7 +8,7 @@ related: [what-are-approved-facts-claims-and-disclosures, how-to-create-a-post-w
 
 Administrators add studies in **Settings > Studies**. Click **Add study**:
 
-![The Add study panel with the Study section marked: study reference, title, protocol number, sponsor and condition](../../images/studies-add-form.png)
+![The Add study panel with the study reference, title, protocol number, condition and eligibility](../../images/studies-add-form.png)
 
 1. **Study** section: **Study reference** (optional, the key an import matches on), **Title**, **Protocol number**, **Sponsor** and **Condition**.
 2. **Who can join**: the **Eligibility summary**, **Minimum age** and **Maximum age**, and the **Sites**, one per line.

@@ -2,7 +2,7 @@
 title: How to connect a Facebook Page or Instagram account
 description: Connect an account, see what it can publish, and check it with Meta.
 type: tutorial
-updated: December 17, 2026
+updated: December 15, 2026
 related: [what-does-test-only-mean-in-connected-accounts, how-to-give-people-publish-access]
 ---
 
@@ -10,7 +10,7 @@ related: [what-does-test-only-mean-in-connected-accounts, how-to-give-people-pub
 
 ## Connect an account
 
-Click **Connect an account** and choose the network. You sign in to that network in a new window. Back in Marketing, choose the accounts to connect and click **Connect 1 account** (or **Connect 2 accounts**, and so on):
+Click **Connect an account** and choose the network. You sign in to that network in a new window and choose the Page or account:
 
 ![The Connect an account menu with Facebook Page or Instagram account, Threads, TikTok, LinkedIn and YouTube](../../images/s-accounts-connect-menu.png)
 
@@ -29,10 +29,10 @@ Each card shows the account, whether it can publish, who connected it and when i
 ![The account checked with Meta, with the message at the bottom right](../../images/s-accounts-check.png)
 
 - **Reconnect** signs in again, for example after a password change.
-- **Disconnect** asks you to confirm, then stops Marketing publishing to the account. It stays in the list as "Disconnected". Posts already live are not removed.
+- **Disconnect** removes the account. Posts to it stop.
 
 ## What each network supports
 
-The **What each network supports** button at the top right of the page opens what the app can do on each network, such as the kinds of post and scheduling:
+**What each network supports** at the top shows what the app can do on each network, such as the kinds of post and scheduling:
 
 ![What each network supports, with Facebook Page](../../images/s-accounts-network-supports.png)

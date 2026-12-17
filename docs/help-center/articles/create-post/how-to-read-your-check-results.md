@@ -2,25 +2,22 @@
 title: How to read your check results
 description: What the results page shows for the brief, caption, image and text on the image, and what each result means.
 type: tutorial
-updated: December 17, 2026
+updated: December 15, 2026
 related: [what-to-do-when-a-check-needs-review, how-to-generate-the-image, how-to-read-the-rulebook]
 ---
 
-Every check opens a results page. It shows what was checked, a **Summary** and the **Checks**, and the rules behind each result.
+Every check opens a results page. It shows one card per part of the post and the rules behind each result.
 
-![The results page for a checked brief, with the Checks card marked](../../images/validation-results.png)
+![The results page with the Brief, Caption, Text on the image and Image cards, and the next-step button](../../images/validation-results.png)
 
 ## What each part shows
 
+- **The cards at the top** are the **Brief**, **Caption**, **Text on the image** and **Image**. Click one to read its check. **Not given** means that part was not in this version.
 - **Checked brief** (or caption, or image) is exactly what was checked.
 - **Summary** shows the version checked, the study snapshot and the policy version it was checked against.
 - **Checks** splits the result into **Completeness**, **Study facts**, **Policy rules** and **Image and media**.
 - **Findings** name the rule, say why and often suggest a fix.
 - **Policy evidence** lists the rules used and their source text.
-
-## When several parts were checked together
-
-When one check covers more than one part of the post, the page has a card at the top for each part: **Brief**, **Text on the image**, **Caption** and **Image** (or **Video**). Click a card to read that part's check. A part this version does not have gets no card.
 
 ## What the results mean
 

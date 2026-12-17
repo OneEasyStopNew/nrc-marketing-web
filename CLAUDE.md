@@ -27,15 +27,6 @@ Every screen is composed from Astryx components (`@astryxdesign/core`, neutral t
 - Simulation mode is for development only. The sign-in page labels its identities as simulation, and a production build refuses the mode unless `VITE_ALLOW_SIMULATION=true`.
 - All dummy data goes in `src/mocks/data.ts` (data only, git-ignored, never commit it); its shape is `MockData` in `src/mocks/types.ts`; fake endpoints go in `ROUTES` in `src/mocks/api.ts`. Pages never import from `src/mocks/`. Dummy values are visibly fake; never invent study facts.
 
-## The help center follows the UI
-
-The help center at `/help/` is written from `docs/help-center/` with the project skill `saas-help-center-docs` (`.claude/skills/saas-help-center-docs/`, added 17 Dec 2026). Whenever a change alters what a person sees or does (a screen, a label, a button, a step, a flow, a status word, a message), use that skill in the same piece of work:
-
-- Find the articles that mention the changed screen (`docs/help-center/inventory.md` lists every screen and its articles) and correct every label, path and step so they match the app exactly.
-- Replace each screenshot that no longer matches with a real one from staging, with no personal data in it. Never draw or mock a screen. If staging cannot be reached, leave `[SCREENSHOT: ...]` and say which images are pending.
-- Add an article for a new screen or flow; remove or merge the article of one that is gone; keep `help-center.json` and `inventory.md` in step.
-- Run `npm run help:build` and commit `public/help/` with the change (see `scripts/help-center/README.md`).
-
 ## Done means
 
-`npm run typecheck`, `npm test` and `npm run test:e2e` pass. A screen change is done when its layout audit passes at 1440, 1280 and 390 wide and in dark mode, and the help center says what the screen now does.
+`npm run typecheck`, `npm test` and `npm run test:e2e` pass. A screen change is done when its layout audit passes at 1440, 1280 and 390 wide and in dark mode.

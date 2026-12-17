@@ -14,7 +14,7 @@ from the page text, not from pixels. "Code" means checked in `nrc-marketing-web`
 | Results page | Go back and generate image | Brief / Caption / Text on the image / Image cards; Checks; Findings; Policy evidence; Passed checks, Failed, Needs review, Not assessed | Staging (round 1) | how-to-read-your-check-results, what-to-do-when-a-check-needs-review |
 | Final preview | Download validation report, Download review draft | Back to the draft | Staging | how-to-preview-and-download-a-draft |
 | Create post > Check a post I already have | Save and check | Study, Post format, Language, People in the files (No/Yes/Not sure), Caption, Images or video | Staging | how-to-check-a-post-you-already-have |
-| Content > Posts | Open full results, Edit brief / Open this version, Check now / Check again | Number cards; tabs Needs attention / Passed / All drafts; Search briefs; Check result, Review, Study, Updated, Created; one row per post named by its caption; row opens "Versions of this post" (Version, What changed, Caption, Brief, Image, Review, Saved; Read more; Checked or reviewed / All N); a version opens the "Version N" side panel; page numbers under the rows | Code (17 Dec, branch feature/NRC-ui-feedback-16-dec); screenshots pending | how-to-find-a-post |
+| Content > Posts | Open full results, Edit brief, Check again | Tabs Needs attention / Passed / All drafts; Search briefs; Check result, Review, Study, Updated, Created; Compliance check side panel | Staging | how-to-find-a-post |
 | Content > Media | Upload, Remove from library | All / Images / Videos; Search this page; Grid / Table; file panel (Origin, Type, Made, From); Upload media (File, Study, Can a person be identified in it?, Release reference) | Staging | how-to-browse-the-media-library, how-to-upload-to-the-media-library, what-does-release-mean |
 | Publishing > Needs approval | Open a post | Waiting for review / Decided / Out of date; Search the queue, Decision, Check result, Submitted | Staging | how-to-find-posts-waiting-for-approval |
 | Review page | Approve, Request changes, Reject | Accounts, gap note for an image that needs review | Staging (round 1) | how-to-approve-a-post, how-to-approve-an-image-that-needs-your-eyes |
@@ -32,11 +32,6 @@ from the page text, not from pixels. "Code" means checked in `nrc-marketing-web`
 | Settings > Social sets | New social set, New access group, Add, Take out, Save | Social sets / Access groups / History | Staging | how-to-give-people-publish-access |
 | Settings > Billing and usage | Record balance (Console balance / Funds added), Monthly allocation, Download CSV | Balance, Reserved, Can be spent now; Cost calculator; Generation attempts | Staging | how-to-see-what-ai-generation-cost, how-to-record-the-provider-balance |
 | Settings > Billing alerts | | Search alerts, State, Kind, Order; No billing alerts | Staging | how-to-use-billing-alerts |
-
-## Text checked against the code on 17 Dec 2026
-
-All 49 articles were checked against `src/` after the 16 and 17 Dec UI changes; 33 were corrected. The screenshots
-that no longer match are listed in `shot-list.md` and must be retaken on staging.
 
 ## Open questions
 
