@@ -2,7 +2,7 @@
 title: How to check a post you already have
 description: Check a caption and image written outside the app against the study facts and the rulebook.
 type: tutorial
-updated: December 15, 2026
+updated: December 17, 2026
 related: [how-to-read-your-check-results, what-does-release-mean, how-to-create-a-post-with-ai]
 ---
 
@@ -10,7 +10,7 @@ Use this when the post was written somewhere else and you only want it checked.
 
 ## 1. Open Check a post
 
-Click **Create post**, then **Check a post I already have**.
+Click **Create post**, then **Check a post I already have**. A note at the top says "Checking only, nothing is generated": no AI image or video is made, so there is no generation cost.
 
 ## 2. Choose the study, format and language
 
@@ -30,9 +30,9 @@ The answer covers every file of this post. A file without this answer cannot be 
 
 ## 4. Add the caption and the files, then check
 
-Under **The post as it is**, paste the **Caption** and add the image or video under **Images or video**. Then click **Save and check**:
+Under **The post as it is**, paste the **Caption** and add the image or video under **Images or video**. Choose **From this computer** to upload files, or **From Media** to add a file already uploaded for this study. Then click **Save and check**:
 
-![The caption box, the file drop area and Save and check marked](../../images/s-check-files.png)
+![The From this computer and From Media choice and the file drop area marked](../../images/s-check-files.png)
 
 > [!NOTE]
 > This is an automated check, not an approval. The post still goes to a reviewer.

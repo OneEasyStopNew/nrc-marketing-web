@@ -38,13 +38,13 @@ Click an empty slot to schedule an approved post there:
 
 Results that failed or were not confirmed by the network wait here until someone looks at them:
 
-![Needs attention with All results confirmed](../../images/s-planner-attention.png)
+![Needs attention listing a blocked and a failed result](../../images/s-planner-attention.png)
 
 ## History
 
 Posts that already went out, with their status:
 
-![The History tab with a published post](../../images/s-planner-history.png)
+![The History tab with published and cancelled posts](../../images/s-planner-history.png)
 
 > [!NOTE]
 > Scheduling to several networks at once comes in the next release. The planner says so when you open it.

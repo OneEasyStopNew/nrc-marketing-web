@@ -2,7 +2,7 @@
 title: How to publish an approved post
 description: Send an approved post to its Facebook Page now, and follow it until Meta confirms it.
 type: tutorial
-updated: December 15, 2026
+updated: December 17, 2026
 related: [how-to-schedule-a-post-for-a-set-time, what-do-publication-statuses-mean, blocked-none-of-your-access-groups-may-publish]
 ---
 
@@ -10,7 +10,7 @@ Approved posts wait in **Publishing > Scheduled and published**, under **Approve
 
 ## 1. Open the approved post
 
-Find the post in the list and click it:
+Find the post in the list, point at its row and click **Publish** at the right end of the row:
 
 ![Approved, ready to publish with a post of the Knee Osteoarthritis Pain Study marked](../../images/s-publications-ready-2.png)
 

@@ -2,7 +2,7 @@
 title: How to create a post with AI
 description: Pick a study, choose where the post goes, write the brief and create the draft that the image is generated from.
 type: tutorial
-updated: December 15, 2026
+updated: December 17, 2026
 related: [how-to-generate-the-image, how-to-read-your-check-results, what-are-approved-facts-claims-and-disclosures]
 ---
 
@@ -54,7 +54,7 @@ Scroll to **Write the post**:
 
 ![Write the post with the Media choice and the Brief box numbered](../../images/s-create-write-section.png)
 
-1. **Media**: keep **Image** to have an AI picture made. **Video** is offered only when a video model is enabled.
+1. **Media**: keep **Image** to have an AI picture made, or choose **Video** to have a short clip made. A video needs a video model enabled for your organisation.
 2. **Brief**: describe the picture you want: who is in it, where, the light and the mood.
 
 Hover the small **i** next to a field to read what it is for:
@@ -65,7 +65,7 @@ A good brief for the example study: "A warm, natural photo of a woman in her ear
 
 ## 5. Decide if the image shows words
 
-**Will the image show text?** has two answers:
+For an image post, **Will the image show text?** has two answers:
 
 ![With words chosen, and the Text on the image box numbered](../../images/s-create-with-words.png)
 
@@ -86,9 +86,11 @@ From now on every change saves by itself as a new version.
 
 ## Find your drafts again
 
-Your drafts are listed under **Your drafts** at the bottom of Create post. Click one to carry on:
+Your drafts are listed under **Your drafts** at the bottom of Create post. Each row shows the brief, the study, the version, the date and its check result. Click one to carry on:
 
 ![Your drafts with two drafts of the Knee Osteoarthritis Pain Study](../../images/s-create-your-drafts.png)
+
+With many drafts, use **Search drafts**, **Check result**, **Study**, **Last changed** and **Order** to narrow the list, and the page numbers under it to move on.
 
 ## Important points
 

@@ -2,7 +2,7 @@
 title: How to see what AI generation cost
 description: The balance, the cost calculator and every generation attempt, in US dollars.
 type: tutorial
-updated: December 15, 2026
+updated: December 17, 2026
 related: [how-to-record-the-provider-balance, how-to-see-what-a-draft-cost, how-to-use-billing-alerts]
 ---
 
@@ -10,7 +10,7 @@ related: [how-to-record-the-provider-balance, how-to-see-what-a-draft-cost, how-
 
 ## Balance
 
-The top tiles show the **Balance**, what is **Reserved** for generations still running, and what **Can be spent now**:
+The top tiles show the balance (**Balance now**, or **Last known balance** when the figure is not current), what is **Reserved** for generations still running, **Allocation left** when a monthly allocation is set, and what **Can be spent now**:
 
 ![Balance, Reserved and Can be spent now, with Record balance and Monthly allocation numbered](../../images/s-billing-top.png)
 
@@ -21,18 +21,18 @@ Funds are added in the provider console, not here.
 
 ## Cost calculator
 
-Pick a **Model** and the **Images needed** to see what a plan costs, and whether the balance covers it:
+Enter the **Images needed**. Every model is listed with the price of **One try**, **Your total**, how many your balance can make, and whether it **Fits your balance**. Use the **Images** and **Videos** switch to compare video models, where you also pick the **Length**:
 
-![The cost calculator result for 10 images](../../images/s-billing-calculator.png)
+![The cost calculator table for 10 images, with the price of each model](../../images/s-billing-calculator.png)
 
 ## Generation attempts
 
-**Generation attempts** totals the attempts, what was billed, refunded and reserved:
+**Generation attempts** totals the attempts, what was billed, refunded, reserved and estimated before the requests:
 
-![Generation attempts with Attempts, Billed and the totals](../../images/s-billing-attempts.png)
+![The five Generation attempts totals](../../images/s-billing-attempts.png)
 
 Each attempt is listed with its post and version, whether it was used in the post, and the model and size:
 
-![The list of attempts with the post, version and model](../../images/s-billing-attempts-list.png)
+![The list of attempts with When, Post, Model and settings, State and Billed (USD)](../../images/s-billing-attempts-list.png)
 
 **From**, **To**, **Model** and **Post** filter the list, and **Download CSV** saves it.
