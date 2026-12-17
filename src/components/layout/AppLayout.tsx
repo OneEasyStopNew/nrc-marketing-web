@@ -130,6 +130,12 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
   // Folded side menu: the Create post button becomes a blue square with a plus (option A, 15 Dec 2026).
   const [folded, setFolded] = useState(false);
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  // Phone menu: it closes when the page changes, also after a Create post choice, which is a dropdown
+  // item and not a menu link, so the menu no longer stays over the new page (17 Dec 2026).
+  const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
+  const pageKey = location.pathname + location.search;
+  const [menuPage, setMenuPage] = useState(pageKey);
+  if (menuPage !== pageKey) { setMenuPage(pageKey); setPhoneMenuOpen(false); }
   const isClosed = (id: string) => (current?.group === id ? false : toggled[id] ?? true);
   const row = (item: NavItem) => (
     <SideNavItem key={item.href} label={t(item.name)} icon={item.group ? undefined : iconComponent(item.icon)} selectedIcon={item.group ? undefined : selectedIcon(item.icon)}
@@ -218,6 +224,7 @@ export function AppLayout({ children }: { children: ReactNode }): ReactElement {
         // Elevated (Astryx default): navigation on the wash background, the page on a raised panel,
         // so the page's cards no longer blend into one flat background (agreed 3 Dec 2026).
         variant="elevated"
+        mobileNav={{ isOpen: phoneMenuOpen, onOpenChange: setPhoneMenuOpen }}
         topNav={(
           <TopNav
             label={t('Top')}

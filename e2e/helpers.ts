@@ -116,6 +116,14 @@ export interface LayoutAudit { issues: string[]; words: number; primaries: numbe
  * WCAG 2.1 AA checks axe can run (contrast, names, labels).
  */
 export async function auditLayout(page: Page, testInfo: TestInfo, name: string): Promise<LayoutAudit> {
+  // Let fades, slide-ups and count-ups finish first (at most 3 s): axe read text that was still fading in
+  // as low contrast (client review page, 17 Dec 2026). Endless animations, such as a loading sheen, are skipped.
+  await page.evaluate(() => Promise.race([
+    Promise.all(document.getAnimations()
+      .filter((a) => a.playState === 'running' && Number.isFinite(Number(a.effect?.getComputedTiming().endTime)))
+      .map((a) => a.finished.catch(() => undefined))),
+    new Promise((done) => setTimeout(done, 3000)),
+  ]));
   const r = await page.evaluate((vw) => {
     const issues: string[] = [];
     const vis = (el: Element) => {

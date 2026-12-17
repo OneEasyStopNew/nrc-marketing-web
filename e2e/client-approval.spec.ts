@@ -44,6 +44,10 @@ async function openReview(page: Page, id: string) {
   await page.getByRole('combobox', { name: /Channel account/ }).click();
   await page.getByRole('option').filter({ hasNotText: /Expired|Reconnect|Revoked/ }).first().click();
   await expect(page).toHaveURL(/\?account=/);
+  // Several accounts can be picked, so the list stays open; close it as a person would. On a phone it is a
+  // sheet with a shade over the page, and the layout audit read the text under that shade as low contrast.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('combobox', { name: /Channel account/ })).toHaveAttribute('aria-expanded', 'false');
 }
 
 const audit = async (page: Page, testInfo: TestInfo, name: string) => {
