@@ -8,7 +8,7 @@ related: [what-does-release-mean, how-to-browse-the-media-library, how-to-check-
 
 ## 1. Open Upload
 
-On **Content > Media**, click **Upload** at the top right. The **Upload media** window opens:
+On **Content > Media**, click **Upload** at the top right. You see **Upload** if your role can create posts. The **Upload media** window opens:
 
 ![Upload media with the file, the study and the person question numbered](../../images/s-media-upload.png)
 

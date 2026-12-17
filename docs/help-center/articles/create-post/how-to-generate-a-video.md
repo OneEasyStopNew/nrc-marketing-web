@@ -18,6 +18,8 @@ On the draft, click **Validate version 1** in **Validation and generation**. Whe
 
 ## 3. Choose how the clip is made
 
+The video step on the draft has these choices:
+
 ![The video step with Video model, Length, Shape, Resolution and Sound marked, the estimated cost and the generate button](../../images/s-video-step.png)
 
 - **Video model**: the model that makes the clip. The default model is marked **default**. Each model has its own lengths, shapes, resolution and sound.
@@ -38,7 +40,7 @@ To make a different clip for the same version, click **Generate again**.
 
 ## 5. Check the video
 
-A finished clip says "The video is made. It still needs its own check before it is used." Click **Validate the video**. The check reads the frames and listens to the speech, then checks both against the policy. Its result shows next to **Video check**; click **Video results** to open it, or **Follow the running check** while it runs. After a check, the button reads **Validate the video again**.
+A finished clip still needs its own check before it is used. Click **Validate the video**. The check reads the frames and listens to the speech, then checks both against the policy. Its result shows next to **Video check**; click **Video results** to open it, or **Follow the running check** while it runs. After a check, the button reads **Validate the video again**.
 
 > [!IMPORTANT]
 > A check is not an approval. A reviewer still decides, on the review page.

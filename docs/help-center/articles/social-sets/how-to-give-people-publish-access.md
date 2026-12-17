@@ -45,4 +45,4 @@ The **History** tab records every change, who made it and when:
 ![The History tab with publishing allowed and a person added](../../images/s-socialsets-history.png)
 
 > [!NOTE]
-> **Take out** removes a person from the group. They can no longer publish to the group's sets.
+> **Take out** removes a person from the group. They can no longer publish to the group's sets through this group; another group may still give them access.

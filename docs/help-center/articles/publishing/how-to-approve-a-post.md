@@ -49,7 +49,7 @@ The decision shows under **Decision history**:
 ## Important points
 
 - An approval is for one version. If the draft is edited afterwards, the approval is out of date and the new version goes to review again.
-- An approval stays valid for 24 hours. Publish before it runs out, or approve again.
+- An approval is valid for a limited time; the Publish post page shows **Approval valid until**. Publish before it runs out, or approve again.
 - If a check did not pass cleanly, **Results you must decide** asks you to say why you accept each result. **Approve** stays off until you do.
 - You cannot approve a post you wrote yourself, unless your organisation works in one-person mode.
 - Approving is not publishing. A publisher sends the post.

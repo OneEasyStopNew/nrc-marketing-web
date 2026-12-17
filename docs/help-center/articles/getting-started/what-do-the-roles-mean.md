@@ -2,7 +2,7 @@
 title: What do the roles in Marketing mean?
 description: The seven roles in Marketing and what each one lets a person do.
 type: concept
-updated: December 15, 2026
+updated: December 17, 2026
 related: [what-is-nrc-connect-marketing, how-to-approve-a-post, how-to-give-people-publish-access]
 ---
 
@@ -12,10 +12,10 @@ A role decides what a person may do in Marketing. One person can hold several ro
 | --- | --- |
 | **Creator** | Write briefs and captions, generate images, run checks and send posts for review |
 | **Reviewer** | Run checks, and approve a post, ask for changes or reject it |
-| **Publisher** | Publish and schedule approved posts, and manage connected accounts |
+| **Publisher** | Publish and schedule approved posts, and see the connected accounts |
 | **Policy administrator** | Write rulebook versions, and activate, roll back or retire an approved version |
 | **Policy approver** | Approve what a rulebook version means. A policy approver cannot activate it |
-| **Administrator** | Manage studies, social sets, access groups and the people in this organisation, and see spend |
+| **Administrator** | Manage studies, social sets, access groups, connected accounts and the people in this organisation, and see spend |
 | **Operator** | Replay or settle generation jobs that wait for a person |
 
 ## Important points

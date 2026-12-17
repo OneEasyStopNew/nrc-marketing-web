@@ -6,7 +6,7 @@ updated: December 17, 2026
 related: [how-to-add-a-study, what-are-approved-facts-claims-and-disclosures, how-to-import-studies-from-a-csv]
 ---
 
-**Settings > Studies** lists the studies posts are written for. Each save is a new version; a draft keeps the version it was made with.
+**Settings > Studies** lists the studies posts are written for. Only administrators can open it; creators see a study's approved facts under **Study** on Create post. Each save is a new version; a draft keeps the version it was made with.
 
 ## 1. Find the study
 
@@ -25,4 +25,4 @@ Click the study's row. The panel shows the recruitment dates, the facts version,
 - **Approved facts** sums up the ages and sites. **Show facts** shows everything.
 - **Versions of the facts** lists each version, newest first.
 
-Administrators see **Edit**, which saves a new version. Drafts made from the old version keep it.
+**Edit** saves a new version. Drafts made from the old version keep it.

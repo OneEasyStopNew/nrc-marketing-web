@@ -39,13 +39,9 @@ staging (real data, no personal data in view), keep the same file name unless a 
 - s-run-ad-filled.png, s-create-menu.png, s-check-files.png, studies-add-form.png.
 - Every older capture shows Guide in the top bar (now Help) and the old footer.
 
-## No longer used
-
-- s-studies-list-right.png (the Open column is gone), s-media-videos-empty.png (video is live).
-
 ## Not confirmed from the code (check on staging while capturing)
 
-- "An approval stays valid for 24 hours"; "Your own posts are not counted for you"; "Posts that already used the file are not changed".
+- "Your own posts are not counted for you"; "Posts that already used the file are not changed".
 - The label inside the CSV import file box; the Soul 2 price of $0.006 per image; "Video models are priced per second".
 
 ## State after the retake of 17 Dec 2026

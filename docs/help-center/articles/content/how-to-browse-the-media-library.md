@@ -35,7 +35,7 @@ Scroll down to see its type, who made it and when, and the draft it came from. F
 
 ![The file details, with the File section (Origin, Type, Uploaded, Study, From) and the Release section marked](../../images/s-media-file-details.png)
 
-**From** links to the draft version. **Remove from library** takes the file out of the library; posts that already used it are not changed.
+**From** links to the draft version. **Remove from library**, shown if your role may remove files, takes the file out of the library; posts that already used it are not changed.
 
 ## Uploads that are not in the library yet
 

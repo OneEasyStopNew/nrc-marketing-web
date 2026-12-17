@@ -2,11 +2,11 @@
 title: How to set a study's ad limits
 description: Each study needs its IRB number and a monthly ad spend cap before its posts can run as ads.
 type: tutorial
-updated: December 15, 2026
+updated: December 17, 2026
 related: [how-to-run-a-post-as-an-ad, how-to-check-your-meta-ad-account]
 ---
 
-Go to **Settings > Ad accounts** and scroll to **Study ad settings**.
+Go to **Settings > Ad accounts** and scroll to **Study ad settings**. Only administrators see it.
 
 ## 1. Choose the study
 

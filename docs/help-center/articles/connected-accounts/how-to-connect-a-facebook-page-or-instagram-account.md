@@ -10,6 +10,8 @@ related: [what-does-test-only-mean-in-connected-accounts, how-to-give-people-pub
 
 ## Connect an account
 
+Only administrators see **Connect an account**, **Check**, **Reconnect** and **Disconnect**; other roles see the account cards only.
+
 Click **Connect an account** and choose the network. You sign in to that network in a new window. Back in Marketing, choose the accounts to connect and click **Connect 1 account** (or **Connect 2 accounts**, and so on):
 
 ![The Connect an account menu with Facebook Page or Instagram account, Threads, TikTok, LinkedIn and YouTube](../../images/s-accounts-connect-menu.png)

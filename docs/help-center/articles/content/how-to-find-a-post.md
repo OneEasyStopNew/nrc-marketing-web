@@ -36,7 +36,7 @@ Each version has its own row:
 
 - **Version**: the version number. The newest is marked "Current".
 - **What changed**: what was edited in that version.
-- **Caption**, **Brief** and **Image**: the result of each check, as "Passed", "Failed", "Needs a person", "Checking" or "Not checked". "Not added" means the version has no caption or no image. Under a result that needs explaining you see one line of the reason. Click **Read more** to see every reason of that version.
+- **Caption**, **Brief** and **Image**: the result of each check, as "Passed", "Failed", "Needs a person", "Checking" or "Not checked". "Not added" means the version has no caption or no image. Under a result that needs explaining you see one line of the reason. Click **Read more** to see every reason of that version. An older version may show "History unavailable" across the three columns: Marketing does not receive the checks of older versions yet, so it cannot say how they went. That version stays in the list.
 - **Review**: the reviewer's decision and reason, or "Not sent".
 - **Saved**: when the version was saved.
 
@@ -44,7 +44,7 @@ If some versions are plain edits that were never checked or reviewed, a switch a
 
 ## 4. Open one version
 
-Click a version to open a side panel titled **Version 2**, for example. It shows that version's newest check with its findings. The buttons at the bottom are:
+Click a version to open a side panel titled **Version 2**, for example. It shows that version's newest check with its findings. For a version with "History unavailable", the panel says so instead; open the version to see what it contained. The buttons at the bottom are:
 
 ![The Version 1 side panel with the Open full results, Edit brief and Check again buttons marked](../../images/s-posts-panel.png)
 

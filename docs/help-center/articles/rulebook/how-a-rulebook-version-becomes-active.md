@@ -6,7 +6,7 @@ updated: December 17, 2026
 related: [how-to-read-the-rulebook, how-to-read-your-check-results, what-are-approved-facts-claims-and-disclosures]
 ---
 
-Click **Rulebooks** on the Rulebook page to see every version. The **Active rulebook** is shown first. Only one is active at a time; the others are listed under **Other versions**, where you can filter them by status. The filter offers **Any status** and each status that is in the list, with its count:
+If you manage rules, click **Rulebooks** on the Rulebook page to see every version; other roles see only the active rulebook. The **Active rulebook** is shown first. Only one is active at a time; the others are listed under **Other versions**, where you can filter them by status. The filter offers **Any status** and each status that is in the list, with its count:
 
 ![The Active rulebook card and Other versions with the status filter marked](../../images/s-rulebooks-versions.png)
 
