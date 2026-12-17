@@ -2,7 +2,7 @@
 title: How to generate the image for a post
 description: Check the brief, choose the image model, generate the picture and check it.
 type: tutorial
-updated: December 15, 2026
+updated: December 17, 2026
 related: [how-to-create-a-post-with-ai, how-to-read-your-check-results, how-to-see-what-a-draft-cost]
 ---
 
@@ -18,7 +18,7 @@ Open **Image model** next to **Generate image**:
 
 ![The Image model list open with Soul 2 and Marketing Studio, and the Generate image button](../../images/create-image-model.png)
 
-Pick a model. The models offered depend on your answer to **Will the image show text?**. **Billing and usage** shows what each one costs.
+Pick a model. The models offered depend on your answer to **Will the image show text?**. The **Cost calculator** on **Billing and usage** compares what each one costs.
 
 ## 3. Generate
 
@@ -26,7 +26,7 @@ Click **Generate image**. The steps show as it runs:
 
 ![The image being generated, at step 3 of 5, with a Stop button](../../images/create-generating.png)
 
-You can leave the page. The job keeps running. **Stop** cancels it.
+You can leave the page. The job keeps running. **Stop** asks you to confirm ("Stop generating this image?") and then cancels it.
 
 ## 4. Check the image
 

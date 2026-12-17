@@ -1,0 +1,39 @@
+{
+  "product": "Acme Ship",
+  "title": "Acme Ship Help Center",
+  "tagline": "Advice and answers from the Acme Ship team",
+  "accent": "#2F4FD8",
+  "featured": [
+    "what-is-acme-ship",
+    "how-to-export-shipments",
+    "what-is-on-time-rate",
+    "why-is-a-shipment-missing-from-my-list"
+  ],
+  "links": [
+    {"label": "Pricing", "url": "https://example.com/pricing"},
+    {"label": "Contact support", "url": "https://example.com/support"}
+  ],
+  "collections": [
+    {
+      "id": "getting-started",
+      "title": "Getting Started with Acme Ship",
+      "description": "New to Acme Ship or feeling a little lost? Start here.",
+      "icon": "rocket",
+      "sections": [
+        {"title": "Acme Ship Explained", "articles": ["what-is-acme-ship"]}
+      ]
+    },
+    {
+      "id": "shipments",
+      "title": "Shipments",
+      "description": "Tutorials, FAQs and best practices for the Shipments page",
+      "icon": "truck",
+      "sections": [
+        {"title": "Tutorials", "articles": ["how-to-export-shipments"]},
+        {"title": "Terminology", "articles": ["what-is-on-time-rate"]},
+        {"title": "Errors", "articles": ["address-not-verified-error-in-shipments"]},
+        {"title": "FAQs and Troubleshooting", "articles": ["why-is-a-shipment-missing-from-my-list"]}
+      ]
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 title: How to find and open a study
 description: Search the studies, read a study's approved facts and see each version of them.
 type: tutorial
-updated: December 15, 2026
+updated: December 17, 2026
 related: [how-to-add-a-study, what-are-approved-facts-claims-and-disclosures, how-to-import-studies-from-a-csv]
 ---
 
@@ -14,17 +14,15 @@ Use **Search studies**, **Availability**, **Facts approved** and **Order** to fi
 
 ![Studies with Import CSV and Add study, the filters and the Knee Osteoarthritis Pain Study](../../images/s-studies-list.png)
 
-The list shows the availability, the sites, the facts version and who changed it last. Scroll the table to the right for **Open**:
-
-![The right side of the list with the Open link marked](../../images/s-studies-list-right.png)
+The list shows the study, its availability, the sites, the facts version and who changed it last. Use **Clear filters** to start again.
 
 ## 2. Open it
 
-**Open** shows the recruitment dates, the facts version, who approved it and when:
+Click the study's row. The panel shows the recruitment dates, the facts version, who approved it and when:
 
 ![A study open with its approved facts and Versions of the facts](../../images/s-study-open.png)
 
 - **Approved facts** sums up the ages and sites. **Show facts** shows everything.
 - **Versions of the facts** lists each version, newest first.
 
-**Edit** saves a new version. Drafts made from the old version keep it.
+Administrators see **Edit**, which saves a new version. Drafts made from the old version keep it.

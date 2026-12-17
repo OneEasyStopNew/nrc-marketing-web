@@ -2,7 +2,7 @@
 title: How to approve a post
 description: Open a post waiting for review, choose the accounts it goes to and record your decision.
 type: tutorial
-updated: December 15, 2026
+updated: December 17, 2026
 related: [what-to-do-when-a-check-needs-review, how-to-publish-an-approved-post, what-do-the-roles-mean]
 ---
 
@@ -39,8 +39,8 @@ At the bottom of the page:
 ![Approve, the reason box and Record decision numbered](../../images/review-decision.png)
 
 1. Choose **Approve**, **Request changes** or **Reject**.
-2. Write a **Reason for the creator**. It is required for **Request changes** and **Reject**.
-3. Click **Record decision**.
+2. Write a **Reason for the creator**. It is required for **Request changes** and **Reject**, with at least 10 characters.
+3. Click the button on the right. It reads **Record decision** for **Approve**, **Send back for changes** for **Request changes** and **Reject post** for **Reject**.
 
 The decision shows under **Decision history**:
 
@@ -50,4 +50,6 @@ The decision shows under **Decision history**:
 
 - An approval is for one version. If the draft is edited afterwards, the approval is out of date and the new version goes to review again.
 - An approval stays valid for 24 hours. Publish before it runs out, or approve again.
+- If a check did not pass cleanly, **Results you must decide** asks you to say why you accept each result. **Approve** stays off until you do.
+- You cannot approve a post you wrote yourself, unless your organisation works in one-person mode.
 - Approving is not publishing. A publisher sends the post.
