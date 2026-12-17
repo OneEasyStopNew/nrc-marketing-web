@@ -459,9 +459,6 @@ body { margin: 0; background: var(--color-background-body); color: var(--color-t
 tr:hover [data-row-action], tr:focus-within [data-row-action] { opacity: 1; }
 @media (hover: none), (max-width: 640px) { [data-tile-preview], [data-row-action] { opacity: 1; } }
 
-/* A further exception (client review, 16 Dec 2026): the Posts table takes the height of the screen. Once the page
-   is scrolled down, only its rows move: the tabs, filters, column names and page control stay
-   (components/ui/FixedRows.tsx sets --rows-max and data-fixed-rows). */
-[data-fixed-rows] .astryx-table-scroll-wrapper { max-height: var(--rows-max); overflow-y: hidden; }
-[data-fixed-rows='on'] .astryx-table-scroll-wrapper { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--color-border-emphasized) transparent; }
-[data-fixed-rows] thead th { position: sticky; inset-block-start: 0; z-index: 2; background: var(--color-background-card); box-shadow: inset 0 -1px 0 var(--color-border); }
+/* A further exception (17 Dec 2026): the loading bars of a post's versions sit on the grey panel under its row,
+   where the usual bar colour is the panel's own grey and nothing shows. There the bars take the stronger line colour. */
+[data-on-muted] { --color-skeleton: var(--color-border-emphasized); }

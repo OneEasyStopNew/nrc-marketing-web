@@ -80,7 +80,7 @@ test('an access group gets a person and publish on a set', async ({ page }) => {
   await person.fill('Sim Pub');
   await page.getByRole('option', { name: 'Sim Publisher' }).click();
   await dialog.getByRole('button', { name: 'Add', exact: true }).first().click();
-  await expect(dialog.getByText('Sim Publisher', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Take Sim Publisher out of this group' })).toBeVisible();
   // A name nobody has finds nobody, so nothing can be added by mistake.
   await person.fill('nobody-here');
   await expect(page.getByText('Nobody matches.', { exact: false }).first()).toBeVisible();
@@ -106,5 +106,5 @@ test('the limits show above the tabs, and History records a new set and can be n
   await page.getByRole('combobox', { name: 'Social set' }).click();
   await page.getByRole('option').filter({ hasText: name }).first().click();
   await expect(page.getByText(`Social set ${name} made`).first()).toBeVisible();
-  await expect(page.getByText('Sim Administrator').first()).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: `Social set ${name} made` }).getByRole('cell', { name: 'Sim Administrator' })).toBeVisible();
 });

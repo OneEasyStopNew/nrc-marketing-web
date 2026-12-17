@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { useNow } from '@/lib/useNow';
+import { fmtMoment } from '@/lib/moment';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { ImageFrame } from '@/components/media/ImageFrame';
 import { VStack } from '@astryxdesign/core/Layout';
@@ -19,7 +20,7 @@ import { Alert, EmptyState, PageHeader, SkeletonRows, TwoColumn } from '@/compon
 import { useToast } from '@/components/ui/Toast';
 import { Grid } from '@astryxdesign/core/Grid';
 import { List, ListItem } from '@astryxdesign/core/List';
-import { Table, pixel, proportional, useTableSortable, type TableColumn } from '@astryxdesign/core/Table';
+import { Table, pixel, proportional, useTableRowExpansion, useTableSortable, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@/components/ui/Text';
 import { DRAFT_SORTS, DraftValidation, ReviewState, type DraftSort, type DraftSummary } from '@/api/workspace';
 import { DateRangeInput, TextInput } from '@/components/ui/fields';
@@ -30,17 +31,13 @@ import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/
 import { BriefPreview } from '@/pages/shared/BriefPreview';
 import { useDraftSearch } from '@/pages/shared/queries';
 import { InDevelopment, QueryState, ReviewBadge, StatCard, ValidationBadge, relTime, reviewWord, useInDevelopment, useSimTools, validationWord } from '@/pages/shared/ui';
-import { FixedRows } from '@/components/ui/FixedRows';
 import { Icon } from '@/components/ui/Icon';
-import { Drawer } from '@/components/ui/Overlay';
 import { EvidenceText, FindingsList, KIND_THE, RunChecks, RunSummary, useSelectedFinding, VerdictWarnings } from './parts';
 import { RegionImage, RegionList, regionMarks } from './RegionImage';
 import { VideoResult } from './VideoResult';
 import { VerdictLine } from './ResultParts';
-import { DraftCheckBody, type DraftCheck } from './DraftCheck';
-import { DRAFT_DATE_KEYS, DRAFT_FILTER_KEYS, draftQueryOf, latestRunId, tabCount, TAB_STATES, VALIDATION_FILTER_IDS, VALIDATION_FILTERS, type ValidationFilter } from './draftList';
-import { knownRuns } from './knownRuns';
-import { rowOpens } from '@/components/ui/rowOpens';
+import { DRAFT_DATE_KEYS, DRAFT_FILTER_KEYS, draftQueryOf, tabCount, TAB_STATES, VALIDATION_FILTER_IDS, VALIDATION_FILTERS, type ValidationFilter } from './draftList';
+import { VersionHistory } from './VersionsPanel';
 import { evidencePanel } from './evidence';
 import { PolicyEvidence } from './PolicyEvidence';
 import { ChecksWorkspace } from './ChecksPage';
@@ -87,18 +84,24 @@ function Start() {
   const query = draftQueryOf({ tab, filters: list.filters, search: settled, page: list.page, pageSize: list.pageSize, sort: list.sort });
   // Called only while the draft list is not marked in development (config/inDevelopment.ts).
   const drafts = useDraftSearch(query, !draftListInDev);
-  /** The draft whose check is open in the side panel. */
-  const [openId, setOpenId] = useState<string | null>(null);
+  /** The post whose versions are open under its row (one at a time). */
+  const [openIds, setOpenIds] = useState<Set<string>>(() => new Set());
   const page = drafts.data;
   const rows = page?.items ?? [];
-  const open = rows.find((d) => d.id === openId);
   const n = (...v: DraftSummary['validation'][]) => v.reduce((sum, st) => sum + (page?.counts[st] ?? 0), 0);
   const now = useNow();
   const columns = useMemo(() => validationColumns(now, t, language), [now, t, language]);
   const datePresets = useMemo(() => DATE_PRESETS.map((p) => ({ ...p, label: t(p.label) })), [t]);
   const sortPlugin = useTableSortable<DraftSummary>({ sort: [list.sort], onSortChange: (st) => setSort(asDraftSort(st[0])), allowUnsortedState: false });
-  // The whole row opens the side panel: a click anywhere on it, or Enter or Space with the keyboard.
-  const openPlugin = useMemo(() => rowOpens<DraftSummary>((d) => setOpenId(d.id)), []);
+  // One row per post: a click anywhere on it, or Enter or Space, opens its versions under the row.
+  const openPlugin = useTableRowExpansion<DraftSummary>({
+    expandedKeys: openIds,
+    // One post open at a time: opening another closes the one before.
+    onToggle: (key) => setOpenIds((s) => (s.has(key) ? new Set() : new Set([key]))),
+    getRowKey: (d) => d.id, hasRowClickExpansion: true, panelVariant: 'muted',
+    getRowLabel: (d) => d.caption_preview || d.prompt_preview,
+    renderExpanded: (d) => <VersionHistory draft={d} />,
+  });
   const plugins = useMemo(() => ({ open: openPlugin, sort: sortPlugin }), [openPlugin, sortPlugin]);
   // Each date range counts once, however many of its two ends are set.
   const active = (['check', 'review', 'study'] as const).filter((k) => list.filters[k]).length
@@ -161,9 +164,7 @@ function Start() {
             ? (
               <ListArea pager={<ListPager page={page.page} pageSize={page.page_size} total={page.total} what="drafts"
                 onPage={setPage} onPageSize={list.setPageSize} />}>
-                <FixedRows>
-                  <Table<DraftSummary> data-tour="validation-table" data={rows} columns={columns} idKey="id" hasHover plugins={plugins} />
-                </FixedRows>
+                <Table<DraftSummary> data-tour="validation-table" data={rows} columns={columns} idKey="id" hasHover plugins={plugins} />
               </ListArea>
             )
             : filtered
@@ -173,7 +174,6 @@ function Start() {
         </QueryState>
         </VStack>
       </Card>
-      {open && <DraftCheckDrawer draft={open} now={now} onClose={() => setOpenId(null)} />}
     </VStack>
   );
 }
@@ -184,86 +184,23 @@ const asDraftSort = (e: { sortKey: string; direction: SortEntry['direction'] } |
   e && (DRAFT_SORTS as readonly string[]).includes(e.sortKey) ? { sortKey: e.sortKey as DraftSort, direction: e.direction } : undefined;
 
 
-/**
- * The side panel of the list: one draft's latest check, read without leaving
- * the list. It reads the draft for its runs, then the newest run.
- */
-function DraftCheckDrawer({ draft, now, onClose }: { draft: DraftSummary; now: number; onClose: () => void }) {
-  const t = useT();
-  const { context } = useSession();
-  const { can } = useAuth();
-  const tenantId = context.tenant.tenant_id;
-  const creativeQuery = useQuery({
-    queryKey: ['creative-for-validation', tenantId, draft.id],
-    queryFn: ({ signal }) => creativesApi.get(draft.id, signal),
-    staleTime: 0,
-  });
-  const creative = creativeQuery.data?.creative;
-  const runId = creative ? latestRunId(creative, knownRuns(tenantId, creative.id)) : undefined;
-  const runQuery = useValidationRun(runId);
-  const r = runQuery.data;
-
-  // The exact text the run checked. A version's text never changes, so the version number identifies it.
-  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- `creative` is only the way to read that version
-  const textQuery = useQuery({
-    queryKey: ['creative-version-text', tenantId, draft.id, r?.creative_version],
-    queryFn: ({ signal }) => creativesApi.versionText(creative!, r!.creative_version, signal),
-    enabled: !!creative && !!r && r.input_kind !== 'image',
-    staleTime: Infinity,
-  });
-  const policy = useActivePolicy();
-  const { start, starting } = useStartValidation();
-
-  const failure = creativeQuery.error ?? runQuery.error;
-  const check: DraftCheck = failure
-    ? { kind: 'failed', message: isApiError(failure) ? failure.message : 'Try again in a moment.' }
-    : !creative ? { kind: 'loading' }
-      : !runId ? { kind: 'none' }
-        : !r || (r.input_kind !== 'image' && textQuery.isPending) ? { kind: 'loading' }
-          : {
-              kind: 'ready', run: r, stale: !r.is_current || r.creative_version !== creative.version,
-              text: textKindOf(r.input_kind) == null || !textQuery.data ? null : checkedTextOf(textQuery.data, textKindOf(r.input_kind)!),
-            };
-
-  const study = creative && context.studies.find((s) => s.study_id === creative.study_id);
-  const canValidate = can('validation:run') && study?.recruitment_status === 'recruiting';
-  const running = !!r && isInProgress(r.state);
-  const draftId = encodeURIComponent(draft.id);
-
-  return (
-    <Drawer open onClose={onClose} title={t('Compliance check')} badge={<ValidationBadge value={draft.validation} />} width={480}
-      footer={(
-        <>
-          {runId && <Button variant="ghost" href={`/marketing/validation/${draftId}/${encodeURIComponent(runId)}`}>Open full results</Button>}
-          <Button variant="secondary" href={`/marketing/create/${draftId}`}>Edit brief</Button>
-          {canValidate && creative && !running && (
-            <Button variant="primary" loading={starting} onClick={() => void start(creative, r?.input_kind ?? 'brief', r?.asset_id)}>
-              {runId ? 'Check again' : 'Check now'}
-            </Button>
-          )}
-        </>
-      )}>
-      <DraftCheckBody draft={draft} check={check} now={now} ruleOf={ruleLookup(policy.data)}
-        onRetry={() => { void creativeQuery.refetch(); void runQuery.refetch(); }} />
-    </Drawer>
-  );
-}
-
 const validationColumns = (now: number, t: Tx, lang: Language): TableColumn<DraftSummary>[] => [
   {
-    key: 'prompt_preview', header: t('Brief'), width: proportional(3, { minWidth: 240 }), sortable: true,
+    key: 'prompt_preview', header: t('Post'), width: proportional(3, { minWidth: 240 }), sortable: true,
     renderCell: (d) => (
       <VStack gap={0.5}>
-        {/* Plain text, not a link: the row itself opens the side panel (rowOpens). */}
-        <Text type="body"><BriefPreview id={d.id} preview={d.prompt_preview} /></Text>
-        <Text type="supporting" display="block">{d.study_title} · {t('version {n}', { n: d.version })} · <Person id={d.created_by} /></Text>
+        {/* The caption names the post; a post without one yet shows its brief. Plain text: the row itself opens its versions. */}
+        {d.caption_preview
+          ? <Text type="body" weight="semibold" maxLines={1}>{d.caption_preview}</Text>
+          : <Text type="body"><BriefPreview id={d.id} preview={d.prompt_preview} /></Text>}
+        <Text type="supporting" display="block">{d.study_title} · {t(d.version === 1 ? '1 version' : '{n} versions', { n: d.version })} · <Person id={d.created_by} /></Text>
       </VStack>
     ),
   },
   { key: 'validation', header: t('Validation'), width: pixel(160), renderCell: (d) => <ValidationBadge value={d.validation} /> },
   { key: 'review', header: t('Review'), width: pixel(170), renderCell: (d) => <ReviewBadge value={d.review} /> },
   { key: 'created_at', header: t('Created'), width: pixel(120), sortable: true, renderCell: (d) => <Text type="supporting">{d.created_at ? relTime(d.created_at, now, lang) : t('Not given')}</Text> },
-  { key: 'updated_at', header: t('Updated'), width: pixel(120), sortable: true, renderCell: (d) => <Text type="supporting">{relTime(d.updated_at, now, lang)}</Text> },
+  { key: 'updated_at', header: t('Updated'), width: pixel(190), sortable: true, renderCell: (d) => <Text type="supporting" hasTabularNumbers>{fmtMoment(d.updated_at)}</Text> },
 ];
 
 function Workspace() {

@@ -3,8 +3,9 @@ import { lightTheme, seen, signInAt } from './helpers';
 
 /**
  * The Validation list in simulation mode: one page of drafts at a time with a
- * search and filters, and a side panel that shows a draft's latest check
- * without leaving the list. The local dummy data holds many drafts, so a tab
+ * search and filters, and one row per post that opens the post's versions
+ * under it, without leaving the list. A post is named by its caption, or by
+ * its brief while it has no caption. The local dummy data holds many drafts, so a tab
  * fills a whole page.
  * The seeded drafts and runs live in the local src/mocks/data.ts: sim-cr-0004
  * failed (sim-run-0104), sim-cr-0006 was never checked.
@@ -19,15 +20,19 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 
 const LIST = '/marketing/validation';
-const FAILED = 'Placeholder brief: a guaranteed result for everyone who joins.';
+/** sim-cr-0004: its brief promises 'a guaranteed result', and the list names it by its caption. */
+const FAILED = 'Placeholder caption 4 (simulation).';
 const NEVER_CHECKED = 'Placeholder brief: short.';
 
 const search = (page: Page) => page.getByRole('searchbox', { name: 'Search briefs' });
 const tab = (page: Page, name: string) => page.getByRole('tab', { name: new RegExp(`^${name}`) });
-/** The rows of the list (the header row has no brief). */
-const briefs = (page: Page) => page.getByRole('row').filter({ hasText: /Placeholder brief/ });
+/** The rows of the list (the header row names no post). */
+const briefs = (page: Page) => page.getByRole('row').filter({ hasText: /Placeholder (brief|caption)/ });
 const row = (page: Page, brief: string) => page.getByRole('row').filter({ hasText: brief });
-const panel = (page: Page) => page.getByRole('dialog', { name: 'Compliance check' });
+/** The versions of the open post, under its row. */
+const versions = (page: Page) => page.locator('[data-tour="version-history"]');
+/** The side panel of one version: its check. */
+const side = (page: Page) => page.getByRole('dialog', { name: 'Version 1' });
 const pager = (page: Page) => page.locator('[data-tour="list-pager"]');
 
 test('the search narrows the open tab and the counts on every tab', async ({ page }) => {
@@ -55,7 +60,7 @@ test('the pages move through the list, and the address keeps the page', async ({
   await signInAt(page, LIST, 'creator');
   const first = await briefs(page).first().innerText();
   // A phone shows "Page 1 of N" with back and next instead of page numbers (ListPager).
-  await pager(page).getByRole('button', { name: info.project.name === 'mobile' ? 'Go to next page' : /page 2/i }).click();
+  await pager(page).getByRole('button', { name: info.project.name === 'mobile' ? 'Go to next page' : 'Go to page 2', exact: true }).click();
   await expect(pager(page)).toContainText(/Showing 11–20 of/);
   await expect(page).toHaveURL(/[?&]page=2/);
   await expect(briefs(page).first()).not.toHaveText(first);
@@ -78,94 +83,116 @@ test('a filter narrows the list and is kept in the address', async ({ page }, in
   await expect(page).not.toHaveURL(/check=/);
 });
 
-test('a failed draft opens its check in a side panel, with the finding and the way on', async ({ page }) => {
+test('a failed post opens its versions under its row, with the reason and the way on', async ({ page }) => {
   await signInAt(page, LIST, 'creator');
   await row(page, FAILED).click();
 
-  await expect(panel(page)).toBeVisible();
-  await expect(panel(page).getByRole('heading', { name: FAILED })).toBeVisible();
-  await expect(panel(page).getByText('Fix the findings below, then validate again.')).toBeVisible();
-  await expect(panel(page).getByRole('heading', { name: '1 finding' })).toBeVisible();
-  const finding = panel(page).getByRole('list', { name: 'Findings' }).getByRole('listitem');
+  await expect(versions(page).getByText('Versions of this post')).toBeVisible();
+  const v1 = versions(page).getByRole('row').filter({ hasText: 'Version 1' });
+  await expect(v1).toContainText('Current');
+  await expect(v1).toContainText('Draft created');
+  await expect(v1).toContainText('Failed');
+  // One line of why under the result, and the review the list already shows.
+  await expect(v1).toContainText('Claims a benefit');
+  await expect(v1).toContainText('Changes requested');
+  // The list is still there: the address did not change.
+  await expect(page).toHaveURL(/\/marketing\/validation$/);
+
+  // Read more opens the whole reason under the version, with the rule it broke.
+  await v1.getByRole('button', { name: 'Read more' }).click();
+  await expect(versions(page).getByText('Brief: rule SIM-FACTS-1')).toBeVisible();
+  await expect(page).toHaveURL(/\/marketing\/validation$/);
+
+  // A click on the version opens its check in the side panel, with the ways on at the bottom.
+  await v1.getByText('Draft created').click();
+  await expect(side(page).getByRole('heading', { name: '1 finding' })).toBeVisible();
+  const finding = side(page).getByRole('list', { name: 'Findings' }).getByRole('listitem');
   await expect(finding).toContainText('SIM-FACTS-1 v2');
-  await expect(finding).toContainText('Claims a benefit the approved study facts do not state');
-  await expect(panel(page).getByRole('list', { name: 'Checks by area' }).getByRole('listitem').filter({ hasText: 'Study facts' })).toContainText('Failed');
-  await expect(panel(page).getByText('Changes requested')).toBeVisible();
-  // The list is still there behind the panel: the address did not change.
-  expect(new URL(page.url()).pathname).toBe(LIST);
-
-  await panel(page).getByRole('link', { name: 'Open full results' }).click();
+  await expect(side(page).getByRole('link', { name: 'Edit brief' })).toBeVisible();
+  await expect(page).toHaveURL(/\/marketing\/validation$/);
+  await side(page).getByRole('link', { name: 'Open full results' }).click();
   await expect(page).toHaveURL(/\/marketing\/validation\/sim-cr-0004\/sim-run-0104$/);
-  await expect(page.getByRole('heading', { name: 'Validation results' })).toBeVisible();
 });
 
-test('a brief reads as plain text, not as a link', async ({ page }) => {
-  await signInAt(page, LIST, 'creator');
-  const brief = row(page, FAILED).getByText(FAILED);
-  // Nothing in the row is a link or a button: the row itself is what opens the panel.
-  await expect(row(page, FAILED).getByRole('link')).toHaveCount(0);
-  await expect(row(page, FAILED).getByRole('button')).toHaveCount(0);
-  // The same colour as the page title: the ordinary text colour, not the accent a link uses.
-  const colourOf = (el: Element) => getComputedStyle(el).color;
-  expect(await brief.evaluate(colourOf)).toBe(await page.getByRole('heading', { level: 1 }).evaluate(colourOf));
-  // And no underline when the pointer is over it.
-  await brief.hover();
-  expect(await brief.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('none');
-});
-
-test('a click anywhere on the row opens the panel, not only on the brief', async ({ page }) => {
-  await signInAt(page, LIST, 'creator');
-  await row(page, FAILED).getByText('Changes requested').click();
-  await expect(panel(page).getByRole('heading', { name: FAILED })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(panel(page)).toBeHidden();
-
-  await row(page, NEVER_CHECKED).getByText(/days ago/).last().click();
-  await expect(panel(page).getByRole('heading', { name: NEVER_CHECKED })).toBeVisible();
-});
-
-test('the keyboard opens a row: Tab to it, then Enter', async ({ page }) => {
-  await signInAt(page, LIST, 'creator');
-  await row(page, FAILED).focus();
-  await expect(row(page, FAILED)).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(panel(page).getByRole('heading', { name: FAILED })).toBeVisible();
-});
-
-test('the panel leads to the draft for editing', async ({ page }) => {
+test('the side panel of a version leads to the draft for editing, and Escape closes it', async ({ page }) => {
   await signInAt(page, LIST, 'creator');
   await row(page, FAILED).click();
-  await panel(page).getByRole('link', { name: 'Edit brief' }).click();
+  await versions(page).getByRole('row').filter({ hasText: 'Version 1' }).getByText('Draft created').click();
+  await expect(side(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(side(page)).toBeHidden();
+  await expect(versions(page)).toBeVisible();
+  await versions(page).getByRole('row').filter({ hasText: 'Version 1' }).getByText('Draft created').click();
+  await side(page).getByRole('link', { name: 'Edit brief' }).click();
   await expect(page).toHaveURL(/\/marketing\/create\/sim-cr-0004$/);
 });
 
-test('closing the panel returns to the list as it was', async ({ page }) => {
+test('a post reads as plain text, not as a link', async ({ page }) => {
+  await signInAt(page, LIST, 'creator');
+  const name = row(page, FAILED).getByText(FAILED);
+  // Nothing in the row is a link: the row itself is what opens the versions.
+  await expect(row(page, FAILED).getByRole('link')).toHaveCount(0);
+  // The same colour as the page title: the ordinary text colour, not the accent a link uses.
+  const colourOf = (el: Element) => getComputedStyle(el).color;
+  expect(await name.evaluate(colourOf)).toBe(await page.getByRole('heading', { level: 1 }).evaluate(colourOf));
+  // And no underline when the pointer is over it.
+  await name.hover();
+  expect(await name.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('none');
+});
+
+test('a click anywhere on the row opens the versions, and a second click closes them', async ({ page }) => {
+  await signInAt(page, LIST, 'creator');
+  await row(page, FAILED).getByText('Changes requested').click();
+  await expect(versions(page)).toHaveCount(1);
+  await row(page, FAILED).getByText('Changes requested').first().click();
+  await expect(versions(page)).toHaveCount(0);
+
+  await row(page, NEVER_CHECKED).getByText('Not submitted').click();
+  await expect(versions(page).getByRole('row').filter({ hasText: 'Version 1' })).toContainText('Not checked');
+
+  // Opening another post closes the one before: only one is open at a time.
+  await row(page, FAILED).getByText('Changes requested').click();
+  await expect(versions(page)).toHaveCount(1);
+  await expect(versions(page).getByRole('row').filter({ hasText: 'Version 1' })).toContainText('Failed');
+});
+
+test('the keyboard opens a row: the arrow at its start, then Enter', async ({ page }) => {
+  await signInAt(page, LIST, 'creator');
+  await row(page, FAILED).getByRole('button').first().focus();
+  await page.keyboard.press('Enter');
+  await expect(versions(page).getByText('Versions of this post')).toBeVisible();
+});
+
+test('opening the versions keeps the list as it was', async ({ page }) => {
   await signInAt(page, LIST, 'creator');
   await search(page).fill('placeholder');
   await row(page, FAILED).click();
-  await expect(panel(page)).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(panel(page)).toBeHidden();
+  await expect(versions(page)).toBeVisible();
   await expect(search(page)).toHaveValue('placeholder');
-  await expect(row(page, FAILED)).toBeVisible();
   await expect(pager(page)).toContainText(/Showing 1–10 of/);
 });
 
-test('a draft that was never checked says so and starts its first check from the panel', async ({ page }) => {
+test('a post that was never checked says so and starts its first check from the side panel', async ({ page }) => {
   await signInAt(page, LIST, 'creator');
   await row(page, NEVER_CHECKED).click();
-
-  await expect(panel(page).getByText('Not checked yet')).toBeVisible();
-  await expect(panel(page).getByRole('link', { name: 'Open full results' })).toHaveCount(0);
-  await panel(page).getByRole('button', { name: 'Check now' }).click();
+  const v1 = versions(page).getByRole('row').filter({ hasText: 'Version 1' });
+  await expect(v1).toContainText('Not checked');
+  await expect(v1).toContainText('Not sent');
+  // Its side panel has no results to open, and starts the first check.
+  await v1.getByText('Draft created').click();
+  await expect(side(page).getByRole('link', { name: 'Open full results' })).toHaveCount(0);
+  await side(page).getByRole('button', { name: 'Check now' }).click();
   await expect(page).toHaveURL(/\/marketing\/validation\/sim-cr-0006\/sim-run-/);
 });
 
-test('someone who may read drafts but not validate reads the check and cannot start one', async ({ page }) => {
+test('someone who may read drafts but not validate reads the versions too', async ({ page }) => {
   // The publisher holds creative:read without validation:run.
   await signInAt(page, LIST, 'publisher');
   await tab(page, 'All drafts').click();
   await row(page, FAILED).click();
-  await expect(panel(page).getByRole('heading', { name: '1 finding' })).toBeVisible();
-  await expect(panel(page).getByRole('button', { name: /^Check/ })).toHaveCount(0);
+  const v1 = versions(page).getByRole('row').filter({ hasText: 'Version 1' });
+  await expect(v1).toContainText('Failed');
+  await v1.getByText('Draft created').click();
+  await expect(side(page).getByRole('heading', { name: '1 finding' })).toBeVisible();
+  await expect(side(page).getByRole('button', { name: /^Check/ })).toHaveCount(0);
 });

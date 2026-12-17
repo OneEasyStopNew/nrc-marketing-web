@@ -34,12 +34,12 @@ test('Schedule a post shows the picked post with a thumbnail and a Preview of th
   const dialog = page.getByRole('dialog', { name: 'Schedule a post' });
   await dialog.getByRole('combobox', { name: /Approved post/ }).click();
   await dialog.getByRole('combobox', { name: /Approved post/ }).fill('sim-cr-0003');
-  await page.getByRole('option', { name: /sim-cr-0003 · version 2/ }).click();
-  const chosen = dialog.getByLabel('Chosen post sim-cr-0003 · version 2');
+  await page.getByRole('option', { name: /^Placeholder brief: hands holding a clipboard.* · version 2$/ }).click();
+  const chosen = dialog.getByLabel(/^Chosen post Placeholder brief: hands holding a clipboard.* · version 2$/);
   await expect(chosen.getByRole('img')).toBeVisible({ timeout: 10_000 });
   await expect(chosen.getByRole('button', { name: 'Preview the image' })).toHaveCount(0);
   await chosen.getByRole('button', { name: 'Preview' }).click();
-  const preview = page.getByRole('dialog', { name: 'Preview: sim-cr-0003 · version 2' });
+  const preview = page.getByRole('dialog', { name: /^Preview: Placeholder brief: hands holding a clipboard.* · version 2$/ });
   await expect(preview).toBeVisible();
   await preview.getByRole('button', { name: 'Close preview' }).click();
   await expect(preview).toHaveCount(0);

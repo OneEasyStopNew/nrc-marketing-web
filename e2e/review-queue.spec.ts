@@ -35,7 +35,8 @@ async function openFromQueue(page: Page, id: string) {
   await signInAt(page, '/marketing/approvals', 'reviewer');
   const org = page.locator('li button', { hasText: 'NRC (simulation)' });
   if (await org.count()) await org.click();
-  await page.getByRole('link', { name: new RegExp(`^${id} · version 1`) }).click();
+  // The row link now carries the brief's first words, not the id: find it by its address.
+  await page.locator(`a[href="/marketing/approvals/post/${id}"]`).click();
   await expect(page).toHaveURL(new RegExp(`/marketing/approvals/post/${id}`));
   await expect(page.getByRole('heading', { level: 1, name: 'Review post' })).toBeVisible();
   await page.getByRole('combobox', { name: /Channel account/ }).click();
@@ -75,7 +76,7 @@ test('a draft whose every check passed waits for review by itself; the reviewer 
   // The queue reads the same decision.
   await page.getByRole('link', { name: 'Back to the queue' }).click();
   await page.getByRole('tab', { name: /^Decided/ }).click();
-  await expect(page.getByRole('row').filter({ hasText: `${id} · version 1` }).getByText('Approved', { exact: true })).toBeVisible();
+  await expect(page.locator(`tr:has(a[href="/marketing/approvals/post/${id}"])`).getByText('Approved', { exact: true })).toBeVisible();
 
   await signInAt(page, draft, 'creator');
   await expect(status(page, 'Approved')).toBeVisible({ timeout: 10_000 });

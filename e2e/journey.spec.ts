@@ -18,7 +18,14 @@ test.beforeEach(async ({ page }) => { await lightTheme(page); });
 async function openSection(page: Page, name: string) {
   const menuButton = page.getByRole('button', { name: 'Open menu' });
   if (await menuButton.isVisible()) await menuButton.click();
-  await (await openNav(page)).getByRole('link', { name, exact: true }).click();
+  const nav = await openNav(page);
+  if (name === 'Create post') {
+    // Create post is a button with a menu of two ways to start; "Create with AI" is the brief page.
+    await nav.getByRole('button', { name, exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Create with AI/ }).click();
+    return;
+  }
+  await nav.getByRole('link', { name, exact: true }).click();
 }
 
 test('demo journey: brief, failed check, fix, passed check, final preview, sign out', async ({ page }) => {
@@ -51,7 +58,7 @@ test('demo journey: brief, failed check, fix, passed check, final preview, sign 
   // 4. Validate again: passes, still not an approval.
   await page.getByRole('button', { name: 'Validate version 2' }).click();
   await expect(seen(page, 'Passed the assessed checks').first()).toBeVisible({ timeout: 15_000 });
-  await expect(seen(page, 'This is not approval; a reviewer still decides.')).toBeVisible();
+  await expect(seen(page, /Not an approval; a reviewer still decides\./)).toBeVisible();
 
   // 5. Final preview of the exact version.
   await page.getByRole('link', { name: 'Back to the draft' }).click();

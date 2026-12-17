@@ -50,8 +50,10 @@ test('the checklist names what Validate will check, and a missing caption or ima
   // The brief is the card in view, with its result on it.
   await expect(page.getByRole('checkbox', { name: /^Brief: (Passed checks|Failed|Needs review)$/ })).toBeChecked();
 
-  await card(page, 'Caption').click();
-  await expect(seen(page, 'No caption was given')).toBeVisible();
+  // A part the version does not have gets no card at all, so there is nothing to open for it.
+  await expect(card(page, 'Caption')).toHaveCount(0);
+  await expect(card(page, 'Image')).toHaveCount(0);
+  await expect(seen(page, 'No caption was given')).toHaveCount(0);
 
   // Back on the draft, the brief line has its result.
   await page.getByRole('link', { name: 'Back to the draft' }).click();
@@ -153,7 +155,8 @@ test('the check cards stay short and the moving line under them is slim', async 
   expect(await heightOf('Brief')).toBeGreaterThan(0);
   expect(await heightOf('Brief')).toBeLessThanOrEqual(52);
   await expect(seen(page, 'Finished', { exact: true })).toBeVisible({ timeout: 15_000 });
-  for (const name of ['Brief', 'Caption', 'Image']) expect(await heightOf(name)).toBeLessThanOrEqual(52);
+  // Only the parts this version has get a card; here that is the brief.
+  for (const name of ['Brief']) expect(await heightOf(name)).toBeLessThanOrEqual(52);
   // The line is there only while a check is going, so it may already be gone; when it is there, it is 3px.
   const line = page.getByRole('progressbar', { name: 'Validation is running' });
   if (await line.count()) expect((await line.boundingBox())?.height ?? 3).toBeLessThanOrEqual(4);

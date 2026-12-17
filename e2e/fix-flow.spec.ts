@@ -33,7 +33,8 @@ test('the tabs follow the order a post is written, with the parts not given at t
   await page.getByRole('button', { name: 'Validate version 2' }).click();
   await expect(seen(page, 'Finished', { exact: true })).toBeVisible({ timeout: 15_000 });
   const names = await tabs(page).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent ?? ''));
-  expect(names.map((n) => n.split(':')[0])).toEqual(['Brief', 'Caption', 'Text on the image', 'Image']);
+  // Parts not given (no text on the image, no image yet) no longer show as cards at all.
+  expect(names.map((n) => n.split(':')[0])).toEqual(['Brief', 'Caption']);
   await expect(page.getByRole('checkbox', { name: /^Text on the image:/ })).toHaveCount(0);
 });
 
@@ -42,12 +43,15 @@ test('once the text passed, the page leads back to generate the image, and the i
   await page.getByRole('button', { name: 'Validate version 1' }).click();
   await expect(page.getByRole('checkbox', { name: 'Brief: Passed checks' })).toHaveCount(1, { timeout: 15_000 });
 
-  // No findings: no empty Findings column; the summary takes the full width, and still says what no findings means.
+  // No findings: no empty Findings column; when it passed, the summary sits beside the Checks card
+  // (side by side, 14 Dec 2026), and still says what no findings means.
   await expect(page.locator('[data-tour="findings"]')).toHaveCount(0);
   await expect(seen(page, 'No findings were reported.', { exact: false }).first()).toBeVisible();
   const summary = (await page.locator('[data-tour="result-summary"]').boundingBox())!;
   const row = (await page.getByRole('group', { name: 'Checks of this version' }).boundingBox())!;
-  expect(summary.width).toBeGreaterThan(row.width - 4);
+  const checksTitle = (await page.getByText('Checks', { exact: true }).first().boundingBox())!;
+  expect(summary.x + summary.width).toBeLessThanOrEqual(checksTitle.x);
+  expect(summary.width).toBeGreaterThan(row.width * 0.4);
 
   await page.getByRole('link', { name: 'Go back and generate image' }).click();
   await expect(page).toHaveURL(/\/marketing\/create\/[^/]+$/);

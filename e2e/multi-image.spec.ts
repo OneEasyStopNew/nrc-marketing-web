@@ -51,7 +51,7 @@ for (const theme of ['light', 'dark'] as const) {
     await group.getByRole('combobox', { name: /^Add a person/ }).fill('Sim Admin');
     await page.getByRole('option', { name: 'Sim Administrator' }).click();
     await group.getByRole('button', { name: 'Add', exact: true }).first().click();
-    await expect(group.getByText('Sim Administrator', { exact: true })).toBeVisible();
+    await expect(group.getByRole('button', { name: 'Take Sim Administrator out of this group' })).toBeVisible();
     await group.getByRole('button', { name: 'Close' }).first().click();
     await go(page, DRAFT);
 

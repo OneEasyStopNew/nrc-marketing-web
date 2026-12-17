@@ -66,6 +66,11 @@ export const nrcTheme = defineTheme({
         boxShadow: '0 8px 24px rgba(0, 0, 0, 0.14)',
       },
     },
+    // A side panel has the same round corner as the page area (28px) at its top and bottom left, in
+    // every part of the app (17 Dec 2026).
+    drawer: {
+      base: { borderStartStartRadius: '28px', borderEndStartRadius: '28px' },
+    },
     'segmented-control-item': {
       base: { fontWeight: 'var(--font-weight-normal)' },
       'selected:selected': { fontWeight: 'var(--font-weight-semibold)' },
