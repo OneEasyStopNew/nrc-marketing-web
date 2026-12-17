@@ -162,7 +162,6 @@ export const ES_CREATE: Readonly<Record<string, string>> = {
   'Fixed after the draft is created': 'Queda fijo al crear el borrador',
   'Write the post': 'Escribe la publicación',
   'Image': 'Imagen',
-  'Simulation tools': 'Herramientas de simulación',
   'Step {n}': 'Paso {n}',
   '{min} to {max} years': 'De {min} a {max} años',
   'Ages {min} to {max}': 'Edades de {min} a {max}',
