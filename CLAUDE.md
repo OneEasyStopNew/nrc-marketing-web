@@ -27,6 +27,17 @@ Every screen is composed from Astryx components (`@astryxdesign/core`, neutral t
 - Simulation mode is for development only. The sign-in page labels its identities as simulation, and a production build refuses the mode unless `VITE_ALLOW_SIMULATION=true`.
 - All dummy data goes in `src/mocks/data.ts` (data only, git-ignored, never commit it); its shape is `MockData` in `src/mocks/types.ts`; fake endpoints go in `ROUTES` in `src/mocks/api.ts`. Pages never import from `src/mocks/`. Dummy values are visibly fake; never invent study facts.
 
+## Help Center (agreed 17 Dec 2026, NRC-103)
+
+The Help Center at `/help/` is built from `docs/help-center/` and is kept current with the app, in the same PR as the change. Nobody has to ask for it. Praneeth owns it.
+
+- A change to a screen, a label, a button or a flow updates every article that describes it in `docs/help-center/articles/`, and its screenshots.
+- A new feature gets its own article in the right collection of `docs/help-center/help-center.json`, written the way the current articles are: one question per article, the answer first, labels in bold exactly as on screen, paths as **A > B > C**, real staging screenshots marked like the existing ones, no personal data in images (pixelate emails, user ids and account ids). The rules are in `scripts/help-center/README.md`.
+- The feature's row in `docs/help-center/inventory.md` is updated.
+- Run `npm run help:build` and commit `public/help/` with the change.
+- When Spanish articles exist (NRC-99), the Spanish article changes in the same PR as the English one.
+- A change that alters nothing a person sees says so in the PR checklist.
+
 ## Done means
 
-`npm run typecheck`, `npm test` and `npm run test:e2e` pass. A screen change is done when its layout audit passes at 1440, 1280 and 390 wide and in dark mode.
+`npm run typecheck`, `npm test` and `npm run test:e2e` pass. A screen change is done when its layout audit passes at 1440, 1280 and 390 wide and in dark mode, and its Help Center articles are updated and `npm run help:build` passes with 0 errors and 0 warnings.

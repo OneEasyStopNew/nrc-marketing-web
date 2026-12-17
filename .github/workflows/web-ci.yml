@@ -47,6 +47,43 @@ jobs:
       - run: npm run build
       - run: npm run check:build
 
+  # Help Center (NRC-103). The articles in docs/help-center/ must pass the
+  # linter; a PR that changes them must commit the rebuilt public/help/; a PR
+  # that changes screens without touching docs/help-center/ gets a warning.
+  help-center:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # The runner's Python is externally managed, so the linter's one
+      # dependency goes into its own virtual environment, at a pinned version.
+      - name: Install the Help Center linter
+        run: |
+          python3 -m venv "$RUNNER_TEMP/help-venv"
+          "$RUNNER_TEMP/help-venv/bin/pip" install --disable-pip-version-check --quiet markdown==3.11
+
+      - name: Lint the articles
+        run: '"$RUNNER_TEMP/help-venv/bin/python" scripts/help-center/build_help_center.py docs/help-center --check'
+
+      - name: Help Center changes in this PR
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed="$(git diff --name-only "$BASE_SHA"...HEAD)"
+          if grep -q '^docs/help-center/' <<<"$changed" && ! grep -q '^public/help/' <<<"$changed"; then
+            echo "::error title=Help Center not rebuilt::docs/help-center/ changed but public/help/ did not. Run npm run help:build and commit public/help/."
+            exit 1
+          fi
+          screens="$(grep -E '^src/(pages|components)/' <<<"$changed" | grep -vE '\.test\.tsx?$' || true)"
+          if [ -n "$screens" ] && ! grep -q '^docs/help-center/' <<<"$changed"; then
+            echo "::warning title=Help Center not updated::This PR changes screens but not docs/help-center/. Update the articles for the changed screens (NRC-103), or tick the PR checklist line that nothing a person sees changed."
+          fi
+
   # Browser tests (Playwright) are not run here: they use the local dummy data in
   # src/mocks/data.ts, which by team rule is never committed. They run locally
   # (`npm run test:e2e`) before every push. See docs/release.md.
