@@ -85,6 +85,20 @@ const ofKind = (c: Creative, kind?: ValidationKind) =>
 export const currentValidation = (c: Creative, kind?: ValidationKind): ValidationRunSummary | undefined =>
   ofKind(c, kind).find((r) => r.is_current && r.creative_version === c.version);
 
+/** The order the draft's checklist shows its parts in. */
+const PART_ORDER: readonly ValidationKind[] = ['brief', 'image_text', 'text', 'image'];
+
+/**
+ * The current run of each part of this version (brief, text on the image, caption, image),
+ * in checklist order, one per part. The Final preview and its report judge the version on
+ * all of them, so a passed brief never hides a failed caption (NRC-30).
+ */
+export const currentParts = (c: Creative): ValidationRunSummary[] =>
+  PART_ORDER.flatMap((kind) => {
+    const run = currentValidation(c, kind);
+    return run ? [run] : [];
+  });
+
 /** The newest run for an earlier version, shown as "out of date". */
 export const latestValidation = (c: Creative, kind?: ValidationKind): ValidationRunSummary | undefined =>
   [...ofKind(c, kind)].sort((x, y) => y.creative_version - x.creative_version)[0];
