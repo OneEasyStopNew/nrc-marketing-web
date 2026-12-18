@@ -15,7 +15,6 @@ staging (real data, no personal data in view), keep the same file name unless a 
 | publications-ready.png | how-to-pause-publishing | Pause publishing is now at the top right of the page. Article has a placeholder |
 | s-home-top.png | how-to-read-your-home-page | Four tiles; Home has five (Failed posts). Top bar says Guide, now Help |
 | s-home-drafts.png, s-home-team-charts.png, s-home-drafts-chart.png, s-home-continue.png, s-home-review-queue.png | how-to-read-your-home-page | Old Home layout: cards without pictures, Continue is now a table, charts have a period button |
-| s-account-menu.png | how-to-read-your-home-page | No Language choice |
 | home-anatomy.png | what-is-nrc-connect-marketing | Old Home: four tiles, Guide, Rings/List switch |
 | validation-results.png | how-to-read-your-check-results, how-to-generate-the-image | Shows Not given cards that no longer exist |
 | s-media-upload.png, s-media-upload-yes.png | how-to-upload-to-the-media-library | Upload window changed (Release reference, The release covers Facebook, Release ends) |
@@ -46,7 +45,7 @@ staging (real data, no personal data in view), keep the same file name unless a 
 
 ## State after the retake of 17 Dec 2026
 
-46 pictures were retaken from staging with the all-roles account. These ten still show the older screen, because staging had no matching data or the picture needs an action that changes staging:
+46 pictures were retaken from staging with the all-roles account. These nine still show the older screen, because staging had no matching data or the picture needs an action that changes staging:
 
 | Picture | Why it was not retaken |
 | --- | --- |
@@ -59,6 +58,5 @@ staging (real data, no personal data in view), keep the same file name unless a 
 | `s-accounts-check.png` | Needs a click on Check |
 | `s-group-added.png` | Needs a click on Add |
 | `s-run-ad-site-error.png` | Needs a submit |
-| `s-account-menu.png` | The language choice was hidden on 17 Dec (NRC-102). Retake on staging once that build is deployed; the article shows a placeholder until then |
 
 Text still to confirm against the screen: the Billing calculator when the balance is old ("Not known"), the "Why jobs failed" card on Content generation, the status words of Other versions in the rulebook list, and the Social sets article naming only one set.
