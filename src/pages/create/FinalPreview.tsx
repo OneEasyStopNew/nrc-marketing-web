@@ -64,12 +64,14 @@ export default function FinalPreview(): ReactElement {
   const run = useValidationRun(listed?.validation_run_id ?? known?.id);
   const latest = listed ?? run.data;
   const [exporting, setExporting] = useState(false);
-  // What the preview resolved above, so the report describes the same run and image (even an image that failed to load).
+  // What the preview resolved above, so the report describes the same run, image and parts (even an image that failed to load).
+  const runId = listed?.validation_run_id ?? known?.id;
   const report = useValidationReport({
     creativeId,
     version: creative?.version ?? 0,
-    runId: listed?.validation_run_id ?? known?.id,
+    runId,
     asset: assetId ? { id: assetId, checksumSha256: image?.checksum_sha256 ?? null } : undefined,
+    partRunIds: creative ? currentParts(creative).map((p) => p.validation_run_id).filter((id) => id !== runId) : [],
   });
 
   const draftLink = `/marketing/create/${encodeURIComponent(creativeId)}`;
