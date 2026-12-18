@@ -46,7 +46,7 @@
     {
       "id": "create-post",
       "title": "Create post",
-      "description": "Write a post with AI, generate the image and read its checks",
+      "description": "Write a post with AI, generate the image or video and read its checks",
       "icon": "bolt",
       "sections": [
         {
@@ -54,6 +54,7 @@
           "articles": [
             "how-to-create-a-post-with-ai",
             "how-to-generate-the-image",
+            "how-to-generate-a-video",
             "how-to-read-your-check-results",
             "how-to-check-a-post-you-already-have",
             "how-to-preview-and-download-a-draft",

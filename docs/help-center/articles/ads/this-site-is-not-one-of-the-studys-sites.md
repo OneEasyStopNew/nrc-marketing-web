@@ -2,7 +2,7 @@
 title: "This site is not one of the study's sites"
 description: What this message on Run a post as an ad means, and how to fix the site or the ages.
 type: reference
-updated: December 15, 2026
+updated: December 17, 2026
 related: [how-to-run-a-post-as-an-ad, how-to-add-a-study]
 ---
 
@@ -14,7 +14,7 @@ The **Study site** you typed is set up in the organisation, but it is not one of
 
 ## How to fix it
 
-1. Read the study's sites in its approved facts (**Settings > Studies**, open the study).
+1. Find the study's sites in its approved facts. An administrator can read them on **Settings > Studies**; if you are not one, ask an administrator.
 2. Type that site's key in **Study site**: the name in small letters with - between words. For example **Miami (Bird Road)** is **miami-bird-road**.
 3. Click **Create paused ad** again.
 

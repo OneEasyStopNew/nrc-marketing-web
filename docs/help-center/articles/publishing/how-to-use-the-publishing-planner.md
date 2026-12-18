@@ -2,7 +2,7 @@
 title: How to use the publishing planner
 description: See upcoming posts, the calendar, results that need attention and the history in one place.
 type: tutorial
-updated: December 15, 2026
+updated: December 17, 2026
 related: [how-to-schedule-a-post-for-a-set-time, how-to-reschedule-or-cancel-a-scheduled-post, what-do-publication-statuses-mean]
 ---
 
@@ -38,13 +38,13 @@ Click an empty slot to schedule an approved post there:
 
 Results that failed or were not confirmed by the network wait here until someone looks at them:
 
-![Needs attention with All results confirmed](../../images/s-planner-attention.png)
+![Needs attention listing a blocked and a failed result](../../images/s-planner-attention.png)
 
 ## History
 
 Posts that already went out, with their status:
 
-![The History tab with a published post](../../images/s-planner-history.png)
+![The History tab with published and cancelled posts](../../images/s-planner-history.png)
 
 > [!NOTE]
-> Scheduling to several networks at once comes in the next release. The planner says so when you open it.
+> The planner is a preview. As its "Next release · preview" note says, the calendar and scheduling to several networks come in the next release. Posts sent to Facebook Pages are on the **Publications** page.

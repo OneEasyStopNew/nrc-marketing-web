@@ -2,7 +2,7 @@
 title: How a post goes from brief to ad, step by step
 description: One real post for the Knee Osteoarthritis Pain Study, followed from the first brief to an approved post ready to publish and advertise.
 type: overview
-updated: December 15, 2026
+updated: December 17, 2026
 related: [how-to-create-a-post-with-ai, how-to-approve-a-post, how-to-publish-an-approved-post, how-to-run-a-post-as-an-ad]
 ---
 
@@ -14,7 +14,7 @@ An administrator adds the study once, with who can join, the sites, the recruitm
 
 ![The Add study panel with approved claims, a required disclosure and the approval fields](../../images/studies-claims-disclosures.png)
 
-1. **Claims** are the only facts a post may state about the study.
+1. **Approved claims** are the only facts a post may state about the study.
 2. **Required disclosures** are words every post must carry, here "Taking part in a research study is voluntary."
 3. **Approval** records who approved these facts and when.
 
@@ -30,7 +30,7 @@ See [How to create a post with AI](../create-post/how-to-create-a-post-with-ai.m
 
 ## 3. Checks and the image
 
-**Validate** checks the brief and caption. When they pass, **Generate image** makes the picture, and **Validate the image** checks it:
+**Validate version 1** checks the brief and caption (the number is the version). When they pass, **Generate image** makes the picture, and **Validate the image** checks it:
 
 ![The Image section with Image ready and the Validate the image button](../../images/create-image-ready.png)
 
