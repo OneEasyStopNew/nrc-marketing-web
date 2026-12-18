@@ -24,6 +24,11 @@ export interface ReportPreview {
   runId: string | undefined;
   /** The image the preview shows; its id even when the image itself failed to load. */
   asset: { id: string; checksumSha256: string | null } | undefined;
+  /**
+   * The other current parts the preview shows (caption, text on the image, image), as run ids in checklist
+   * order without `runId`. The report is refused unless the draft still names exactly these (NRC-30).
+   */
+  partRunIds: readonly string[];
 }
 
 interface Notice {
@@ -81,8 +86,14 @@ export const REPORT_DRAFT_READ_TIMEOUT_MS = 15_000;
 /** Abort reason when the preview moves to another draft, version, run or image while a download waits. */
 const PREVIEW_CHANGED = 'preview-changed';
 
-/** What the preview shows: a download is only valid for the same draft, version, run and image. */
-const previewKey = (p: ReportPreview): string => [p.creativeId, p.version, p.runId ?? '', p.asset?.id ?? ''].join('|');
+/**
+ * What the preview shows: a download is only valid for the same draft, version, image and every part's run.
+ * The image checksum is left out on purpose: it arrives when the image loads, which is not a change.
+ */
+const previewKey = (p: ReportPreview): string =>
+  [p.creativeId, p.version, p.runId ?? '', p.asset?.id ?? '', ...p.partRunIds].join('|');
+
+const sameRuns = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id, i) => id === b[i]);
 
 export function useValidationReport(preview: ReportPreview): { download: () => Promise<void>; downloading: boolean } {
   const t = useT();
@@ -150,6 +161,8 @@ export function useValidationReport(preview: ReportPreview): { download: () => P
       // report carries every part's result and a passed brief never hides a failed caption (NRC-30).
       // A historical report stays about its own run: parts of a newer version are not mixed in.
       const otherIds = isCurrent ? currentParts(creative).map((p) => p.validation_run_id).filter((id) => id !== runId) : [];
+      // A part replaced, added or dropped since the preview read the draft: the report would describe other checks.
+      if (isCurrent && !sameRuns(otherIds, preview.partRunIds)) return show(STALE);
       const otherRuns = await Promise.all(otherIds.map((id) => validationsApi.get(id, signal)));
       if (signal.aborted) return stopped();
       for (const [i, other] of otherRuns.entries()) {
