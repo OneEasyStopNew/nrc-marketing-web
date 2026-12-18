@@ -27,7 +27,8 @@ export const nrcTheme = defineTheme({
       base: {
         fontSize: 'var(--text-supporting-size)',
         lineHeight: 'var(--text-supporting-leading)',
-        maxWidth: '240px',
+        // 360px: half as wide again, easier to read (client review, 16 Dec 2026). Never wider than a phone.
+        maxWidth: 'min(360px, calc(100vw - 32px))',
       },
     },
     // The menu item, tab or switch you are on reads bolder; the others are normal weight and a
@@ -40,6 +41,11 @@ export const nrcTheme = defineTheme({
     tab: {
       base: { fontWeight: 'var(--font-weight-normal)' },
       'selected:selected': { fontWeight: 'var(--font-weight-semibold)' },
+    },
+    // A date filter may be narrower than Astryx's 180px, so six filters and Clear filters fit in one
+    // row on Posts without the date boxes covering each other (agreed 16 Dec 2026).
+    'date-range-input': {
+      base: { minWidth: '0' },
     },
     // Upload preview tiles on Check an existing post: 112px squares, as in the
     // "Images or video upload" prototype (agreed 4 Dec 2026). Astryx's own size is 64px.
@@ -59,6 +65,11 @@ export const nrcTheme = defineTheme({
         borderWidth: '1px', borderStyle: 'solid', borderColor: 'var(--color-border-emphasized)',
         boxShadow: '0 8px 24px rgba(0, 0, 0, 0.14)',
       },
+    },
+    // A side panel has the same round corner as the page area (28px) at its top and bottom left, in
+    // every part of the app (17 Dec 2026).
+    drawer: {
+      base: { borderStartStartRadius: '28px', borderEndStartRadius: '28px' },
     },
     'segmented-control-item': {
       base: { fontWeight: 'var(--font-weight-normal)' },

@@ -36,8 +36,8 @@ test('an image of an older version opens that version with its own image, not th
   await from.click();
 
   await expect(page).toHaveURL(new RegExp(`/marketing/create/${DRAFT}/versions/3$`));
-  await expect(page.getByText(/^This is version 3, saved/)).toBeVisible();
-  await expect(page.getByText(/The draft is now on version 4/)).toBeVisible();
+  await expect(page.getByText(/^This is version 3, saved/).first()).toBeVisible();
+  await expect(page.getByText(/The draft is now on version 4/).first()).toBeVisible();
   await expect(page.getByRole('img', { name: 'Image made for version 3' })).toBeVisible();
 
   await page.getByRole('link', { name: 'Open the latest version' }).click();

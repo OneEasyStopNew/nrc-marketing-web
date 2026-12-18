@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { VStack } from '@astryxdesign/core/Layout';
 import { RadioList, RadioListItem } from '@/components/ui/fields';
 import { Thumbnail } from '@astryxdesign/core/Thumbnail';
+import { useT } from '@/context/LanguageContext';
 import { useSession } from '@/auth/AuthProvider';
 import { assetsApi } from '@/api/assets';
 import { creativesApi, newIdempotencyKey, type Creative, type Versioned } from '@/api/creatives';
@@ -44,6 +45,7 @@ export function UseUploadedImage({ creative, etag, onAttached, disabled }: {
 }
 
 function Picker({ creative, etag, onClose, onAttached }: { creative: Creative; etag: string; onClose: () => void; onAttached: (next: Versioned) => void }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const tenant = context.tenant.tenant_id;
   const qc = useQueryClient();
@@ -62,7 +64,7 @@ function Picker({ creative, etag, onClose, onAttached }: { creative: Creative; e
     },
     onSuccess: ({ made, next }) => {
       void qc.invalidateQueries({ queryKey: ['media', tenant] });
-      toast('Uploaded image in use', 'done', `${adjustmentsText(made.adjustments)} Validate the image before it is submitted.`);
+      toast(t('Uploaded image in use'), 'done', `${adjustmentsText(made.adjustments, t)} ${t('Validate the image before it is submitted.')}`);
       onAttached(next);
     },
   });
@@ -70,7 +72,7 @@ function Picker({ creative, etag, onClose, onAttached }: { creative: Creative; e
 
   return (
     <Modal open onClose={onClose} title="Use an uploaded image" icon="img" size="lg"
-      subtitle="Images uploaded for this study. Instagram gets a copy fitted to its rules: white bars where needed, never a crop. That copy is what is checked, approved and posted."
+      subtitle={t('Images uploaded for this study. Instagram gets a copy fitted to its rules: white bars where needed, never a crop. That copy is what is checked, approved and posted.')}
       footer={(
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -78,8 +80,8 @@ function Picker({ creative, etag, onClose, onAttached }: { creative: Creative; e
         </>
       )}>
       <VStack gap={4}>
-        {attach.isError && <Alert tone="blocked" title="The image was not used">{attachProblem(attach.error)}</Alert>}
-        <ListArea pageSize={media.limit} minHeight={Math.min(media.limit, 10) * 72}
+        {attach.isError && <Alert tone="blocked" title={t('The image was not used')}>{attachProblem(attach.error, t)}</Alert>}
+        <ListArea minHeight={Math.min(media.limit, 10) * 72}
           pager={media.query.isSuccess && (media.page > 1 || media.hasMore)
             ? <ListPager page={media.page} pageSize={media.limit} shown={media.items.length} hasMore={media.hasMore} sizes={PAGE_SIZES} what="library files" onPage={media.toPage} onPageSize={media.setLimit} />
             : null}>
@@ -88,16 +90,16 @@ function Picker({ creative, etag, onClose, onAttached }: { creative: Creative; e
             ? (
               <RadioList label="Uploaded images of this study" labelTooltip="Choose the image to use for this post. Only images uploaded for this study are listed." value={chosen ?? ''} onChange={choose}>
                 {choices.map((m) => (
-                  <RadioListItem key={m.asset_id} value={m.asset_id} label={mediaName(m)} description={`${m.width_px}×${m.height_px} px`}
-                    endContent={<Thumbnail src={m.download_url ?? undefined} alt={`Uploaded file ${mediaName(m)}`} />} />
+                  <RadioListItem key={m.asset_id} value={m.asset_id} label={mediaName(m)} description={t('{w}×{h} px', { w: m.width_px, h: m.height_px })}
+                    endContent={<Thumbnail src={m.download_url ?? undefined} alt={t('Uploaded file {name}', { name: mediaName(m) })} />} />
                 ))}
               </RadioList>
             )
             : (
-              <EmptyState kind="none" icon="img" title={media.page > 1 || media.hasMore ? 'None on this page' : 'No uploaded images for this study'}
+              <EmptyState kind="none" icon="img" title={t(media.page > 1 || media.hasMore ? 'None on this page' : 'No uploaded images for this study')}
                 description={media.hasMore
-                  ? `The library is read ${media.limit} files at a time and none of these is an image uploaded for this study. Look at the next page.`
-                  : 'Upload one on the Media page, choosing this study, then come back.'} />
+                  ? t('The library is read {n} files at a time and none of these is an image uploaded for this study. Look at the next page.', { n: media.limit })
+                  : t('Upload one on the Media page, choosing this study, then come back.')} />
             )}
         </QueryState>
         </ListArea>

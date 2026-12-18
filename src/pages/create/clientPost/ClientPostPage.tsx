@@ -15,10 +15,12 @@ import { isApiError } from '@/api/errors';
 import type * as S from '@/api/schemas.gen';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { ChannelLabel } from '@/components/ui/PlatformLogo';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
 import { Textarea } from '@/components/ui/Form';
 import { Alert, EmptyState, PageHeader, SkeletonRows, TwoColumn } from '@/components/ui/Misc';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { saveFile } from '@/lib/download';
 import { charCount, fmtDateTime } from '@/lib/utils';
 import { reviewHref } from '@/pages/approvals/queueList';
@@ -40,6 +42,7 @@ const CRUMBS = [{ label: 'Create post', to: '/marketing/create' }, { label: 'Che
 export function ClientPostPage(): ReactElement {
   const { postId = '' } = useParams();
   const q = useClientPost(postId);
+  const t = useT();
 
   if (q.isError) {
     const notFound = isApiError(q.error) && (q.error.kind === 'not_found' || q.error.kind === 'forbidden');
@@ -58,7 +61,7 @@ export function ClientPostPage(): ReactElement {
     );
   }
   if (!q.data) {
-    return <Page><Card><SkeletonRows rows={5} /><VisuallyHidden><span role="status">Loading the post</span></VisuallyHidden></Card></Page>;
+    return <Page><Card><SkeletonRows rows={5} /><VisuallyHidden><span role="status">{t('Loading the post')}</span></VisuallyHidden></Card></Page>;
   }
   return <Loaded versioned={q.data} />;
 }
@@ -78,6 +81,7 @@ function Loaded({ versioned }: { versioned: VersionedCreative }) {
   const { context } = useSession();
   const { can } = useAuth();
   const { toast } = useToast();
+  const t = useT();
   const qc = useQueryClient();
   const reportQ = useReport(creative.id, creative.latest_report?.report_id ?? null);
   const { start, starting } = useStartCheck(creative.id);
@@ -98,7 +102,7 @@ function Loaded({ versioned }: { versioned: VersionedCreative }) {
       const next = await clientCreativesApi.replace(creative.id, etag, body, newClientKey('replace'));
       qc.setQueryData(postKey(context.tenant.tenant_id, creative.id), next);
       void qc.invalidateQueries({ queryKey: postKey(context.tenant.tenant_id, creative.id) });
-      toast(`Saved as version ${next.creative.version}`, 'done', 'It was checked again; the result is shown above.');
+      toast(t('Saved as version {n}', { n: next.creative.version }), 'done', 'It was checked again; the result is shown above.');
       return next;
     } catch (e) {
       if (!isApiError(e)) throw e;
@@ -133,15 +137,15 @@ function Loaded({ versioned }: { versioned: VersionedCreative }) {
         )}
         {needsCheck && can('validation:run') && (
           <Button variant="primary" icon="shield" loading={starting} disabled={saving || reportQ.isFetching} onClick={() => void start(creative.version)}>
-            Check version {creative.version}
+            {t('Check version {n}', { n: creative.version })}
           </Button>
         )}
       </>
     )}>
-      <VisuallyHidden><span role="status" aria-live="polite">{current && !settled ? 'Checking the post' : settled ? 'Check finished' : ''}</span></VisuallyHidden>
+      <VisuallyHidden><span role="status" aria-live="polite">{current && !settled ? t('Checking the post') : settled ? t('Check finished') : ''}</span></VisuallyHidden>
       <Verdict creative={creative} report={report} loading={!!creative.latest_report && reportQ.isPending} error={reportQ.isError} />
 
-      <TwoColumn mainLabel="The post and its findings" sideLabel="Summary">
+      <TwoColumn mainLabel={t('The post and its findings')} sideLabel={t('Summary')}>
         <VStack gap={6}>
           {current && <ReportParts report={report} />}
           <CaptionCard key={creative.version} creative={creative} part={caption} canEdit={canWrite} saving={saving} onSave={saveVersion} />
@@ -165,15 +169,16 @@ function Loaded({ versioned }: { versioned: VersionedCreative }) {
 
 /** One line on where the post stands, and what keeps it from being ready. Never "approved". */
 function Verdict({ creative, report, loading, error }: { creative: ClientCreative; report: ClientReport | null; loading: boolean; error: boolean }) {
+  const t = useT();
   if (loading) return <SkeletonRows rows={1} />;
   if (error) return <Alert tone="waiting" title="The latest report could not be loaded">Reload the page to try again.</Alert>;
-  const v = reportVerdict(creative, report);
+  const v = reportVerdict(creative, report, t);
   return (
     <Alert tone={v.tone} title={v.title}>
       <VStack gap={2}>
         <Text type="body">{v.text}</Text>
         {v.blockers.length > 0 && (
-          <List listStyle="disc" density="compact" aria-label="What keeps the post from being ready">
+          <List listStyle="disc" density="compact" aria-label={t('What keeps the post from being ready')}>
             {v.blockers.map((b, i) => <ListItem key={i} label={<Wrap>{b}</Wrap>} />)}
           </List>
         )}
@@ -186,10 +191,11 @@ function Verdict({ creative, report, loading, error }: { creative: ClientCreativ
 
 /** Every part the report checked, with its result in words and what a missing part waits for. */
 function ReportParts({ report }: { report: ClientReport }) {
+  const t = useT();
   return (
     <Card>
       <CardHead title="What was checked" icon="shield" regulatory />
-      <List hasDividers aria-label="Parts of the check">
+      <List hasDividers aria-label={t('Parts of the check')}>
         {report.components.map((c) => <PartRow key={c.component} c={c} />)}
       </List>
     </Card>
@@ -197,20 +203,21 @@ function ReportParts({ report }: { report: ClientReport }) {
 }
 
 function PartRow({ c }: { c: ReportComponent }) {
-  const look = componentLook(c);
-  const gaps = gapLines(c.coverage_gaps);
+  const t = useT();
+  const look = componentLook(c, t);
+  const gaps = gapLines(c.coverage_gaps, t);
   return (
     <ListItem align="start"
-      label={<Text type="body" weight="semibold">{COMPONENT_WORD[c.component]}{c.mandatory ? '' : ' (optional)'}</Text>}
+      label={<Text type="body" weight="semibold">{t(COMPONENT_WORD[c.component])}{c.mandatory ? '' : ` ${t('(optional)')}`}</Text>}
       description={(
         <VStack gap={1} hAlign="start">
           {c.detail && <Wrap secondary>{c.detail}</Wrap>}
-          {c.waits_on && <Wrap secondary>Waits for {c.waits_on}.</Wrap>}
-          {c.findings.length > 0 && c.component !== 'caption' && <Wrap secondary>{c.findings.length} {c.findings.length === 1 ? 'finding' : 'findings'}: {c.findings.map((f) => f.rule_id).join(', ')}.</Wrap>}
-          {gaps.map((g) => <Wrap key={g} secondary>Not assessed: {g}</Wrap>)}
+          {c.waits_on && <Wrap secondary>{t('Waits for {what}.', { what: c.waits_on })}</Wrap>}
+          {c.findings.length > 0 && c.component !== 'caption' && <Wrap secondary>{t(c.findings.length === 1 ? '{n} finding: {rules}.' : '{n} findings: {rules}.', { n: c.findings.length, rules: c.findings.map((f) => f.rule_id).join(', ') })}</Wrap>}
+          {gaps.map((g) => <Wrap key={g} secondary>{t('Not assessed: {reason}', { reason: g })}</Wrap>)}
           {/* Each image's own check (API #99), by its place in the post. */}
-          {(c.media_checks ?? []).map((m) => <Wrap key={m.position} secondary>Image {m.position + 1}: {componentLook(m).label.toLowerCase()}.</Wrap>)}
-          {(c.overrides ?? []).length > 0 && <Wrap secondary>Allowed by a recorded product decision: {(c.overrides ?? []).map((o) => o.rule_id).join(', ')}.</Wrap>}
+          {(c.media_checks ?? []).map((m) => <Wrap key={m.position} secondary>{t('Image {n}: {result}.', { n: m.position + 1, result: componentLook(m, t).label.toLowerCase() })}</Wrap>)}
+          {(c.overrides ?? []).length > 0 && <Wrap secondary>{t('Allowed by a recorded product decision: {rules}.', { rules: (c.overrides ?? []).map((o) => o.rule_id).join(', ') })}</Wrap>}
         </VStack>
       )}
       endContent={<Badge variant={look.variant}>{look.label}</Badge>} />
@@ -226,6 +233,7 @@ function CaptionCard({ creative, part, canEdit, saving, onSave }: {
   saving: boolean;
   onSave: (body: S.ManualReplacement) => Promise<VersionedCreative | null>;
 }) {
+  const t = useT();
   const caption = creative.current.caption ?? '';
   const [selected, setSelected] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
@@ -238,7 +246,7 @@ function CaptionCard({ creative, part, canEdit, saving, onSave }: {
     el?.focus({ preventScroll: true });
   }, [selected]);
   const over = charCount(text) > CLIENT_CAPTION_MAX;
-  const look = part ? componentLook(part) : null;
+  const look = part ? componentLook(part, t) : null;
   const hasMedia = creative.current.media.length > 0;
 
   return (
@@ -253,15 +261,15 @@ function CaptionCard({ creative, part, canEdit, saving, onSave }: {
             <HStack gap={2} wrap="wrap">
               <Button variant="secondary" loading={saving} disabled={over || text === caption || (!text.trim() && !hasMedia)}
                 onClick={() => void onSave({ caption: text.trim() ? text : null, note: 'Caption: edited by hand' })}>
-                Save as version {creative.version + 1}
+                {t('Save as version {n}', { n: creative.version + 1 })}
               </Button>
               <Button variant="ghost" onClick={() => { setEditing(false); setText(caption); }}>Cancel</Button>
             </HStack>
-            {!text.trim() && !hasMedia && <Text type="supporting" color="secondary">A post needs a caption or a file.</Text>}
+            {!text.trim() && !hasMedia && <Text type="supporting" color="secondary">{t('A post needs a caption or a file.')}</Text>}
           </VStack>
         ) : caption
           ? <EvidenceText text={caption} findings={part?.findings ?? []} selected={selected} />
-          : <Text type="body" color="secondary">No caption. Only the files are checked.</Text>}
+          : <Text type="body" color="secondary">{t('No caption. Only the files are checked.')}</Text>}
 
         {part && part.findings.length > 0 && (
           <FindingsList findings={part.findings} selected={selected} onSelect={setSelected} canShowInText={!!caption} />
@@ -281,27 +289,28 @@ const CONTENT_WORD: Record<ClientCreative['content_status'], { label: string; va
 };
 
 function Summary({ creative, report, studyTitle, reviewable = false }: { creative: ClientCreative; report: ClientReport | null; studyTitle?: string; reviewable?: boolean }) {
+  const t = useT();
   const status = CONTENT_WORD[creative.content_status];
   return (
     <Card>
       <CardHead title="Summary" icon="shield" regulatory />
       <CardBody>
         <MetadataList>
-          <MetadataListItem label="Post">version {creative.version}</MetadataListItem>
-          <MetadataListItem label="Study">{studyTitle ?? 'Study not available'}</MetadataListItem>
-          <MetadataListItem label="Where it goes">{formatLabel(creative.current)} · {languageLabel(creative.current.language)}</MetadataListItem>
-          <MetadataListItem label="Status"><Badge variant={status.variant}>{status.label}</Badge></MetadataListItem>
-          {report && <MetadataListItem label="Policy rules">{report.policy_bundle_version != null ? `version ${report.policy_bundle_version}` : 'Not reported'}</MetadataListItem>}
-          {report && <MetadataListItem label="Study facts">{report.study_snapshot_version != null ? `version ${report.study_snapshot_version}` : 'None approved'}</MetadataListItem>}
-          {report?.completed_at && <MetadataListItem label="Checked">{fmtDateTime(report.completed_at)}</MetadataListItem>}
-          <MetadataListItem label="AI generation">None<Text type="body" color="secondary"> · checking never generates</Text></MetadataListItem>
+          <MetadataListItem label={t('Post')}>{t('version {n}', { n: creative.version })}</MetadataListItem>
+          <MetadataListItem label={t('Study')}>{studyTitle ?? t('Study not available')}</MetadataListItem>
+          <MetadataListItem label={t('Where it goes')}><ChannelLabel text={`${formatLabel(creative.current, t)} · ${languageLabel(creative.current.language, t)}`} /></MetadataListItem>
+          <MetadataListItem label={t('Status')}><Badge variant={status.variant}>{status.label}</Badge></MetadataListItem>
+          {report && <MetadataListItem label={t('Policy rules')}>{report.policy_bundle_version != null ? t('version {n}', { n: report.policy_bundle_version }) : t('Not reported')}</MetadataListItem>}
+          {report && <MetadataListItem label={t('Study facts')}>{report.study_snapshot_version != null ? t('version {n}', { n: report.study_snapshot_version }) : t('None approved')}</MetadataListItem>}
+          {report?.completed_at && <MetadataListItem label={t('Checked')}>{fmtDateTime(report.completed_at)}</MetadataListItem>}
+          <MetadataListItem label={t('AI generation')}>{t('None')}<Text type="body" color="secondary"> · {t('checking never generates')}</Text></MetadataListItem>
         </MetadataList>
-        <List hasDividers density="compact" aria-label="Next steps">
-          <ListItem label="Human approval" endContent={reviewable ? <Badge variant="waiting">Waiting for a reviewer</Badge> : <Badge>Separate step</Badge>} />
-          <ListItem label="Ready to publish" endContent={<Badge>Not decided here</Badge>} />
+        <List hasDividers density="compact" aria-label={t('Next steps')}>
+          <ListItem label={t('Human approval')} endContent={reviewable ? <Badge variant="waiting">Waiting for a reviewer</Badge> : <Badge>Separate step</Badge>} />
+          <ListItem label={t('Ready to publish')} endContent={<Badge>Not decided here</Badge>} />
         </List>
-        <Text type="supporting" color="secondary">A check is automated, not an approval. Download is offered once the current version has been checked.</Text>
-        {reviewable && <Text type="supporting" color="secondary">A reviewer approves it from this page.</Text>}
+        <Text type="supporting" color="secondary">{t('A check is automated, not an approval. Download is offered once the current version has been checked.')}</Text>
+        {reviewable && <Text type="supporting" color="secondary">{t('A reviewer approves it from this page.')}</Text>}
       </CardBody>
     </Card>
   );

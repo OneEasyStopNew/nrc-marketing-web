@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { HStack } from '@astryxdesign/core/Layout';
 import { Button } from '@/components/ui/Button';
+import { useT } from '@/context/LanguageContext';
 
 /** The list with one item moved from `from` to `to`; unchanged when either is out of range. */
 export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
@@ -19,11 +20,12 @@ export function MoveButtons({ index, count, name, disabled, onMove }: {
   disabled?: boolean;
   onMove: (from: number, to: number) => void;
 }): ReactElement {
+  const t = useT();
   return (
     <HStack gap={1}>
-      <Button variant="ghost" size="sm" icon="chev-up" iconOnly aria-label={`Move ${name} up`}
+      <Button variant="ghost" size="sm" icon="chev-up" iconOnly aria-label={t('Move {name} up', { name })}
         disabled={!!disabled || index === 0} onClick={() => onMove(index, index - 1)} />
-      <Button variant="ghost" size="sm" icon="chev" iconOnly aria-label={`Move ${name} down`}
+      <Button variant="ghost" size="sm" icon="chev" iconOnly aria-label={t('Move {name} down', { name })}
         disabled={!!disabled || index === count - 1} onClick={() => onMove(index, index + 1)} />
     </HStack>
   );

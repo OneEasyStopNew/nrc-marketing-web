@@ -5,6 +5,8 @@ import { Text } from '@/components/ui/Text';
 import { Popover } from '@astryxdesign/core/Popover';
 import { Calendar } from '@astryxdesign/core/Calendar';
 import { Button } from '@/components/ui/Button';
+import { useLang, useT } from '@/context/LanguageContext';
+import { translate, type Language } from '@/i18n/translate';
 
 /**
  * The time a Home chart covers (Praneeth, 15 Dec 2026): everything (the default when the page
@@ -20,7 +22,9 @@ const iso = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${
 /** A YYYY-MM-DD day as a local date at midday, so no time zone moves it to another day. */
 const dateOf = (day: string): Date => new Date(`${day}T12:00:00`);
 const addDays = (d: Date, n: number): Date => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-const short = (d: Date): string => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+/** The date format of each language: en-GB for English (15 Dec), es-US for Spanish (15 dic). */
+const LOCALE: Record<Language, string> = { en: 'en-GB', es: 'es-US' };
+const short = (d: Date, lang: Language = 'en'): string => d.toLocaleDateString(LOCALE[lang], { day: 'numeric', month: 'short' });
 
 export const todayIso = (): string => iso(new Date());
 
@@ -39,12 +43,12 @@ export function spanOf(p: Period): Span | undefined {
 }
 
 /** The period in words, for the line beside the picker: "15 Dec 2026", "14 Dec to 20 Dec 2026", "December 2026". */
-export function periodText(p: Period): string {
+export function periodText(p: Period, lang: Language = 'en'): string {
   const s = spanOf(p);
-  if (!s) return 'All time';
-  if (p.kind === 'month') return dateOf(s.from).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  if (p.kind === 'week') return `${short(dateOf(s.from))} to ${short(dateOf(s.to))} ${dateOf(s.to).getFullYear()}`;
-  return dateOf(s.from).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  if (!s) return translate(lang, 'All time');
+  if (p.kind === 'month') return dateOf(s.from).toLocaleDateString(LOCALE[lang], { month: 'long', year: 'numeric' });
+  if (p.kind === 'week') return translate(lang, '{from} to {to} {year}', { from: short(dateOf(s.from), lang), to: short(dateOf(s.to), lang), year: dateOf(s.to).getFullYear() });
+  return dateOf(s.from).toLocaleDateString(LOCALE[lang], { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 /**
@@ -52,14 +56,14 @@ export function periodText(p: Period): string {
  * (from Monday, cut to the month) of a month, the one day of a day. Overall gives none,
  * so the chart keeps its own default points.
  */
-export function pointsOf(p: Period): (Span & { label: string })[] {
+export function pointsOf(p: Period, lang: Language = 'en'): (Span & { label: string })[] {
   const s = spanOf(p);
   if (!s) return [];
-  if (p.kind === 'day') return [{ ...s, label: short(dateOf(s.from)) }];
+  if (p.kind === 'day') return [{ ...s, label: short(dateOf(s.from), lang) }];
   if (p.kind === 'week') {
     return Array.from({ length: 7 }, (_, i) => {
       const d = addDays(dateOf(s.from), i);
-      return { from: iso(d), to: iso(d), label: d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' }) };
+      return { from: iso(d), to: iso(d), label: d.toLocaleDateString(LOCALE[lang], { weekday: 'short', day: 'numeric' }) };
     });
   }
   const out: (Span & { label: string })[] = [];
@@ -68,7 +72,7 @@ export function pointsOf(p: Period): (Span & { label: string })[] {
   while (at <= end) {
     const sunday = addDays(at, 6 - ((at.getDay() + 6) % 7));
     const to = sunday < end ? sunday : end;
-    out.push({ from: iso(at), to: iso(to), label: short(at) });
+    out.push({ from: iso(at), to: iso(to), label: short(at, lang) });
     at = addDays(to, 1);
   }
   return out;
@@ -90,16 +94,16 @@ const OPTIONS: { id: PeriodKind; label: string }[] = [
 ];
 
 /** The period on the button, short so the heading row stays on one line: "Overall", "15 Dec", "14–20 Dec", "Dec 2026". */
-export function buttonText(p: Period): string {
+export function buttonText(p: Period, lang: Language = 'en'): string {
   const s = spanOf(p);
-  if (!s) return 'Overall';
+  if (!s) return translate(lang, 'Overall');
   const from = dateOf(s.from);
   const to = dateOf(s.to);
-  if (p.kind === 'day') return short(from);
+  if (p.kind === 'day') return short(from, lang);
   if (p.kind === 'week') {
-    return from.getMonth() === to.getMonth() ? `${from.getDate()}–${short(to)}` : `${short(from)}–${short(to)}`;
+    return from.getMonth() === to.getMonth() ? `${from.getDate()}–${short(to, lang)}` : `${short(from, lang)}–${short(to, lang)}`;
   }
-  return from.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
+  return from.toLocaleDateString(LOCALE[lang], { month: 'short', year: 'numeric' });
 }
 
 /**
@@ -110,22 +114,24 @@ export function buttonText(p: Period): string {
  */
 export function PeriodSelect({ value, onChange }: { value: Period; onChange: (p: Period) => void }): ReactElement {
   const [open, setOpen] = useState(false);
+  const t = useT();
+  const lang = useLang();
   return (
-    <Popover label="Period" isOpen={open} onOpenChange={setOpen} placement="below" alignment="end" padding={4}
+    <Popover label={t('Period')} isOpen={open} onOpenChange={setOpen} placement="below" alignment="end" padding={4}
       content={(
         <VStack gap={3}>
-          <Seg label="Period" value={value.kind} options={OPTIONS}
+          <Seg label={t('Period')} value={value.kind} options={OPTIONS.map((o) => ({ ...o, label: t(o.label) }))}
             onChange={(kind) => { onChange({ ...value, kind }); if (kind === 'overall') setOpen(false); }} />
           {value.kind !== 'overall' && (
             <>
               <Calendar mode="single" weekStartsOn="mon" value={value.date as IsoDay}
                 onChange={(d: unknown) => { if (typeof d === 'string') { onChange({ ...value, date: d }); setOpen(false); } }} />
-              <Text type="supporting" color="secondary">{periodText(value)}</Text>
+              <Text type="supporting" color="secondary">{periodText(value, lang)}</Text>
             </>
           )}
         </VStack>
       )}>
-      <Button variant="secondary" size="sm" endIcon="chev" aria-label={`Period: ${periodText(value)}`}>{buttonText(value)}</Button>
+      <Button variant="secondary" size="sm" endIcon="chev" aria-label={t('Period: {period}', { period: periodText(value, lang) })}>{buttonText(value, lang)}</Button>
     </Popover>
   );
 }

@@ -7,6 +7,11 @@ import { IN_DEVELOPMENT_IN_SIM as IN_DEVELOPMENT } from './helpers';
  * rules in helpers.ts) of every built screen, light at three widths and dark
  * at desktop.
  */
+/** Moves inside the app: sign-in drops the query string on purpose (src/auth/returnTo.ts). */
+async function goTo(page: Page, path: string) {
+  await page.evaluate((p) => { window.history.pushState({}, '', p); window.dispatchEvent(new PopStateEvent('popstate')); }, path);
+}
+
 const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   { name: 'sign-in', open: async (page) => { await page.goto('/marketing'); await settle(page); } },
   { name: 'session-expired-link', open: async (page) => { await page.goto('/auth/callback?code=sim&state=x'); await settle(page); } },
@@ -85,8 +90,14 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   { name: 'validation-start', open: (page) => signInAt(page, '/marketing/validation', 'creator') },
   { name: 'validation-panel', open: async (page) => {
     await signInAt(page, '/marketing/validation', 'creator');
-    await page.getByRole('row').filter({ hasText: 'Placeholder brief: a guaranteed result for everyone who joins.' }).click();
-    await page.getByRole('dialog', { name: 'Compliance check' }).getByRole('heading', { name: '1 finding' }).waitFor();
+    await page.getByRole('row').filter({ hasText: 'Placeholder caption 4 (simulation).' }).click();
+    await page.locator('[data-tour="version-history"]').getByText('Claims a benefit').waitFor();
+  } },
+  { name: 'validation-version-panel', open: async (page) => {
+    await signInAt(page, '/marketing/validation', 'creator');
+    await page.getByRole('row').filter({ hasText: 'Placeholder caption 4 (simulation).' }).click();
+    await page.locator('[data-tour="version-history"]').getByText('Draft created').click();
+    await page.getByRole('dialog', { name: 'Version 1' }).getByRole('heading', { name: '1 finding' }).waitFor();
     await page.waitForTimeout(400); // let the panel finish sliding in before checking contrast
   } },
   { name: 'validation-pass', open: (page) => signInAt(page, '/marketing/validation/sim-cr-0001/sim-run-0003', 'creator') },
@@ -181,11 +192,11 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   } },
   { name: 'social-sets', open: async (page) => {
     await signInAt(page, '/marketing/social-sets', 'admin');
-    await page.getByRole('button', { name: 'Open NRC US (simulation)' }).waitFor();
+    await page.getByRole('row').filter({ hasText: 'NRC US (simulation)' }).first().waitFor();
   } },
   { name: 'social-set-open', open: async (page) => {
     await signInAt(page, '/marketing/social-sets', 'admin');
-    await page.getByRole('button', { name: 'Open NRC US (simulation)' }).click();
+    await page.getByRole('row').filter({ hasText: 'NRC US (simulation)' }).first().click();
     await page.getByRole('dialog', { name: 'NRC US (simulation)' }).getByRole('button', { name: /^Take .+ out of this set$/ }).first().waitFor();
     await page.waitForTimeout(400);
   } },
@@ -195,7 +206,7 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     // Wait for the groups list, so Open is a group's and not a set's still on screen.
     await page.getByRole('button', { name: 'New access group' }).waitFor();
     // Not /^Open /: on a phone that also matches the top bar's "Open navigation" button.
-    await page.getByRole('button', { name: 'Open Publishers (simulation)' }).click();
+    await page.getByRole('row').filter({ hasText: 'Publishers (simulation)' }).first().click();
     await page.getByRole('dialog', { name: 'Publishers (simulation)' }).getByRole('heading', { name: 'Social sets this group may use' }).waitFor();
     await page.waitForTimeout(400);
   } },
@@ -207,12 +218,12 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   } },
   { name: 'studies', open: async (page) => {
     await signInAt(page, '/marketing/studies', 'admin');
-    await page.getByRole('button', { name: 'Open Study A (simulation)' }).waitFor();
+    await page.getByRole('row').filter({ hasText: 'Study A (simulation)' }).first().waitFor();
     await page.waitForTimeout(400);
   } },
   { name: 'study-detail', open: async (page) => {
     await signInAt(page, '/marketing/studies', 'admin');
-    await page.getByRole('button', { name: 'Open Study A (simulation)' }).click();
+    await page.getByRole('row').filter({ hasText: 'Study A (simulation)' }).first().click();
     await page.getByRole('heading', { name: 'Versions of the facts' }).waitFor();
     await page.locator('[data-tour="study-snapshots"] tbody tr').first().waitFor();
     await page.waitForTimeout(400);
@@ -226,9 +237,9 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
   } },
   { name: 'study-edit', open: async (page) => {
     await signInAt(page, '/marketing/studies', 'admin');
-    await page.getByRole('button', { name: 'Open Study A (simulation)' }).click();
+    await page.getByRole('row').filter({ hasText: 'Study A (simulation)' }).first().click();
     await page.getByRole('dialog', { name: 'Study A (simulation)' }).getByRole('button', { name: 'Edit' }).click();
-    await page.getByText(/^Saving makes version/).waitFor();
+    await page.getByText(/^Saving makes version/).first().waitFor();
     await page.waitForTimeout(400);
   } },
   { name: 'study-import-check', open: async (page) => {
@@ -241,13 +252,14 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await d.locator('input[type=file]').setInputFiles({ name: 'sim-studies.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
     await d.getByRole('textbox', { name: /^Approved by/ }).fill('approver@example.test');
     await d.getByRole('button', { name: 'Check file' }).click();
-    await d.getByText('1 row is refused').waitFor();
+    // Missing claims or disclosures make an internal draft now, not a refused row.
+    await d.getByText('2 internal drafts').first().waitFor();
     await page.waitForTimeout(400);
   } },
   { name: 'network-support', open: async (page) => {
     await signInAt(page, '/marketing/integrations', 'admin');
     await page.getByRole('button', { name: 'What each network supports' }).click();
-    await page.getByRole('dialog', { name: 'What each network supports' }).getByText('Marketing publishes').first().waitFor();
+    await page.getByRole('dialog', { name: 'What each network supports' }).getByText('Marketing publishes', { exact: true }).first().waitFor();
     await page.waitForTimeout(400);
   } },
   { name: 'accounts-connect-menu', open: async (page) => {
@@ -288,7 +300,8 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     const box = page.getByRole('dialog').getByRole('combobox', { name: /Approved post/ });
     await box.click();
     await box.fill('sim-cr-0003');
-    await page.getByRole('option', { name: /sim-cr-0003/ }).first().click();
+    // The option reads the post's brief, not its id.
+    await page.getByRole('option', { name: /^Placeholder brief: hands holding a clipboard/ }).first().click();
     await page.waitForTimeout(400);
   } },
   { name: 'team', open: (page) => signInAt(page, '/marketing/team', 'admin') },
@@ -333,11 +346,13 @@ const SCREENS: { name: string; open: (page: Page) => Promise<void> }[] = [
     await page.getByText('Jobs by model').waitFor();
   } },
   { name: 'dashboards-validation', open: async (page) => {
-    await signInAt(page, '/marketing/insights?view=validation', 'admin');
+    await signInAt(page, '/marketing/insights', 'admin');
+    await goTo(page, '/marketing/insights?view=validation');
     await page.getByText('Rules with the most problems').waitFor();
   } },
   { name: 'dashboards-social', open: async (page) => {
-    await signInAt(page, '/marketing/insights?view=social', 'admin');
+    await signInAt(page, '/marketing/insights', 'admin');
+    await goTo(page, '/marketing/insights?view=social');
     await page.getByRole('heading', { name: 'What each network reports' }).waitFor();
   } },
   { name: 'dashboards-export-choose', open: async (page) => {

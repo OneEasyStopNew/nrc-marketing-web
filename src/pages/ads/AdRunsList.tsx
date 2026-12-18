@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
+import { Button } from '@/components/ui/Button';
+import { useRowLink } from '@/components/ui/rowOpens';
 import { Text } from '@/components/ui/Text';
 import { useSession } from '@/auth/AuthProvider';
 import type { AdRun, AdRunState } from '@/api/adRuns';
@@ -15,10 +17,11 @@ import { DEFAULT_PAGE_SIZE } from '@/lib/listState';
 import { fmtDateTime } from '@/lib/utils';
 import { firstPage, newerPage, olderPage, type KeysetPage } from '@/pages/publications/listQuery';
 import { QueryState } from '@/pages/shared/ui';
-import { budgetWords, fmtCents } from './adRunRules';
-import { RunStateBadge, runHref } from './parts';
+import { budgetWords, fmtCents, type Tr } from './adRunRules';
+import { RunStateBadge, audienceWords, runHref } from './parts';
 import { useAdRuns } from './useAdRuns';
 import { Person } from '@/lib/people';
+import { useT } from '@/context/LanguageContext';
 
 const STATES: { value: AdRunState; label: string }[] = [
   { value: 'ACTIVE', label: 'Running' },
@@ -36,6 +39,7 @@ const isState = (v: string | null): v is AdRunState => STATES.some((s) => s.valu
  */
 export function AdRunsList(): ReactElement {
   const { context } = useSession();
+  const t = useT();
   const [params, setParams] = useSearchParams();
   const stateParam = params.get('state');
   const state = isState(stateParam) ? stateParam : undefined;
@@ -50,17 +54,18 @@ export function AdRunsList(): ReactElement {
   const ahead = useAdRuns({ state, studyId, before: nextBefore, limit: size }, !!nextBefore);
   const hasMore = !!nextBefore && (ahead.data?.items.length ?? 0) > 0;
   const studyTitle = useMemo(() => new Map(context.studies.map((s) => [s.study_id, s.study_title])), [context.studies]);
-  const columns = useMemo(() => runColumns(studyTitle), [studyTitle]);
+  const columns = useMemo(() => runColumns(studyTitle, t), [studyTitle, t]);
 
   const setFilter = (key: 'state' | 'study', value: string | null) => setParams((p) => {
     const next = new URLSearchParams(p);
     if (value) next.set(key, value); else next.delete(key);
     return next;
   }, { replace: true });
+  const openRow = useRowLink(adRunHref);
   const active = (state ? 1 : 0) + (studyId ? 1 : 0);
 
   return (
-    <Card aria-label="Ad runs" data-tour="ads-runs">
+    <Card aria-label={t('Ad runs')} data-tour="ads-runs">
       <CardHead title="Ad runs" icon="chart" />
       <CardBody>
         <VStack gap={4}>
@@ -75,15 +80,16 @@ export function AdRunsList(): ReactElement {
           <QueryState query={q} what="ad runs">
             {(page) => (page.items.length
               ? (
-                <ListArea pageSize={size} pager={(
+                <ListArea pager={(
                   <ListPager page={at.page} pageSize={size} shown={page.items.length} hasMore={hasMore} what="ad runs"
                     onPage={(n) => setPaging({ key: listKey, at: n > at.page ? (hasMore ? olderPage(at, page.next_before) : at) : newerPage(at) })}
                     onPageSize={setSize} />
                 )}>
-                  <Table<AdRun> data={page.items} columns={columns} idKey="ad_run_id" density="balanced" dividers="rows" hasHover />
+                  <Table<AdRun> data={page.items} columns={columns} idKey="ad_run_id" density="balanced" dividers="rows" hasHover plugins={{ open: openRow }} />
                 </ListArea>
               )
-              : <EmptyState icon="mega" title="No ad runs" description={active ? 'Try another status or study.' : 'Run an approved, published Facebook post as an ad to start one.'} />)}
+              : <EmptyState icon="mega" title={active ? 'No ad runs match' : 'No ad runs'} description={active ? 'Change or clear the filters.' : 'Run an approved, published Facebook post as an ad to start one.'}
+                  action={active ? <Button variant="secondary" onClick={() => setParams(new URLSearchParams(), { replace: true })}>Clear filters</Button> : undefined} />)}
           </QueryState>
         </VStack>
       </CardBody>
@@ -91,23 +97,25 @@ export function AdRunsList(): ReactElement {
   );
 }
 
+const adRunHref = (r: AdRun): string => runHref(r.ad_run_id);
+
 /** Every cell is two lines and each line keeps to one line with "…" and Read more, so every row is the same height. */
-function runColumns(studyTitle: Map<string, string>): TableColumn<AdRun>[] {
+function runColumns(studyTitle: Map<string, string>, t: Tr): TableColumn<AdRun>[] {
   return [
     {
-      key: 'ad_run_id', header: 'Ad', width: proportional(3, { minWidth: 240 }),
+      key: 'ad_run_id', header: t('Ad'), width: proportional(3, { minWidth: 240 }),
       renderCell: (r) => (
         <VStack gap={0.5} hAlign="start" width="100%">
-          <ReadMore><Link href={runHref(r.ad_run_id)}>{studyTitle.get(r.study_id) ?? 'Study not available to you'}</Link></ReadMore>
+          <ReadMore><Link href={runHref(r.ad_run_id)}>{studyTitle.get(r.study_id) ?? t('Study not available to you')}</Link></ReadMore>
           <ReadMore type="supporting" color="secondary">{r.ad_run_id}</ReadMore>
         </VStack>
       ),
     },
     {
-      key: 'state', header: 'Status', width: proportional(2, { minWidth: 200 }),
+      key: 'state', header: t('Status'), width: proportional(2, { minWidth: 200 }),
       renderCell: (r) => {
         const note = r.pending_budget
-          ? `Budget change to ${fmtCents(r.pending_budget.budget_amount, r.currency)} waiting for approval`
+          ? t('Budget change to {budget} waiting for approval', { budget: fmtCents(r.pending_budget.budget_amount, r.currency) })
           : r.state_message && r.state !== 'ACTIVE' ? r.state_message : null;
         return (
           <VStack gap={0.5} hAlign="start" width="100%">
@@ -118,16 +126,16 @@ function runColumns(studyTitle: Map<string, string>): TableColumn<AdRun>[] {
       },
     },
     {
-      key: 'audience', header: 'Audience and budget', width: proportional(2, { minWidth: 220 }),
+      key: 'audience', header: t('Audience and budget'), width: proportional(2, { minWidth: 220 }),
       renderCell: (r) => (
         <VStack gap={0.5} width="100%">
-          <ReadMore>{r.audience.site_label}, {r.audience.radius_miles} mi · ages {r.audience.age_min}–{r.audience.age_max}{r.audience.age_max === 65 ? '+' : ''}</ReadMore>
-          <ReadMore type="supporting" color="secondary">{budgetWords(r.budget_type, r.budget_amount, r.currency)} · {fmtDateTime(r.start_at)} to {fmtDateTime(r.end_at)}</ReadMore>
+          <ReadMore>{audienceWords(r.audience, t)}</ReadMore>
+          <ReadMore type="supporting" color="secondary">{t('{budget} · {start} to {end}', { budget: budgetWords(r.budget_type, r.budget_amount, r.currency, t), start: fmtDateTime(r.start_at), end: fmtDateTime(r.end_at) })}</ReadMore>
         </VStack>
       ),
     },
     {
-      key: 'created_at', header: 'Created', width: pixel(170),
+      key: 'created_at', header: t('Created'), width: pixel(170),
       renderCell: (r) => (
         <VStack gap={0.5} width="100%">
           <Text type="body" hasTabularNumbers maxLines={1}>{fmtDateTime(r.created_at)}</Text>

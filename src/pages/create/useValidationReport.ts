@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth, useSession } from '@/auth/AuthProvider';
 import { useToast, type ToastKind } from '@/components/ui/Toast';
-import { creativesApi, latestValidation } from '@/api/creatives';
+import { creativesApi, currentParts, latestValidation } from '@/api/creatives';
 import { isApiError, type ApiError, type ErrorKind } from '@/api/errors';
 import { isInProgress, validationsApi } from '@/api/validations';
 import { saveFile } from '@/lib/download';
+import { useT } from '@/context/LanguageContext';
 import { buildValidationReport, validationReportFileName } from '@/pages/validation/report';
 
 /**
@@ -23,6 +24,11 @@ export interface ReportPreview {
   runId: string | undefined;
   /** The image the preview shows; its id even when the image itself failed to load. */
   asset: { id: string; checksumSha256: string | null } | undefined;
+  /**
+   * The other current parts the preview shows (caption, text on the image, image), as run ids in checklist
+   * order without `runId`. The report is refused unless the draft still names exactly these (NRC-30).
+   */
+  partRunIds: readonly string[];
 }
 
 interface Notice {
@@ -77,7 +83,20 @@ const NOTICE_FOR: Record<ErrorKind, (e: ApiError) => Notice | undefined> = {
 /** The draft read has no timeout of its own; a hung read must not keep the button busy forever. */
 export const REPORT_DRAFT_READ_TIMEOUT_MS = 15_000;
 
+/** Abort reason when the preview moves to another draft, version, run or image while a download waits. */
+const PREVIEW_CHANGED = 'preview-changed';
+
+/**
+ * What the preview shows: a download is only valid for the same draft, version, image and every part's run.
+ * The image checksum is left out on purpose: it arrives when the image loads, which is not a change.
+ */
+const previewKey = (p: ReportPreview): string =>
+  [p.creativeId, p.version, p.runId ?? '', p.asset?.id ?? '', ...p.partRunIds].join('|');
+
+const sameRuns = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id, i) => id === b[i]);
+
 export function useValidationReport(preview: ReportPreview): { download: () => Promise<void>; downloading: boolean } {
+  const t = useT();
   const { toast } = useToast();
   const { context } = useSession();
   const { mode } = useAuth();
@@ -86,10 +105,20 @@ export function useValidationReport(preview: ReportPreview): { download: () => P
   const inFlight = useRef(false);
   const controller = useRef<AbortController | undefined>(undefined);
 
+  const key = previewKey(preview);
+  // What the preview shows now, for a download that started on an earlier render.
+  const shown = useRef(key);
+
   // Leaving the page cancels the reads and silences the result: syncs with an external resource (the network).
   useEffect(() => () => controller.current?.abort(), []);
+  // The preview moved to another draft, version, run or image without leaving the page (Vishnu, PR #69):
+  // a download still waiting is for what it showed before, so it stops and asks for a refresh.
+  useEffect(() => {
+    shown.current = key;
+    controller.current?.abort(PREVIEW_CHANGED);
+  }, [key]);
 
-  const show = (n: Notice): void => toast(n.title, n.tone, n.detail);
+  const show = (n: Notice): void => toast(t(n.title), n.tone, t(n.detail));
 
   const download = async (): Promise<void> => {
     if (inFlight.current) return;
@@ -97,6 +126,11 @@ export function useValidationReport(preview: ReportPreview): { download: () => P
     const ctl = new AbortController();
     controller.current = ctl;
     const { signal } = ctl;
+    const started = key;
+    // Stopped because the preview changed: say so. Stopped because the page was left: stay silent.
+    const stopped = (): void => {
+      if (signal.reason === PREVIEW_CHANGED) show(STALE);
+    };
     setDownloading(true);
     try {
       const runId = preview.runId;
@@ -106,7 +140,7 @@ export function useValidationReport(preview: ReportPreview): { download: () => P
         preview.creativeId,
         AbortSignal.any([signal, AbortSignal.timeout(REPORT_DRAFT_READ_TIMEOUT_MS)]),
       );
-      if (signal.aborted) return;
+      if (signal.aborted) return stopped();
       // The preview finds its run and image in the draft, else the review package, else this tab's runs.
       // So only what the draft itself names can contradict the preview; silence in the draft is not a change.
       if (creative.version !== preview.version) return show(STALE);
@@ -115,7 +149,7 @@ export function useValidationReport(preview: ReportPreview): { download: () => P
       if (listed && listed.validation_run_id !== runId) return show(STALE);
 
       const run = await validationsApi.get(runId, signal);
-      if (signal.aborted) return;
+      if (signal.aborted) return stopped();
       if (run.validation_run_id !== runId || run.creative_version > creative.version) return show(STALE);
       // An image check of another image would describe a picture the preview no longer shows.
       if (run.asset_id && run.asset_id !== preview.asset?.id) return show(STALE);
@@ -123,9 +157,25 @@ export function useValidationReport(preview: ReportPreview): { download: () => P
 
       const study = context.studies.find((s) => s.study_id === creative.study_id);
       const isCurrent = run.is_current && run.creative_version === creative.version;
+      // The other parts of this version (caption, text on the image, image), each read fresh, so the
+      // report carries every part's result and a passed brief never hides a failed caption (NRC-30).
+      // A historical report stays about its own run: parts of a newer version are not mixed in.
+      const otherIds = isCurrent ? currentParts(creative).map((p) => p.validation_run_id).filter((id) => id !== runId) : [];
+      // A part replaced, added or dropped since the preview read the draft: the report would describe other checks.
+      if (isCurrent && !sameRuns(otherIds, preview.partRunIds)) return show(STALE);
+      const otherRuns = await Promise.all(otherIds.map((id) => validationsApi.get(id, signal)));
+      if (signal.aborted) return stopped();
+      for (const [i, other] of otherRuns.entries()) {
+        // Each answer must be the run that was asked for, as the preview's own run is checked above.
+        if (other.validation_run_id !== otherIds[i]) return show(STALE);
+        if (!other.is_current || other.creative_version !== creative.version) return show(STALE);
+        if (other.asset_id && other.asset_id !== preview.asset?.id) return show(STALE);
+      }
+      if (otherRuns.some((other) => isInProgress(other.state))) return show(STILL_RUNNING);
       const draft = { id: creative.id, version: creative.version, studySnapshotVersion: creative.study_snapshot_version };
       const report = buildValidationReport({
         run,
+        otherRuns,
         creative: draft,
         study: study ? { title: study.study_title } : undefined,
         tenantName: context.tenant.name,
@@ -134,19 +184,21 @@ export function useValidationReport(preview: ReportPreview): { download: () => P
         simulation: mode === 'simulation',
         generatedAt: new Date(),
       });
+      // Last check before the file is saved: the preview still shows what this report is about.
+      if (shown.current !== started) return show(STALE);
       saveFile(validationReportFileName({ creative: draft, run }), new Blob([report], { type: 'text/html;charset=utf-8' }));
       if (isCurrent) {
-        toast(`Validation report for version ${run.creative_version} downloaded`, 'done', 'It is a draft for review, not an approval.');
+        toast(t('Validation report for version {n} downloaded', { n: run.creative_version }), 'done', t('It is a draft for review, not an approval.'));
       } else {
         toast(
-          `Historical validation report for version ${run.creative_version} downloaded`,
+          t('Historical validation report for version {n} downloaded', { n: run.creative_version }),
           'waiting',
-          'It is not the current result. Validate again for the current version.',
+          t('It is not the current result. Validate again for the current version.'),
         );
       }
     } catch (e) {
-      // Our own abort (the user left): nothing to show, and no state to set.
-      if (signal.aborted) return;
+      // Our own abort: silent when the user left, the refresh notice when the preview changed.
+      if (signal.aborted) return stopped();
       if (!isApiError(e)) {
         // Handled here, not rethrown: the caller uses `void download()`, so a rethrow is an unhandled rejection
         // (CLAUDE.local.md). Same dev-only logging as ErrorBoundary; there is no error tracker yet.
@@ -157,7 +209,8 @@ export function useValidationReport(preview: ReportPreview): { download: () => P
       const notice = NOTICE_FOR[e.kind](e);
       if (notice) show(notice);
     } finally {
-      if (!signal.aborted) setDownloading(false);
+      // Still on the page (not aborted, or aborted by a preview change): free the button.
+      if (!signal.aborted || signal.reason === PREVIEW_CHANGED) setDownloading(false);
       inFlight.current = false;
     }
   };

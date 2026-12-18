@@ -8,7 +8,7 @@ import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/auth/AuthProvider';
 import { isApiError } from '@/api/errors';
 import { sendFile } from '@/api/http';
-import { fileChecksum, POLICY_PAGE_MAX, policyAdminApi, policyFileProblem, type PolicySource, type PolicyUpload } from '@/api/policyAdmin';
+import { fileChecksum, POLICY_LIST_SIZE, policyAdminApi, policyFileProblem, type PolicySource, type PolicyUpload } from '@/api/policyAdmin';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHead } from '@/components/ui/Card';
@@ -22,6 +22,7 @@ import { QueryState, useIsSimulation } from '@/pages/shared/ui';
 import { ExtractionDot } from './labels';
 import { RULEBOOKS_PATH, sourceHref } from './paths';
 import { usePolicySourcePage, useRulebookChange } from './useRulebooks';
+import { useT } from '@/context/LanguageContext';
 
 /**
  * Policy files (NRC-20 on NRC-4): the source documents rulebooks are written
@@ -33,10 +34,11 @@ import { usePolicySourcePage, useRulebookChange } from './useRulebooks';
  * people who may upload, and under it on narrow screens.
  */
 export default function SourcesPage(): ReactElement {
+  const t = useT();
   // The API pages with a cursor and sends no total: the cursors of the pages seen so far.
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const sources = usePolicySourcePage(cursors[cursors.length - 1]);
-  const columns = useMemo(() => sourceColumns(), []);
+  const columns = useMemo(() => sourceColumns(t), [t]);
   const { can } = useAuth();
   const list = sources.data?.items;
   const next = sources.data?.next_cursor ?? undefined;
@@ -48,13 +50,13 @@ export default function SourcesPage(): ReactElement {
   const library = (
     <Card aria-label="Policy library">
       <CardHead title="Policy library"
-        badge={count !== undefined && <Text type="body" color="secondary">{count === 1 ? '1 file' : `${count} files`}</Text>} />
+        badge={count !== undefined && <Text type="body" color="secondary">{count === 1 ? t('1 file') : t('{n} files', { n: count })}</Text>} />
       <QueryState query={{ isPending: sources.isPending, isError: sources.isError, error: sources.error, data: list, refetch: sources.refetch }} what="the policy files"
         empty={<EmptyState icon="doc" title="No policy files yet" description="Upload the first source document with the form Upload a policy file." />}>
         {(rows) => (
-          <ListArea pageSize={POLICY_PAGE_MAX}
+          <ListArea
             pager={(hasMore || cursors.length > 1) ? (
-              <ListPager page={cursors.length} pageSize={POLICY_PAGE_MAX} shown={rows.length} hasMore={hasMore} sizes={[POLICY_PAGE_MAX]} what="files"
+              <ListPager page={cursors.length} pageSize={POLICY_LIST_SIZE} shown={rows.length} hasMore={hasMore} sizes={[POLICY_LIST_SIZE]} what="files"
                 onPage={(n) => setCursors(n > cursors.length ? (hasMore && next ? [...cursors, next] : cursors) : cursors.slice(0, Math.max(1, n)))}
                 onPageSize={() => undefined} />
             ) : null}>
@@ -78,10 +80,10 @@ export default function SourcesPage(): ReactElement {
   );
 }
 
-function sourceColumns(): TableColumn<PolicySource>[] {
+function sourceColumns(t: ReturnType<typeof useT>): TableColumn<PolicySource>[] {
   return [
     {
-      key: 'title', header: 'File', width: proportional(1, { minWidth: 180 }),
+      key: 'title', header: t('File'), width: proportional(1, { minWidth: 180 }),
       renderCell: (s) => (
         <HStack gap={2} vAlign="start">
           <Icon name="doc" color="secondary" />
@@ -92,9 +94,9 @@ function sourceColumns(): TableColumn<PolicySource>[] {
         </HStack>
       ),
     },
-    { key: 'extraction_state', header: 'Clauses', width: pixel(140), renderCell: (s) => <ExtractionDot state={s.extraction_state} /> },
-    { key: 'page_count', header: 'Pages', width: pixel(64), align: 'end', renderCell: (s) => <Text type="body" hasTabularNumbers>{s.page_count ?? '–'}</Text> },
-    { key: 'created_at', header: 'Added', width: pixel(136), renderCell: (s) => <Text type="body" color="secondary">{fmtDateTime(s.created_at)}</Text> },
+    { key: 'extraction_state', header: t('Clauses'), width: pixel(140), renderCell: (s) => <ExtractionDot state={s.extraction_state} /> },
+    { key: 'page_count', header: t('Pages'), width: pixel(84), align: 'end', renderCell: (s) => <Text type="body" hasTabularNumbers>{s.page_count ?? '–'}</Text> },
+    { key: 'created_at', header: t('Added'), width: pixel(136), renderCell: (s) => <Text type="body" color="secondary">{fmtDateTime(s.created_at)}</Text> },
   ];
 }
 
@@ -110,6 +112,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function UploadCard(): ReactElement {
   const { toast } = useToast();
+  const t = useT();
   const navigate = useNavigate();
   const sim = useIsSimulation();
   const [file, setFile] = useState<File | null>(null);
@@ -181,7 +184,7 @@ function UploadCard(): ReactElement {
       </Select>
       <Switch label="Synthetic test document" value={synthetic} onChange={setSynthetic} labelTooltip="Switch on for placeholder documents used for testing, never the real policy." />
       {register.error && <Alert tone="blocked" title="The file was not added">{isApiError(register.error) ? register.error.message : register.error.message}</Alert>}
-      {step !== 'idle' && <Text type="body" color="secondary" role="status">{STEP_WORD[step]}</Text>}
+      {step !== 'idle' && <Text type="body" color="secondary" role="status">{t(STEP_WORD[step])}</Text>}
       <HStack gap={3} vAlign="center" wrap="wrap">
         <Button variant="primary" icon="up" loading={register.isPending} onClick={submit}>Upload</Button>
       </HStack>

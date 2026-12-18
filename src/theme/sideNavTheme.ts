@@ -14,7 +14,7 @@ export const sideNavTheme = defineTheme({
       base: {
         fontSize: 'var(--text-body-size)',
         lineHeight: 'var(--text-body-leading)',
-        maxWidth: '240px',
+        maxWidth: 'min(360px, calc(100vw - 32px))',
         color: 'var(--color-text-primary)',
         backgroundColor: 'var(--color-background-surface)',
         borderWidth: '1px', borderStyle: 'solid', borderColor: 'var(--color-border-emphasized)',

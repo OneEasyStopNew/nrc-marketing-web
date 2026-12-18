@@ -1,5 +1,10 @@
 import { http, requestWithMeta } from './http';
 import * as S from './schemas.gen';
+import { translate, type Vars } from '@/i18n/translate';
+
+/** The `t` of useT(); English when none is given, so the helpers and their tests read as before. */
+type Say = (text: string, vars?: Vars) => string;
+const english: Say = (text, vars) => translate('en', text, vars);
 
 /**
  * Picture uploads into the media library (NRC-18 on Firoz's NRC-3), per
@@ -59,29 +64,33 @@ export const uploadKeys = {
 const megabytes = (bytes: number): string => `${Math.floor(bytes / 1_048_576)} MB`;
 
 /** "PNG or JPEG" from the accepted types, for the file field's hint. */
-export const typeWords = (types: readonly string[]): string => {
-  const words = types.map((t) => (t.split('/')[1] ?? t).toUpperCase());
-  return words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}` : (words[0] ?? '');
+export const typeWords = (types: readonly string[], t: Say = english): string => {
+  const words = types.map((type) => (type.split('/')[1] ?? type).toUpperCase());
+  return words.length > 1 ? t('{list} or {last}', { list: words.slice(0, -1).join(', '), last: words[words.length - 1] }) : (words[0] ?? '');
 };
 
 /** The upload field's one-line hint: "PNG or JPEG up to 20 MB, or MP4 up to 100 MB and 90 seconds." */
-export function uploadLimitWords(limits: UploadLimits, withVideo: boolean): string {
-  const image = `${typeWords(limits.image_types)} up to ${megabytes(limits.image_max_bytes)}`;
+export function uploadLimitWords(limits: UploadLimits, withVideo: boolean, t: Say = english): string {
+  const image = t('{types} up to {size}', { types: typeWords(limits.image_types, t), size: megabytes(limits.image_max_bytes) });
   const types = withVideo ? limits.video_types ?? [] : [];
   if (!types.length) return `${image}.`;
-  const size = limits.video_max_bytes != null ? ` up to ${megabytes(limits.video_max_bytes)}` : '';
-  const length = limits.video_max_seconds != null ? ` and ${limits.video_max_seconds} seconds` : '';
-  return `${image}, or ${typeWords(types)}${size}${length}.`;
+  const video = typeWords(types, t);
+  const size = limits.video_max_bytes != null ? megabytes(limits.video_max_bytes) : null;
+  const seconds = limits.video_max_seconds;
+  if (size != null && seconds != null) return t('{image}, or {video} up to {size} and {n} seconds.', { image, video, size, n: seconds });
+  if (size != null) return t('{image}, or {video} up to {size}.', { image, video, size });
+  if (seconds != null) return t('{image}, or {video} and {n} seconds.', { image, video, n: seconds });
+  return t('{image}, or {video}.', { image, video });
 }
 
 /**
  * Why this file cannot be uploaded here, or null. A helpful early check from
  * the server's own limits; the server still inspects the real file.
  */
-export function mediaFileProblem(file: { type: string; size: number }, limits: UploadLimits): string | null {
-  if (file.size === 0) return 'The file is empty.';
-  if (!limits.image_types.includes(file.type)) return `Choose a ${typeWords(limits.image_types)} image.`;
-  if (file.size > limits.image_max_bytes) return `The file is larger than ${megabytes(limits.image_max_bytes)}.`;
+export function mediaFileProblem(file: { type: string; size: number }, limits: UploadLimits, t: Say = english): string | null {
+  if (file.size === 0) return t('The file is empty.');
+  if (!limits.image_types.includes(file.type)) return t('Choose a {types} image.', { types: typeWords(limits.image_types, t) });
+  if (file.size > limits.image_max_bytes) return t('The file is larger than {size}.', { size: megabytes(limits.image_max_bytes) });
   return null;
 }
 
@@ -89,19 +98,21 @@ export function mediaFileProblem(file: { type: string; size: number }, limits: U
  * The same early check for Check an existing post, which takes images and, where the server
  * allows them (video_types), videos too.
  */
-export function clientFileProblem(file: { type: string; size: number }, limits: UploadLimits): string | null {
-  if (file.size === 0) return 'The file is empty.';
+export function clientFileProblem(file: { type: string; size: number }, limits: UploadLimits, t: Say = english): string | null {
+  if (file.size === 0) return t('The file is empty.');
   const videoTypes = limits.video_types ?? [];
-  if (file.type.startsWith('video/') && !videoTypes.length) return `Choose a ${typeWords(limits.image_types)} image. Videos cannot be uploaded here yet.`;
+  if (file.type.startsWith('video/') && !videoTypes.length) return t('Choose a {types} image. Videos cannot be uploaded here yet.', { types: typeWords(limits.image_types, t) });
   // An iPhone MOV and other video types: the API asks for an MP4 export (contracts/examples/uploads.md).
-  if (file.type.startsWith('video/') && !videoTypes.includes(file.type)) return `This video type is not accepted. Export it as an ${typeWords(videoTypes)} and upload that file.`;
+  if (file.type.startsWith('video/') && !videoTypes.includes(file.type)) return t('This video type is not accepted. Export it as an {types} and upload that file.', { types: typeWords(videoTypes, t) });
   if (videoTypes.includes(file.type)) {
-    return limits.video_max_bytes != null && file.size > limits.video_max_bytes ? `The video is larger than ${megabytes(limits.video_max_bytes)}.` : null;
+    return limits.video_max_bytes != null && file.size > limits.video_max_bytes ? t('The video is larger than {size}.', { size: megabytes(limits.video_max_bytes) }) : null;
   }
   if (!limits.image_types.includes(file.type)) {
-    return `Choose a ${typeWords(limits.image_types)} image${videoTypes.length ? `, or an ${typeWords(videoTypes)} video` : ''}.`;
+    return videoTypes.length
+      ? t('Choose a {types} image, or an {video} video.', { types: typeWords(limits.image_types, t), video: typeWords(videoTypes, t) })
+      : t('Choose a {types} image.', { types: typeWords(limits.image_types, t) });
   }
-  if (file.size > limits.image_max_bytes) return `The file is larger than ${megabytes(limits.image_max_bytes)}.`;
+  if (file.size > limits.image_max_bytes) return t('The file is larger than {size}.', { size: megabytes(limits.image_max_bytes) });
   return null;
 }
 

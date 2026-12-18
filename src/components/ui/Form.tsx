@@ -4,6 +4,7 @@ import { Text } from '@/components/ui/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { TextArea as AxTextArea, TextInput as AxTextInput } from './fields';
 import { charCount } from '@/lib/utils';
+import { useT, useTr } from '@/context/LanguageContext';
 
 /**
  * Text fields on Astryx (TextInput, TextArea). The props keep the earlier NRC
@@ -68,6 +69,7 @@ export type TextareaProps = FieldProps & {
 };
 
 export function Textarea({ label, error, required, info, help, value, onChange, rows, placeholder, disabled, limit, note, ref }: TextareaProps): ReactElement {
+  const t = useT();
   const countId = `${useId()}-count`;
   const len = charCount(value);
   const over = limit !== undefined && len > limit;
@@ -80,10 +82,10 @@ export function Textarea({ label, error, required, info, help, value, onChange, 
         onChange={(_v, e) => onChange?.(e)} />
       {limit !== undefined && (
         <HStack gap={3} vAlign="center">
-          <StackItem size="fill">{note && <Text type="supporting" color="secondary">{note}</Text>}</StackItem>
+          <StackItem size="fill">{note && <Text type="supporting" color="secondary">{t(note)}</Text>}</StackItem>
           <span id={countId}>
             <Text type="supporting" color="secondary" hasTabularNumbers>
-              {len} / {limit}<VisuallyHidden> characters{over ? ', over the limit' : ''}</VisuallyHidden>
+              {len} / {limit}<VisuallyHidden> {t('characters')}{over ? `, ${t('over the limit')}` : ''}</VisuallyHidden>
             </Text>
           </span>
         </HStack>
@@ -94,9 +96,10 @@ export function Textarea({ label, error, required, info, help, value, onChange, 
 
 /** A labelled read-only value inside a form. */
 export function Field({ label, children }: { label: ReactNode; children: ReactNode; className?: string }): ReactElement {
+  const tr = useTr();
   return (
     <VStack gap={1}>
-      <Text type="label">{label}</Text>
+      <Text type="label">{tr(label)}</Text>
       {children}
     </VStack>
   );

@@ -1,4 +1,6 @@
-import type { ReactElement } from 'react';
+import type { ComponentProps, ReactElement } from 'react';
+import { useT } from '@/context/LanguageContext';
+import type { Vars } from '@/i18n/translate';
 import { TextInput as AxTextInput, type TextInputProps } from '@astryxdesign/core/TextInput';
 import { TextArea as AxTextArea, type TextAreaProps } from '@astryxdesign/core/TextArea';
 import { MultiSelector as AxMultiSelector, type MultiSelectorProps, type MultiSelectorOptionType } from '@astryxdesign/core/MultiSelector';
@@ -6,7 +8,7 @@ import { DateInput as AxDateInput, type DateInputProps } from '@astryxdesign/cor
 import { DateRangeInput as AxDateRangeInput, type DateRangeInputProps } from '@astryxdesign/core/DateRangeInput';
 import { DateTimeInput as AxDateTimeInput, type DateTimeInputProps } from '@astryxdesign/core/DateTimeInput';
 import { FileInput as AxFileInput, type FileInputProps } from '@astryxdesign/core/FileInput';
-import { RadioList as AxRadioList, type RadioListProps } from '@astryxdesign/core/RadioList';
+import { RadioList as AxRadioList, RadioListItem as AxRadioListItem, type RadioListProps } from '@astryxdesign/core/RadioList';
 import { Switch as AxSwitch, type SwitchProps } from '@astryxdesign/core/Switch';
 import { Typeahead as AxTypeahead, type TypeaheadProps, type SearchableItem } from '@astryxdesign/core/Typeahead';
 
@@ -35,44 +37,94 @@ export function fieldProps<P extends { plain?: true }>({ plain: _plain, ...rest 
   return rest;
 }
 
+type Translate = (text: string, vars?: Vars) => string;
+
+/** The props of a field that are words for people (never ids or values the API gets). */
+const TEXT_PROPS = ['label', 'labelTooltip', 'description', 'placeholder', 'disabledMessage', 'searchPlaceholder', 'selectAllLabel', 'timePlaceholder', 'timeLabel', 'emptyText', 'emptySearchText'] as const;
+
+/** A field's label, help, placeholder and status message in the chosen language (a text with no Spanish stays as it is). */
+export function translateField<P extends object>(t: Translate, props: P): P {
+  const out: Record<string, unknown> = { ...(props as Record<string, unknown>) };
+  for (const k of TEXT_PROPS) {
+    const v = out[k];
+    if (typeof v === 'string') out[k] = t(v);
+  }
+  const status = out.status as { message?: unknown } | undefined;
+  if (status && typeof status.message === 'string') out.status = { ...status, message: t(status.message) };
+  return out as P;
+}
+
+/** An option of a selector: its label and description are words for people, its value is not. */
+export function translateOption<O>(t: Translate, o: O): O {
+  if (typeof o === 'string') {
+    const label = t(o);
+    return (label === o ? o : { value: o, label }) as O;
+  }
+  if (o && typeof o === 'object') {
+    const r = o as { label?: unknown; description?: unknown };
+    const label = typeof r.label === 'string' ? t(r.label) : r.label;
+    const description = typeof r.description === 'string' ? t(r.description) : r.description;
+    if (label !== r.label || description !== r.description) return { ...o, ...(label !== r.label ? { label } : {}), ...(description !== r.description ? { description } : {}) };
+  }
+  return o;
+}
+
 export function TextInput(props: Tipped<TextInputProps>): ReactElement {
-  return <AxTextInput {...fieldProps(props)} />;
+  const t = useT();
+  return <AxTextInput {...translateField(t, fieldProps(props))} />;
 }
 
 export function TextArea(props: Tipped<TextAreaProps>): ReactElement {
-  return <AxTextArea {...fieldProps(props)} />;
+  const t = useT();
+  return <AxTextArea {...translateField(t, fieldProps(props))} />;
 }
 
 export function MultiSelector<T extends MultiSelectorOptionType>(props: Tipped<MultiSelectorProps<T>>): ReactElement {
-  return <AxMultiSelector<T> {...fieldProps(props)} />;
+  const t = useT();
+  const own = translateField(t, fieldProps(props));
+  return <AxMultiSelector<T> {...own} options={own.options.map((o) => translateOption(t, o))} />;
 }
 
 export function DateInput(props: Tipped<DateInputProps>): ReactElement {
-  return <AxDateInput {...fieldProps(props)} />;
+  const t = useT();
+  return <AxDateInput {...translateField(t, fieldProps(props))} />;
 }
 
 export function DateRangeInput(props: Tipped<DateRangeInputProps>): ReactElement {
-  return <AxDateRangeInput {...fieldProps(props)} />;
+  const t = useT();
+  const own = translateField(t, fieldProps(props));
+  return <AxDateRangeInput {...own} presets={own.presets?.map((p) => ({ ...p, label: t(p.label) }))} />;
 }
 
 export function DateTimeInput(props: Tipped<DateTimeInputProps>): ReactElement {
-  return <AxDateTimeInput {...fieldProps(props)} />;
+  const t = useT();
+  return <AxDateTimeInput {...translateField(t, fieldProps(props))} />;
 }
 
 export function FileInput(props: Tipped<FileInputProps>): ReactElement {
-  return <AxFileInput {...fieldProps(props)} />;
+  const t = useT();
+  return <AxFileInput {...translateField(t, fieldProps(props))} />;
 }
 
 export function RadioList(props: Tipped<RadioListProps>): ReactElement {
-  return <AxRadioList {...fieldProps(props)} />;
+  const t = useT();
+  return <AxRadioList {...translateField(t, fieldProps(props))} />;
 }
 
 export function Switch(props: Tipped<SwitchProps>): ReactElement {
-  return <AxSwitch {...fieldProps(props)} />;
+  const t = useT();
+  return <AxSwitch {...translateField(t, fieldProps(props))} />;
 }
 
 export function Typeahead<T extends SearchableItem>(props: Tipped<TypeaheadProps<T>>): ReactElement {
-  return <AxTypeahead<T> {...fieldProps(props)} />;
+  const t = useT();
+  return <AxTypeahead<T> {...translateField(t, fieldProps(props))} />;
 }
 
-export { RadioListItem } from '@astryxdesign/core/RadioList';
+/** One choice of a RadioList; its words are translated like a field's. */
+export function RadioListItem(props: ComponentProps<typeof AxRadioListItem>): ReactElement {
+  const t = useT();
+  const own: Record<string, unknown> = { ...props };
+  for (const k of ['label', 'description', 'disabledMessage'] as const) if (typeof own[k] === 'string') own[k] = t(own[k]);
+  return <AxRadioListItem {...(own as unknown as ComponentProps<typeof AxRadioListItem>)} />;
+}

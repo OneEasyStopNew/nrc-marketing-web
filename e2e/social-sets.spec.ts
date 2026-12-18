@@ -35,10 +35,10 @@ async function makeSet(page: Page, name: string) {
 test('an administrator sees the sets, makes one, and a name already used is refused in the form', async ({ page }) => {
   await signInAt(page, PAGE, 'admin');
   await expect(page.getByRole('heading', { level: 1, name: 'Social sets' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open NRC US (simulation)' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'NRC US (simulation)' }).first()).toBeVisible();
   const name = unique('Brand');
   await makeSet(page, name);
-  await expect(page.getByRole('button', { name: `Open ${name}` })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: name }).first()).toBeVisible();
   await page.getByRole('button', { name: 'New social set' }).click();
   const dialog = page.getByRole('dialog', { name: 'New social set' });
   await dialog.getByRole('textbox', { name: /^Name/ }).fill(name.toUpperCase());
@@ -50,7 +50,7 @@ test('an account put in a new set says where it moved from, and can be taken out
   await signInAt(page, PAGE, 'admin');
   const name = unique('Region');
   await makeSet(page, name);
-  await page.getByRole('button', { name: `Open ${name}` }).click();
+  await page.getByRole('row').filter({ hasText: name }).first().click();
   const dialog = page.getByRole('dialog', { name });
   await expect(dialog.getByRole('heading', { name: 'No accounts in this set' })).toBeVisible();
   await choose(page, 'Add an account');
@@ -73,14 +73,14 @@ test('an access group gets a person and publish on a set', async ({ page }) => {
   const create = page.getByRole('dialog', { name: 'New access group' });
   await create.getByRole('textbox', { name: /^Name/ }).fill(name);
   await create.getByRole('button', { name: 'Make the group' }).click();
-  await page.getByRole('button', { name: `Open ${name}` }).click();
+  await page.getByRole('row').filter({ hasText: name }).first().click();
   const dialog = page.getByRole('dialog', { name });
   // A person is found by name and picked; the id goes to the API.
   const person = dialog.getByRole('combobox', { name: /^Add a person/ });
   await person.fill('Sim Pub');
   await page.getByRole('option', { name: 'Sim Publisher' }).click();
   await dialog.getByRole('button', { name: 'Add', exact: true }).first().click();
-  await expect(dialog.getByText('Sim Publisher', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Take Sim Publisher out of this group' })).toBeVisible();
   // A name nobody has finds nobody, so nothing can be added by mistake.
   await person.fill('nobody-here');
   await expect(page.getByText('Nobody matches.', { exact: false }).first()).toBeVisible();
@@ -106,5 +106,5 @@ test('the limits show above the tabs, and History records a new set and can be n
   await page.getByRole('combobox', { name: 'Social set' }).click();
   await page.getByRole('option').filter({ hasText: name }).first().click();
   await expect(page.getByText(`Social set ${name} made`).first()).toBeVisible();
-  await expect(page.getByText('You').first()).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: `Social set ${name} made` }).getByRole('cell', { name: 'Sim Administrator' })).toBeVisible();
 });

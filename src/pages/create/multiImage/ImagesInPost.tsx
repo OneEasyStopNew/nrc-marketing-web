@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
+import { PlatformLogo } from '@/components/ui/PlatformLogo';
 import { Link } from '@astryxdesign/core/Link';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Text } from '@/components/ui/Text';
@@ -19,6 +20,7 @@ import { Button } from '@/components/ui/Button';
 import { Alert, EmptyState, ListPager } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { useCursorList } from '@/lib/useCursorList';
 import { mediaName } from '@/pages/media/mediaLabels';
 import { QueryState } from '@/pages/shared/ui';
@@ -41,6 +43,7 @@ export function ImagesInPost({ creative, etag, canEdit, onCheck, checking }: {
   checking?: boolean;
 }): ReactElement {
   const { context } = useSession();
+  const t = useT();
   const tenant = context.tenant.tenant_id;
   const registry = useQuery({
     queryKey: ['channel-capabilities', tenant],
@@ -55,9 +58,14 @@ export function ImagesInPost({ creative, etag, canEdit, onCheck, checking }: {
     enabled: !!rule,
   });
 
-  if (registry.isPending) return <Text type="supporting" color="secondary">Loading what this network takes.</Text>;
+  if (registry.isPending) return <Text type="supporting" color="secondary">{t('Loading what this network takes.')}</Text>;
   if (!rule) {
-    return <Text type="body" color="secondary">{`Not available: ${networkName(creative.channel)} posts from this app take one image.`}</Text>;
+    return (
+      <HStack gap={1.5} vAlign="center">
+        <PlatformLogo platform={creative.channel} size={16} decorative />
+        <Text type="body" color="secondary">{t('Not available: {network} posts from this app take one image.', { network: networkName(creative.channel) })}</Text>
+      </HStack>
+    );
   }
   return (
     <QueryState query={list} what="the images of this post">
@@ -75,6 +83,7 @@ function Editor({ creative, etag, rule, saved, canEdit, onCheck, checking, listK
   onCheck?: (assetId: string) => void; checking?: boolean; listKey: unknown[];
 }): ReactElement {
   const { context } = useSession();
+  const t = useT();
   const tenant = context.tenant.tenant_id;
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -97,23 +106,23 @@ function Editor({ creative, etag, rule, saved, canEdit, onCheck, checking, listK
     mutationFn: () => mediaItemsApi.set(creative.id, etag, order),
     onSuccess: (next) => {
       qc.setQueryData(listKey, next);
-      toast(`${next.asset_ids.length} images saved in this order`, 'done', 'Check each image. A new list needs a new approval.');
+      toast(t('{n} images saved in this order', { n: next.asset_ids.length }), 'done', 'Check each image. A new list needs a new approval.');
     },
     onError: (e) => { if (mediaItemsProblem(e).reload) void qc.invalidateQueries({ queryKey: listKey }); },
   });
-  const nameOf = (id: string): string => `Image ${order.indexOf(id) + 1}`;
-  const problem = changed ? listProblem(order, rule) : null;
+  const nameOf = (id: string): string => t('Image {n}', { n: order.indexOf(id) + 1 });
+  const problem = changed ? listProblem(order, rule, t) : null;
 
   return (
     <VStack gap={3}>
-      <Text type="supporting" color="secondary">{`${rule.min} to ${rule.max} images, shown in this order. Each image is checked on its own.`}</Text>
+      <Text type="supporting" color="secondary">{t('{min} to {max} images, shown in this order. Each image is checked on its own.', { min: rule.min, max: rule.max })}</Text>
       {order.length === 0 ? (
-        <EmptyState kind="none" icon="img" title="One image" description={`Add ${rule.min} or more images to make this a ${creative.channel === 'instagram' ? 'carousel' : 'multi-photo post'}.`} />
+        <EmptyState kind="none" icon="img" title="One image" description={t(creative.channel === 'instagram' ? 'Add {min} or more images to make this a carousel.' : 'Add {min} or more images to make this a multi-photo post.', { min: rule.min })} />
       ) : (
-        <List hasDividers density="compact" aria-label="Images in this post">
+        <List hasDividers density="compact" aria-label={t('Images in this post')}>
           {order.map((id, i) => {
             const check = imageCheck(manifest.data, id, saved.asset_ids.includes(id) && !changed);
-            const name = `Image ${i + 1}`;
+            const name = t('Image {n}', { n: i + 1 });
             // "Not checked" already says what the blocker says, so its sentence is left out.
             const lines = check && check.word !== 'Not checked' ? check.blockers : [];
             const actions = (
@@ -124,7 +133,7 @@ function Editor({ creative, etag, rule, saved, canEdit, onCheck, checking, listK
                 {canEdit && (
                   <>
                     <MoveButtons index={i} count={order.length} name={name} disabled={save.isPending} onMove={(from, to) => setOrder((o) => moveItem(o, from, to))} />
-                    <Button variant="ghost" size="sm" icon="x" iconOnly aria-label={`Remove ${name}`} disabled={save.isPending}
+                    <Button variant="ghost" size="sm" icon="x" iconOnly aria-label={t('Remove {name}', { name })} disabled={save.isPending}
                       onClick={() => setOrder((o) => o.filter((x) => x !== id))} />
                   </>
                 )}
@@ -140,7 +149,7 @@ function Editor({ creative, etag, rule, saved, canEdit, onCheck, checking, listK
                         <HStack gap={2} vAlign="center" wrap="wrap">
                           <Text type="body">{name}</Text>
                           {check && <Badge variant={check.tone}>{check.word}</Badge>}
-                          {check?.runId && <Link href={`/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(check.runId)}`}>Evidence</Link>}
+                          {check?.runId && <Link href={`/marketing/validation/${encodeURIComponent(creative.id)}/${encodeURIComponent(check.runId)}`}>{t('Evidence')}</Link>}
                         </HStack>
                         {lines.map((b) => <Text key={b} type="supporting" color="secondary">{b}</Text>)}
                         {narrow && actions}
@@ -153,7 +162,7 @@ function Editor({ creative, etag, rule, saved, canEdit, onCheck, checking, listK
           })}
         </List>
       )}
-      {save.isError && <Alert tone="blocked" title="The images were not saved">{mediaItemsProblem(save.error, nameOf).message}</Alert>}
+      {save.isError && <Alert tone="blocked" title="The images were not saved">{mediaItemsProblem(save.error, nameOf, t).message}</Alert>}
       {problem && <Text type="supporting" color="secondary">{problem}</Text>}
       {canEdit && (
         <HStack gap={2} wrap="wrap">
@@ -185,6 +194,7 @@ function Picker({ creative, have, room, onClose, onAdd }: {
   creative: Creative; have: readonly string[]; room: number; onClose: () => void; onAdd: (ids: string[]) => void;
 }): ReactElement {
   const { context } = useSession();
+  const t = useT();
   const [chosen, setChosen] = useState<string[]>([]);
   const media = useCursorList(['media', context.tenant.tenant_id, 'for-post', creative.id, creative.version], (q, s) => assetsApi.media(q.cursor ?? null, q.limit, s), PAGE_SIZES[0]);
   const choices = listableImages(media.items, creative);
@@ -197,12 +207,12 @@ function Picker({ creative, have, room, onClose, onAdd }: {
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button variant="primary" disabled={chosen.length === 0 || tooMany} onClick={() => onAdd(chosen)}>
-            {chosen.length > 1 ? `Add ${chosen.length} images` : 'Add image'}
+            {chosen.length > 1 ? t('Add {n} images', { n: chosen.length }) : t('Add image')}
           </Button>
         </>
       )}>
       <VStack gap={4}>
-        {tooMany && <Alert tone="waiting" title={`Room for ${room} more`}>Unselect some images.</Alert>}
+        {tooMany && <Alert tone="waiting" title={t('Room for {n} more', { n: room })}>{t('Unselect some images.')}</Alert>}
         <QueryState query={media.query} what="the images">
           {() => choices.length
             ? (
@@ -211,9 +221,9 @@ function Picker({ creative, have, room, onClose, onAdd }: {
                   const inList = have.includes(m.asset_id);
                   return (
                     <CheckboxListItem key={m.asset_id} value={m.asset_id} isDisabled={inList}
-                      label={m.origin === 'uploaded' ? mediaName(m) : `Generated image`}
-                      description={inList ? 'In the post' : `${m.width_px}×${m.height_px} px`}
-                      endContent={<Thumbnail src={m.download_url ?? undefined} alt={m.origin === 'uploaded' ? `Uploaded file ${mediaName(m)}` : 'Generated image'} />} />
+                      label={m.origin === 'uploaded' ? mediaName(m, t) : t('Generated image')}
+                      description={inList ? t('In the post') : t('{w}×{h} px', { w: m.width_px, h: m.height_px })}
+                      endContent={<Thumbnail src={m.download_url ?? undefined} alt={m.origin === 'uploaded' ? t('Uploaded file {name}', { name: mediaName(m, t) }) : t('Generated image')} />} />
                   );
                 })}
               </CheckboxList>

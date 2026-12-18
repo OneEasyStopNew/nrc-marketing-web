@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Children, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import type { DateRange, ISODateString } from '@astryxdesign/core/utils';
 import { useDebounced } from '@/lib/useDebounced';
 import { Grid } from '@astryxdesign/core/Grid';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Button } from './Button';
+import { useT } from '@/context/LanguageContext';
 
 /**
- * The filter bar above every long list. On a wide screen every filter sits in
- * one or two rows. On a phone only the search shows, with a Filters button
+ * The filter bar above every long list. From a laptop up, every filter and Clear
+ * filters share one row (client review, 16 Dec 2026); on a tablet they wrap. On a phone only the search shows, with a Filters button
  * that opens the rest, so the rows stay near the top of the screen.
  */
 export function ListFilters({ search, active, onClear, children, 'data-tour': tour }: {
@@ -22,9 +23,13 @@ export function ListFilters({ search, active, onClear, children, 'data-tour': to
   children: ReactNode;
   'data-tour'?: string;
 }): ReactElement {
+  const t = useT();
   const narrow = useMediaQuery('(max-width: 640px)');
   const [open, setOpen] = useState(false);
+  const wide = useMediaQuery('(min-width: 1200px)');
   const showAll = !narrow || open;
+  // Up to four fit at their own width; five or more share the row equally so none wraps.
+  const count = Children.toArray([search, children].flat()).length;
   return (
     <VStack gap={3} data-tour={tour}>
       {narrow ? (
@@ -32,21 +37,21 @@ export function ListFilters({ search, active, onClear, children, 'data-tour': to
           {search}
           <HStack gap={2} vAlign="center" wrap="wrap">
             <Button variant="secondary" size="sm" icon="filter" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-              {active ? `Filters · ${active}` : 'Filters'}
+              {active ? `${t('Filters')} · ${active}` : 'Filters'}
             </Button>
             {onClear && <Button variant="ghost" size="sm" icon="x" onClick={onClear}>Clear filters</Button>}
           </HStack>
         </VStack>
       ) : null}
       {showAll && (
-        <Grid columns={{ minWidth: 200, repeat: 'fill' }} gap={3}>
-          {!narrow && search}
-          {children}
-        </Grid>
-      )}
-      {!narrow && onClear && (
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Button variant="ghost" size="sm" icon="x" onClick={onClear}>Clear filters</Button>
+        <HStack gap={3} vAlign="end">
+          <StackItem size="fill">
+            <Grid columns={wide && count > 4 ? count : { minWidth: 180, repeat: 'fill' }} gap={3}>
+              {!narrow && search}
+              {children}
+            </Grid>
+          </StackItem>
+          {!narrow && onClear && <StackItem><Button variant="ghost" size="sm" icon="x" onClick={onClear}>Clear filters</Button></StackItem>}
         </HStack>
       )}
     </VStack>

@@ -21,7 +21,9 @@ import { isStaleChange, pinMatchesRow, POST_CHANGED, PUBLICATION_SORTS, SocialCh
 import { DEFAULT_PAGE_SIZE, useUrlList, type SortEntry } from '@/lib/listState';
 import { DATE_PRESETS, ListFilters, rangeOf, useListSearch } from '@/components/ui/ListFilters';
 import { Icon } from '@/components/ui/Icon';
-import { PUB_DATE_KEYS, PUB_FILTER_KEYS, needsRecordTime, publicationQueryOf, VIEW_STATES, whenShown } from './pubList';
+import { PUB_DATE_KEYS, PUB_FILTER_KEYS, needsRecordTime, publicationQueryOf, VIEW_STATES, whenShown, whyOf } from './pubList';
+import { useT } from '@/context/LanguageContext';
+import { AccountCell, PostedBy, WhenText, useAccountSets, usePostName, useWhyRows } from './postParts';
 import { Button } from '@/components/ui/Button';
 import { Alert, EmptyState, ListArea, ListPager, PageHeader, Tabs } from '@/components/ui/Misc';
 import { Drawer, Modal } from '@/components/ui/Overlay';
@@ -36,6 +38,7 @@ import { PublicationsCalendar } from './PublicationsCalendar';
 import { ChosenPost } from './ChosenPost';
 import { postTitle } from '@/lib/postTitle';
 import { Person } from '@/lib/people';
+import type { Tx } from '@/pages/create/tx';
 
 /** A local date and time, as the Astryx date-time field reads and writes it. */
 type ISODateTimeString = NonNullable<ComponentProps<typeof DateTimeInput>['value']>;
@@ -49,7 +52,7 @@ const TIMEZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'Ame
 
 /** "2026-11-12T09:00" (wall time in the post's zone) shown as written, with its zone. */
 /** "2027-01-20 10:00 (America/Chicago)": the wall time to the minute, as the other screens show it (the API may send seconds). */
-const wallTime = (p: Pick<Publication, 'publish_at' | 'timezone'>) => (p.publish_at ? `${p.publish_at.replace('T', ' ').slice(0, 16)} (${p.timezone})` : 'As soon as possible');
+const wallTime = (p: Pick<Publication, 'publish_at' | 'timezone'>, t: Tx) => (p.publish_at ? `${p.publish_at.replace('T', ' ').slice(0, 16)} (${p.timezone})` : t('As soon as possible'));
 
 /**
  * The publishing planner (NRC-24, eight networks NRC-39), the next release: what is scheduled, a
@@ -59,6 +62,7 @@ const wallTime = (p: Pick<Publication, 'publish_at' | 'timezone'>) => (p.publish
  * without a publishing API is handed off to post by hand, never shown as published.
  */
 export default function PublicationsPlanner(): ReactElement {
+  const t = useT();
   const publicationsInDev = useInDevelopment('publishingPlanner');
   const { can } = useAuth();
   // The view decides the usual order (upcoming: soonest first; the others: newest first), so it is read first.
@@ -78,9 +82,12 @@ export default function PublicationsPlanner(): ReactElement {
   const [cancelling, setCancelling] = useState<Publication | null>(null);
   const page = pubs.data;
   const rows = page?.items ?? [];
-  const columns = useMemo(() => publicationColumns(setOpened), []);
+  const sets = useAccountSets();
+  const columns = useMemo(() => publicationColumns(setOpened, sets, t), [sets, t]);
   const sortPlugin = useTableSortable<Publication>({ sort: [list.sort], onSortChange: (st) => setSort(asPubSort(st[0])), allowUnsortedState: false });
-  const plugins = useMemo(() => ({ sort: sortPlugin }), [sortPlugin]);
+  // A click on a row that failed or was blocked opens its reason under it (option 7C); on any other row, the side panel.
+  const { open: openPlugin, why: whyPlugin } = useWhyRows<Publication>({ keyOf, whyOf: whyNotPosted, nameOf: postTitle, onOpen: setOpened });
+  const plugins = useMemo(() => ({ open: openPlugin, sort: sortPlugin, why: whyPlugin }), [openPlugin, sortPlugin, whyPlugin]);
   // The open post as the latest page has it, so a change made in the panel shows at once.
   const open = opened && (rows.find((p) => p.publication_id === opened.publication_id) ?? opened);
   const active = (['state', 'channel'] as const).filter((k) => list.filters[k]).length + (list.filters.publish_from ? 1 : 0);
@@ -130,7 +137,7 @@ export default function PublicationsPlanner(): ReactElement {
               onChange={(r) => setFilters({ publish_from: r?.start, publish_to: r?.end })} />
         </ListFilters>
         )}
-        <section aria-label="Publications" data-tour="publication-list">
+        <section aria-label={t('Publications')} data-tour="publication-list">
           {view === 'calendar'
             ? <PublicationsCalendar search={search} setSearch={setSearch} settled={settled} canManage={can('publication:manage')}
                 onOpen={setOpened} onReschedule={setMoving} onCancel={setCancelling} onSchedule={(at) => setScheduling(at)} />
@@ -138,7 +145,7 @@ export default function PublicationsPlanner(): ReactElement {
               <QueryState query={pubs} what="publications">
                 {() => (rows.length && page
                   ? (
-                    <ListArea pageSize={page.page_size} pager={(
+                    <ListArea pager={(
                       <ListPager page={page.page} pageSize={page.page_size} total={page.total} what="posts" onPage={setPage} onPageSize={list.setPageSize} />
                     )}>
                       <Table<Publication> data={rows} columns={columns} idKey="publication_id" density="balanced" dividers="rows" hasHover plugins={plugins} />
@@ -164,46 +171,39 @@ export default function PublicationsPlanner(): ReactElement {
 const asPubSort = (e: { sortKey: string; direction: SortEntry['direction'] } | undefined): SortEntry<PublicationSort> | undefined =>
   e && (PUBLICATION_SORTS as readonly string[]).includes(e.sortKey) ? { sortKey: e.sortKey as PublicationSort, direction: e.direction } : undefined;
 
-function publicationColumns(onOpen: (p: Publication) => void): TableColumn<Publication>[] {
+const keyOf = (p: Publication): string => p.publication_id;
+/** A post that went out has no reason, whatever note its record keeps. */
+const whyNotPosted = (p: Publication): string | undefined => (VIEW_STATES.attention.includes(p.state) ? whyOf(p) : undefined);
+
+/** The post by its brief, which the search does not send, so it is read from the post; its caption under it. */
+function PostCell({ p, onOpen }: { p: Publication; onOpen: (p: Publication) => void }): ReactElement {
+  const t = useT();
+  const name = usePostName(p.creative_id, postTitle(p));
+  return (
+    <VStack gap={0.5} hAlign="start">
+      <Link onClick={() => onOpen(p)}>{name}</Link>
+      <Text type="supporting" color="secondary" maxLines={1}>{`${t('Version {n}', { n: p.creative_version })} · ${p.caption}`}</Text>
+    </VStack>
+  );
+}
+
+function publicationColumns(onOpen: (p: Publication) => void, sets: ReadonlyMap<string, string>, t: ReturnType<typeof useT>): TableColumn<Publication>[] {
   return [
     {
-      key: 'caption', header: 'Post', width: proportional(3, { minWidth: 220 }), sortable: { sortKey: 'creative_id' },
-      renderCell: (p) => (
-        <VStack gap={0.5} hAlign="start">
-          <Link onClick={() => onOpen(p)}>{postTitle(p)} · version {p.creative_version}</Link>
-          <Text type="supporting" color="secondary" maxLines={1}>{p.caption}</Text>
-        </VStack>
-      ),
+      key: 'caption', header: t('Post'), width: proportional(3, { minWidth: 220 }), sortable: { sortKey: 'creative_id' },
+      renderCell: (p) => <PostCell p={p} onOpen={onOpen} />,
     },
-    { key: 'channels', header: 'Accounts', width: proportional(2), renderCell: (p) => (
-        <VStack gap={1}>
+    { key: 'channels', header: t('Account'), width: proportional(2, { minWidth: 170 }), renderCell: (p) => (
+        <VStack gap={2}>
           {p.channels.map((c) => (
-            <HStack key={c.account_id} gap={2} vAlign="center" wrap="wrap">
-              <PlatformLogo platform={c.channel} size={16} />
-              <Text type="body" maxLines={1}>{c.account_name}</Text>
-              {/* The post on the network, once it confirmed it (15 Dec 2026: the link belongs in the list, not only in the side panel). */}
-              {c.permalink && (
-                <Link href={c.permalink} type="supporting" hasUnderline aria-label={`Open the post on ${PLATFORM_NAME[c.channel]} (${c.account_name})`}>
-                  Open on {PLATFORM_NAME[c.channel]}
-                </Link>
-              )}
-            </HStack>
+            <AccountCell key={c.account_id} channel={c.channel} accountId={c.account_id} name={c.account_name} set={sets.get(c.account_id)} permalink={c.permalink} />
           ))}
         </VStack>
       ) },
-    { key: 'publish_at', header: 'When', width: pixel(200), sortable: true, renderCell: (p) => <WhenCell p={p} /> },
-    { key: 'state', header: 'Status', width: pixel(160), renderCell: (p) => <PublicationBadge value={p.state} /> },
+    { key: 'publish_at', header: t('When'), width: pixel(200), sortable: true, renderCell: (p) => <WhenCell p={p} /> },
+    { key: 'created_by', header: t('Posted by'), width: pixel(160), renderCell: (p) => <PostedBy id={p.created_by} /> },
+    { key: 'state', header: t('Status'), width: pixel(160), renderCell: (p) => <PublicationBadge value={p.state} /> },
   ];
-}
-
-/** A post that went out: the date and time the network confirmed it, in this device's time zone. */
-function PublishedAt({ at }: { at: string }): ReactElement {
-  return (
-    <VStack gap={0.5}>
-      <Text type="body" hasTabularNumbers>{fmtDateTime(at)}</Text>
-      <Text type="supporting" color="secondary">Published, your time</Text>
-    </VStack>
-  );
 }
 
 /**
@@ -220,20 +220,13 @@ function WhenCell({ p }: { p: Publication }): ReactElement {
     enabled: needsRecordTime(p),
     staleTime: 5 * 60_000,
   });
-  const w = whenShown(p, record.data, record.isPending);
-  switch (w.kind) {
-    case 'published': return <PublishedAt at={w.at} />;
-    case 'planned': return <VStack gap={0.5}><Text type="body" hasTabularNumbers>{w.time}</Text><Text type="supporting" color="secondary">{w.zone}</Text></VStack>;
-    case 'reading': return <Text type="body" color="secondary">Loading the time</Text>;
-    case 'unknown': return <Text type="body" color="secondary">Published, time not available</Text>;
-    case 'not-sent': return <Text type="body">Not sent</Text>;
-    default: return <Text type="body">As soon as possible</Text>;
-  }
+  return <WhenText when={whenShown(p, record.data, record.isPending)} />;
 }
 
 /* ---------- Detail ---------- */
 
 function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => void }) {
+  const t = useT();
   const { can } = useAuth();
   const [confirm, setConfirm] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -244,21 +237,21 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
   /** The hand-off for accounts with no publishing API: the exact caption and what to post where. */
   const downloadHandoff = () => {
     const text = [
-      `Post: ${postTitle(pub)}, approved version ${pub.creative_version}`,
-      `When: ${wallTime(pub)}`,
+      t('Post: {title}, approved version {n}', { title: postTitle(pub), n: pub.creative_version }),
+      t('When: {when}', { when: wallTime(pub, t) }),
       '',
       ...manual.map((c) => `${PLATFORM_NAME[c.channel]} · ${c.account_name} · ${c.format}`),
       '',
-      'Caption, exactly as approved:',
+      t('Caption, exactly as approved:'),
       pub.caption,
       '',
-      'Post this by hand. Marketing cannot confirm it was posted, so it never shows as published.',
+      t('Post this by hand. Marketing cannot confirm it was posted, so it never shows as published.'),
     ].join('\r\n');
     saveFile(`post-by-hand-${pub.publication_id}.txt`, new Blob([text], { type: 'text/plain' }));
   };
 
   return (
-    <Drawer open onClose={onClose} title={`${postTitle(pub)} · version ${pub.creative_version}`} subtitle={pub.study_title} badge={<PublicationBadge value={pub.state} />}
+    <Drawer open onClose={onClose} title={`${postTitle(pub)} · ${t('version {n}', { n: pub.creative_version })}`} subtitle={pub.study_title} badge={<PublicationBadge value={pub.state} />}
       footer={cancellable ? (
         <HStack gap={2} wrap="wrap">
           {cancellable && pub.state === 'SCHEDULED' && <Button variant="secondary" icon="cal" tip="Move this post to another date and time" onClick={() => setMoving(true)}>Reschedule</Button>}
@@ -275,21 +268,23 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
         {manual.length > 0 && (
           <Alert tone="info" title="Some accounts are posted by hand"
             action={<Button size="sm" variant="secondary" icon="dl" tip="Save a text file with the exact caption and where to post it" onClick={downloadHandoff}>Download for posting by hand</Button>}>
-            {manual.map((c) => c.account_name).join(', ')} {manual.length === 1 ? 'has' : 'have'} no publishing API. Post it yourself; Marketing cannot confirm it, so it is never marked published.
+            {t(manual.length === 1
+              ? '{names} has no publishing API. Post it yourself; Marketing cannot confirm it, so it is never marked published.'
+              : '{names} have no publishing API. Post it yourself; Marketing cannot confirm it, so it is never marked published.', { names: manual.map((c) => c.account_name).join(', ') })}
           </Alert>
         )}
         <MetadataList>
-          <MetadataListItem label="When">{wallTime(pub)}</MetadataListItem>
-          <MetadataListItem label="Scheduled by"><Person id={pub.created_by} /> · {fmtDateTime(pub.created_at)}</MetadataListItem>
-          <MetadataListItem label="Draft"><Link href={`/marketing/create/${encodeURIComponent(pub.creative_id)}`}>Open the draft</Link></MetadataListItem>
+          <MetadataListItem label={t('When')}><WhenCell p={pub} /></MetadataListItem>
+          <MetadataListItem label={t('Scheduled by')}><Person id={pub.created_by} /> · {fmtDateTime(pub.created_at)}</MetadataListItem>
+          <MetadataListItem label={t('Draft')}><Link href={`/marketing/create/${encodeURIComponent(pub.creative_id)}`}>{t('Open the draft')}</Link></MetadataListItem>
         </MetadataList>
         <Divider />
         <VStack gap={2}>
           <HStack gap={1} vAlign="center">
-            <Heading level={3}>Result per account</Heading>
-            <InfoTip text={TERMS.publications.resultPerAccount.meaning} label={'What "Result per account" means'} />
+            <Heading level={3}>{t('Result per account')}</Heading>
+            <InfoTip text={TERMS.publications.resultPerAccount.meaning} label={t('What "Result per account" means')} />
           </HStack>
-          <List hasDividers aria-label="Result per account">
+          <List hasDividers aria-label={t('Result per account')}>
             {pub.channels.map((c) => (
               <ListItem key={c.account_id} label={c.account_name} align="start"
                 startContent={<PlatformLogo platform={c.channel} decorative />}
@@ -297,17 +292,17 @@ function PublicationDrawer({ pub, onClose }: { pub: Publication; onClose: () => 
                   <VStack gap={0.5}>
                     <Text type="supporting" color="secondary">{PLATFORM_NAME[c.channel]} · {c.format}</Text>
                     {c.error && <Text type="supporting" wordBreak="break-word">{c.error}</Text>}
-                    {c.permalink && <Link href={c.permalink} target="_blank">Open the post on {PLATFORM_NAME[c.channel]}</Link>}
+                    {c.permalink && <Link href={c.permalink} target="_blank">{t('Open the post on {platform}', { platform: PLATFORM_NAME[c.channel] })}</Link>}
                   </VStack>
                 )}
                 endContent={<PublicationBadge value={c.state} />} />
             ))}
           </List>
-          {pub.state === 'PARTIAL' && <Text type="supporting" color="secondary">Only the failed account would be retried. Accounts that posted are never posted to again.</Text>}
+          {pub.state === 'PARTIAL' && <Text type="supporting" color="secondary">{t('Only the failed account would be retried. Accounts that posted are never posted to again.')}</Text>}
         </VStack>
         <Divider />
         <VStack gap={2}>
-          <Heading level={3}>Caption</Heading>
+          <Heading level={3}>{t('Caption')}</Heading>
           <Text type="body" wordBreak="break-word">{pub.caption}</Text>
         </VStack>
       </VStack>
@@ -332,14 +327,15 @@ function usePinnedVersion(pub: Publication): { version: number | undefined; load
 
 /** "Cancel this post?", from the post's panel and from the calendar's pop-up. */
 function CancelPostDialog({ pub, onClose }: { pub: Publication; onClose: () => void }) {
+  const t = useT();
   const { toast } = useToast();
   const refresh = useRefreshPublications();
   const pin = usePinnedVersion(pub);
   const cancel = useWorkspaceMutation((version: number) => workspaceApi.cancelPublication(pub.publication_id, version), ['publications']);
   return (
-    <AlertDialog isOpen onOpenChange={(o) => { if (!o) onClose(); }} title="Cancel this post?"
-      description={pin.changed ? POST_CHANGED : pin.failed ? 'The post could not be loaded. Close this and try again.' : 'It has not been sent yet. Cancelling stops it; you can schedule the approved version again later.'}
-      actionLabel="Cancel post" cancelLabel="Keep it scheduled" isActionLoading={cancel.isPending || pin.loading}
+    <AlertDialog isOpen onOpenChange={(o) => { if (!o) onClose(); }} title={t('Cancel this post?')}
+      description={t(pin.changed ? POST_CHANGED : pin.failed ? 'The post could not be loaded. Close this and try again.' : 'It has not been sent yet. Cancelling stops it; you can schedule the approved version again later.')}
+      actionLabel={t('Cancel post')} cancelLabel={t('Keep it scheduled')} isActionLoading={cancel.isPending || pin.loading}
       onAction={async () => {
         if (pin.version === undefined) { onClose(); if (pin.changed) toast(POST_CHANGED, 'blocked'); return; }
         try {
@@ -356,6 +352,7 @@ function CancelPostDialog({ pub, onClose }: { pub: Publication; onClose: () => v
 }
 
 function RescheduleDialog({ pub, onClose }: { pub: Publication; onClose: () => void }) {
+  const t = useT();
   const now = useNow();
   const { toast } = useToast();
   const [publishAt, setPublishAt] = useState<ISODateTimeString | undefined>(pub.publish_at as ISODateTimeString | undefined);
@@ -369,15 +366,15 @@ function RescheduleDialog({ pub, onClose }: { pub: Publication; onClose: () => v
 
   const submit = async () => {
     if (pin.version === undefined || refused) return;
-    if (!publishAt) { setError('Choose a date and time.'); return; }
+    if (!publishAt) { setError(t('Choose a date and time.')); return; }
     try {
       const p = await move.mutateAsync([pin.version, publishAt, timezone]);
-      toast('Post rescheduled', 'done', wallTime(p));
+      toast('Post rescheduled', 'done', wallTime(p, t));
       onClose();
     } catch (e) {
       // Someone moved it after this dialog opened: say so, reload the list, and send nothing more.
       if (isStaleChange(e)) { setRefused(true); refresh(); return; }
-      setError((fieldMessagesOf(e).scheduled_local_time ?? fieldMessagesOf(e).publish_at) ?? (isApiError(e) ? e.message : 'The post could not be moved.'));
+      setError((fieldMessagesOf(e).scheduled_local_time ?? fieldMessagesOf(e).publish_at) ?? (isApiError(e) ? e.message : t('The post could not be moved.')));
     }
   };
 
@@ -397,7 +394,7 @@ function RescheduleDialog({ pub, onClose }: { pub: Publication; onClose: () => v
           status={error ? { type: 'error', message: error } : undefined}
           onChange={(v) => { setPublishAt(v); setError(''); }} labelTooltip="The new time to send the post, on the clock of the time zone you choose. Daylight-saving changes are handled by the time zone." />
         <Selector label="Time zone" plain value={timezone} onChange={(v) => v && setTimezone(v)} options={TIMEZONES} width="100%" hasSearch />
-        <Text type="supporting" color="secondary">The same approved version is sent to the same accounts. Nothing is sent twice.</Text>
+        <Text type="supporting" color="secondary">{t('The same approved version is sent to the same accounts. Nothing is sent twice.')}</Text>
       </VStack>
     </Modal>
   );
@@ -412,14 +409,14 @@ interface ApprovedItem { id: string; label: string; auxiliaryData: ApprovalReque
  * The approved versions, searched on the server as the person types (there can be thousands),
  * 20 at a time. A newer search cancels the one still on its way. Made once per dialog.
  */
-function approvedSource(): NonNullable<ComponentProps<typeof Typeahead<ApprovedItem>>['searchSource']> {
+function approvedSource(t: Tx): NonNullable<ComponentProps<typeof Typeahead<ApprovedItem>>['searchSource']> {
   let inFlight: AbortController | null = null;
   const find = async (q: string): Promise<ApprovedItem[]> => {
     inFlight?.abort();
     const ctrl = new AbortController();
     inFlight = ctrl;
     const page = await workspaceApi.searchApprovals({ state: ['APPROVED'], ...(q.trim() ? { q: q.trim() } : {}), sort: 'submitted_at', direction: 'desc', page: 1, page_size: DEFAULT_PAGE_SIZE }, ctrl.signal);
-    return page.items.map((a) => ({ id: `${a.creative_id}|${a.creative_version}`, label: `${postTitle(a)} · version ${a.creative_version}`, auxiliaryData: a }));
+    return page.items.map((a) => ({ id: `${a.creative_id}|${a.creative_version}`, label: `${postTitle(a)} · ${t('version {n}', { n: a.creative_version })}`, auxiliaryData: a }));
   };
   return { search: (q: string) => find(q), bootstrap: () => find(''), cancel: () => inFlight?.abort() };
 }
@@ -430,14 +427,15 @@ function approvedSource(): NonNullable<ComponentProps<typeof Typeahead<ApprovedI
  * to, so they are not chosen here. A calendar day passes its time on (?at=), already filled in.
  */
 function ScheduleDialog({ initialAt, onClose }: { initialAt?: string; onClose: () => void }) {
+  const t = useT();
   const navigate = useNavigate();
   const [chosenItem, setChosenItem] = useState<ApprovedItem | null>(null);
-  const [source] = useState(approvedSource);
+  const [source] = useState(() => approvedSource(t));
   const [problem, setProblem] = useState('');
   const chosen = chosenItem?.auxiliaryData;
 
   const next = () => {
-    if (!chosen) { setProblem('Choose an approved post.'); return; }
+    if (!chosen) { setProblem(t('Choose an approved post.')); return; }
     const at = initialAt ? `?at=${encodeURIComponent(initialAt)}` : '';
     void navigate(`/marketing/publications/publish/${encodeURIComponent(chosen.creative_id)}${at}`);
   };
@@ -457,7 +455,7 @@ function ScheduleDialog({ initialAt, onClose }: { initialAt?: string; onClose: (
           onChange={(v) => { setChosenItem(v); setProblem(''); }}
           status={problem ? { type: 'error', message: problem } : undefined} statusVariant="detached" />
         {chosen && <ChosenPost key={chosenItem?.id} approval={chosen} />}
-        <Text type="supporting" color="secondary">Next, choose when it is sent. It goes to the accounts the reviewer approved.</Text>
+        <Text type="supporting" color="secondary">{t('Next, choose when it is sent. It goes to the accounts the reviewer approved.')}</Text>
       </VStack>
     </Modal>
   );

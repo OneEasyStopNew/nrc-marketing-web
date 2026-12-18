@@ -57,7 +57,8 @@ test('Video in step 3 swaps the text question for the video inputs, and a video 
   await generate.click();
   await expect(seen(page, /The video is being generated|Waiting to start/).first()).toBeVisible();
   await expect(seen(page, 'The video is made')).toBeVisible({ timeout: 15_000 });
-  const player = page.getByLabel('Generated video for version 3');
+  // The video also shows in the post preview: the first player is enough.
+  const player = page.getByLabel('Generated video for version 3').first();
   await expect(player).toBeVisible();
   await player.scrollIntoViewIfNeeded();
   await expect(seen(page, 'Wide 16:9').last()).toBeVisible();

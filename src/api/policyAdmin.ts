@@ -147,6 +147,8 @@ export { fileChecksum } from '@/lib/fileChecksum';
 
 /** The largest page the policy lists return (limit ≤ 50 on /policy-bundles, /policy-sources and /audit). */
 export const POLICY_PAGE_MAX = 50;
+/** Rows a list of versions or files shows at a time (client review, 16 Dec 2026). */
+export const POLICY_LIST_SIZE = 10;
 
 const enc = encodeURIComponent;
 const bundlePath = (id: string): string => `/policy-bundles/${enc(id)}`;

@@ -1,3 +1,4 @@
+import { plainTx, type Tx } from '@/pages/create/tx';
 import { isInProgress, passedAssessedChecks, unassessedMandatory, type ValidationRun } from '@/api/validations';
 
 /** How a finished run reads in one line: a word with its colour, then the version and what follows from it. */
@@ -16,17 +17,19 @@ export interface VerdictSummary {
  * or is for an earlier version is never worded as a result. The cases that
  * need explaining say "see below": the page keeps a banner for them.
  */
-export function verdictSummary(run: ValidationRun, stale: boolean): VerdictSummary | null {
+export function verdictSummary(run: ValidationRun, stale: boolean, t: Tx = plainTx): VerdictSummary | null {
   if (isInProgress(run.state)) return null;
-  const v = `Version ${run.creative_version}`;
+  const v = t('Version {n}', { n: run.creative_version });
+  const say = (tone: VerdictSummary['tone'], title: string, short: string, note: string): VerdictSummary =>
+    ({ tone, title: t(title), short: t(short), note: `${v} · ${t(note)}` });
   if (run.state === 'FAILED' || run.state === 'CANCELLED') {
-    return { tone: 'blocked', title: 'The check did not finish', short: 'Did not finish', note: `${v} · Nothing was assessed; see below.` };
+    return say('blocked', 'The check did not finish', 'Did not finish', 'Nothing was assessed; see below.');
   }
-  if (stale) return { tone: 'waiting', title: 'Out of date', short: 'Out of date', note: `${v} · The draft changed afterwards; see below.` };
+  if (stale) return say('waiting', 'Out of date', 'Out of date', 'The draft changed afterwards; see below.');
   if (unassessedMandatory(run).length > 0) {
-    return { tone: 'blocked', title: 'Cannot move on yet', short: 'Blocked', note: `${v} · A required check was not assessed; see below.` };
+    return say('blocked', 'Cannot move on yet', 'Blocked', 'A required check was not assessed; see below.');
   }
-  if (passedAssessedChecks(run)) return { tone: 'done', title: 'Passed the assessed checks', short: 'Passed checks', note: `${v} · Not an approval; a reviewer still decides.` };
-  if (run.outcome === 'FAIL') return { tone: 'blocked', title: 'Failed', short: 'Failed', note: `${v} · Fix the findings, then validate again.` };
-  return { tone: 'waiting', title: 'Needs review', short: 'Needs review', note: `${v} · A person needs to decide on the findings.` };
+  if (passedAssessedChecks(run)) return say('done', 'Passed the assessed checks', 'Passed checks', 'Not an approval; a reviewer still decides.');
+  if (run.outcome === 'FAIL') return say('blocked', 'Failed', 'Failed', 'Fix the findings, then validate again.');
+  return say('waiting', 'Needs review', 'Needs review', 'A person needs to decide on the findings.');
 }

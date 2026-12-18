@@ -3,6 +3,7 @@ import { loadEnv, type ProxyOptions } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
+import { version } from './package.json';
 
 /**
  * What this build was made from, shown in the page footer: the short commit, with "+changes"
@@ -85,7 +86,7 @@ export default defineConfig(({ mode, command }) => {
   return {
   plugins: [react()],
   // Compiled into the bundle as plain strings (src/config/env.ts reads them).
-  define: { __BUILD_ID__: JSON.stringify(build.id), __BUILD_DATE__: JSON.stringify(build.date) },
+  define: { __BUILD_ID__: JSON.stringify(build.id), __BUILD_DATE__: JSON.stringify(build.date), __APP_VERSION__: JSON.stringify(version) },
   resolve: {
     alias: { '@': path.resolve(__dirname, 'src') },
   },

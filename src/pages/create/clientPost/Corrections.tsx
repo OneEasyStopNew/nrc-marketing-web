@@ -16,6 +16,7 @@ import { Textarea } from '@/components/ui/Form';
 import { Alert, SkeletonRows } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { correctionWord } from './clientRules';
 import { postKey, useProposals } from './useClientPost';
 import { Wrap } from './Wrap';
@@ -35,6 +36,7 @@ export function Corrections({ versioned, report, canEdit }: {
   const { context } = useSession();
   const qc = useQueryClient();
   const { toast } = useToast();
+  const t = useT();
   const q = useProposals(creative.id, creative.version);
   const [asking, setAsking] = useState(false);
   const [deciding, setDeciding] = useState<{ p: CorrectionProposal; accept: boolean } | null>(null);
@@ -70,19 +72,19 @@ export function Corrections({ versioned, report, canEdit }: {
         {q.isPending ? <SkeletonRows rows={2} />
           : q.isError ? <Alert tone="waiting" title="Suggested corrections could not be loaded">Reload the page to try again.</Alert>
             : !q.data.available ? (
-              <Text type="body" color="secondary">{q.data.unavailable_reason ?? 'Suggested corrections are not available yet.'} Change the caption or replace a file by hand instead.</Text>
+              <Text type="body" color="secondary">{q.data.unavailable_reason ?? t('Suggested corrections are not available yet.')} {t('Change the caption or replace a file by hand instead.')}</Text>
             ) : (
               <VStack gap={4}>
                 {open.length === 0 && canEdit && report.corrections_available && (
                   <HStack gap={3} vAlign="center" wrap="wrap">
                     <Button variant="secondary" icon="wand" loading={asking} onClick={() => void ask()}>Suggest corrections</Button>
-                    <Text type="supporting" color="secondary">Nothing changes until you accept a suggestion.</Text>
+                    <Text type="supporting" color="secondary">{t('Nothing changes until you accept a suggestion.')}</Text>
                   </HStack>
                 )}
                 {open.map((p) => (
                   <VStack key={p.proposal_id} gap={2}>
                     <HStack gap={2} vAlign="center" wrap="wrap">
-                      <Text type="body" weight="semibold">{correctionWord(p.target)}{p.rule_id ? ` · ${p.rule_id}` : ''}</Text>
+                      <Text type="body" weight="semibold">{correctionWord(p.target, t)}{p.rule_id ? ` · ${p.rule_id}` : ''}</Text>
                       {!p.automated_edit_supported && <Badge variant="waiting">Needs a new file</Badge>}
                     </HStack>
                     <Wrap secondary>{p.reason}</Wrap>
@@ -95,18 +97,18 @@ export function Corrections({ versioned, report, canEdit }: {
                     {canEdit && (
                       <HStack gap={2} wrap="wrap">
                         <Button variant="secondary" icon="check" disabled={!p.automated_edit_supported} onClick={() => setDeciding({ p, accept: true })}>
-                          Accept as version {creative.version + 1}
+                          {t('Accept as version {n}', { n: creative.version + 1 })}
                         </Button>
                         <Button variant="ghost" onClick={() => setDeciding({ p, accept: false })}>Reject</Button>
                       </HStack>
                     )}
-                    {!p.automated_edit_supported && <Text type="supporting" color="secondary">This cannot be applied automatically. Replace the file by hand, or regenerate it (paid).</Text>}
+                    {!p.automated_edit_supported && <Text type="supporting" color="secondary">{t('This cannot be applied automatically. Replace the file by hand, or regenerate it (paid).')}</Text>}
                   </VStack>
                 ))}
                 {done.length > 0 && (
-                  <List hasDividers density="compact" aria-label="Decided suggestions">
+                  <List hasDividers density="compact" aria-label={t('Decided suggestions')}>
                     {done.map((p) => (
-                      <ListItem key={p.proposal_id} label={<Wrap>{correctionWord(p.target)}{p.rule_id ? ` · ${p.rule_id}` : ''}</Wrap>}
+                      <ListItem key={p.proposal_id} label={<Wrap>{correctionWord(p.target, t)}{p.rule_id ? ` · ${p.rule_id}` : ''}</Wrap>}
                         description={p.decision_note ? <Wrap secondary>{p.decision_note}</Wrap> : undefined}
                         endContent={<Badge variant={p.status === 'ACCEPTED' ? 'done' : 'neutral'}>{p.status === 'ACCEPTED' ? 'Accepted' : p.status === 'REJECTED' ? 'Rejected' : 'Replaced by a newer version'}</Badge>} />
                     ))}
@@ -129,6 +131,7 @@ function DecideDialog({ versioned, proposal, accept, onDone, onClose }: {
 }) {
   const { creative } = versioned;
   const { toast } = useToast();
+  const t = useT();
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -141,7 +144,7 @@ function DecideDialog({ versioned, proposal, accept, onDone, onClose }: {
     try {
       if (accept) {
         const r = await clientCreativesApi.accept(creative.id, proposal.proposal_id, proposal.base_version, n, key.current);
-        toast(`Saved as version ${r.creative.version}`, 'done', 'It was checked again; the result is shown above.');
+        toast(t('Saved as version {n}', { n: r.creative.version }), 'done', 'It was checked again; the result is shown above.');
       } else {
         await clientCreativesApi.reject(creative.id, proposal.proposal_id, n, key.current);
         toast('Suggestion rejected', 'done', 'The post stays as it is.');
@@ -159,10 +162,10 @@ function DecideDialog({ versioned, proposal, accept, onDone, onClose }: {
 
   return (
     <Modal open onClose={onClose} icon={accept ? 'check' : 'x'} title={accept ? 'Accept this suggestion?' : 'Reject this suggestion?'}
-      footer={(<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={sending} onClick={() => void submit()}>{accept ? `Accept as version ${creative.version + 1}` : 'Reject'}</Button></>)}>
+      footer={(<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={sending} onClick={() => void submit()}>{accept ? t('Accept as version {n}', { n: creative.version + 1 }) : 'Reject'}</Button></>)}>
       <VStack gap={4}>
         <Text type="body" color="secondary">
-          {accept ? `Version ${creative.version + 1} is made from it and checked at once. Version ${proposal.base_version} stays as it was.` : 'The post stays as it is.'}
+          {accept ? t('Version {n} is made from it and checked at once. Version {base} stays as it was.', { n: creative.version + 1, base: proposal.base_version }) : t('The post stays as it is.')}
         </Text>
         <Textarea label="Note" plain rows={3} value={note} limit={NOTE_MAX} onChange={(e) => setNote(e.target.value)} />
         {problem && <Alert tone="blocked" title="Nothing was changed">{problem}</Alert>}

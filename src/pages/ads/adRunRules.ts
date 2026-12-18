@@ -2,7 +2,9 @@ import type { AdControls, AdRun, Recruitment } from '@/api/adRuns';
 import { isApiError } from '@/api/errors';
 import type { Capability } from '@/api/session';
 import type { BadgeVariant } from '@/components/ui/Badge';
-import { billingLink } from './adAccountRules';
+import { billingLink, en, type Tr } from './adAccountRules';
+
+export { en, type Tr };
 
 /**
  * Words and checks for running a post as a Meta ad (NRC-55 on the backend's NRC-52 and NRC-54).
@@ -33,8 +35,8 @@ export function toCents(typed: string): number | null {
   return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : null;
 }
 
-export const budgetWords = (type: AdRun['budget_type'], amount: number, currency = 'USD'): string =>
-  `${fmtCents(amount, currency)} ${type === 'DAILY' ? 'a day' : 'in total'}`;
+export const budgetWords = (type: AdRun['budget_type'], amount: number, currency = 'USD', t: Tr = en): string =>
+  t(type === 'DAILY' ? '{amount} a day' : '{amount} in total', { amount: fmtCents(amount, currency) });
 
 /* ---------- Dates ---------- */
 
@@ -46,17 +48,17 @@ const localDay = (iso: string): Date => { const [y, m, d] = iso.split('-').map(N
  * or at the next quarter hour when that is today, and ends at the end of the last day. The API checks
  * the rest (a daily run lasts at least 24 hours).
  */
-export function runWindow(start: string, end: string, now = new Date()): { start_at: string; end_at: string } | string {
+export function runWindow(start: string, end: string, now = new Date(), t: Tr = en): { start_at: string; end_at: string } | string {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const first = localDay(start);
   const last = localDay(end);
-  if (first < today) return 'The start date has passed. Choose today or later.';
-  if (last < first) return 'The end date is before the start date.';
+  if (first < today) return t('The start date has passed. Choose today or later.');
+  if (last < first) return t('The end date is before the start date.');
   const startAt = first.getTime() === today.getTime()
     ? new Date(Math.ceil((now.getTime() + 1) / 900_000) * 900_000)
     : first;
   const endAt = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1);
-  if ((endAt.getTime() - startAt.getTime()) / 86_400_000 > MAX_DAYS) return `An ad runs for ${MAX_DAYS} days at most.`;
+  if ((endAt.getTime() - startAt.getTime()) / 86_400_000 > MAX_DAYS) return t('An ad runs for {days} days at most.', { days: MAX_DAYS });
   return { start_at: startAt.toISOString(), end_at: endAt.toISOString() };
 }
 
@@ -99,25 +101,25 @@ const UNCONFIRMED: Record<string, { label: string; title: string; text: string }
 };
 
 /** The heading and the next step for an UNKNOWN run, by its state code. */
-export function unknownWords(code: string | null): { title: string; text: string } {
+export function unknownWords(code: string | null, t: Tr = en): { title: string; text: string } {
   const known = code ? UNCONFIRMED[code] : undefined;
-  return known ? { title: known.title, text: known.text } : { title: "Meta's answer was lost", text: 'Check with Meta looks the ad up again and never sends it twice.' };
+  return known ? { title: t(known.title), text: t(known.text) } : { title: t("Meta's answer was lost"), text: t('Check with Meta looks the ad up again and never sends it twice.') };
 }
 
 /** The notice of an UNKNOWN run: a refused pause needs a person (operator_action), the others wait on Meta. */
-export function unknownNotice(r: Pick<AdRun, 'state_code' | 'state_message' | 'operator_action'>): { tone: 'waiting' | 'blocked'; title: string; text: string } {
+export function unknownNotice(r: Pick<AdRun, 'state_code' | 'state_message' | 'operator_action'>, t: Tr = en): { tone: 'waiting' | 'blocked'; title: string; text: string } {
   if (r.operator_action === 'PAUSE_IN_ADS_MANAGER' || r.state_code === 'PAUSE_REFUSED') {
     const words = UNCONFIRMED.PAUSE_REFUSED;
     return {
       tone: 'blocked',
-      title: r.operator_action === 'PAUSE_IN_ADS_MANAGER' ? 'Pause this ad in Meta Ads Manager, then press Pause again' : words.title,
+      title: t(r.operator_action === 'PAUSE_IN_ADS_MANAGER' ? 'Pause this ad in Meta Ads Manager, then press Pause again' : words.title),
       // The API's message says what to do and ends with Meta's reason: shown as it is.
-      text: r.state_message ?? words.text,
+      text: r.state_message ?? t(words.text),
     };
   }
-  const w = unknownWords(r.state_code ?? null);
+  const w = unknownWords(r.state_code ?? null, t);
   // For an unconfirmed pause the API's message explains the retry; for the others it is Meta's answer.
-  return { tone: 'waiting', title: w.title, text: w.text + (r.state_message && r.state_code !== 'PAUSE_UNCONFIRMED' ? ` Meta's last answer: ${r.state_message}.` : '') };
+  return { tone: 'waiting', title: w.title, text: w.text + (r.state_message && r.state_code !== 'PAUSE_UNCONFIRMED' ? ' ' + t("Meta's last answer: {answer}.", { answer: r.state_message }) : '') };
 }
 
 /**
@@ -188,7 +190,7 @@ export function runActions(r: AdRun, controls: AdControls, v: Viewer): Record<Ru
 /* ---------- Words ---------- */
 
 /** The worker acts with no person (the auto-pause when a study stops recruiting). */
-export const actorWord = (actor: string | null): string => actor ?? 'System';
+export const actorWord = (actor: string | null, t: Tr = en): string => actor ?? t('System');
 
 const TITLE: Record<string, string> = {
   SECOND_PERSON_REQUIRED: 'A second person must do this',
@@ -218,41 +220,43 @@ const STOP_OPEN: Record<string, string> = {
 };
 
 /** The sites to try instead, from the evidence of a site the audience policy refused. */
-export function siteHint(details: unknown): string {
+export function siteHint(details: unknown, t: Tr = en): string {
   const d = details as { rule?: unknown; evidence?: { known_site_keys?: unknown; study_sites?: unknown } } | undefined;
   const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : []);
   if (d?.rule === 'SITE_PRESET_UNKNOWN') {
     const keys = list(d.evidence?.known_site_keys);
-    return keys.length ? ` Sites set up here: ${keys.join(', ')}.` : '';
+    return keys.length ? ' ' + t('Sites set up here: {sites}.', { sites: keys.join(', ') }) : '';
   }
   if (d?.rule === 'SITE_NOT_IN_STUDY') {
     const sites = list(d.evidence?.study_sites);
-    return sites.length ? ` This study's sites: ${sites.join(', ')}.` : '';
+    return sites.length ? ' ' + t("This study's sites: {sites}.", { sites: sites.join(', ') }) : '';
   }
   return '';
 }
 
 /** A refused ad command: a title, the server's own words (with the figures of a cap refusal) and the reference. */
-export function adRunProblem(e: unknown): { title: string; text: string; reference?: string; billing?: string } {
-  if (!isApiError(e)) return { title: 'The change was not made', text: 'Try again in a moment.' };
+export function adRunProblem(e: unknown, t: Tr = en): { title: string; text: string; reference?: string; billing?: string } {
+  if (!isApiError(e)) return { title: t('The change was not made'), text: t('Try again in a moment.') };
   let text = e.message;
   if (e.code === 'SPEND_CAP_EXCEEDED') {
     const d = (e.details ?? {}) as CapDetails;
     if (d.cap != null && d.committed != null && d.requested != null) {
-      text += ` Cap for ${d.month ?? 'this month'}: ${fmtCents(d.cap, d.currency)}. Already committed: ${fmtCents(d.committed, d.currency)}. This asks for ${fmtCents(d.requested, d.currency)}.`;
+      text += ' ' + t('Cap for {month}: {cap}. Already committed: {committed}. This asks for {requested}.', {
+        month: d.month ?? t('this month'), cap: fmtCents(d.cap, d.currency), committed: fmtCents(d.committed, d.currency), requested: fmtCents(d.requested, d.currency),
+      });
     }
   }
   if (e.code === 'AD_RUN_STATE_CONFLICT') {
     const code = (e.details as { state_code?: unknown } | undefined)?.state_code;
     const stop = typeof code === 'string' ? STOP_OPEN[code] : undefined;
-    if (stop) return { title: stop, text: `${text} Nothing was activated.`, reference: e.requestId };
+    if (stop) return { title: t(stop), text: `${text} ${t('Nothing was activated.')}`, reference: e.requestId };
   }
   // A site refused by the audience policy (API ad_audience): name the sites that would work.
-  if (e.code === 'AD_NOT_ALLOWED') text += siteHint(e.details);
+  if (e.code === 'AD_NOT_ALLOWED') text += siteHint(e.details, t);
   // AD_ACCOUNT_NOT_READY (PR 84) carries billing_url when the fix is a payment in Meta.
   const billing = e.code === 'AD_ACCOUNT_NOT_READY' ? billingLink((e.details as { billing_url?: unknown } | undefined)?.billing_url) : null;
   return {
-    title: TITLE[e.code] ?? (e.status === 501 ? TITLE.NOT_IMPLEMENTED : 'The change was not made'), text, reference: e.requestId,
+    title: t(TITLE[e.code] ?? (e.status === 501 ? TITLE.NOT_IMPLEMENTED : 'The change was not made')), text, reference: e.requestId,
     ...(billing ? { billing } : {}),
   };
 }
@@ -267,13 +271,13 @@ export const clickRate = (clicks: number, impressions: number): string =>
  * Enrolled people (NRC-54): the count once NRC's figures are reported; until recruitment is live the
  * API answers NOT_REPORTED (Dinesh, 10 Dec), and an older API sends nothing. An empty count is never 0.
  */
-export function enrolledWords(r: Recruitment): string {
-  return r?.status === 'REPORTED' && r.enrolled != null ? r.enrolled.toLocaleString('en-US') : 'Shown once recruitment is live';
+export function enrolledWords(r: Recruitment, t: Tr = en): string {
+  return r?.status === 'REPORTED' && r.enrolled != null ? r.enrolled.toLocaleString('en-US') : t('Shown once recruitment is live');
 }
 
 /** "10 Dec to 11 Dec" for the synced days, or one day when they are the same. */
-export function syncedDays(first: string | null, last: string | null): string | null {
+export function syncedDays(first: string | null, last: string | null, t: Tr = en): string | null {
   if (!first || !last) return null;
   const day = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
-  return first === last ? day(first) : `${day(first)} to ${day(last)}`;
+  return first === last ? day(first) : t('{first} to {last}', { first: day(first), last: day(last) });
 }

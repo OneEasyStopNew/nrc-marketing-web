@@ -4,6 +4,8 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Lightbox } from '@astryxdesign/core/Lightbox';
 import { Overlay } from '@astryxdesign/core/Overlay';
 import { Button } from '@/components/ui/Button';
+import { useT } from '@/context/LanguageContext';
+import { translateImageAlt } from './imageAlt';
 
 /** The tallest a post image is drawn inside a page (8 Dec 2026): a 9:16 story stays on screen. */
 export const IMAGE_MAX_HEIGHT = 420;
@@ -45,22 +47,23 @@ export function ImageFrame({ ratio, fit = 'cover', maxHeight = IMAGE_MAX_HEIGHT,
   /** One child: the image, video or placeholder drawn in the frame. */
   children: ReactNode;
 }): ReactElement {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const shape = fillWidth ? fillRatio(ratio, fillWidth, maxHeight) : ratio;
   const frame = <AspectRatio ratio={shape} fit={fillWidth ? 'cover' : fit === 'none' ? undefined : fit}>{children}</AspectRatio>;
   const shown = preview ? (
     <Overlay showOn="hover" align="center" content={(
-      <Button size="sm" icon="eye" aria-label="Preview the image" onClick={() => setOpen(true)}>Preview</Button>
+      <Button size="sm" icon="eye" aria-label={t('Preview the image')} onClick={() => setOpen(true)}>Preview</Button>
     )}>
       {/* Astryx shows hover content on focus within the frame, but hides the button itself until
           then, so the keyboard needs one stop on the image first: Tab shows Preview, Tab again reaches it. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the keyboard stop described above */}
-      <div tabIndex={0} data-image-focus="" aria-label={`${preview.alt}. Press Tab for Preview.`}>{frame}</div>
+      <div tabIndex={0} data-image-focus="" aria-label={t('{alt}. Press Tab for Preview.', { alt: translateImageAlt(t, preview.alt) })}>{frame}</div>
     </Overlay>
   ) : frame;
   // Only on the page while open, so the viewer's words are not read out with the page.
   const viewer = preview && open
-    ? <Lightbox isOpen onOpenChange={setOpen} hasZoom media={{ src: preview.src, alt: preview.alt, caption: preview.caption }} />
+    ? <Lightbox isOpen onOpenChange={setOpen} hasZoom media={{ src: preview.src, alt: translateImageAlt(t, preview.alt), caption: preview.caption }} />
     : null;
   if (fillWidth) return <VStack width="100%">{shown}{viewer}</VStack>;
   return (

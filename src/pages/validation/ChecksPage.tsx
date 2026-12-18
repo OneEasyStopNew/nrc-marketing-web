@@ -25,6 +25,7 @@ import { CheckCards, LiveLine, VerdictLine, type CheckCard } from './ResultParts
 import { verdictSummary } from './resultWords';
 import { useValidationRun } from './useValidation';
 import { checkedTextOf, RunBody } from './ValidationPage';
+import { useT } from '@/context/LanguageContext';
 
 /**
  * /marketing/validation/:creativeId/checks/:textId/:imageId? (NRC-7 one click):
@@ -57,6 +58,7 @@ type TabState =
 const isKind = (v: string | null): v is RunKind => !!v && (KINDS as readonly string[]).includes(v);
 
 export function ChecksWorkspace(): ReactElement {
+  const t = useT();
   const { creativeId = '', textId = null, imageId = null } = useParams();
   const [params, setParams] = useSearchParams();
   const { context } = useSession();
@@ -126,8 +128,8 @@ export function ChecksWorkspace(): ReactElement {
       await again.start(saved.creative, saved.creative.asset_id ?? null, tab);
     } catch (e) {
       if (!isApiError(e)) throw e;
-      toast('The suggestion was not saved', 'blocked',
-        e.kind === 'conflict' ? 'The draft changed somewhere else. Reload the page and choose again.' : e.message);
+      toast(t('The suggestion was not saved'), 'blocked',
+        e.kind === 'conflict' ? t('The draft changed somewhere else. Reload the page and choose again.') : e.message);
     } finally {
       setSaving(false);
     }
@@ -145,7 +147,7 @@ export function ChecksWorkspace(): ReactElement {
     })) as Partial<Record<TextKind, TextResult>>;
   const nextIsImage = !!creative && allDone && readyForImage(textResults, !!imageId || !!creative.asset_id);
 
-  const crumbs = [{ label: 'Posts', to: '/marketing/validation' }, { label: 'Results' }];
+  const crumbs = [{ label: t('Posts'), to: '/marketing/validation' }, { label: t('Results') }];
   const draftLink = `/marketing/create/${encodeURIComponent(creativeId)}`;
   const header = (description?: string, status?: ReactNode) => (
     <PageHeader title="Validation results" crumbs={crumbs} description={description} status={status}
@@ -158,7 +160,7 @@ export function ChecksWorkspace(): ReactElement {
             : <Button variant="primary" icon="img" href={draftLink}>Go back and generate image</Button>)}
           {creative && canValidate && (stale || didNotFinish) && (
             <Button variant="primary" icon="shield" data-tour="revalidate" loading={again.starting} onClick={() => void again.start(creative, imageOfVersion)}>
-              Validate version {creative.version}
+              {t('Validate version {n}', { n: creative.version })}
             </Button>
           )}
         </>
@@ -175,9 +177,9 @@ export function ChecksWorkspace(): ReactElement {
           {notFound ? (
             <EmptyState icon="search" title="Validation not found" description="It does not exist, or it is not available to you in this organisation." />
           ) : (
-            <Alert tone="blocked" title="The results could not be loaded"
+            <Alert tone="blocked" title={t('The results could not be loaded')}
               action={<Button variant="secondary" size="sm" icon="refresh" onClick={() => { void set.refetch(); void draft.refetch(); }}>Try again</Button>}>
-              {isApiError(failed) ? failed.message : 'Try again in a moment.'}
+              {isApiError(failed) ? failed.message : t('Try again in a moment.')}
             </Alert>
           )}
         </Card>
@@ -195,12 +197,12 @@ export function ChecksWorkspace(): ReactElement {
   return (
     <VStack gap={6}>
       {header(
-        inView ? undefined : version ? `Version ${version}: every check of this version, together.` : undefined,
+        inView ? undefined : version ? t('Version {n}: every check of this version, together.', { n: version }) : undefined,
         inView ? <VerdictLine run={inView} stale={staleRun(inView)} irb={irbOn && needsIrb(inView.irb_flag)} />
           // Nothing is known about the check in view yet: say so in the same moving text a running check uses.
-          : current.kind === 'loading' ? <Text type="large"><span className="live-text">Loading the checks…</span></Text> : undefined,
+          : current.kind === 'loading' ? <Text type="large"><span className="live-text">{t('Loading the checks…')}</span></Text> : undefined,
       )}
-      <VisuallyHidden><span role="status" aria-live="polite">{allDone ? 'Validation finished' : 'Validation is running'}</span></VisuallyHidden>
+      <VisuallyHidden><span role="status" aria-live="polite">{allDone ? t('Validation finished') : t('Validation is running')}</span></VisuallyHidden>
 
       <VStack gap={2}>
         <CheckCards cards={shown.map((k) => cardOf(k, states[k], staleRun))} value={tab} onChoose={choose} />
@@ -212,7 +214,7 @@ export function ChecksWorkspace(): ReactElement {
         <Card><EmptyState icon="info" title={NOT_GIVEN[tab].title} description={NOT_GIVEN[tab].text} /></Card>
       )}
       {current.kind === 'loading' && (
-        <Card><SkeletonRows rows={5} /><VisuallyHidden><span role="status">Loading the {TAB_LABEL[tab].toLowerCase()} results</span></VisuallyHidden></Card>
+        <Card><SkeletonRows rows={5} /><VisuallyHidden><span role="status">{t('Loading the {what} results', { what: t(TAB_LABEL[tab]).toLowerCase() })}</span></VisuallyHidden></Card>
       )}
       {current.kind === 'run' && creative && (
         <VStack gap={6} key={tab}>
@@ -256,6 +258,7 @@ function SuggestionCard({ set, kind, run, creative, canEdit, chosen, onChoose, o
   onClear: () => void;
   validate: ReactNode;
 }): ReactElement | null {
+  const t = useT();
   const { context } = useSession();
   const s = suggestionsFor(set, kind);
   // The text this run checked (the same cache entry as the results below).
@@ -275,7 +278,7 @@ function SuggestionCard({ set, kind, run, creative, canEdit, chosen, onChoose, o
         checking={isInProgress(run.state) || suggestionsGoing}
         outcome={run.outcome} items={s}
         canUse={canEdit && sameVersion}
-        useBlockedTip={sameVersion ? undefined : `Made for version ${set.creative_version}; the draft is now at version ${creative.version}.`}
+        useBlockedTip={sameVersion ? undefined : t('Made for version {n}; the draft is now at version {now}.', { n: set.creative_version, now: creative.version })}
         chosen={chosen} onClear={onClear} validate={validate}
         onUse={(text, what) => onChoose({ text, what })} />
   );

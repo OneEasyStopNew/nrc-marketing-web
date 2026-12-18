@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { RadioList, RadioListItem } from '@/components/ui/fields';
+import { useT } from '@/context/LanguageContext';
 import { useSession } from '@/auth/AuthProvider';
 import { assetsApi } from '@/api/assets';
 import type { Creative } from '@/api/creatives';
@@ -38,6 +39,7 @@ export function CheckVideo({ creative, disabled }: { creative: Creative; disable
 }
 
 function Picker({ creative, onClose }: { creative: Creative; onClose: () => void }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const [chosen, setChosen] = useState<string | null>(null);
   const { start, starting } = useStartValidation();
@@ -46,7 +48,7 @@ function Picker({ creative, onClose }: { creative: Creative; onClose: () => void
 
   return (
     <Modal open onClose={onClose} title="Check a video" icon="video" size="lg"
-      subtitle={`Videos uploaded for this study. The check samples frames and listens to the speech; a person reviews anything it could not decide. It is recorded for version ${creative.version}.`}
+      subtitle={t('Videos uploaded for this study. The check samples frames and listens to the speech; a person reviews anything it could not decide. It is recorded for version {n}.', { n: creative.version })}
       footer={(
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -60,15 +62,15 @@ function Picker({ creative, onClose }: { creative: Creative; onClose: () => void
               <RadioList label="Uploaded videos of this study" labelTooltip="Videos uploaded on the Media page for this study. Pick one to check." value={chosen ?? ''} onChange={setChosen}>
                 {choices.map((m) => (
                   <RadioListItem key={m.asset_id} value={m.asset_id} label={mediaName(m)}
-                    description={m.video ? `${videoLength(m.video.duration_ms)} · ${m.video.has_audio ? 'with sound' : 'no sound'}` : 'Video'} />
+                    description={m.video ? `${videoLength(m.video.duration_ms)} · ${t(m.video.has_audio ? 'with sound' : 'no sound')}` : t('Video')} />
                 ))}
               </RadioList>
             )
             : (
-              <EmptyState kind="none" icon="video" title={media.page > 1 || media.hasMore ? 'None on this page' : 'No uploaded videos for this study'}
-                description={media.hasMore
+              <EmptyState kind="none" icon="video" title={t(media.page > 1 || media.hasMore ? 'None on this page' : 'No uploaded videos for this study')}
+                description={t(media.hasMore
                   ? 'The library is read 50 files at a time and none of these is a video uploaded for this study. Look at the next page.'
-                  : 'Upload one on the Media page, choosing this study, then come back.'} />
+                  : 'Upload one on the Media page, choosing this study, then come back.')} />
             )}
         </QueryState>
         {media.query.isSuccess && (media.page > 1 || media.hasMore) && (

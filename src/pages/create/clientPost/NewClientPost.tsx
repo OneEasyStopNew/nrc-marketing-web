@@ -16,6 +16,7 @@ import { Select, Textarea } from '@/components/ui/Form';
 import { EmptyState } from '@/components/ui/Misc';
 import { PageNotice } from '@/components/ui/PageNotice';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { charCount } from '@/lib/utils';
 import { ReleaseQuestions } from '@/pages/media/ReleaseQuestions';
 import { NO_RELEASE_ANSWERS, authorizationOf, releaseErrors, type ReleaseAnswers, type ReleaseErrors } from '@/pages/media/releaseRules';
@@ -41,6 +42,7 @@ export function NewClientPost(): ReactElement {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { toast } = useToast();
+  const t = useT();
   const sim = useIsSimulation();
   const limits = useUploadLimits();
   const recruiting = context.studies.filter((s) => s.recruitment_status === 'recruiting');
@@ -97,7 +99,7 @@ export function NewClientPost(): ReactElement {
     const form = { study_id: studyId, authorization: authorizationOf({ ...release, person }) };
     await Promise.all(list.map(async (file, i) => {
       const localId = added[i].localId;
-      const early = limits.data ? clientFileProblem(file, limits.data) : null;
+      const early = limits.data ? clientFileProblem(file, limits.data, t) : null;
       if (early) {
         setFiles((fs) => fs.map((f) => (f.localId === localId ? { ...f, uploading: false, error: early } : f)));
         return;
@@ -106,7 +108,7 @@ export function NewClientPost(): ReactElement {
         const u = await runUpload(file, form, { sim });
         setFiles((fs) => fs.map((f) => (f.localId === localId ? { ...f, uploading: false, upload: u } : f)));
       } catch (e) {
-        const msg = isApiError(e) ? e.message : 'The upload did not finish.';
+        const msg = isApiError(e) ? e.message : t('The upload did not finish.');
         setFiles((fs) => fs.map((f) => (f.localId === localId ? { ...f, uploading: false, error: msg } : f)));
       }
     }));
@@ -114,20 +116,20 @@ export function NewClientPost(): ReactElement {
 
   /** Adds what fits: up to 10 images or one video. Files of the other kind replace the old ones, with Undo. */
   const addFiles = (list: File[]) => {
-    const missing = { ...(studyId ? {} : { study_id: 'Choose the study this post is for.' }), ...releaseErrors(release) };
+    const missing = { ...(studyId ? {} : { study_id: t('Choose the study this post is for.') }), ...releaseErrors(release) };
     if (Object.keys(missing).length) {
       setErrors((e) => ({ ...e, ...missing }));
-      setNotes('Answer the questions about people in the files first. The answers are sent with every file.');
+      setNotes(t('Answer the questions about people in the files first. The answers are sent with every file.'));
       return;
     }
-    const plan = planAdd(files.map((f) => f.kind), list.map((f) => kindOf(f.type)), limit);
+    const plan = planAdd(files.map((f) => f.kind), list.map((f) => kindOf(f.type)), limit, t);
     setNotes(plan.notes.join(' '));
     const chosen = plan.accepted.map((i) => list[i]);
     if (!chosen.length) return;
     if (plan.replaces) {
       const before = files;
-      const gone = files.length === 1 ? files[0].name : plan.replaces === 'video' ? 'the video' : 'the earlier images';
-      toast(`Replaced ${gone}`, 'info', undefined, { label: 'Undo', onClick: () => setFiles(before) });
+      const gone = files.length === 1 ? files[0].name : plan.replaces === 'video' ? t('the video') : t('the earlier images');
+      toast(t('Replaced {name}', { name: gone }), 'info', undefined, { label: 'Undo', onClick: () => setFiles(before) });
     }
     void upload(chosen, plan.replaces !== null);
   };
@@ -137,19 +139,19 @@ export function NewClientPost(): ReactElement {
     const gone = files.find((f) => f.localId === localId);
     setFiles((fs) => fs.filter((f) => f.localId !== localId));
     setErrors((e) => ({ ...e, files: undefined }));
-    if (gone) toast(`Removed ${gone.name}`, 'info', undefined, { label: 'Undo', onClick: () => setFiles(before) });
+    if (gone) toast(t('Removed {name}', { name: gone.name }), 'info', undefined, { label: 'Undo', onClick: () => setFiles(before) });
   };
 
   /** Obvious completeness and limits; the backend stays authoritative. */
   const localErrors = (): Errors => {
     const e: Errors = {};
-    if (!studyId) e.study_id = 'Choose the study this post is for.';
-    if (charCount(caption) > CLIENT_CAPTION_MAX) e.caption = `Shorten the caption to ${CLIENT_CAPTION_MAX} characters.`;
-    if (!caption.trim() && !ready.length) e.caption = 'Add the caption, the files, or both.';
-    if (uploading) e.files = 'Wait for the uploads to finish.';
-    else if (problems.length) e.files = 'Remove the files that could not be used.';
-    else if (videos && ready.length > 1) e.files = 'A post holds images or one video, not both. Remove the extra files.';
-    else if (ready.length > limit) e.files = limit === 1 ? 'A feed post takes one image or one video. Remove the extra files.' : `A carousel holds up to ${MAX_IMAGES} images.`;
+    if (!studyId) e.study_id = t('Choose the study this post is for.');
+    if (charCount(caption) > CLIENT_CAPTION_MAX) e.caption = t('Shorten the caption to {max} characters.', { max: CLIENT_CAPTION_MAX });
+    if (!caption.trim() && !ready.length) e.caption = t('Add the caption, the files, or both.');
+    if (uploading) e.files = t('Wait for the uploads to finish.');
+    else if (problems.length) e.files = t('Remove the files that could not be used.');
+    else if (videos && ready.length > 1) e.files = t('A post holds images or one video, not both. Remove the extra files.');
+    else if (ready.length > limit) e.files = limit === 1 ? t('A feed post takes one image or one video. Remove the extra files.') : t('A carousel holds up to {max} images.', { max: MAX_IMAGES });
     return e;
   };
 
@@ -183,7 +185,7 @@ export function NewClientPost(): ReactElement {
     }
   };
 
-  const lockedHelp = locked ? 'Remove the files to change this; they were uploaded for this study with these answers.' : undefined;
+  const lockedHelp = locked ? t('Remove the files to change this; they were uploaded for this study with these answers.') : undefined;
 
   return (
     <Card>
@@ -193,7 +195,7 @@ export function NewClientPost(): ReactElement {
 
       <Step n={1} icon="study" title="Study">
         <VStack gap={3}>
-          <Select label="Study" info={`The approved study this post is checked against.${lockedHelp ? ` ${lockedHelp}` : ''}`} required value={studyId} error={errors.study_id} disabled={locked}
+          <Select label="Study" info={`${t('The approved study this post is checked against.')}${lockedHelp ? ` ${lockedHelp}` : ''}`} required value={studyId} error={errors.study_id} disabled={locked}
             onChange={(e) => { setStudyId(e.target.value); setErrors((x) => ({ ...x, study_id: undefined })); }}>
             <option value="" disabled>Choose a study</option>
             {recruiting.map((s) => <option key={s.study_id} value={s.study_id}>{s.study_title}</option>)}
@@ -210,11 +212,11 @@ export function NewClientPost(): ReactElement {
               if (f) setSetup((s) => ({ ...s, channel: f.channel, post_format: f.post_format }));
             }}>
             {/* Checking an existing post is about its images: a text post format (API #95) has none. */}
-            {context.post_formats.filter((f) => f.has_image !== false).map((f) => <option key={formatKey(f)} value={formatKey(f)}>{formatLabel(f)}</option>)}
+            {context.post_formats.filter((f) => f.has_image !== false).map((f) => <option key={formatKey(f)} value={formatKey(f)}>{formatLabel(f, t)}</option>)}
           </Select>
           <Select label="Language" plain value={setup.language} error={errors.language}
             onChange={(e) => { const l = context.languages.find((x) => x === e.target.value); if (l) setSetup((s) => ({ ...s, language: l })); }}>
-            {context.languages.map((l) => <option key={l} value={l}>{languageLabel(l)}</option>)}
+            {context.languages.map((l) => <option key={l} value={l}>{languageLabel(l, t)}</option>)}
           </Select>
         </Grid>
       </Step>
@@ -224,7 +226,7 @@ export function NewClientPost(): ReactElement {
           <ReleaseQuestions many value={release} errors={errors} disabled={locked}
             onChange={(next) => { setRelease(next); setNotes(''); setErrors((x) => ({ ...x, person: undefined, ref: undefined, ends: undefined })); }} />
           <Text type="supporting" color="secondary">
-            {lockedHelp ?? 'Answered once for every file of this post. Skip nothing: a file without these answers cannot be uploaded.'}
+            {lockedHelp ?? t('Answered once for every file of this post. Skip nothing: a file without these answers cannot be uploaded.')}
           </Text>
         </VStack>
       </Step>
@@ -246,7 +248,7 @@ export function NewClientPost(): ReactElement {
             Save and check
           </Button>
           <Text type="supporting" color="secondary">
-            {can('creative:write') ? 'This is an automated check, not an approval.' : 'Your role cannot add posts here.'}
+            {can('creative:write') ? t('This is an automated check, not an approval.') : t('Your role cannot add posts here.')}
           </Text>
         </HStack>
       </CardFoot>

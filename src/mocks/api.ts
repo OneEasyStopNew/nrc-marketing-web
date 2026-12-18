@@ -3440,7 +3440,7 @@ function draftSummary(req: MockRequest, c: MockCreative, latest: MockValidationR
   const study = (req.data.STUDIES[c.tenant_id] ?? []).find((s) => s.study_id === c.study_id);
   return {
     id: c.id, study_id: c.study_id, study_title: study?.study_title ?? 'Unknown study', version: c.version,
-    prompt_preview: [...c.current_prompt].slice(0, 80).join(''), updated_at: c.updated_at, created_at: c.created_at, created_by: c.created_by,
+    prompt_preview: [...c.current_prompt].slice(0, 80).join(''), caption_preview: c.caption ? [...c.caption].slice(0, 80).join('') : null, updated_at: c.updated_at, created_at: c.created_at, created_by: c.created_by,
     validation, review, has_image: !!c.asset_id,
   };
 }

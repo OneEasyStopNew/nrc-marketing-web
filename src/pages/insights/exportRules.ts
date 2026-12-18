@@ -1,14 +1,15 @@
 import type { AnalyticsExportRead, ExportFormat } from '@/api/analyticsExports';
 import type { AnalyticsQuery } from '@/api/analytics';
 import { isApiError } from '@/api/errors';
+import { plainTx, type Tx } from '@/pages/create/tx';
 
 /** Why a build failed, in plain words (API #114 failure_code); a code this web does not know is shown as itself. */
-export function failureText(code: string | null): string {
+export function failureText(code: string | null, t: Tx = plainTx): string {
   switch (code) {
-    case 'STORAGE_UNAVAILABLE': return 'The file could not be saved.';
-    case 'ATTEMPTS_EXHAUSTED': return 'Building the file failed several times.';
-    case null: return 'The file was not built.';
-    default: return `The file was not built (${code}).`;
+    case 'STORAGE_UNAVAILABLE': return t('The file could not be saved.');
+    case 'ATTEMPTS_EXHAUSTED': return t('Building the file failed several times.');
+    case null: return t('The file was not built.');
+    default: return t('The file was not built ({code}).', { code });
   }
 }
 
@@ -21,18 +22,18 @@ export function sizeText(bytes: number | null): string | null {
 }
 
 /** What one export covers, from the filters the API fixed when it was asked for. */
-export function coverText(e: AnalyticsExportRead, studyTitle: (id: string) => string | undefined): string {
+export function coverText(e: AnalyticsExportRead, studyTitle: (id: string) => string | undefined, t: Tx = plainTx): string {
   const f = e.filters;
-  const study = f.study_id ? studyTitle(f.study_id) ?? 'One study' : e.study_count === 1 ? 'All studies (1)' : `All studies (${e.study_count})`;
-  return `${f.from_date} to ${f.to_date} (${f.time_zone}) · ${study} · ${String(e.format).toUpperCase()}`;
+  const study = f.study_id ? studyTitle(f.study_id) ?? t('One study') : e.study_count === 1 ? t('All studies (1)') : t('All studies ({n})', { n: e.study_count });
+  return t('{from} to {to} ({zone}) · {study} · {format}', { from: f.from_date, to: f.to_date, zone: f.time_zone, study, format: String(e.format).toUpperCase() });
 }
 
 /** The word on the Export button while an export is open in the address. */
-export function buttonText(e: AnalyticsExportRead | undefined): string {
-  if (!e) return 'Export';
-  if (e.state === 'queued' || e.state === 'running') return 'Export: preparing';
-  if (e.state === 'ready') return 'Export: ready';
-  return 'Export';
+export function buttonText(e: AnalyticsExportRead | undefined, t: Tx = plainTx): string {
+  if (!e) return t('Export');
+  if (e.state === 'queued' || e.state === 'running') return t('Export: preparing');
+  if (e.state === 'ready') return t('Export: ready');
+  return t('Export');
 }
 
 /** The idempotency key of one export attempt, with the request it was made for. */

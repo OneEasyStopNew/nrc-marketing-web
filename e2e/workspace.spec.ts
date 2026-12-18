@@ -49,13 +49,18 @@ test('each role gets its own dashboard and only its own sections', async ({ page
   await expect(await navLink(page, 'Team')).toBeVisible();
 });
 
+/** sim-cr-0005 as the lists show it: the start of its brief, and its version. */
+const NOTICE_BOARD = /^Placeholder brief: a community notice board.*version 4$/;
+
 test('a reviewer opens a post from the queue; a reason is required to send it back, and it moves to Decided', async ({ page }) => {
   test.skip(IN_DEVELOPMENT.approvals, 'approvals are in development (config/inDevelopment.ts)');
   await asReviewerInNrc(page, '/marketing/approvals');
   await expect(h1(page)).toHaveText('Needs approval');
   // Reviews have no due date yet (due_at is always null), so the queue has no Due column.
   await expect(page.getByRole('columnheader', { name: /^Due/ })).toHaveCount(0);
-  await page.getByRole('link', { name: 'sim-cr-0005 · version 4' }).click();
+  // The queue shows each post by its brief, 10 a page, so the post is searched for.
+  await page.getByRole('searchbox').first().fill('sim-cr-0005');
+  await page.getByRole('link', { name: NOTICE_BOARD }).click();
   await expect(page).toHaveURL(/\/marketing\/approvals\/post\/sim-cr-0005$/);
   await expect(h1(page)).toHaveText('Review post');
 
@@ -68,7 +73,7 @@ test('a reviewer opens a post from the queue; a reason is required to send it ba
 
   await (await navLink(page, 'Needs approval')).click();
   await page.getByRole('tab', { name: /Decided/ }).click();
-  await expect(page.getByRole('row').filter({ hasText: 'sim-cr-0005 · version 4' }).getByText('Changes requested', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('row').filter({ has: page.getByRole('link', { name: NOTICE_BOARD }) }).getByText('Changes requested', { exact: true }).first()).toBeVisible();
 });
 
 test('nobody can approve their own post', async ({ page }) => {
@@ -98,7 +103,7 @@ test('a publisher picks an approved post in the planner and goes on to its Publi
   const box = dialog.getByRole('combobox', { name: /Approved post/ });
   await box.click();
   await box.fill('sim-cr-0003');
-  await page.getByRole('option', { name: /sim-cr-0003/ }).first().click();
+  await page.getByRole('option', { name: /^Placeholder brief: hands holding a clipboard/ }).first().click();
   await dialog.getByRole('button', { name: 'Continue' }).click();
   await page.waitForURL(/\/marketing\/publications\/publish\/sim-cr-0003$/);
   await expect(h1(page)).toHaveText('Publish post');

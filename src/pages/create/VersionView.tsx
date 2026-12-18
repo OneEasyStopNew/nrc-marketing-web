@@ -5,6 +5,7 @@ import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@/components/ui/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { useT } from '@/context/LanguageContext';
 import { useSession } from '@/auth/AuthProvider';
 import { useAsset } from '@/api/assets';
 import { creativesApi, type CreativeVersion } from '@/api/creatives';
@@ -24,6 +25,7 @@ import { Person } from '@/lib/people';
  * versions never change, so nothing here can be edited.
  */
 export function VersionView(): ReactElement {
+  const t = useT();
   const { creativeId = '', version: raw = '' } = useParams();
   const { context } = useSession();
   const wanted = /^[1-9]\d*$/.test(raw) ? Number(raw) : null;
@@ -50,15 +52,15 @@ export function VersionView(): ReactElement {
     if (isApiError(failed) && (failed.kind === 'not_found' || failed.kind === 'forbidden')) return <NotFound draftHref={draftHref} />;
     return (
       <Page>
-        <Alert tone="blocked" title="This version could not be loaded"
+        <Alert tone="blocked" title={t('This version could not be loaded')}
           action={<Button variant="secondary" size="sm" icon="refresh" onClick={() => { void draft.refetch(); void saved.refetch(); }}>Try again</Button>}>
-          {isApiError(failed) ? failed.message : 'Try again in a moment.'}
+          {isApiError(failed) ? failed.message : t('Try again in a moment.')}
         </Alert>
       </Page>
     );
   }
   if (!draft.data || saved.data === undefined) {
-    return <Page><Card><SkeletonRows rows={5} /><VisuallyHidden><span role="status">Loading the version</span></VisuallyHidden></Card></Page>;
+    return <Page><Card><SkeletonRows rows={5} /><VisuallyHidden><span role="status">{t('Loading the version')}</span></VisuallyHidden></Card></Page>;
   }
   if (saved.data === null) return <NotFound draftHref={draftHref} />;
   // The latest version is the draft itself, with its checks and editing.
@@ -67,10 +69,9 @@ export function VersionView(): ReactElement {
   const v = saved.data;
   return (
     <Page version={v.version} draftHref={draftHref}>
-      <Alert tone="info" title={<>This is version {v.version}, saved {fmtDateTime(v.created_at)} by <Person id={v.created_by} name={v.created_by_name} /></>}
+      <Alert tone="info" title={<>{t('This is version {n}, saved {date} by', { n: v.version, date: fmtDateTime(v.created_at) })} <Person id={v.created_by} name={v.created_by_name} /></>}
         action={<Button variant="secondary" size="sm" href={draftHref}>Open the latest version</Button>}>
-        The draft is now on version {draft.data.creative.version}. Saved versions do not change, so this one can only be read.
-        Open the latest version to edit or validate the draft.
+        {t('The draft is now on version {n}. Saved versions do not change, so this one can only be read. Open the latest version to edit or validate the draft.', { n: draft.data.creative.version })}
       </Alert>
       <Card>
         <CardHead title="Image" icon="img" />
@@ -79,7 +80,7 @@ export function VersionView(): ReactElement {
       <Card>
         <CardHead title="Text" icon="doc" />
         <Field label="Brief">{v.current_prompt}</Field>
-        <Field label="Caption">{v.caption?.trim() || 'No caption'}</Field>
+        <Field label="Caption">{v.caption?.trim() || t('No caption')}</Field>
         {v.image_text?.trim() && <Field label="Text on the image">{v.image_text}</Field>}
       </Card>
       <Card>
@@ -98,6 +99,7 @@ const KIND_WORD = { brief: 'Brief', text: 'Caption', image_text: 'Text on the im
  * then nothing is shown as if it belonged to this version.
  */
 function VersionChecks({ creativeId, version }: { creativeId: string; version: number }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const checks = useQuery({
     queryKey: ['creative-version-checks', context.tenant.tenant_id, creativeId, version],
@@ -105,25 +107,25 @@ function VersionChecks({ creativeId, version }: { creativeId: string; version: n
   });
   if (checks.isError) {
     return (
-      <Alert tone="blocked" title="The checks of this version could not be loaded"
+      <Alert tone="blocked" title={t('The checks of this version could not be loaded')}
         action={<Button variant="secondary" size="sm" icon="refresh" onClick={() => void checks.refetch()}>Try again</Button>}>
-        {isApiError(checks.error) ? checks.error.message : 'Try again in a moment.'}
+        {isApiError(checks.error) ? checks.error.message : t('Try again in a moment.')}
       </Alert>
     );
   }
   if (!checks.data) return <SkeletonRows rows={3} />;
   if (checks.data.version !== version) {
-    return <Text type="body" color="secondary">Check results of earlier versions are not available yet. Open the latest version to see its results.</Text>;
+    return <Text type="body" color="secondary">{t('Check results of earlier versions are not available yet. Open the latest version to see its results.')}</Text>;
   }
   const runs = checks.data.validation_runs ?? [];
-  if (runs.length === 0) return <Text type="body" color="secondary">{`No checks were run on version ${version}.`}</Text>;
+  if (runs.length === 0) return <Text type="body" color="secondary">{t('No checks were run on version {n}.', { n: version })}</Text>;
   return (
     <VStack gap={3}>
       {runs.map((r) => (
         <HStack key={r.validation_run_id} gap={3} vAlign="center" wrap="wrap">
-          <StackItem size="fill"><Text type="body">{KIND_WORD[r.input_kind]}</Text></StackItem>
+          <StackItem size="fill"><Text type="body">{t(KIND_WORD[r.input_kind])}</Text></StackItem>
           <ValidationBadge value={r.outcome ?? 'RUNNING'} />
-          <Link href={`/marketing/validation/${encodeURIComponent(creativeId)}/${encodeURIComponent(r.validation_run_id)}`}>Evidence</Link>
+          <Link href={`/marketing/validation/${encodeURIComponent(creativeId)}/${encodeURIComponent(r.validation_run_id)}`}>{t('Evidence')}</Link>
         </HStack>
       ))}
     </VStack>
@@ -132,13 +134,14 @@ function VersionChecks({ creativeId, version }: { creativeId: string; version: n
 
 /** The image made for this version: the newest one, as the API names it in the version history. */
 function VersionImage({ version }: { version: CreativeVersion }): ReactElement {
+  const t = useT();
   const asset = useAsset(version.asset_id);
   if (!version.asset_id) {
-    return <EmptyState icon="img" kind="none" title={`No image was made for version ${version.version}`} />;
+    return <EmptyState icon="img" kind="none" title={t('No image was made for version {n}', { n: version.version })} />;
   }
   if (asset.isError) {
     return (
-      <Alert tone="blocked" title="The image could not be loaded"
+      <Alert tone="blocked" title={t('The image could not be loaded')}
         action={<Button variant="secondary" size="sm" icon="refresh" onClick={() => void asset.refetch()}>Try again</Button>} />
     );
   }
@@ -147,18 +150,19 @@ function VersionImage({ version }: { version: CreativeVersion }): ReactElement {
   if (!a.download_url) {
     return <EmptyState icon="img" kind="none" title="Preview not available" description="The link to this image could not be made. Reload the page." />;
   }
-  const alt = `Image made for version ${version.version}`;
+  const alt = t('Image made for version {n}', { n: version.version });
   return (
-    <ImageFrame ratio={a.width_px / a.height_px} fit="contain" preview={{ src: a.download_url, alt, caption: `Version ${version.version} · ${a.width_px}×${a.height_px}` }}>
+    <ImageFrame ratio={a.width_px / a.height_px} fit="contain" preview={{ src: a.download_url, alt, caption: t('Version {n} · {w}×{h}', { n: version.version, w: a.width_px, h: a.height_px }) }}>
       <img src={a.download_url} alt={alt} />
     </ImageFrame>
   );
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }): ReactElement {
+  const t = useT();
   return (
     <VStack gap={1}>
-      <Text type="supporting" weight="semibold" color="secondary">{label}</Text>
+      <Text type="supporting" weight="semibold" color="secondary">{t(label)}</Text>
       <Text type="body">{children}</Text>
     </VStack>
   );
@@ -177,12 +181,13 @@ function NotFound({ draftHref }: { draftHref: string }): ReactElement {
 }
 
 function Page({ children, version, draftHref }: { children: ReactNode; version?: number; draftHref?: string }): ReactElement {
+  const t = useT();
   return (
     <VStack gap={6}>
       <PageHeader title="Create post" crumbs={[
         { label: 'Create post', to: '/marketing/create' },
         { label: 'Draft', to: draftHref },
-        { label: version ? `Version ${version}` : 'Version' },
+        { label: version ? t('Version {n}', { n: version }) : t('Version') },
       ]} />
       {children}
     </VStack>

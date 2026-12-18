@@ -2,6 +2,7 @@ import { isApiError } from '@/api/errors';
 import { coveredAccounts, type ApprovalCreate, type ApprovalManifestRead, type EffectiveApproval } from '@/api/approvals';
 import type * as S from '@/api/schemas.gen';
 import type { BadgeVariant } from '@/components/ui/Badge';
+import { plainTx, type Tx } from '@/pages/create/tx';
 
 /**
  * The words and rules of the review page for one post (NRC-12): how an approval's
@@ -42,16 +43,16 @@ export interface EffectiveView {
 }
 
 /** The status of the post's approval. An approval that is not fresh is never shown as approved. */
-export function effectiveView(e: EffectiveApproval): EffectiveView {
-  const reasons = e.stale_reasons.map(staleWord);
-  const next = NEXT_WORDS[e.next_action];
-  if (e.state === 'APPROVED' && e.fresh) return { word: 'Approved', tone: 'done', reasons, next };
-  if (e.state === 'REJECTED') return { word: 'Rejected', tone: 'blocked', reasons, next };
-  if (e.state === 'CHANGES_REQUESTED') return { word: 'Changes requested', tone: 'blocked', reasons, next };
-  if (e.state === 'NOT_REVIEWED') return { word: 'Not reviewed yet', tone: 'neutral', reasons, next };
+export function effectiveView(e: EffectiveApproval, t: Tx = plainTx): EffectiveView {
+  const reasons = e.stale_reasons.map((r) => t(staleWord(r)));
+  const next = t(NEXT_WORDS[e.next_action]);
+  if (e.state === 'APPROVED' && e.fresh) return { word: t('Approved'), tone: 'done', reasons, next };
+  if (e.state === 'REJECTED') return { word: t('Rejected'), tone: 'blocked', reasons, next };
+  if (e.state === 'CHANGES_REQUESTED') return { word: t('Changes requested'), tone: 'blocked', reasons, next };
+  if (e.state === 'NOT_REVIEWED') return { word: t('Not reviewed yet'), tone: 'neutral', reasons, next };
   // STALE, or APPROVED that is no longer fresh.
   const expired = e.stale_reasons.includes('EXPIRED');
-  return { word: expired ? 'Approval expired' : 'Approval out of date', tone: 'waiting', reasons, next };
+  return { word: t(expired ? 'Approval expired' : 'Approval out of date'), tone: 'waiting', reasons, next };
 }
 
 /** What the reviewer wrote for one adjudication, keyed by `${validation_run_id}:${rule_id}`. */
@@ -112,19 +113,19 @@ const irbText = (v: string | null | undefined): string | null =>
  * anyone who wrote the post (SELF_APPROVAL_NOT_ALLOWED), so say it first; unless they act alone
  * in one-person mode (acts_alone in /context, NRC-65), who may approve their own post.
  */
-export function approveGate(m: ApprovalManifestRead | undefined, answers: Answers, me?: string, notes: GapNotes = {}, ad: AdAnswer = NO_AD, actsAlone = false): { canApprove: boolean; why?: string } {
-  if (!m) return { canApprove: false, why: 'The post is still loading.' };
-  if (me && !actsAlone && m.manifest.creative.authors.includes(me)) return { canApprove: false, why: 'You made this post, so someone else must approve it.' };
-  if (m.blockers.length) return { canApprove: false, why: `${m.blockers[0].message} Resolve the blockers first.` };
-  if (!m.approvable) return { canApprove: false, why: 'This version cannot be approved yet.' };
+export function approveGate(m: ApprovalManifestRead | undefined, answers: Answers, me?: string, notes: GapNotes = {}, ad: AdAnswer = NO_AD, actsAlone = false, t: Tx = plainTx): { canApprove: boolean; why?: string } {
+  if (!m) return { canApprove: false, why: t('The post is still loading.') };
+  if (me && !actsAlone && m.manifest.creative.authors.includes(me)) return { canApprove: false, why: t('You made this post, so someone else must approve it.') };
+  if (m.blockers.length) return { canApprove: false, why: `${m.blockers[0].message} ${t('Resolve the blockers first.')}` };
+  if (!m.approvable) return { canApprove: false, why: t('This version cannot be approved yet.') };
   const open = m.adjudications_required.filter((a) => !answers[answerKey(a)]?.reason.trim());
-  if (open.length) return { canApprove: false, why: `Answer ${open.map((a) => a.rule_id).join(', ')} first: say why you accept the result.` };
+  if (open.length) return { canApprove: false, why: t('Answer {rules} first: say why you accept the result.', { rules: open.map((a) => a.rule_id).join(', ') }) };
   if (m.gap_acknowledgements_required.some((g) => !noteOk(notes[gapKey(g)]))) {
-    return { canApprove: false, why: `Look at the image and write what you checked for each unclear part first (${MIN_GAP_NOTE_CHARS} characters or more).` };
+    return { canApprove: false, why: t('Look at the image and write what you checked for each unclear part first ({min} characters or more).', { min: MIN_GAP_NOTE_CHARS }) };
   }
-  if (ad.postForAd && ad.approvalDate > todayUtc()) return { canApprove: false, why: IRB_DATE_WHY };
+  if (ad.postForAd && ad.approvalDate > todayUtc()) return { canApprove: false, why: t(IRB_DATE_WHY) };
   if (ad.postForAd && irbTooLong(ad)) {
-    return { canApprove: false, why: `Shorten the IRB details first: the reference and the board name up to ${IRB_LIMITS.reference} characters, the note up to ${IRB_LIMITS.note}.` };
+    return { canApprove: false, why: t('Shorten the IRB details first: the reference and the board name up to {ref} characters, the note up to {note}.', { ref: IRB_LIMITS.reference, note: IRB_LIMITS.note }) };
   }
   return { canApprove: true };
 }
@@ -168,45 +169,46 @@ export function buildDecision(m: ApprovalManifestRead, decision: S.ApprovalDecis
   };
 }
 
-const ref = (id?: string): string => (id ? ` Reference ${id}.` : '');
+const refOf = (t: Tx, id?: string): string => (id ? ` ${t('Reference {id}.', { id })}` : '');
 
 /**
  * A refusal about the reason, in words for the reason box (15 Dec 2026: shown under the field, not
  * as a notice). The API words it "Value error, reason of at least 10 characters is required for
  * REJECT" and points it at the whole body, so the words are matched as well as the field name.
  */
-function reasonWords(fields: { loc?: unknown[]; msg?: string }[]): string | undefined {
+function reasonWords(fields: { loc?: unknown[]; msg?: string }[], t: Tx): string | undefined {
   const f = fields.find((x) => (x.loc?.includes('reason') ?? false) || /\breason\b/i.test(x.msg ?? ''));
   if (!f) return undefined;
   const min = /at least (\d+) characters/i.exec(f.msg ?? '');
-  if (min) return `Write at least ${min[1]} characters, so the creator knows what to change.`;
-  return (f.msg ?? 'Check the reason.').replace(/^Value error,\s*/i, '').replace(/^\w/, (c) => c.toUpperCase());
+  if (min) return t('Write at least {min} characters, so the creator knows what to change.', { min: min[1] });
+  return (f.msg ?? t('Check the reason.')).replace(/^Value error,\s*/i, '').replace(/^\w/, (c) => c.toUpperCase());
 }
 
 /**
  * What to tell the reviewer when recording a decision fails, and whether to reload the post first.
  * `reason`: the refusal is about the reason, so it goes under the reason box instead of a notice.
  */
-export function decisionProblem(e: unknown): { message: string; reload: boolean; reason?: string } {
-  if (!isApiError(e)) return { message: 'The decision was not recorded. Try again.', reload: false };
+export function decisionProblem(e: unknown, t: Tx = plainTx): { message: string; reload: boolean; reason?: string } {
+  const ref = (id?: string): string => refOf(t, id);
+  if (!isApiError(e)) return { message: t('The decision was not recorded. Try again.'), reload: false };
   switch (e.code) {
     case 'APPROVAL_MANIFEST_MISMATCH':
-      return { message: `The post changed after you opened it, so nothing was recorded. It has been loaded again: read it, then decide.${ref(e.requestId)}`, reload: true };
+      return { message: `${t('The post changed after you opened it, so nothing was recorded. It has been loaded again: read it, then decide.')}${ref(e.requestId)}`, reload: true };
     case 'DECISION_CONFLICT':
-      return { message: `Someone else decided first, so nothing was recorded. The history has been loaded again: check it, then decide if it still needs you.${ref(e.requestId)}`, reload: true };
+      return { message: `${t('Someone else decided first, so nothing was recorded. The history has been loaded again: check it, then decide if it still needs you.')}${ref(e.requestId)}`, reload: true };
     case 'SELF_APPROVAL_NOT_ALLOWED':
-      return { message: `You made this post, so someone else must approve it.${ref(e.requestId)}`, reload: false };
+      return { message: `${t('You made this post, so someone else must approve it.')}${ref(e.requestId)}`, reload: false };
     case 'AD_DETAILS_CONFLICT':
-      return { message: `This approval is already recorded with other ad details, so nothing changed. The history has been loaded again: check what is on file.${ref(e.requestId)}`, reload: true };
+      return { message: `${t('This approval is already recorded with other ad details, so nothing changed. The history has been loaded again: check what is on file.')}${ref(e.requestId)}`, reload: true };
     case 'VALIDATION_FAILED': {
       const fields = (e.details as { fields?: { type?: string; loc?: unknown[]; msg?: string }[] } | null | undefined)?.fields ?? [];
-      const reason = reasonWords(fields);
+      const reason = reasonWords(fields, t);
       if (reason) return { message: `${reason}${ref(e.requestId)}`, reload: false, reason };
-      if (fields.some((f) => f.type === 'irb_date_in_future')) return { message: `${IRB_DATE_WHY}${ref(e.requestId)}`, reload: false };
+      if (fields.some((f) => f.type === 'irb_date_in_future')) return { message: `${t(IRB_DATE_WHY)}${ref(e.requestId)}`, reload: false };
       // An API from before #81 refuses the ad fields it does not know, and records nothing.
       const unknownAd = (f: { type?: string; loc?: unknown[] }) => f.type === 'extra_forbidden' && ['post_for_ad', 'irb'].includes(String(f.loc?.[1]));
       if ((fields as { type?: string; loc?: unknown[] }[]).some(unknownAd)) {
-        return { message: `This version of the service does not take "Post for ad" yet, so nothing was recorded. Choose No for "Post for ad?" and approve again.${ref(e.requestId)}`, reload: false };
+        return { message: `${t('This version of the service does not take "Post for ad" yet, so nothing was recorded. Choose No for "Post for ad?" and approve again.')}${ref(e.requestId)}`, reload: false };
       }
       return { message: `${e.message}${ref(e.requestId)}`, reload: false };
     }
@@ -218,7 +220,7 @@ export function decisionProblem(e: unknown): { message: string; reload: boolean;
       const rules = [...(d?.missing_adjudications ?? []), ...(d?.invalid_adjudications ?? [])].map((a) => a.rule_id);
       const gaps = (d?.missing_gap_acknowledgements?.length ?? 0) + (d?.invalid_gap_acknowledgements?.length ?? 0);
       return {
-        message: `${e.message}${rules.length ? ` Still to answer: ${rules.join(', ')}.` : ''}${gaps ? ' Still to acknowledge: the unclear words on the image.' : ''}${ref(e.requestId)}`,
+        message: `${e.message}${rules.length ? ` ${t('Still to answer: {rules}.', { rules: rules.join(', ') })}` : ''}${gaps ? ` ${t('Still to acknowledge: the unclear words on the image.')}` : ''}${ref(e.requestId)}`,
         // An acknowledgement of a gap that is no longer required means the post changed: load it again.
         reload: (d?.invalid_gap_acknowledgements?.length ?? 0) > 0,
       };

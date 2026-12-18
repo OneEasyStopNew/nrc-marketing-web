@@ -3,6 +3,7 @@ import type { ReactNode, ReactElement } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Card as AxCard } from '@astryxdesign/core/Card';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Heading, Text } from '@/components/ui/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { EmptyState as AxEmptyState } from '@astryxdesign/core/EmptyState';
@@ -10,9 +11,9 @@ import { isApiError } from '@/api/errors';
 import type { AccountState, DraftSummary, MediaStatus, PublicationState, ReviewState } from '@/api/workspace';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import type { IconName } from '@/components/ui/Icon';
 import { Alert, EmptyState, SkeletonRows } from '@/components/ui/Misc';
 import { InDevelopmentAnimation } from '@/components/ui/InDevelopmentAnimation';
+import { StatArt, type StatArtName } from '@/components/ui/StatArt';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { Modal } from '@/components/ui/Overlay';
 import { SIMULATION_BUILD } from '@/config/env';
@@ -21,6 +22,8 @@ import { simToolsOn } from '@/lib/simTools';
 import { inDevelopmentNow, type InDevelopmentFeature } from '@/config/inDevelopment';
 import { useAuth } from '@/auth/AuthProvider';
 import { UI_LOCALE } from '@/lib/utils';
+import type { Language } from '@/i18n/translate';
+import { useT } from '@/context/LanguageContext';
 
 /* ---------- Status badges: one word each, never colour alone ---------- */
 
@@ -74,23 +77,37 @@ export const ROLE_LABEL: Record<string, string> = { creator: 'Creator', reviewer
 /* ---------- Metric tile ---------- */
 
 /** A headline number with what it counts (the Astryx scorecard tile). */
-export function StatCard({ label, value, note, action, info, 'data-tour': tour }: {
-  label: string; value: ReactNode; note?: string; icon?: IconName; tone?: 'brand' | 'done' | 'waiting' | 'blocked' | 'regulatory'; action?: ReactNode;
+export function StatCard({ label, value, note, action, info, art, live, 'data-tour': tour }: {
+  label: string; value: ReactNode; note?: string; action?: ReactNode;
   /** What the label means, behind an info icon beside it (text from config/help). */
   info?: string;
+  /** The coloured picture at the right (client review, 16 Dec 2026). */
+  art: StatArtName;
+  /** A green dot that keeps pulsing beside the value, for something in use right now. Its words, for screen readers. */
+  live?: string;
   /** The name a page tour step uses to light up this tile (config/help). */
   'data-tour'?: string;
 }): ReactElement {
-  return (
-    <AxCard padding={5} elevation="low" data-tour={tour}>
+  const t = useT();
+  label = t(label);
+  note = note && t(note);
+  const body = (
       <VStack gap={1}>
         {info
-          ? <HStack gap={1} vAlign="center"><Text type="label" color="secondary">{label}</Text><InfoTip text={info} label={`What "${label}" means`} /></HStack>
+          ? <HStack gap={1} vAlign="center"><Text type="label" color="secondary">{label}</Text><InfoTip text={info} label={t('What "{label}" means', { label })} /></HStack>
           : <Text type="label" color="secondary">{label}</Text>}
-        <Heading level={2} accessibilityLevel={3}>{typeof value === 'number' ? <CountUp value={value} /> : value}</Heading>
+        <HStack gap={2} vAlign="center">
+          {live && <StatusDot variant="success" label={t(live)} isPulsing />}
+          <Heading level={2} accessibilityLevel={3}>{typeof value === 'number' ? <CountUp value={value} /> : value}</Heading>
+        </HStack>
         {note && <Text type="supporting" color="secondary">{note}</Text>}
         {action}
       </VStack>
+  );
+  return (
+    <AxCard padding={5} elevation="low" data-stat-card data-tour={tour}>
+      <StatArt name={art} />
+      {body}
     </AxCard>
   );
 }
@@ -110,20 +127,22 @@ export function QueryState<T>({ query, children, what, empty }: {
   /** Shown when the data is an empty list. */
   empty?: ReactNode;
 }): ReactElement {
-  if (query.isPending) return <><SkeletonRows rows={4} /><VisuallyHidden><span role="status">Loading {what}</span></VisuallyHidden></>;
+  const t = useT();
+  what = t(what);
+  if (query.isPending) return <><SkeletonRows rows={4} /><VisuallyHidden><span role="status">{t('Loading {what}', { what })}</span></VisuallyHidden></>;
   if (query.isError) {
     const e = query.error;
     // These are lists: a 404 means the API has no such endpoint yet, the same as 405 or 501.
     if (isApiError(e) && (e.kind === 'not_implemented' || e.kind === 'not_found')) {
-      return <EmptyState icon="clock" title="Not available yet" description={`The backend does not provide ${what} yet. It appears here once it is connected.`} />;
+      return <EmptyState icon="clock" title="Not available yet" description={t('The backend does not provide {what} yet. It appears here once it is connected.', { what })} />;
     }
     if (isApiError(e) && e.kind === 'forbidden') {
-      return <EmptyState kind="locked" title="No permission" description={`Your role cannot see ${what} in this organisation.`} />;
+      return <EmptyState kind="locked" title="No permission" description={t('Your role cannot see {what} in this organisation.', { what })} />;
     }
     return (
-      <Alert tone="blocked" title={`Could not load ${what}`}
+      <Alert tone="blocked" title={t('Could not load {what}', { what })}
         action={<Button size="sm" variant="secondary" icon="refresh" onClick={() => void query.refetch()}>Try again</Button>}>
-        {isApiError(e) ? e.message : 'Try again in a moment.'}
+        {isApiError(e) ? e.message : t('Try again in a moment.')}
       </Alert>
     );
   }
@@ -134,11 +153,12 @@ export function QueryState<T>({ query, children, what, empty }: {
 
 /** Section heading inside a page, with a hint and optional actions at the end. */
 export function SectionTitle({ title, description, actions, 'data-tour': tour }: { title: string; description?: string; actions?: ReactNode; 'data-tour'?: string }): ReactElement {
+  const t = useT();
   return (
     <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap" data-tour={tour}>
       <VStack gap={1}>
-        <Heading level={2}>{title}</Heading>
-        {description && <Text type="supporting" color="secondary">{description}</Text>}
+        <Heading level={2}>{t(title)}</Heading>
+        {description && <Text type="supporting" color="secondary">{t(description)}</Text>}
       </VStack>
       {actions && <HStack gap={2} vAlign="center" wrap="wrap">{actions}</HStack>}
     </HStack>
@@ -181,12 +201,13 @@ export function SimulationNote({ children }: { children: ReactNode }): ReactElem
  * own code stays in place for when it is planned.
  */
 export function InDevelopment({ feature, description }: { feature: string; description?: string }): ReactElement {
+  const t = useT();
   return (
     <VStack padding={6} hAlign="center">
       <AxEmptyState
         icon={<InDevelopmentAnimation />}
-        title={`In development: ${feature}`}
-        description={description ?? 'This feature is being built and will be available soon.'}
+        title={t('In development: {feature}', { feature: t(feature) })}
+        description={t(description ?? 'This feature is being built and will be available soon.')}
         headingLevel={2}
       />
     </VStack>
@@ -195,8 +216,9 @@ export function InDevelopment({ feature, description }: { feature: string; descr
 
 /** The same, in a dialog: for a button whose action is still being developed. */
 export function InDevelopmentDialog({ feature, description, onClose }: { feature: string; description?: string; onClose: () => void }): ReactElement {
+  const t = useT();
   return (
-    <Modal open onClose={onClose} title={feature} footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+    <Modal open onClose={onClose} title={t(feature)} footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
       <InDevelopment feature={feature} description={description} />
     </Modal>
   );
@@ -208,7 +230,10 @@ const SIZE = {
   kilobyte: new Intl.NumberFormat(undefined, { style: 'unit', unit: 'kilobyte', unitDisplay: 'short', maximumFractionDigits: 0 }),
   megabyte: new Intl.NumberFormat(undefined, { style: 'unit', unit: 'megabyte', unitDisplay: 'short', maximumFractionDigits: 1 }),
 };
-const RELATIVE = new Intl.RelativeTimeFormat(UI_LOCALE, { numeric: 'auto' });
+const RELATIVE: Record<Language, Intl.RelativeTimeFormat> = {
+  en: new Intl.RelativeTimeFormat(UI_LOCALE, { numeric: 'auto' }),
+  es: new Intl.RelativeTimeFormat('es', { numeric: 'auto' }),
+};
 
 /** File size in decimal units: "512 byte", "48 kB", "3.2 MB". */
 export function fmtBytes(n: number): string {
@@ -218,12 +243,12 @@ export function fmtBytes(n: number): string {
 }
 
 /**
- * "3 hours ago", "in 2 days": for lists. Exact time goes in a tooltip or detail
+ * "3 hours ago", "in 2 days" ("hace 3 horas" in Spanish): for lists. Exact time goes in a tooltip or detail
  * view. `now` is required and comes from useNow(), never Date.now() in render.
  */
-export function relTime(iso: string, now: number): string {
+export function relTime(iso: string, now: number, lang: Language = 'en'): string {
   const d = (Date.parse(iso) - now) / 1000;
-  const rtf = RELATIVE;
+  const rtf = RELATIVE[lang];
   const abs = Math.abs(d);
   if (abs < 60) return rtf.format(Math.round(d), 'second');
   if (abs < 3600) return rtf.format(Math.round(d / 60), 'minute');

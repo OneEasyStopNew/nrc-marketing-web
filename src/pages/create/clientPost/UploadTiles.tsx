@@ -12,10 +12,12 @@ import { isUploadMoving, type Upload } from '@/api/uploads';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { InfoTip } from '@/components/ui/InfoTip';
+import { useT } from '@/context/LanguageContext';
 import { Alert, Seg } from '@/components/ui/Misc';
 import { MediaChooser } from './MediaChooser';
 import { fmtBytes } from '@/pages/shared/ui';
 import { countLabel, type MediaKind } from './uploadRules';
+import type { Tx } from '../tx';
 
 /** One file the user chose: uploading, or as the server answered (NRC-3 upload). */
 export interface Picked {
@@ -33,15 +35,14 @@ export interface Picked {
 /** The largest file the picker lets through; the server's own limits are checked before sending. */
 const PICKER_MAX_BYTES = 200_000_000;
 
-const HELP = `Up to ${MAX_IMAGES} images for a carousel, or one video. The order shown is the order they are posted in. Click a file to see it large; drag it, or press Alt and an arrow key, to move it. Files are checked for safety when they arrive.`;
 const HELP_ONE = 'A feed post takes one image or one video. Point at the file, or tab to it, to preview or replace it. Files are checked for safety when they arrive.';
 
-function meta(f: Picked): string {
+function meta(f: Picked, t: Tx): string {
   const u = f.upload;
   const size = fmtBytes(u?.size_bytes ?? f.bytes);
   const dims = u?.width_px && u.height_px ? `${u.width_px}×${u.height_px} · ` : '';
   const seconds = u?.video ? Math.round(u.video.duration_ms / 1000) : null;
-  if (f.kind === 'video') return `Video · ${seconds != null ? `${seconds} s · ` : ''}${dims}${size}`;
+  if (f.kind === 'video') return `${t('Video')} · ${seconds != null ? `${seconds} s · ` : ''}${dims}${size}`;
   return `${dims}${size}`;
 }
 
@@ -50,14 +51,14 @@ const stateOf = (f: Picked): State => (f.uploading || (f.upload && isUploadMovin
 const STATE_WORD: Record<State, string> = { checking: 'Checking', ready: 'Ready', refused: 'Not allowed' };
 
 /** "Checking…" while the file is checked, then Ready or Not allowed with the reason. */
-function statusOf(f: Picked): ReactElement {
+function statusOf(f: Picked, t: Tx): ReactElement {
   const state = stateOf(f);
-  const reason = f.error ?? (f.upload?.status === 'EXPIRED' ? 'The upload expired before the file arrived. Remove it and add it again.' : f.upload?.reason?.message);
+  const reason = f.error ?? (f.upload?.status === 'EXPIRED' ? t('The upload expired before the file arrived. Remove it and add it again.') : f.upload?.reason?.message);
   return (
     <VStack gap={1}>
       {state === 'checking'
-        ? <Text type="supporting" color="secondary"><span className="live-text">Checking…</span></Text>
-        : <HStack><Badge variant={state === 'ready' ? 'done' : 'blocked'}>{STATE_WORD[state]}</Badge></HStack>}
+        ? <Text type="supporting" color="secondary"><span className="live-text">{t('Checking…')}</span></Text>
+        : <HStack><Badge variant={state === 'ready' ? 'done' : 'blocked'}>{t(STATE_WORD[state])}</Badge></HStack>}
       {state === 'refused' && reason && <Text type="supporting" color="secondary" wordBreak="break-word">{reason}</Text>}
     </VStack>
   );
@@ -86,6 +87,7 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
   /** A file chosen from Media (an upload of this study), added as it is. */
   onPick?: (file: Picked) => void;
 }): ReactElement {
+  const t = useT();
   const [viewing, setViewing] = useState<number | null>(null);
   // Where the files come from (Praneeth, 15 Dec 2026): this computer, or the Media library.
   const [source, setSource] = useState<'computer' | 'media'>('computer');
@@ -136,10 +138,10 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
       {(files.length > 0 || fromMedia) && (
         <HStack gap={2} vAlign="center" hAlign="between">
           <HStack gap={1} vAlign="center">
-            <Text type="body" weight="medium">Images or video</Text>
-            <InfoTip text={single ? HELP_ONE : HELP} label="About images or video" />
+            <Text type="body" weight="medium">{t('Images or video')}</Text>
+            <InfoTip text={single ? HELP_ONE : t('Up to {max} images for a carousel, or one video. The order shown is the order they are posted in. Click a file to see it large; drag it, or press Alt and an arrow key, to move it. Files are checked for safety when they arrive.', { max: MAX_IMAGES })} label="About images or video" />
           </HStack>
-          {files.length > 0 && !single && <Text type="supporting" color="secondary">{countLabel(files.map((f) => f.kind))}</Text>}
+          {files.length > 0 && !single && <Text type="supporting" color="secondary">{countLabel(files.map((f) => f.kind), MAX_IMAGES, t)}</Text>}
         </HStack>
       )}
       {canPick && (!single || files.length === 0) && room && (
@@ -153,7 +155,7 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
         <MediaChooser studyId={studyId} disabled={disabled} onPick={onPick} />
       ) : files.length === 0 ? (
         // Several files are let through even for one file, so planAdd keeps the first and says why.
-        <FileInput label="Images or video" labelTooltip={single ? 'Add one image or one video of the post.' : `Add up to ${MAX_IMAGES} images, or one video, of the post.`} mode="dropzone" isMultiple accept="image/*,video/*" value={[]} maxSize={PICKER_MAX_BYTES}
+        <FileInput label="Images or video" labelTooltip={single ? 'Add one image or one video of the post.' : t('Add up to {max} images, or one video, of the post.', { max: MAX_IMAGES })} mode="dropzone" isMultiple accept="image/*,video/*" value={[]} maxSize={PICKER_MAX_BYTES}
           isDisabled={disabled} placeholder={single ? 'Choose a file or drop it here' : 'Choose files or drop them here'}
           status={status} statusVariant="detached" onChange={pick} />
       ) : single ? (
@@ -178,19 +180,19 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
               <HStack gap={2} vAlign="center" hAlign="between">
                 <VStack gap={0.5}>
                   <Text type="supporting" weight="medium" maxLines={1}>{f.name}</Text>
-                  <Text type="supporting" color="secondary" maxLines={1}>{meta(f)}</Text>
+                  <Text type="supporting" color="secondary" maxLines={1}>{meta(f, t)}</Text>
                 </VStack>
-                <Button variant="ghost" size="sm" icon="x" aria-label={`Remove ${f.name}`} disabled={f.uploading || disabled}
+                <Button variant="ghost" size="sm" icon="x" aria-label={t('Remove {name}', { name: f.name })} disabled={f.uploading || disabled}
                   onClick={() => onRemove(f.localId)}>Remove</Button>
               </HStack>
-              {statusOf(f)}
+              {statusOf(f, t)}
             </VStack>
           ))}
-          <input ref={replaceInput} type="file" hidden accept="image/*,video/*" aria-label="Replace the file"
+          <input ref={replaceInput} type="file" hidden accept="image/*,video/*" aria-label={t('Replace the file')}
             onChange={(e) => { const list = Array.from(e.target.files ?? []); e.target.value = ''; if (list.length) onAdd(list); }} />
         </HStack>
       ) : (
-        <HStack gap={3} wrap="wrap" vAlign="start" role="list" aria-label="Chosen files, in posting order">
+        <HStack gap={3} wrap="wrap" vAlign="start" role="list" aria-label={t('Chosen files, in posting order')}>
           {files.map((f, i) => {
             const state = stateOf(f);
             return (
@@ -207,8 +209,8 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
                     onClick={() => setViewing(i)}
                     onRemove={f.uploading || disabled ? undefined : () => onRemove(f.localId)} showRemoveOn="always" />
                 <Text type="supporting" weight="medium" maxLines={1}>{i + 1}. {f.name}</Text>
-                <Text type="supporting" color="secondary" maxLines={1}>{meta(f)}</Text>
-                {statusOf(f)}
+                <Text type="supporting" color="secondary" maxLines={1}>{meta(f, t)}</Text>
+                {statusOf(f, t)}
               </VStack>
             );
           })}
@@ -229,7 +231,7 @@ export function UploadTiles({ files, limit = MAX_IMAGES, ratio = 1, error, notes
           index={viewing} onIndexChange={setViewing} hasAutoPlay
           media={files.map((f) => ({
             src: f.previewUrl, alt: f.name, type: f.kind,
-            caption: `${f.name} · ${meta(f)} · ${STATE_WORD[stateOf(f)]}`,
+            caption: `${f.name} · ${meta(f, t)} · ${t(STATE_WORD[stateOf(f)])}`,
           }))} />
       )}
     </VStack>

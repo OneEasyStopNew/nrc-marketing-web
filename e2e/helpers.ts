@@ -116,6 +116,14 @@ export interface LayoutAudit { issues: string[]; words: number; primaries: numbe
  * WCAG 2.1 AA checks axe can run (contrast, names, labels).
  */
 export async function auditLayout(page: Page, testInfo: TestInfo, name: string): Promise<LayoutAudit> {
+  // Let fades, slide-ups and count-ups finish first (at most 3 s): axe read text that was still fading in
+  // as low contrast (client review page, 17 Dec 2026). Endless animations, such as a loading sheen, are skipped.
+  await page.evaluate(() => Promise.race([
+    Promise.all(document.getAnimations()
+      .filter((a) => a.playState === 'running' && Number.isFinite(Number(a.effect?.getComputedTiming().endTime)))
+      .map((a) => a.finished.catch(() => undefined))),
+    new Promise((done) => setTimeout(done, 3000)),
+  ]));
   const r = await page.evaluate((vw) => {
     const issues: string[] = [];
     const vis = (el: Element) => {
@@ -131,7 +139,9 @@ export async function auditLayout(page: Page, testInfo: TestInfo, name: string):
     const h1 = [...document.querySelectorAll('h1')].filter(vis);
     if (h1.length !== 1) issues.push(`${h1.length} visible h1 headings`);
 
-    const prim = [...document.querySelectorAll('[data-variant=primary], .btn-primary')].filter((b) => vis(b) && !b.closest('[role=dialog], dialog, nav, [role=navigation]'));
+    const prim = [...document.querySelectorAll('[data-variant=primary], .btn-primary')].filter((b) => vis(b) && !b.closest('[role=dialog], dialog, nav, [role=navigation]')
+      // The Publish of a list row shows on the row pointed at only (option 6A, 16 Dec 2026); on a phone each row has its own.
+      && !b.closest('[data-row-action]'));
     if (prim.length > 1) issues.push(`${prim.length} primary buttons: ${prim.map(label).join(' | ')}`);
 
     // .sr-only elements (the skip link) are visually hidden until focused; they are not pointer targets.
@@ -166,7 +176,11 @@ export async function auditLayout(page: Page, testInfo: TestInfo, name: string):
       const crowded = boxes.some((o, j) => {
         if (j === i || t.contains(targets[j]) || targets[j].contains(t)) return false;
         const nx = Math.max(o.left, Math.min(cx, o.right)), ny = Math.max(o.top, Math.min(cy, o.bottom));
-        return Math.hypot(nx - cx, ny - cy) < 12;
+        if (Math.hypot(nx - cx, ny - cy) >= 12) return false;
+        // A target under a floating note cannot be hit there, so it does not crowd one on the note.
+        const at = document.elementFromPoint(nx, ny);
+        const note = t.closest('[role=region][aria-label=Notifications]');
+        return !(note && at && note.contains(at) && !targets[j].contains(at));
       });
       if (crowded) small.add(`${Math.round(b.width)}x${Math.round(b.height)} "${label(t)}"`);
     });
@@ -234,4 +248,10 @@ export async function navLink(page: Page, name: string) {
     if (await toggle.count()) await toggle.first().click();
   }
   return link;
+}
+
+/** Closes the floating notes. On a phone they sit at the top of the screen, over the first buttons. */
+export async function closeNotes(page: Page) {
+  const close = page.getByRole('region', { name: 'Notifications' }).getByRole('button', { name: 'Close', exact: true });
+  for (let left = await close.count(); left > 0; left -= 1) { await close.first().click(); await page.waitForTimeout(400); }
 }

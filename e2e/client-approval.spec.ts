@@ -25,7 +25,7 @@ async function checkedPost(page: Page): Promise<string> {
   await page.getByRole('textbox', { name: /^Caption/ }).fill(PASSING);
   await page.getByRole('radio', { name: 'No', exact: true }).check();
   await page.locator('input[type=file]').first().setInputFiles(banner);
-  await expect(seen(page, 'Ready')).toBeVisible();
+  await expect(seen(page, 'Ready', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Save and check' }).click();
   await expect(page).toHaveURL(/\/marketing\/create\/check\/[^/]+$/);
   await expect(seen(page, 'Waiting for a reviewer').first()).toBeVisible({ timeout: 15_000 });
@@ -44,6 +44,10 @@ async function openReview(page: Page, id: string) {
   await page.getByRole('combobox', { name: /Channel account/ }).click();
   await page.getByRole('option').filter({ hasNotText: /Expired|Reconnect|Revoked/ }).first().click();
   await expect(page).toHaveURL(/\?account=/);
+  // Several accounts can be picked, so the list stays open; close it as a person would. On a phone it is a
+  // sheet with a shade over the page, and the layout audit read the text under that shade as low contrast.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('combobox', { name: /Channel account/ })).toHaveAttribute('aria-expanded', 'false');
 }
 
 const audit = async (page: Page, testInfo: TestInfo, name: string) => {

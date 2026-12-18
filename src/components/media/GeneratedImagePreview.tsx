@@ -12,7 +12,9 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { fmtDateTime } from '@/lib/utils';
+import { useT } from '@/context/LanguageContext';
 import { ImageFrame, videoFrameRatio } from './ImageFrame';
+import { translateImageAlt } from './imageAlt';
 import { initialRenewal, renewalStep } from './imageRenewal';
 
 /**
@@ -59,6 +61,7 @@ function ImagePreview({
   provenance: boolean;
   thumbnail: boolean;
 }): ReactElement {
+  const t = useT();
   const asset = useAsset(assetId);
   const [renewal, dispatch] = useReducer(renewalStep, initialRenewal);
   const { refetch } = asset;
@@ -82,7 +85,8 @@ function ImagePreview({
   const data = denied ? undefined : asset.data;
   const isVideo = !!data?.mime_type.startsWith('video/');
   const noun = isVideo ? 'video' : 'image';
-  const fullAlt = data && isPlaceholderImage(data) ? `${alt} (placeholder picture)` : alt;
+  const shownAlt = translateImageAlt(t, alt);
+  const fullAlt = data && isPlaceholderImage(data) ? t('{alt} (placeholder picture)', { alt: shownAlt }) : shownAlt;
   const unavailable = isApiError(asset.error) && asset.error.kind === 'unavailable';
   const tryAgain = (): void => {
     if (renewal.phase === 'failed') void renew('retry');
@@ -105,14 +109,14 @@ function ImagePreview({
     frame = unavailable ? (
       <Notice
         icon="warn"
-        title={`The ${noun} is temporarily unavailable`}
+        title={t(`The ${noun} is temporarily unavailable`)}
         text="File storage did not answer. Try again in a minute; the rest of the draft is unchanged."
         action={tryAgain}
       />
     ) : (
       <Notice
         icon="warn"
-        title={`The ${noun} could not be shown`}
+        title={t(`The ${noun} could not be shown`)}
         text="Its link could not be renewed. Try again; the rest of the draft is unchanged."
         action={tryAgain}
       />
@@ -127,7 +131,7 @@ function ImagePreview({
         controls
         preload="metadata"
         playsInline
-        aria-label={alt}
+        aria-label={shownAlt}
         onLoadedMetadata={() => dispatch({ type: 'loaded' })}
         onError={() => void renew('load_failed')}
       />
@@ -157,12 +161,13 @@ function ImagePreview({
             ? `The ${noun} is temporarily unavailable`
             : `The ${noun} could not be shown`
           : '';
+  const statusText = t(status);
 
   return (
     <>
       <VisuallyHidden>
         <span role="status" aria-live="polite" data-image-status="">
-          {status}
+          {statusText}
         </span>
       </VisuallyHidden>
       {thumbnail ? (
@@ -191,6 +196,7 @@ function ImagePreview({
 
 /** Where the image came from, its size and time, and a short checksum. Always a draft for review. */
 export function AssetProvenance({ asset }: { asset: Asset }): ReactElement {
+  const t = useT();
   const placeholder = isPlaceholderImage(asset);
   return (
     <VStack gap={1}>
@@ -200,11 +206,11 @@ export function AssetProvenance({ asset }: { asset: Asset }): ReactElement {
           <Badge variant="waiting">Placeholder picture, not a generated image</Badge>
         ) : (
           <Text type="body">
-            {asset.origin === 'generated' ? 'Generated' : 'Uploaded'}
+            {t(asset.origin === 'generated' ? 'Generated' : 'Uploaded')}
             {asset.provider && (
               <>
                 {' '}
-                by {asset.provider}
+                {t('by {provider}', { provider: asset.provider })}
                 {asset.model && ` (${asset.model})`}
               </>
             )}
@@ -212,23 +218,24 @@ export function AssetProvenance({ asset }: { asset: Asset }): ReactElement {
         )}
       </HStack>
       <Text type="supporting" color="secondary">
-        {placeholder && `${asset.origin === 'generated' ? 'Generated' : 'Uploaded'} · `}
-        {asset.width_px}×{asset.height_px} · {fmtDateTime(asset.created_at)} · Checksum {shortHash(asset.checksum_sha256)}
+        {placeholder && `${t(asset.origin === 'generated' ? 'Generated' : 'Uploaded')} · `}
+        {asset.width_px}×{asset.height_px} · {fmtDateTime(asset.created_at)} · {t('Checksum')} {shortHash(asset.checksum_sha256)}
       </Text>
     </VStack>
   );
 }
 
 function Notice({ icon, title, text, action }: { icon: IconName; title: string; text: string; action?: () => void }): ReactElement {
+  const t = useT();
   return (
     <Center axis="both" height="100%" padding={6}>
       <VStack gap={2} hAlign="center">
         <Icon name={icon} size={24} color="secondary" />
         <Text type="body" weight="semibold" justify="center">
-          {title}
+          {t(title)}
         </Text>
         <Text type="supporting" color="secondary" justify="center">
-          {text}
+          {t(text)}
         </Text>
         {action && (
           <Button variant="secondary" size="sm" icon="refresh" onClick={action}>

@@ -14,6 +14,7 @@ import { Alert } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { Select } from '@/components/ui/Select';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
 import { GATE_LABEL } from '@/pages/shared/ui';
 import { WORDING_KIND_WORD } from './labels';
 import { rulebookHref } from './paths';
@@ -60,6 +61,7 @@ function ruleProblems(f: RuleFields, isNew: boolean): Record<string, string> {
 
 export function RuleForm({ bundle, rule, onClose }: { bundle: PolicyBundleDetail; rule?: PolicyRuleRecord; onClose: () => void }): ReactElement {
   const { toast } = useToast();
+  const t = useT();
   const isNew = !rule;
   const [f, setF] = useState<RuleFields>(rule
     ? { ...EMPTY, rule_id: rule.rule_id, title: rule.title, requirement: rule.requirement, gate: rule.gate, severity: rule.severity, mandatory: rule.mandatory, check_type: rule.check_type }
@@ -82,17 +84,17 @@ export function RuleForm({ bundle, rule, onClose }: { bundle: PolicyBundleDetail
     if (Object.keys(p).length) return;
     save.mutate([], {
       onSuccess: (saved) => {
-        toast(isNew ? `${saved.rule_id} added` : `${saved.rule_id} saved`, 'done', 'It is marked "Not reviewed" until it is reviewed.');
+        toast(isNew ? t('{id} added', { id: saved.rule_id }) : t('{id} saved', { id: saved.rule_id }), 'done', 'It is marked "Not reviewed" until it is reviewed.');
         onClose();
       },
     });
   };
 
   return (
-    <Modal open onClose={onClose} size="lg" title={isNew ? `Add a rule to version ${bundle.version}` : `Edit ${rule.rule_id}`}
+    <Modal open onClose={onClose} size="lg" title={isNew ? t('Add a rule to version {n}', { n: bundle.version }) : t('Edit {id}', { id: rule.rule_id })}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} onClick={submit}>{isNew ? 'Add rule' : 'Save'}</Button></>}>
       <VStack gap={4}>
-        {!isNew && <Text type="body" color="secondary">Saving sends the rule back to "Not reviewed".</Text>}
+        {!isNew && <Text type="body" color="secondary">{t('Saving sends the rule back to "Not reviewed".')}</Text>}
         {isNew && <Input label="Rule ID" required value={f.rule_id} error={errors.rule_id} info="The rule's own ID. It never changes once saved. Example: REC-09." onChange={(e) => set('rule_id', e.target.value)} />}
         <Input label="Title" plain required value={f.title} error={errors.title} onChange={(e) => set('title', e.target.value)} />
         <Textarea label="What the post must do" plain required rows={3} limit={1000} value={f.requirement} error={errors.requirement} onChange={(e) => set('requirement', e.target.value)} />
@@ -111,11 +113,11 @@ export function RuleForm({ bundle, rule, onClose }: { bundle: PolicyBundleDetail
             <option value="deterministic">By exact rules</option><option value="semantic">By meaning (AI)</option>
           </Select>
         </Grid>
-        <Switch label="Mandatory" value={f.mandatory} onChange={(v) => set('mandatory', v)} labelTooltip="Switch on if a post cannot pass while this rule fails or cannot be checked." />
+        <Switch label="Must pass" value={f.mandatory} onChange={(v) => set('mandatory', v)} labelTooltip="Switch on if a post cannot pass while this rule fails or cannot be checked." />
         {isNew && (
-          <CheckboxList label="Checks" isRequired value={f.input_kinds} onChange={(v) => set('input_kinds', v as InputKind[])}
-            status={errors.input_kinds ? { type: 'error', message: errors.input_kinds } : undefined}>
-            {INPUTS.map((i) => <CheckboxListItem key={i.value} value={i.value} label={i.label} />)}
+          <CheckboxList label={t('Checks')} isRequired value={f.input_kinds} onChange={(v) => set('input_kinds', v as InputKind[])}
+            status={errors.input_kinds ? { type: 'error', message: t(errors.input_kinds) } : undefined}>
+            {INPUTS.map((i) => <CheckboxListItem key={i.value} value={i.value} label={t(i.label)} />)}
           </CheckboxList>
         )}
         {save.error && !Object.keys(fieldMessagesOf(save.error)).length && <SaveFailure error={save.error} />}
@@ -126,16 +128,17 @@ export function RuleForm({ bundle, rule, onClose }: { bundle: PolicyBundleDetail
 
 export function WordingForm({ bundle, rule, onClose }: { bundle: PolicyBundleDetail; rule: PolicyRuleRecord; onClose: () => void }): ReactElement {
   const { toast } = useToast();
+  const t = useT();
   const [kind, setKind] = useState<WordingKind>('EXACT_WORDING');
   const [text, setText] = useState('');
   const [missing, setMissing] = useState(false);
   const save = useRulebookChange(() => policyAdminApi.addWording(bundle.id, bundle.revision, rule.id, { kind, text }));
   const submit = () => {
     if (!text.trim()) { setMissing(true); return; }
-    save.mutate([], { onSuccess: () => { toast(`Wording added to ${rule.rule_id}`, 'done', 'It is marked "Not reviewed" until it is reviewed.'); onClose(); } });
+    save.mutate([], { onSuccess: () => { toast(t('Wording added to {id}', { id: rule.rule_id }), 'done', 'It is marked "Not reviewed" until it is reviewed.'); onClose(); } });
   };
   return (
-    <Modal open onClose={onClose} title={`Add wording to ${rule.rule_id}`}
+    <Modal open onClose={onClose} title={t('Add wording to {id}', { id: rule.rule_id })}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} onClick={submit}>Add wording</Button></>}>
       <VStack gap={4}>
         <Select label="Kind" plain value={kind} onChange={(e) => setKind(e.target.value as WordingKind)}>
@@ -152,6 +155,7 @@ export function WordingForm({ bundle, rule, onClose }: { bundle: PolicyBundleDet
 /** "Start a new draft from version N": the server copies this version's rules, review included. */
 export function NewDraftButton({ bundle, primary = false }: { bundle: PolicyBundleDetail; primary?: boolean }): ReactElement {
   const { toast } = useToast();
+  const t = useT();
   const navigate = useNavigate();
   // One key per intended draft: a click after a failure retries with it, and a draft that was made clears it.
   const key = useRef<string | null>(null);
@@ -161,10 +165,10 @@ export function NewDraftButton({ bundle, primary = false }: { bundle: PolicyBund
   return (
     <Button variant={primary ? 'primary' : 'secondary'} icon={primary ? undefined : 'copy'} loading={create.isPending}
       onClick={() => create.mutate([key.current ??= newBundleKey()], {
-        onSuccess: (d) => { key.current = null; toast(`Version ${d.version} started as a draft`, 'done', `It starts as a copy of version ${bundle.version}.`); void navigate(rulebookHref(d.id)); },
+        onSuccess: (d) => { key.current = null; toast(t('Version {n} started as a draft', { n: d.version }), 'done', t('It starts as a copy of version {n}.', { n: bundle.version })); void navigate(rulebookHref(d.id)); },
         onError: (e) => toast('The draft could not be started', 'blocked', e.message),
       })}>
-      {`New draft from version ${bundle.version}`}
+      {t('New draft from version {n}', { n: bundle.version })}
     </Button>
   );
 }

@@ -95,7 +95,13 @@ const runBody = (patch: Record<string, unknown> = {}) => ({
   ...patch,
 });
 
-const PREVIEW: ReportPreview = { creativeId: CREATIVE_ID, version: VERSION, runId: RUN_ID, asset: { id: ASSET_ID, checksumSha256: null } };
+const PREVIEW: ReportPreview = {
+  creativeId: CREATIVE_ID,
+  version: VERSION,
+  runId: RUN_ID,
+  asset: { id: ASSET_ID, checksumSha256: null },
+  partRunIds: [],
+};
 
 let creativeReads = 0;
 let runReads = 0;
@@ -281,6 +287,186 @@ describe('useValidationReport', () => {
       'done',
       'It is a draft for review, not an approval.',
     );
+  });
+
+  // Staging, 17 Dec 2026 (draft 30acc8b8 v1): the preview's run was the passed brief and the
+  // caption had failed; the report said PASS. Every current part is read and put in the file.
+  describe('a version checked in several parts', () => {
+    const CAPTION_RUN_ID = OTHER_RUN_ID;
+    const IMAGE_RUN_ID = 'rrrrrrrr-0000-4000-8000-000000000003';
+    const passedRun = { outcome: 'PASS', gates: [], rule_results: [], findings: [], coverage_gaps: [] };
+    const runsById: Record<string, Record<string, unknown>> = {
+      [RUN_ID]: runBody({ ...passedRun, input_kind: 'brief' }),
+      [CAPTION_RUN_ID]: runBody({ validation_run_id: CAPTION_RUN_ID, input_kind: 'text' }),
+      [IMAGE_RUN_ID]: runBody({ ...passedRun, validation_run_id: IMAGE_RUN_ID, input_kind: 'image', asset_id: ASSET_ID }),
+    };
+    const CAPTION_B_RUN_ID = 'rrrrrrrr-0000-4000-8000-000000000004';
+    const parts = [
+      summary({ input_kind: 'brief', outcome: 'PASS' }),
+      summary({ validation_run_id: CAPTION_RUN_ID, input_kind: 'text', outcome: 'FAIL' }),
+      summary({ validation_run_id: IMAGE_RUN_ID, input_kind: 'image', outcome: 'PASS' }),
+    ];
+    // The preview shows the brief as its run, and the caption and image as the other parts.
+    const PARTS_PREVIEW: ReportPreview = { ...PREVIEW, partRunIds: [CAPTION_RUN_ID, IMAGE_RUN_ID] };
+    const partsSetup = (preview: ReportPreview = PARTS_PREVIEW) => setup(preview);
+
+    function partsApi(
+      patchRun: (id: string, body: Record<string, unknown>) => Record<string, unknown> = (_, b) => b,
+      draftParts: Record<string, unknown>[] = parts,
+    ) {
+      server.use(
+        mock.get(`${BASE}/creatives/:id`, () => {
+          creativeReads += 1;
+          return HttpResponse.json(creativeBody({ validation_runs: draftParts }));
+        }),
+        mock.get(`${BASE}/validations/:id`, ({ params }) => {
+          runReads += 1;
+          const id = String(params.id);
+          return HttpResponse.json(patchRun(id, runsById[id]));
+        }),
+      );
+    }
+
+    /** Like partsApi, but the caption read waits until `release` is called. */
+    function heldCaptionApi() {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        mock.get(`${BASE}/creatives/:id`, () => {
+          creativeReads += 1;
+          return HttpResponse.json(creativeBody({ validation_runs: parts }));
+        }),
+        mock.get(`${BASE}/validations/:id`, async ({ params }) => {
+          runReads += 1;
+          const id = String(params.id);
+          if (id === CAPTION_RUN_ID) await gate;
+          return HttpResponse.json(runsById[id]);
+        }),
+      );
+      return () => release();
+    }
+
+    /** Starts a download that waits on the caption read, re-renders with `next`, then lets the caption answer. */
+    async function changeWhileCaptionPending(next: ReportPreview) {
+      const release = heldCaptionApi();
+      const r = renderHook((p: ReportPreview) => useValidationReport(p), { initialProps: PARTS_PREVIEW });
+      let pending: Promise<void> = Promise.resolve();
+      act(() => {
+        pending = r.result.current.download();
+      });
+      await waitFor(() => expect(runReads).toBe(3));
+      r.rerender(next);
+      release();
+      await act(async () => {
+        await pending;
+      });
+      return r;
+    }
+
+    it('a failed caption makes the report FAIL and keeps its findings, even when the preview run passed', async () => {
+      partsApi();
+      await run(partsSetup());
+      expect(runReads).toBe(3);
+      expect(blobs).toHaveLength(1);
+      const text = await readBlob(blobs[0]);
+      expect(text).toContain('<p class="outcome"><strong>FAIL</strong> Failed</p>');
+      for (const part of ['Part: Brief', 'Part: Caption', 'Part: Image']) expect(text).toContain(part);
+      expect(text.slice(text.indexOf('Part: Caption'))).toContain('Synthetic finding explanation');
+    });
+
+    it('waits while another part is still running', async () => {
+      partsApi((id, body) => (id === IMAGE_RUN_ID ? { ...body, state: 'RUNNING', outcome: null, evaluated_at: null } : body));
+      await run(partsSetup());
+      expect(blobs).toHaveLength(0);
+      expect(h.toast).toHaveBeenCalledWith('The validation is still running', 'waiting', 'Download the report once it has finished.');
+    });
+
+    it('refuses when another part is no longer current', async () => {
+      partsApi((id, body) => (id === CAPTION_RUN_ID ? { ...body, is_current: false } : body));
+      await run(partsSetup());
+      expect(blobs).toHaveLength(0);
+      expect(h.toast).toHaveBeenCalledWith(...STALE_ARGS);
+    });
+
+    it('refuses when the image part checked another image', async () => {
+      partsApi((id, body) => (id === IMAGE_RUN_ID ? { ...body, asset_id: 'aaaaaaaa-0000-4000-8000-000000000002' } : body));
+      await run(partsSetup());
+      expect(blobs).toHaveLength(0);
+      expect(h.toast).toHaveBeenCalledWith(...STALE_ARGS);
+    });
+
+    it('refuses when a part answers with another run than the one asked for', async () => {
+      partsApi((id, body) => (id === CAPTION_RUN_ID ? { ...body, validation_run_id: 'rrrrrrrr-0000-4000-8000-000000000009' } : body));
+      await run(partsSetup());
+      expect(blobs).toHaveLength(0);
+      expect(h.toast).toHaveBeenCalledWith(...STALE_ARGS);
+    });
+
+    // The draft on the server no longer names the parts the preview shows: refused before any part is read.
+    it.each([
+      ['a part was replaced (caption A is now caption B)', [parts[0], summary({ validation_run_id: CAPTION_B_RUN_ID, input_kind: 'text' }), parts[2]]],
+      ['a part was added (text on the image)', [...parts, summary({ validation_run_id: 'rrrrrrrr-0000-4000-8000-000000000005', input_kind: 'image_text' })]],
+      ['a part was dropped (the image check)', parts.slice(0, 2)],
+    ])('refuses when %s since the preview read the draft', async (_, draftParts) => {
+      partsApi(undefined, draftParts);
+      await run(partsSetup());
+      expect(runReads).toBe(1);
+      expect(blobs).toHaveLength(0);
+      expect(h.toast).toHaveBeenCalledWith(...STALE_ARGS);
+    });
+
+    // Vishnu, PR #69 (two reviews): the preview changed on the same page while the caption read was pending.
+    // Every field of what the preview shows is covered, the replaced caption with brief, version and image kept.
+    it.each<[string, ReportPreview]>([
+      ['the caption is replaced on the same version (A passes, B fails)', { ...PARTS_PREVIEW, partRunIds: [CAPTION_B_RUN_ID, IMAGE_RUN_ID] }],
+      ['a part is added', { ...PARTS_PREVIEW, partRunIds: [CAPTION_RUN_ID, IMAGE_RUN_ID, 'rrrrrrrr-0000-4000-8000-000000000005'] }],
+      ['a part is dropped', { ...PARTS_PREVIEW, partRunIds: [CAPTION_RUN_ID] }],
+      ['the version changes', { ...PARTS_PREVIEW, version: VERSION + 1 }],
+      ['the main run changes', { ...PARTS_PREVIEW, runId: 'rrrrrrrr-0000-4000-8000-000000000006' }],
+      ['the image changes', { ...PARTS_PREVIEW, asset: { id: 'aaaaaaaa-0000-4000-8000-000000000002', checksumSha256: null } }],
+      ['the draft changes', { ...PARTS_PREVIEW, creativeId: 'cccccccc-0000-4000-8000-000000000002' }],
+    ])('when %s while a part is pending: the refresh notice, no file, and the button is free', async (_, next) => {
+      const r = await changeWhileCaptionPending(next);
+      expect(blobs).toHaveLength(0);
+      expect(fileNames).toHaveLength(0);
+      expect(h.toast).toHaveBeenCalledOnce();
+      expect(h.toast).toHaveBeenCalledWith(...STALE_ARGS);
+      expect(r.result.current.downloading).toBe(false);
+    });
+
+    it('a re-render that shows the same thing (the image checksum arrives) is not a change', async () => {
+      const r = await changeWhileCaptionPending({ ...PARTS_PREVIEW, asset: { id: ASSET_ID, checksumSha256: 'synthetic-sha' } });
+      expect(blobs).toHaveLength(1);
+      expect(h.toast).toHaveBeenCalledWith(`Validation report for version ${VERSION} downloaded`, 'done', 'It is a draft for review, not an approval.');
+      expect(r.result.current.downloading).toBe(false);
+    });
+
+    it('after the refresh notice, a new download for what the preview now shows works', async () => {
+      const r = await changeWhileCaptionPending({ ...PARTS_PREVIEW, partRunIds: [CAPTION_B_RUN_ID, IMAGE_RUN_ID] });
+      expect(blobs).toHaveLength(0);
+      h.toast.mockReset();
+      // The preview is back on what the server names (caption A), and the reads answer at once.
+      partsApi();
+      r.rerender(PARTS_PREVIEW);
+      await act(() => r.result.current.download());
+      expect(blobs).toHaveLength(1);
+      expect(h.toast).toHaveBeenCalledWith(`Validation report for version ${VERSION} downloaded`, 'done', 'It is a draft for review, not an approval.');
+    });
+
+    it('a historical report stays about its own run: newer parts are not read', async () => {
+      server.use(
+        mock.get(`${BASE}/creatives/:id`, () => HttpResponse.json(creativeBody({ validation_runs: [summary({ is_current: false }), ...parts.slice(1)] }))),
+        mock.get(`${BASE}/validations/:id`, () => {
+          runReads += 1;
+          return HttpResponse.json(runBody({ is_current: false }));
+        }),
+      );
+      await run(setup());
+      expect(runReads).toBe(1);
+      expect(await readBlob(blobs[0])).not.toContain('Parts checked');
+    });
   });
 
   it('waits for a run that is still running', async () => {

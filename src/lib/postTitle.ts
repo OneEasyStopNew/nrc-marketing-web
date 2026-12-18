@@ -23,3 +23,9 @@ export function postTitle(post: Titled, max = 60): string {
   const text = firstLine(post.prompt) || firstLine(post.study_title) || firstLine(post.caption);
   return text ? shorten(text, max) : UNTITLED_POST;
 }
+
+/** How much of a brief the draft lists carry (DraftSummary.prompt_preview in the API). */
+const PREVIEW_CHARS = 80;
+
+/** A brief from a draft list: whole when it fits, else ended at a whole word with "…". */
+export const shortBrief = (preview: string): string => ([...preview].length < PREVIEW_CHARS ? preview : shorten(preview, PREVIEW_CHARS - 1));

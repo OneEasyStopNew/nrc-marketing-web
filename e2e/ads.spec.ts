@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { auditLayout, lightTheme, seen, settle, signInAgain, signInAt } from './helpers';
+import { auditLayout, closeNotes, lightTheme, seen, settle, signInAgain, signInAt } from './helpers';
 
 /**
  * Meta ads (NRC-51/52/54), in simulation, on the API contract (api/adAccounts.ts, api/adRuns.ts).
@@ -32,7 +32,7 @@ test('the ads page shows the ad account, the emergency stop and a paged list of 
   await visit(page, '/marketing/ads');
   await expect(page.getByRole('heading', { level: 1, name: 'Ads' })).toBeVisible();
   await expect(seen(page, 'Ads simulator')).toBeVisible();
-  await expect(seen(page, 'Showing 1–20 ad runs · page 1')).toBeVisible();
+  await expect(seen(page, 'Showing 1–10 ad runs · page 1')).toBeVisible();
   await settle(page);
   await shoot(page, '1-ads-list');
   for (const width of [1440, 1280, 390]) {
@@ -174,6 +174,7 @@ async function visit(page: Page, url: string) {
 
 test('"Run as ad" on a published Facebook post opens the form with that post chosen', async ({ page }) => {
   await signInAt(page, '/marketing/publications/item/sim-pub-n-live', 'admin');
+  await closeNotes(page);
   await page.getByRole('link', { name: 'Run as ad' }).click();
   await expect(page).toHaveURL(/\/marketing\/ads\/new\?post=sim-pub-n-live/);
   await expect(seen(page, '2. Audience, budget and dates')).toBeVisible();

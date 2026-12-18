@@ -14,11 +14,13 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => { expect(pageErrors, 'page errors').toEqual([]); });
 
+/** sim-cr-0003 is named by its brief now ("Placeholder brief: hands holding a clipboard… · version 2"); searching by its id still finds it. */
+const POST_3 = /^Placeholder brief: hands holding a clipboard/;
 const pickApproved = async (page: Page, id: string) => {
   const box = page.getByRole('dialog', { name: 'Schedule a post' }).getByRole('combobox', { name: /Approved post/ });
   await box.click();
   await box.fill(id);
-  await page.getByRole('option', { name: new RegExp(id) }).first().click();
+  await page.getByRole('listbox').getByRole('option', { name: POST_3 }).first().click();
 };
 
 test('Schedule a post only picks an approved post, then opens its Publish page with the accounts the reviewer approved', async ({ page }) => {
@@ -30,7 +32,7 @@ test('Schedule a post only picks an approved post, then opens its Publish page w
   await dialog.getByRole('button', { name: 'Continue' }).click();
   await expect(seen(page, 'Choose an approved post.')).toBeVisible();
   await pickApproved(page, 'sim-cr-0003');
-  await expect(dialog.getByLabel(/^Chosen post sim-cr-0003/)).toBeVisible();
+  await expect(dialog.getByLabel(/^Chosen post Placeholder brief: hands holding a clipboard/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Continue' }).click();
   await page.waitForURL(/\/marketing\/publications\/publish\/sim-cr-0003$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Publish post' })).toBeVisible();
@@ -95,7 +97,8 @@ test('two publishers on one post: the later move is refused and the calendar rel
   await page.bringToFront();
   await fillWhen(first, '2027-01-20');
   await first.getByRole('button', { name: 'Move the post' }).click();
-  await expect(first.getByText('This post changed since you opened it. Reload the page and try again.')).toBeVisible();
+  // The refusal shows as a note in the corner now (the dialog's own copy is only its live region).
+  await expect(seen(page, 'This post changed since you opened it. Reload the page and try again.')).toBeVisible();
   await expect(first.getByRole('button', { name: 'Move the post' })).toHaveAttribute('aria-disabled', 'true');
   await first.getByRole('button', { name: 'Cancel' }).click();
   // The calendar reloaded: the post is no longer on its old day, and nothing was moved to 20 January.

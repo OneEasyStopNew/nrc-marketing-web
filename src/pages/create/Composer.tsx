@@ -1,3 +1,5 @@
+import { useT } from '@/context/LanguageContext';
+import type { Tx } from './tx';
 import { reviewHref } from '@/pages/approvals/queueList';
 import { z } from 'zod';
 import { ChannelLabel } from '@/components/ui/PlatformLogo';
@@ -61,30 +63,30 @@ export interface HandedSuggestion { field: FixField; text: string; version: numb
  * request for the current version. There is no "submit": the version goes to review by itself
  * once every check of it passed (NRC-12's next action REVIEW).
  */
-function reviewView(creativeId: string, version: number, editing: boolean, all: ApprovalRequest[] | undefined): ReviewView | undefined {
+function reviewView(t: Tx, creativeId: string, version: number, editing: boolean, all: ApprovalRequest[] | undefined): ReviewView | undefined {
   if (!all) return undefined;
   const mine = all.filter((a) => a.creative_id === creativeId).sort((x, y) => y.creative_version - x.creative_version);
   const now = editing ? undefined : mine.find((a) => a.creative_version === version);
   const href = now ? reviewHref(now.creative_id) : undefined;
-  if (now?.state === 'PENDING') return { word: 'Waiting for review', note: `Every check passed, so version ${version} is in the reviewer's queue.`, href };
-  if (now?.state === 'APPROVED') return { word: 'Approved', note: `Version ${version} is approved. A publisher schedules it; approval is not publication.`, href };
-  if (now?.state === 'CHANGES_REQUESTED') return { word: 'Changes requested', note: `The reviewer said: “${now.reason ?? 'see the review'}” Edit the draft, then validate the new version.`, href };
-  if (now?.state === 'REJECTED') return { word: 'Rejected', note: `The reviewer said: “${now.reason ?? 'see the review'}”`, href };
+  if (now?.state === 'PENDING') return { word: 'Waiting for review', note: t("Every check passed, so version {n} is in the reviewer's queue.", { n: version }), href };
+  if (now?.state === 'APPROVED') return { word: 'Approved', note: t('Version {n} is approved. A publisher schedules it; approval is not publication.', { n: version }), href };
+  if (now?.state === 'CHANGES_REQUESTED') return { word: 'Changes requested', quote: true, note: t('The reviewer said: “{reason}” Edit the draft, then validate the new version.', { reason: now.reason ?? t('see the review') }), href };
+  if (now?.state === 'REJECTED') return { word: 'Rejected', quote: true, note: t('The reviewer said: “{reason}”', { reason: now.reason ?? t('see the review') }), href };
   const earlier = mine.find((a) => a.creative_version < version);
   return {
     word: 'Draft for review',
     note: earlier
-      ? `Version ${earlier.creative_version} went to review. This version goes too once all its checks pass.`
-      : 'It goes to the reviewer by itself once every check of this version passes.',
+      ? t('Version {n} went to review. This version goes too once all its checks pass.', { n: earlier.creative_version })
+      : t('It goes to the reviewer by itself once every check of this version passes.'),
   };
 }
 
 /** The Generation row: only what the server says about this exact version. */
-function generationView(editing: boolean, e: GenerationEligibility | undefined, notConnected: boolean): { variant: 'neutral' | 'done' | 'waiting'; text: string; note?: string } {
-  if (editing) return { variant: 'neutral', text: 'Not yet', note: 'Save your changes, then validate this version.' };
-  if (notConnected) return { variant: 'neutral', text: 'Not available yet', note: 'Generation is not connected in this build yet.' };
-  if (!e) return { variant: 'neutral', text: 'Checking' };
-  return e.eligible ? { variant: 'done', text: 'Allowed', note: e.message } : { variant: 'waiting', text: 'Not yet', note: e.message };
+function generationView(t: Tx, editing: boolean, e: GenerationEligibility | undefined, notConnected: boolean): { variant: 'neutral' | 'done' | 'waiting'; text: string; note?: string } {
+  if (editing) return { variant: 'neutral', text: t('Not yet'), note: t('Save your changes, then validate this version.') };
+  if (notConnected) return { variant: 'neutral', text: t('Not available yet'), note: t('Generation is not connected in this build yet.') };
+  if (!e) return { variant: 'neutral', text: t('Checking') };
+  return e.eligible ? { variant: 'done', text: t('Allowed'), note: e.message } : { variant: 'waiting', text: t('Not yet'), note: e.message };
 }
 
 /**
@@ -112,6 +114,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   studyId?: string;
   /** New briefs only: a short note under the study facts, such as that closed studies are not listed. */
 }): ReactElement {
+  const t = useT();
   const { context } = useSession();
   const { can } = useAuth();
   const limits = useTextLimits();
@@ -155,13 +158,13 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
     const next = applyFix(ed.text[field], flag);
     if (next == null) return;
     ed.setField(field, next);
-    toast(`Suggested wording put in the ${FIELD_NAME[field]}`, 'done', 'It saves as a new version. Validate that version before generating.');
+    toast(t('Suggested wording put in the {field}', { field: t(FIELD_NAME[field]) }), 'done', t('It saves as a new version. Validate that version before generating.'));
   };
   const fixAll = (field: FixField) => () => {
     const all = applyAll(ed.text[field], textFindings[field].flags);
     if (!all.used.length) return;
     ed.setField(field, all.text);
-    toast(`${all.used.length} suggestions put in the ${FIELD_NAME[field]}`, 'done', 'It saves as a new version. Validate that version before generating.');
+    toast(t('{n} suggestions put in the {field}', { n: all.used.length, field: t(FIELD_NAME[field]) }), 'done', t('It saves as a new version. Validate that version before generating.'));
   };
   const fixProps = (field: FixField) => (canFix ? { onUse: fixOne(field), onUseAll: fixAll(field) } : {});
   // One "Validate version" for the brief, caption and image (NRC-7 one click) while it is in development.
@@ -205,8 +208,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   const imageTextRef = useRef<HTMLTextAreaElement>(null);
   /** What keeps the words from being validated: too long, or "With words" with none written. */
   const wordsProblem = !withWords ? undefined
-    : charCount(ed.text.imageText) > limits.imageText ? `Shorten the text on the image to ${limits.imageText} characters.`
-      : !ed.text.imageText.trim() ? 'Write the words for the image, or choose No text.' : undefined;
+    : charCount(ed.text.imageText) > limits.imageText ? t('Shorten the text on the image to {n} characters.', { n: limits.imageText })
+      : !ed.text.imageText.trim() ? t('Write the words for the image, or choose No text.') : undefined;
 
   // "Use this" on the results page hands a suggested rewrite here: it only fills the editor;
   // the user reads it, the draft saves it as a new version, and that version is validated again.
@@ -219,11 +222,11 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
     usedSuggestion.current = handed;
     void navigate(location.pathname, { replace: true, state: null });
     if (handed.version !== creative.version) {
-      toast('The suggestion was not used', 'waiting', `It was made for version ${handed.version}, and the draft is now at version ${creative.version}. Validate again for a new one.`);
+      toast(t('The suggestion was not used'), 'waiting', t('It was made for version {a}, and the draft is now at version {b}. Validate again for a new one.', { a: handed.version, b: creative.version }));
       return;
     }
     ed.setField(handed.field, handed.text);
-    toast(`Suggested rewrite put in the ${FIELD_NAME[handed.field]}`, 'done', 'It saves as a new version. Validate that version before generating.');
+    toast(t('Suggested rewrite put in the {field}', { field: t(FIELD_NAME[handed.field]) }), 'done', t('It saves as a new version. Validate that version before generating.'));
     // Once, when the draft has loaded with a handed suggestion.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see the line above
   }, [handed, creative?.id]);
@@ -231,36 +234,36 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   const [charsLeft, setCharsLeft] = useState<number | null>(null);
   // On phones the header has no room for these, so they go inside the running panel and the header keeps its height.
   const narrow = useMediaQuery('(max-width: 640px)');
-  const startedWords = gen.active && gen.startedWith ? `${gen.startedWith.text ? 'With words' : 'No text'} · ${startedModel}` : undefined;
+  const startedWords = gen.active && gen.startedWith ? `${t(gen.startedWith.text ? 'With words' : 'No text')} · ${startedModel}` : undefined;
   /** The Image step says which words it draws, from the saved version, with a way back to change them. */
   const wordsLine = wordsOn && creative && !gen.active ? (
     <HStack gap={1} vAlign="center" wrap="wrap">
-      <Text type="supporting" color="secondary">{creative.image_text ? `With words: “${creative.image_text}”` : 'No text'}</Text>
+      <Text type="supporting" color="secondary">{creative.image_text ? t('With words: “{text}”', { text: creative.image_text }) : t('No text')}</Text>
       <Text type="supporting" color="secondary">·</Text>
       <AxLink size="sm" onClick={() => {
         // Focus scrolls the question into view: the words box when it is open, else the chosen answer.
         if (imageTextRef.current) imageTextRef.current.focus();
-        else document.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Will the image show text?"] [aria-checked="true"]')?.focus();
+        else document.querySelector<HTMLElement>(`[role="radiogroup"][aria-label="${t('Will the image show text?')}"] [aria-checked="true"]`)?.focus();
       }}>
-        Change
+        {t('Change')}
       </AxLink>
       {/* Once the draft has an image the model row is compact, so the count it leaves sits here. */}
       {asset.data && charsLeft != null && charsLeft >= 0 && (
-        <Text type="supporting" color="secondary">· <Text type="code" color="primary">{charsLeft}</Text> characters left</Text>
+        <Text type="supporting" color="secondary">· <Text type="code" color="primary">{charsLeft}</Text> {t('characters left')}</Text>
       )}
     </HStack>
   ) : undefined;
   const imageStepAside = wordsLine ?? (gen.active && gen.startedWith && !narrow
     ? (
       <HStack gap={2} wrap="wrap">
-        <Badge>{gen.startedWith.text ? 'With words' : 'No text'}</Badge>
+        <Badge>{t(gen.startedWith.text ? 'With words' : 'No text')}</Badge>
         <Badge>{startedModel}</Badge>
       </HStack>
     )
     : gen.active ? undefined
     : asset.data && charsLeft != null && charsLeft >= 0
-      ? <Text type="supporting" color="secondary"><Text type="code" color="primary">{charsLeft}</Text> characters left</Text>
-      : creative && !editing && eligibility.data?.eligible ? <Badge variant="done" icon="check">Brief passed validation</Badge> : undefined);
+      ? <Text type="supporting" color="secondary"><Text type="code" color="primary">{charsLeft}</Text> {t('characters left')}</Text>
+      : creative && !editing && eligibility.data?.eligible ? <Badge variant="done" icon="check">{t('Brief passed validation')}</Badge> : undefined);
 
   const firstFormat = context.post_formats[0];
   const [setup, setSetup] = useState<DraftSetup>(() => creative
@@ -327,10 +330,10 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   /** Obvious completeness and limits; the backend stays authoritative. */
   const localErrors = (): FieldErrors => {
     const e: FieldErrors = {};
-    if (!ed.text.prompt.trim()) e.prompt = 'Describe the post you want.';
-    else if (charCount(ed.text.prompt) > limits.prompt) e.prompt = `Shorten the brief to ${limits.prompt} characters.`;
-    if (textPost && !ed.text.caption.trim()) e.caption = 'Write the caption. A text post is its caption only.';
-    else if (charCount(ed.text.caption) > limits.caption) e.caption = `Shorten the caption to ${limits.caption} characters.`;
+    if (!ed.text.prompt.trim()) e.prompt = t('Describe the post you want.');
+    else if (charCount(ed.text.prompt) > limits.prompt) e.prompt = t('Shorten the brief to {n} characters.', { n: limits.prompt });
+    if (textPost && !ed.text.caption.trim()) e.caption = t('Write the caption. A text post is its caption only.');
+    else if (charCount(ed.text.caption) > limits.caption) e.caption = t('Shorten the caption to {n} characters.', { n: limits.caption });
     if (wordsProblem) e.imageText = wordsProblem;
     return e;
   };
@@ -352,9 +355,9 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   const copyMine = async () => {
     try {
       await navigator.clipboard.writeText(`${ed.text.prompt}\n\n${ed.text.caption}`);
-      toast('Your text is copied', 'done');
+      toast(t('Your text is copied'), 'done');
     } catch {
-      toast('Copy did not work in this browser', 'waiting', 'Select the text in the fields and copy it by hand.');
+      toast(t('Copy did not work in this browser'), 'waiting', t('Select the text in the fields and copy it by hand.'));
     }
   };
 
@@ -375,28 +378,28 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
 
       <Step n={1} icon="study" title="Study">
         <VStack gap={3} data-tour="create-study">
-          {studyPicker?.(studyMissing && !studyId ? 'Choose a study.' : undefined)}
-          {study ? <StudyFacts study={study} /> : <Text type="body" color="secondary">Choose a study to see its approved facts.</Text>}
+          {studyPicker?.(studyMissing && !studyId ? t('Choose a study.') : undefined)}
+          {study ? <StudyFacts study={study} /> : <Text type="body" color="secondary">{t('Choose a study to see its approved facts.')}</Text>}
         </VStack>
       </Step>
 
       <Step n={2} icon="mega" title="Where it goes" hint={creative ? 'Fixed after the draft is created' : undefined}>
         {creative ? (
-          <ChannelLabel text={`${formatLabel({ ...setup, aspect_ratio: format?.aspect_ratio })} · ${languageLabel(setup.language)}`} />
+          <ChannelLabel text={`${formatLabel({ ...setup, aspect_ratio: format?.aspect_ratio }, t)} · ${languageLabel(setup.language, t)}`} />
         ) : (
           <Grid columns={{ minWidth: 220 }} gap={4} data-tour="create-format">
-            <Select label="Post format" info="The kind of post and the network it is for, for example a Facebook feed image. It sets the picture shape." value={formatKey(setup)} error={ed.errors.post_format}
+            <Select label={t('Post format')} info={t('The kind of post and the network it is for, for example a Facebook feed image. It sets the picture shape.')} value={formatKey(setup)} error={ed.errors.post_format}
               onChange={(e) => {
                 const f = context.post_formats.find((x) => formatKey(x) === e.target.value);
                 if (f) setSetup((s) => ({ ...s, channel: f.channel, post_format: f.post_format }));
                 // A text post has no image, so no words on one.
                 if (f?.has_image === false) { setWantsWords(false); ed.setField('imageText', ''); }
               }}>
-              {context.post_formats.map((f) => <option key={formatKey(f)} value={formatKey(f)}>{formatLabel(f)}</option>)}
+              {context.post_formats.map((f) => <option key={formatKey(f)} value={formatKey(f)}>{formatLabel(f, t)}</option>)}
             </Select>
-            <Select label="Language" plain value={setup.language} error={ed.errors.language}
+            <Select label={t('Language')} plain value={setup.language} error={ed.errors.language}
               onChange={(e) => { const l = context.languages.find((x) => x === e.target.value); if (l) setSetup((s) => ({ ...s, language: l })); }}>
-              {context.languages.map((l) => <option key={l} value={l}>{languageLabel(l)}</option>)}
+              {context.languages.map((l) => <option key={l} value={l}>{languageLabel(l, t)}</option>)}
             </Select>
           </Grid>
         )}
@@ -415,7 +418,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
           )}
           {/* data-flag-host: the words the last check flagged are underlined inside the box (TextFlags, src/index.css). */}
           <div data-flag-host="" data-tour="create-brief">
-            <Textarea ref={promptRef} label="Brief" required info={TERMS.create.brief.meaning} rows={5} value={ed.text.prompt} disabled={disabled}
+            <Textarea ref={promptRef} label={t('Brief')} required info={t(TERMS.create.brief.meaning)} rows={5} value={ed.text.prompt} disabled={disabled}
               limit={limits.prompt} error={ed.errors.prompt}
               onChange={(e) => ed.setField('prompt', e.target.value)} />
             <TextFlags target={promptRef} text={ed.text.prompt} ranges={flagRanges('prompt')} {...fixProps('prompt')} />
@@ -433,8 +436,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               textRef={imageTextRef} flags={flagRanges('imageText')} {...fixProps('imageText')} />
           )}
           <div data-flag-host="">
-            <Textarea ref={captionRef} label="Caption" required={textPost} rows={4} value={ed.text.caption} disabled={disabled}
-              info={textPost ? 'The whole post: a text post has no image.' : 'The text posted with the image. Optional until you validate.'}
+            <Textarea ref={captionRef} label={t('Caption')} required={textPost} rows={4} value={ed.text.caption} disabled={disabled}
+              info={t(textPost ? 'The whole post: a text post has no image.' : 'The text posted with the image. Optional until you validate.')}
               limit={limits.caption} error={ed.errors.caption}
               onChange={(e) => ed.setField('caption', e.target.value)} />
             <TextFlags target={captionRef} text={ed.text.caption} ranges={flagRanges('caption')} {...fixProps('caption')} />
@@ -460,7 +463,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
                 ? () => void checksStart.start(creative, gen.videoAssetId, 'video', 'video') : undefined}
               checkingClip={checksStart.starting} />
           : isVideo
-            ? <Text type="body" color="secondary">The video is generated from the brief after the draft is created and the brief passes validation.</Text>
+            ? <Text type="body" color="secondary">{t('The video is generated from the brief after the draft is created and the brief passes validation.')}</Text>
           : creative
           ? <GenerationStep creative={creative} editing={editing} canGenerate={can('generation:run') && !disabled}
               eligibility={eligibility} job={videoJob ? undefined : gen.job} active={gen.active} unsettled={gen.unsettled}
@@ -473,7 +476,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               onValidateImage={can('validation:run') && !disabled && ed.state.kind === 'saved' && gen.assetId
                 ? () => void checksStart.start(creative, gen.assetId, 'image') : undefined}
               validatingImage={checksStart.starting} />
-          : <Text type="body" color="secondary">The image is generated from the brief after the draft is created and the brief passes validation.</Text>}
+          : <Text type="body" color="secondary">{t('The image is generated from the brief after the draft is created and the brief passes validation.')}</Text>}
         {/* No "Use an uploaded image" here (Praneeth, 15 Dec 2026): this step generates the image.
             UseUploadedImage.tsx is kept, unused, in case it comes back. */}
         {/* Create with AI only makes things (Praneeth, 15 Dec 2026): no "Check a video" from Media here; the
@@ -488,15 +491,15 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
         <CardFoot>
           <Text type="supporting" color="secondary">
             {creative
-              ? <>Version {creative.version} · saved {fmtDateTime(creative.updated_at)}</>
-              : creating ? <span className="live-text">Saving the draft…</span> : 'Nothing is saved until you create the draft.'}
+              ? <>{t('Version {n} · saved {date}', { n: creative.version, date: fmtDateTime(creative.updated_at) })}</>
+              : creating ? <span className="live-text">{t('Saving the draft…')}</span> : t('Nothing is saved until you create the draft.')}
           </Text>
           <StackItem size="fill">{null}</StackItem>
           {creative
             // No Save now button (14 Dec 2026): the draft saves by itself, so the foot says where saving is.
             ? <SaveState kind={ed.state.kind} />
             : creating
-              ? <Button variant="primary" disabled>Creating draft…</Button>
+              ? <Button variant="primary" disabled>{t('Creating draft…')}</Button>
               : <Button variant="primary" data-tour="create-draft" tip="Saves the brief as a new draft. Nothing is saved before this; after it, changes save on their own." onClick={() => void createDraft()}>Create draft</Button>}
         </CardFoot>
       )}
@@ -507,15 +510,15 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
     <>
       {/* A save problem is shown here, under the save status, so the fields being typed in do not move. */}
       {ed.state.kind === 'failed' && (
-        <Alert tone="blocked" title={ed.state.message}
+        <Alert tone="blocked" title={t(ed.state.message)}
           action={creative && ed.state.retryable ? <Button variant="secondary" size="sm" icon="refresh" onClick={() => void ed.save()}>Try again</Button> : undefined}>
-          Your text is still here.{ed.state.requestId && <> Reference <Text type="code">{ed.state.requestId}</Text>.</>}
+          {t('Your text is still here.')}{ed.state.requestId && <> {t('Reference')} <Text type="code">{ed.state.requestId}</Text>.</>}
         </Alert>
       )}
       {ed.state.kind === 'conflict' && !conflictOpen && (
-        <Alert tone="blocked" title="Someone saved a newer version"
+        <Alert tone="blocked" title={t('Someone saved a newer version')}
           action={<Button variant="secondary" size="sm" onClick={() => setConflictOpen(true)}>Resolve</Button>}>
-          Autosave is paused until you choose which text to keep.
+          {t('Autosave is paused until you choose which text to keep.')}
         </Alert>
       )}
     </>
@@ -524,7 +527,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
   // The final preview shows saved versions only.
   const finalPreviewProps = creative ? {
     href: `/marketing/create/${encodeURIComponent(creative.id)}/preview`,
-    onClick: (e: { preventDefault: () => void }) => { if (ed.dirty) { e.preventDefault(); toast('Save your changes first', 'waiting', 'The final preview shows saved versions only.'); } },
+    onClick: (e: { preventDefault: () => void }) => { if (ed.dirty) { e.preventDefault(); toast(t('Save your changes first'), 'waiting', t('The final preview shows saved versions only.')); } },
   } : undefined;
 
   const card = (c: PanelCard): ReactNode => {
@@ -535,7 +538,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
           // Drops in when the first image is generated (src/index.css, data-panel-preview).
           <VStack key="preview" gap={4} data-panel-preview="">
             <HStack gap={2} vAlign="center" wrap="wrap" data-tour="create-preview">
-              <Heading level={2}>Preview</Heading>
+              <Heading level={2}>{t('Preview')}</Heading>
               <StackItem size="fill">{null}</StackItem>
               <SaveStatus state={ed.state} version={creative.version} />
             </HStack>
@@ -548,11 +551,11 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               // A version whose file is a clip plays it in the same place (GeneratedImagePreview draws a video as a player).
               // Video chosen: the preview shows the clip, never an earlier picture of the draft (15 Dec 2026).
               image={isVideo
-                ? (gen.videoAssetId ? { assetId: gen.videoAssetId, alt: `Generated video for version ${creative.version}` } : undefined)
+                ? (gen.videoAssetId ? { assetId: gen.videoAssetId, alt: t('Generated video for version {n}', { n: creative.version }) } : undefined)
                 : gen.assetId ?? gen.videoAssetId
-                  ? { assetId: (gen.assetId ?? gen.videoAssetId)!, alt: gen.videoAssetId && !gen.assetId ? `Generated video for version ${creative.version}` : imageAltForBrief(creative.current_prompt) }
+                  ? { assetId: (gen.assetId ?? gen.videoAssetId)!, alt: gen.videoAssetId && !gen.assetId ? t('Generated video for version {n}', { n: creative.version }) : imageAltForBrief(creative.current_prompt) }
                   : undefined} />
-            <Button variant="secondary" block {...finalPreviewProps}>Open final preview</Button>
+            <Button variant="secondary" block {...finalPreviewProps}>{t('Open final preview')}</Button>
           </VStack>
         );
       case 'cost':
@@ -560,8 +563,8 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
       case 'checks':
         return (
           <ReadinessCard key="checks" creative={creative} editing={editing} checks={checks}
-            generation={textPost ? { variant: 'neutral', text: 'No image', note: 'A text post is its caption only.' }
-              : generationView(editing, eligibility.data, isApiError(eligibility.error) && eligibility.error.kind === 'not_implemented')}
+            generation={textPost ? { variant: 'neutral', text: t('No image'), note: t('A text post is its caption only.') }
+              : generationView(t, editing, eligibility.data, isApiError(eligibility.error) && eligibility.error.kind === 'not_implemented')}
             actions={can('validation:run') && !disabled && ed.state.kind === 'saved' ? {
               brief: { onClick: () => void validation.start(creative, 'brief'), busy: validation.startingKind === 'brief' },
               text: { onClick: () => void validation.start(creative, 'text'), busy: validation.startingKind === 'text', disabled: !creative.caption?.trim() },
@@ -569,7 +572,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
                 : gen.videoAssetId ? { video: { onClick: () => void validation.start(creative, 'video', gen.videoAssetId), busy: validation.startingKind === 'video' } }
                 : { image: { onClick: () => void validation.start(creative, 'image', gen.assetId), busy: validation.startingKind === 'image', disabled: !gen.assetId } }),
             } : {}}
-            review={reviewOn ? reviewView(creative.id, creative.version, editing, reviews.data) : undefined}
+            review={reviewOn ? reviewView(t, creative.id, creative.version, editing, reviews.data) : undefined}
             oneClick={oneClickInDev ? undefined : {
               onClick: () => void checksStart.start(creative, gen.assetId),
               busy: checksStart.starting,
@@ -591,7 +594,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               ed.setField('caption', v.caption ?? '');
               ed.setField('imageText', v.image_text ?? '');
               setWantsWords(!!v.image_text);
-              toast(`Version ${v.version} text is in the editor`, 'done', 'It saves as a new version; nothing earlier is changed.');
+              toast(t('Version {n} text is in the editor', { n: v.version }), 'done', t('It saves as a new version; nothing earlier is changed.'));
               // After the dialog has closed and returned focus to its trigger.
               requestAnimationFrame(() => promptRef.current?.focus());
             }} />
@@ -610,7 +613,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
           onCopyMine={() => void copyMine()} />
       )}
       <UnsavedChangesPrompt when={unsaved}
-        message={creative ? 'Your latest changes are not saved yet. If you leave now they are lost.' : 'This brief is not saved. Create the draft first, or your text is lost.'} />
+        message={creative ? t('Your latest changes are not saved yet. If you leave now they are lost.') : t('This brief is not saved. Create the draft first, or your text is lost.')} />
     </>
   );
 
@@ -629,7 +632,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
 
   return (
     // The post and the panel scroll separately on wide screens.
-    <TwoColumn mainLabel="Post" sideLabel="Preview and checks" mainScrollbar>
+    <TwoColumn mainLabel={t('Post')} sideLabel={t('Preview and checks')} mainScrollbar>
       {form}
       {/* Slides in when the draft is created (src/index.css, data-create-panel). */}
       <VStack gap={4} data-create-panel={slideIn ? 'slide' : justCreated ? 'fade' : 'still'}>
@@ -639,7 +642,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
               <>
                 {/* Before an image there is no Preview card; the final preview stays one click away. */}
                 <HStack gap={2} vAlign="center" wrap="wrap">
-                  {finalPreviewProps && <Button variant="link" size="sm" {...finalPreviewProps}>Open final preview</Button>}
+                  {finalPreviewProps && <Button variant="link" size="sm" {...finalPreviewProps}>{t('Open final preview')}</Button>}
                   <StackItem size="fill">{null}</StackItem>
                   <SaveStatus state={ed.state} version={creative?.version} />
                 </HStack>
@@ -668,6 +671,7 @@ export function Composer({ study, initial, readOnly, readOnlyReason, studyPicker
 
 /** Where autosave is, as a word plus a colour; a failed save or a conflict also shows a toast with what to do. */
 function SaveState({ kind }: { kind: string }): ReactElement | null {
+  const t = useT();
   const s = ({
     dirty: { variant: 'neutral', word: 'Saving…', tip: 'Your changes save by themselves a moment after you stop typing.' },
     saving: { variant: 'neutral', word: 'Saving…', tip: 'Your changes save by themselves a moment after you stop typing.' },
@@ -676,5 +680,5 @@ function SaveState({ kind }: { kind: string }): ReactElement | null {
     conflict: { variant: 'waiting', word: 'Autosave paused', tip: 'Someone saved a newer version. Choose which text to keep, then saving goes on.' },
   } as const)[kind as 'saved'];
   if (!s) return null;
-  return <Tooltip text={s.tip}><Badge variant={s.variant}>{s.word}</Badge></Tooltip>;
+  return <Tooltip text={t(s.tip)}><Badge variant={s.variant}>{t(s.word)}</Badge></Tooltip>;
 }

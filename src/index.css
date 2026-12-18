@@ -252,7 +252,7 @@ body { margin: 0; background: var(--color-background-body); color: var(--color-t
 .pc-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
 .pc-grow { flex: 1 1 0; }
 .pc-period { min-width: 190px; margin: 0 8px; }
-.pc-net { width: 36px; height: 32px; padding: 0; border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-full); background: var(--color-background-surface); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; line-height: 0; }
+.pc-net { min-width: 36px; height: 32px; padding: 0 6px; border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-full); background: var(--color-background-surface); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; line-height: 0; }
 .pc-net:hover { background: var(--color-background-muted); }
 .pc-net[aria-pressed='true'] { background: var(--color-accent-muted); border-color: var(--color-accent); }
 .pc-net[aria-pressed='false'] { opacity: .55; }
@@ -359,21 +359,21 @@ body { margin: 0; background: var(--color-background-body); color: var(--color-t
    the shine fades; 'done' is the plain picture; 'failed' keeps the tint with a short note.
    Colours are theme tokens, so both themes work; with reduced motion it is a plain 150ms fade. */
 [data-reveal] { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; isolation: isolate; background: var(--color-background-muted); }
-[data-reveal] img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+[data-reveal] :is(img, video) { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
 [data-reveal]::after {
   content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; transition: opacity .35s ease-out;
   background: linear-gradient(110deg, transparent 32%, color-mix(in srgb, var(--color-background-surface) 70%, transparent) 50%, transparent 68%) 0 0 / 220% 100%;
 }
 [data-reveal='loading']::after { opacity: 1; animation: reveal-shine 1.5s linear infinite; }
-[data-reveal='in'] img { animation: reveal-blur-in .6s cubic-bezier(.2, .7, .2, 1) both; }
-[data-reveal='done'] img { opacity: 1; }
+[data-reveal='in'] :is(img, video) { animation: reveal-blur-in .6s cubic-bezier(.2, .7, .2, 1) both; }
+[data-reveal='done'] :is(img, video) { opacity: 1; }
 [data-reveal-note] { position: absolute; inset: 0; }
 @keyframes reveal-shine { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 @keyframes reveal-blur-in { from { opacity: 0; filter: blur(14px); transform: scale(1.06); } to { opacity: 1; filter: none; transform: none; } }
 @keyframes reveal-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   [data-reveal]::after { display: none; }
-  [data-reveal='in'] img { animation: reveal-fade .15s linear both; }
+  [data-reveal='in'] :is(img, video) { animation: reveal-fade .15s linear both; }
 }
 
 /* A further exception (agreed 14 Dec 2026): the menu group you are inside (AppLayout) is bold with
@@ -392,6 +392,22 @@ body { margin: 0; background: var(--color-background-body); color: var(--color-t
 [data-rise] > *:nth-child(n+5) { animation-delay: .24s; }
 @keyframes rise-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { [data-rise] > * { animation: none; } }
+
+/* A further exception (client review, 16 Dec 2026): the icon of an empty list or page drifts up and
+   down slowly, so the card does not look stuck (EmptyState, components/ui/Misc.tsx). Still with
+   reduced motion. */
+[data-empty-icon] { display: inline-flex; animation: empty-float 2.8s ease-in-out infinite; }
+@keyframes empty-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { [data-empty-icon] { animation: none; } }
+
+/* A further exception (client review, 16 Dec 2026): the coloured picture of a number card
+   (components/ui/StatArt.tsx) sits behind the text in the bottom right corner, cut by the card's
+   edge, and slides up once. The text keeps clear of it. Still with reduced motion. */
+[data-stat-card] { position: relative; overflow: hidden; isolation: isolate; height: 100%; }
+[data-stat-art] { position: absolute; z-index: -1; right: -8px; bottom: -12px; width: 100px; height: 87px; animation: art-in .7s cubic-bezier(.2, .8, .2, 1) both; }
+[data-stat-card] > :not([data-stat-art]) { padding-inline-end: 60px; }
+@keyframes art-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { [data-stat-art] { animation: none; } }
 
 /* A further exception (agreed 15 Dec 2026): the details of the Meta ad account (pages/ads/
    AdAccountCard.tsx). Astryx's list sets the label in medium and the value in regular, both 14px,
@@ -423,3 +439,26 @@ body { margin: 0; background: var(--color-background-body); color: var(--color-t
   75% { transform: rotate(3deg); }
 }
 @media (prefers-reduced-motion: reduce) { [data-ring] { animation: none; } }
+
+/* A further exception (client review, 16 Dec 2026, option 5B): a small preview icon in the top right corner of a
+   picture in the media grid, shown while the picture is pointed at or the icon has keyboard focus, and
+   always on a touch screen, which cannot point. data-tile-play is the mark that says it is a video. */
+[data-tile] { position: relative; }
+[data-tile-preview] { position: absolute; z-index: 2; inset-block-start: 8px; inset-inline-end: 8px; opacity: 0; transition: opacity .15s ease-out; border-radius: var(--radius-element); background: var(--color-background-surface); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
+[data-tile]:hover [data-tile-preview], [data-tile-preview]:focus-within { opacity: 1; }
+[data-tile-play] { position: absolute; z-index: 1; inset: 0; display: grid; place-items: center; pointer-events: none; }
+[data-tile-play] > * { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-full); background: rgba(0, 0, 0, 0.55); color: #fff; }
+
+/* A further exception (client review, 16 Dec 2026): the connected account a list of posts links to has a blue line
+   around its card, so it is easy to find among the others. */
+[data-marked] { box-shadow: 0 0 0 2px var(--color-accent); }
+
+/* A further exception (client review, 16 Dec 2026, option 6A): the action of a table row shows only on the
+   row pointed at or holding the keyboard focus; on a touch screen it always shows. */
+[data-row-action] { opacity: 0; transition: opacity .15s ease-out; }
+tr:hover [data-row-action], tr:focus-within [data-row-action] { opacity: 1; }
+@media (hover: none), (max-width: 640px) { [data-tile-preview], [data-row-action] { opacity: 1; } }
+
+/* A further exception (17 Dec 2026): the loading bars of a post's versions sit on the grey panel under its row,
+   where the usual bar colour is the panel's own grey and nothing shows. There the bars take the stronger line colour. */
+[data-on-muted] { --color-skeleton: var(--color-border-emphasized); }

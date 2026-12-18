@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { CAN_MOVE, useCountUp } from '@/components/ui/CountUp';
+import { Fragment, useEffect, useRef, useState, type ComponentType, type ReactElement, type ReactNode, type SVGProps } from 'react';
+import { CAN_MOVE, useCountUp, useSeen } from '@/components/ui/CountUp';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, Line, LineChart, PolarAngleAxis, RadialBar, RadialBarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Card as AxCard } from '@astryxdesign/core/Card';
@@ -7,14 +7,17 @@ import { Divider } from '@astryxdesign/core/Divider';
 import { Link } from '@astryxdesign/core/Link';
 import { Table, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@/components/ui/Text';
+import { ChannelLabel, platformMark, platformOf } from '@/components/ui/PlatformLogo';
 import { Card, CardBody, CardHead } from '@/components/ui/Card';
-import type { IconName } from '@/components/ui/Icon';
+import { Icon, type IconName } from '@/components/ui/Icon';
 import { ListPager, ProgressBar, Seg } from '@/components/ui/Misc';
 import { DateInput } from '@/components/ui/fields';
 import { Button } from '@/components/ui/Button';
 import { saveFile } from '@/lib/download';
 import { csvCell } from '@/pages/usage/parts';
 import { Grid } from '@astryxdesign/core/Grid';
+import { useT } from '@/context/LanguageContext';
+import type { Vars } from '@/i18n/translate';
 
 /**
  * Charts on Recharts (agreed 14 Dec 2026: Astryx has no chart). One colour only: the brand blue
@@ -46,6 +49,12 @@ export interface Series { key: string; label: string; tone: SeriesTone }
 export type Row = { name: string; tone?: SeriesTone; day?: string } & Record<string, number | string>;
 
 const fmt = new Intl.NumberFormat('en-US');
+
+type Translate = (text: string, vars?: Vars) => string;
+/** The words of a chart's rows (a state, a model, a day's name) in the chosen language; a number or a date stays as it is. */
+const rowsIn = (t: Translate, rows: Row[]): Row[] => rows.map((r) => ({ ...r, name: t(r.name) }));
+const seriesIn = (t: Translate, series: Series[]): Series[] => series.map((s) => ({ ...s, label: t(s.label) }));
+
 const AXIS = { fill: 'var(--color-text-secondary)', fontSize: 12 };
 const GRID = 'var(--color-border-default, var(--color-background-muted))';
 const TIP = {
@@ -99,9 +108,40 @@ function Message({ children }: { children: ReactNode }): ReactElement {
   return <HStack hAlign="center"><Text type="body" color="secondary">{children}</Text></HStack>;
 }
 
+/** The network's logo when a chart names one, drawn inside the chart or its legend; nothing for any other name. */
+function Mark({ name, ...at }: { name: string } & SVGProps<SVGSVGElement>): ReactElement | null {
+  const platform = platformOf(name);
+  if (!platform) return null;
+  const Logo = platformMark(platform) as ComponentType<SVGProps<SVGSVGElement>>;
+  return <Logo width={14} height={14} color="var(--color-text-primary)" aria-hidden {...at} />;
+}
+
+/** A network's row name on the axis: its logo, then its name. */
+function NetworkTick({ x = 0, y = 0, payload }: { x?: number | string; y?: number | string; payload?: { value: string } }): ReactElement {
+  const name = payload?.value ?? '';
+  const left = Number(x) - 90;
+  return (
+    <g>
+      <Mark name={name} x={left} y={Number(y) - 7} />
+      <text x={left + 20} y={Number(y)} dy="0.35em" {...AXIS}>{name}</text>
+    </g>
+  );
+}
+
+/** A chart with no figures: the same moving icon and words as an empty list (client review, 16 Dec 2026). */
+function Nothing({ icon = 'chart', children }: { icon?: IconName; children: ReactNode }): ReactElement {
+  return (
+    <VStack gap={2} hAlign="center">
+      <span data-empty-icon=""><Icon name={icon} size={24} color="secondary" /></span>
+      <Text type="body" color="secondary" justify="center">{children}</Text>
+    </VStack>
+  );
+}
+
 export function BarsChart({ rows, series, horizontal, height }: { rows: Row[]; series: Series[]; horizontal?: boolean; height?: number }): ReactElement {
   const h = height ?? barsHeight(rows, horizontal);
   const stacked = series.length > 1;
+  const networks = rows.length > 0 && rows.every((r) => platformOf(r.name));
   return (
     <Grow>{(motion) => (
     <ResponsiveContainer width="100%" height={h}>
@@ -110,7 +150,7 @@ export function BarsChart({ rows, series, horizontal, height }: { rows: Row[]; s
         {horizontal ? (
           <>
             <XAxis type="number" allowDecimals={false} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={(v: number) => fmt.format(v)} />
-            <YAxis type="category" dataKey="name" width={150} tick={AXIS} axisLine={false} tickLine={false} />
+            <YAxis type="category" dataKey="name" width={networks ? 110 : 150} tick={networks ? NetworkTick : AXIS} axisLine={false} tickLine={false} />
           </>
         ) : (
           <>
@@ -120,7 +160,7 @@ export function BarsChart({ rows, series, horizontal, height }: { rows: Row[]; s
         )}
         <Tooltip {...TIP} formatter={(v) => fmt.format(Number(v))} />
         {stacked && <Legend iconType="circle" iconSize={8} itemSorter={null} wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
-          formatter={(v: string) => <span style={{ color: 'var(--color-text-secondary)' }}>{v}</span>} />}
+          formatter={(v: string) => <span style={{ color: 'var(--color-text-secondary)' }}><Mark name={v} style={{ verticalAlign: '-2px', marginRight: 4 }} />{v}</span>} />}
         {series.map((s, i) => (
           <Bar key={s.key} dataKey={s.key} name={s.label} stackId={stacked ? 'a' : undefined} fill={BLUES[i % BLUES.length]}
             stroke="var(--color-background-surface)" strokeWidth={stacked ? 1 : 0} maxBarSize={horizontal ? 22 : 36}
@@ -142,6 +182,7 @@ const TABLE_SIZES = [5, 10] as const;
  * narrowed to a date range, inside the dates the page loaded.
  */
 function RowsTable({ rows, series, nameHeader }: { rows: Row[]; series: Series[]; nameHeader: string }): ReactElement {
+  const t = useT();
   const days = rows.map((r) => r.day).filter((d): d is string => !!d).sort();
   const [from, setFrom] = useState<string | undefined>(undefined);
   const [to, setTo] = useState<string | undefined>(undefined);
@@ -154,8 +195,8 @@ function RowsTable({ rows, series, nameHeader }: { rows: Row[]; series: Series[]
   const at = Math.min(page, last);
   const shown = kept.slice((at - 1) * pageSize, at * pageSize);
   const columns: TableColumn<Row>[] = [
-    { key: 'name', header: nameHeader, width: proportional(2, { minWidth: 140 }), renderCell: (r) => <Text type="body" wordBreak="break-word">{r.name}</Text> },
-    ...series.map((s): TableColumn<Row> => ({ key: s.key, header: s.label, width: proportional(1, { minWidth: 90 }), renderCell: (r) => <Text type="body" hasTabularNumbers>{fmt.format(Number(r[s.key] ?? 0))}</Text> })),
+    { key: 'name', header: nameHeader, width: proportional(2, { minWidth: 140 }), renderCell: (r) => <ChannelLabel text={r.name} /> },
+    ...series.map((s): TableColumn<Row> => ({ key: s.key, header: platformOf(s.label) ? <HStack gap={1.5} vAlign="center"><Mark name={s.label} />{s.label}</HStack> : s.label, width: proportional(1, { minWidth: 90 }), renderCell: (r) => <Text type="body" hasTabularNumbers>{fmt.format(Number(r[s.key] ?? 0))}</Text> })),
   ];
   return (
     <VStack gap={3}>
@@ -167,7 +208,7 @@ function RowsTable({ rows, series, nameHeader }: { rows: Row[]; series: Series[]
             onChange={(v) => { setTo(v || undefined); setPage(1); }} width="100%" />
         </Grid>
       )}
-      {!kept.length ? <Text type="body" color="secondary">No days in this range.</Text>
+      {!kept.length ? <Text type="body" color="secondary">{t('No days in this range.')}</Text>
         : <Table<Row> data={shown} columns={columns} idKey="name" density="balanced" dividers="rows" />}
       {kept.length > TABLE_SIZES[0] && (
         <ListPager page={at} pageSize={pageSize} total={kept.length} sizes={TABLE_SIZES} what={days.length ? 'days' : 'rows'}
@@ -201,23 +242,28 @@ export function ChartCard({ title, info, rows, series, horizontal, nameHeader = 
   children?: ReactNode;
   icon?: IconName;
 }): ReactElement {
+  const t = useT();
   const [as, setAs] = useState<'chart' | 'table'>('chart');
   const hasData = rows.some((r) => series.some((s) => Number(r[s.key] ?? 0) > 0));
+  const name = t(title);
+  const shownRows = rowsIn(t, rows);
+  const shownSeries = seriesIn(t, series);
+  const header = t(nameHeader);
   return (
-    <Card data-tour={tour} aria-label={title}>
+    <Card data-tour={tour} aria-label={name}>
       <CardHead title={title} icon={compact ? undefined : 'chart'} info={info}>
         {actions}
-        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={!hasData} aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
-          onClick={() => saveChartCsv(title, rows, series, nameHeader)} />
+        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={!hasData} aria-label={t('Download {title} as CSV', { title: name })} tip="Download these figures as a CSV file."
+          onClick={() => saveChartCsv(title, shownRows, shownSeries, header)} />
         {period}
-        <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'chart', label: 'Chart', icon: 'pie' }, { id: 'table', label: 'Table', icon: 'menu' }]} />
+        <Seg label={t('Show {title} as', { title: name })} value={as} onChange={setAs} options={[{ id: 'chart', label: 'Chart', icon: 'pie' }, { id: 'table', label: 'Table', icon: 'menu' }]} />
       </CardHead>
       <CardBody>
         {filters}
         <Fixed height={barsHeight(rows, horizontal)}>
-          {loading ? <Message>Loading the figures.</Message> : !hasData ? <Message>{empty}</Message>
-            : as === 'chart' ? <BarsChart rows={rows} series={series} horizontal={horizontal} />
-              : <RowsTable rows={rows} series={series} nameHeader={nameHeader} />}
+          {loading ? <Message>{t('Loading the figures.')}</Message> : !hasData ? <Nothing>{t(empty)}</Nothing>
+            : as === 'chart' ? <BarsChart rows={shownRows} series={shownSeries} horizontal={horizontal} />
+              : <RowsTable rows={shownRows} series={shownSeries} nameHeader={header} />}
         </Fixed>
         {children && <VStack gap={1}>{children}</VStack>}
       </CardBody>
@@ -231,6 +277,7 @@ export function StateChart({ title, info, items, empty = 'Nothing to show yet.',
   items: { label: string; value: number | undefined; tone: SeriesTone }[];
 }): ReactElement {
   const rows: Row[] = items.map((i) => ({ name: i.label, tone: i.tone, count: i.value ?? 0 }));
+  // Its own words ("Count", "State", the states) are translated by ChartCard.
   return <ChartCard title={title} info={info} rows={rows} series={[{ key: 'count', label: 'Count', tone: 'main' }]} horizontal nameHeader="State" empty={empty} tour={tour} filters={filters} period={period} compact={compact} loading={items.every((i) => i.value === undefined)} />;
 }
 
@@ -245,39 +292,41 @@ export interface RingItem { label: string; note?: string; value: number | undefi
  */
 export function RingsCard({ title, info, items, unit = 'in all', empty = 'Nothing to show yet.', tour, filters, period, compact }: {
   title: string; info?: string; tour?: string; empty?: string; filters?: ReactNode; period?: ReactNode; items: RingItem[];
-  /** No chart icon before the title and a view switch of icons only, so the heading stays on one line in a half-width card. */
+  /** No chart icon before the title, so the heading stays on one line in a half-width card. */
   compact?: boolean;
   /** The words under the total, for example "in progress". */
   unit?: string;
 }): ReactElement {
+  const t = useT();
   const [as, setAs] = useState<'rings' | 'list'>('rings');
+  const name = t(title);
   const total = items.reduce((n, i) => n + (i.value ?? 0), 0);
   const loading = items.every((i) => i.value === undefined);
-  const rows: Row[] = items.map((i) => ({ name: i.label, count: i.value ?? 0 }));
-  const series: Series[] = [{ key: 'count', label: 'Count', tone: 'main' }];
+  const rows: Row[] = items.map((i) => ({ name: t(i.label), count: i.value ?? 0 }));
+  const series: Series[] = [{ key: 'count', label: t('Count'), tone: 'main' }];
   const share = (v: number | undefined): string => `${Math.round(((v ?? 0) / total) * 100)}%`;
   // Recharts draws the first row innermost, so the rows go in backwards: the first item is the outer ring.
-  const rings = items.map((i, n) => ({ name: i.label, count: i.value ?? 0, fill: BLUES[n % BLUES.length] })).reverse();
+  const rings = items.map((i, n) => ({ name: t(i.label), count: i.value ?? 0, fill: BLUES[n % BLUES.length] })).reverse();
   return (
-    <Card data-tour={tour} aria-label={title}>
+    <Card data-tour={tour} aria-label={name}>
       <CardHead title={title} icon={compact ? undefined : 'chart'} info={info}>
-        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={total <= 0} aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
-          onClick={() => saveChartCsv(title, rows, series, 'State')} />
+        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={total <= 0} aria-label={t('Download {title} as CSV', { title: name })} tip="Download these figures as a CSV file."
+          onClick={() => saveChartCsv(title, rows, series, t('State'))} />
         {period}
-        <Seg compact={compact} label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'rings', label: 'Rings', icon: 'pie' }, { id: 'list', label: 'List', icon: 'menu' }]} />
+        <Seg compact={compact} label={t('Show {title} as', { title: name })} value={as} onChange={setAs} options={[{ id: 'rings', label: 'Chart', icon: 'pie' }, { id: 'list', label: 'Table', icon: 'menu' }]} />
       </CardHead>
       <CardBody>
         {filters}
-        <Fixed height={184}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Message>{empty}</Message> : as === 'rings' ? (
+        <Fixed height={184}>{loading ? <Message>{t('Loading the figures.')}</Message> : total <= 0 ? <Nothing>{t(empty)}</Nothing> : as === 'rings' ? (
           <Grid columns={{ minWidth: 180, repeat: 'fit' }} gap={4} align="center">
             <Grow>{(motion) => (
             <ResponsiveContainer width="100%" height={184}>
-              <RadialBarChart data={rings} innerRadius="46%" outerRadius="100%" startAngle={90} endAngle={-270} barSize={12} role="img" aria-label={`${fmt.format(total)} ${unit}`}>
+              <RadialBarChart data={rings} innerRadius="46%" outerRadius="100%" startAngle={90} endAngle={-270} barSize={12} role="img" aria-label={`${fmt.format(total)} ${t(unit)}`}>
                 <PolarAngleAxis type="number" domain={[0, total]} tick={false} axisLine={false} />
                 <RadialBar dataKey="count" background={{ fill: 'var(--color-background-muted)' }} cornerRadius={6} {...motion} />
                 <Tooltip {...TIP} cursor={false} labelFormatter={() => ''} formatter={(v, _n, item) => [fmt.format(Number(v)), String((item.payload as { name?: string }).name ?? '')]} />
                 <text x="50%" y="48%" textAnchor="middle" dominantBaseline="central" fill="var(--color-text-primary)" fontSize={22} fontWeight={600}>{fmt.format(total)}</text>
-                <text x="50%" y="48%" dy={18} textAnchor="middle" dominantBaseline="central" fill="var(--color-text-secondary)" fontSize={11}>{unit}</text>
+                <text x="50%" y="48%" dy={18} textAnchor="middle" dominantBaseline="central" fill="var(--color-text-secondary)" fontSize={11}>{t(unit)}</text>
               </RadialBarChart>
             </ResponsiveContainer>
             )}</Grow>
@@ -287,7 +336,7 @@ export function RingsCard({ title, info, items, unit = 'in all', empty = 'Nothin
                   {n > 0 && <Divider />}
                   <HStack gap={2} vAlign="center">
                     <svg width={10} height={10} aria-hidden="true"><rect width={10} height={10} rx={3} fill={BLUES[n % BLUES.length]} /></svg>
-                    <StackItem size="fill"><Text type="body">{i.label}</Text></StackItem>
+                    <StackItem size="fill"><Text type="body">{t(i.label)}</Text></StackItem>
                     <Text type="body" weight="semibold" hasTabularNumbers>{fmt.format(i.value ?? 0)}</Text>
                     <Text type="supporting" color="secondary" hasTabularNumbers>{share(i.value)}</Text>
                   </HStack>
@@ -303,12 +352,12 @@ export function RingsCard({ title, info, items, unit = 'in all', empty = 'Nothin
                 <HStack gap={3} vAlign="center">
                   <StackItem size="fill">
                     <VStack gap={0}>
-                      <Text type="body" weight="semibold">{i.label}</Text>
-                      {i.note && <Text type="supporting" color="secondary">{i.note}</Text>}
+                      <Text type="body" weight="semibold">{t(i.label)}</Text>
+                      {i.note && <Text type="supporting" color="secondary">{t(i.note)}</Text>}
                     </VStack>
                   </StackItem>
                   <Text type="body" weight="semibold" hasTabularNumbers>{fmt.format(i.value ?? 0)}</Text>
-                  {i.href && <Link href={i.href} hasUnderline type="supporting">{i.linkLabel ?? `Open ${i.label.toLowerCase()}`}</Link>}
+                  {i.href && <Link href={i.href} hasUnderline type="supporting">{i.linkLabel ? t(i.linkLabel) : t('Open {what}', { what: t(i.label).toLowerCase() })}</Link>}
                 </HStack>
               </VStack>
             ))}
@@ -340,34 +389,36 @@ export function CurvesCard({ title, info, curves, days, empty = 'Nothing to show
   /** One row per point in time (`name` is its label, a day or a week) with a number per curve key. Undefined while loading. */
   days: Row[] | undefined;
 }): ReactElement {
+  const t = useT();
   const [as, setAs] = useState<'curves' | 'tiles'>('curves');
+  const name = t(title);
   const [hover, setHover] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string | null>(null);
   const active = hover ?? pinned;
   const total = curves.reduce((n, c) => n + (c.total ?? 0), 0);
   const loading = curves.every((c) => c.total === undefined);
-  const series: Series[] = curves.map((c) => ({ key: c.key, label: c.label, tone: 'main' }));
+  const series: Series[] = curves.map((c) => ({ key: c.key, label: t(c.label), tone: 'main' }));
   const color = (key: string): string => RESULT_COLORS[Math.max(0, curves.findIndex((c) => c.key === key)) % RESULT_COLORS.length];
   const keyOf = (o: { dataKey?: unknown }): string | null => (typeof o.dataKey === 'string' ? o.dataKey : null);
   return (
-    <Card data-tour={tour} aria-label={title}>
+    <Card data-tour={tour} aria-label={name}>
       <CardHead title={title} icon="chart" info={info}>
-        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={total <= 0 || !days} aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
-          onClick={() => { if (days) saveChartCsv(title, days, series, 'From'); }} />
+        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={total <= 0 || !days} aria-label={t('Download {title} as CSV', { title: name })} tip="Download these figures as a CSV file."
+          onClick={() => { if (days) saveChartCsv(title, days, series, t('From')); }} />
         {period}
-        <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'curves', label: 'Curves', icon: 'chart' }, { id: 'tiles', label: 'Tiles', icon: 'columns' }]} />
+        <Seg label={t('Show {title} as', { title: name })} value={as} onChange={setAs} options={[{ id: 'curves', label: 'Curves', icon: 'chart' }, { id: 'tiles', label: 'Tiles', icon: 'columns' }]} />
       </CardHead>
       <CardBody>
         {filters}
         {/* Tiles keep their own height (15 Dec 2026); only the curves hold one height. */}
-        <Fixed height={as === 'tiles' ? 0 : 280}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Message>{empty}</Message> : as === 'tiles' ? (
+        <Fixed height={as === 'tiles' ? 0 : 280}>{loading ? <Message>{t('Loading the figures.')}</Message> : total <= 0 ? <Nothing>{t(empty)}</Nothing> : as === 'tiles' ? (
           <Grid columns={{ minWidth: 170 }} gap={3}>
             {curves.map((c) => (
               <AxCard key={c.key} variant="muted" padding={3}>
                 <VStack gap={0.5}>
                   <HStack gap={1.5} vAlign="center">
                     <svg width={10} height={10} aria-hidden="true"><rect width={10} height={10} rx={3} fill={color(c.key)} /></svg>
-                    <Text type="supporting" color="secondary">{c.label}</Text>
+                    <Text type="supporting" color="secondary">{t(c.label)}</Text>
                   </HStack>
                   <Text type="large" weight="semibold" hasTabularNumbers>{fmt.format(c.total ?? 0)}</Text>
                   <Text type="supporting" color="secondary" hasTabularNumbers>{`${Math.round(((c.total ?? 0) / total) * 100)}%`}</Text>
@@ -375,7 +426,7 @@ export function CurvesCard({ title, info, curves, days, empty = 'Nothing to show
               </AxCard>
             ))}
           </Grid>
-        ) : !days ? <Message>Loading the figures.</Message> : (
+        ) : !days ? <Message>{t('Loading the figures.')}</Message> : (
           <Grow>{(motion) => (
           <ResponsiveContainer width="100%" height={280}>
             <LineChart data={days} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
@@ -383,16 +434,17 @@ export function CurvesCard({ title, info, curves, days, empty = 'Nothing to show
               <XAxis dataKey="name" tick={AXIS} axisLine={false} tickLine={false} minTickGap={12} />
               <YAxis allowDecimals={false} width={40} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={(v: number) => fmt.format(v)} />
               <Tooltip {...TIP} cursor={{ stroke: GRID }} formatter={(v) => fmt.format(Number(v))} />
-              <Legend iconType="circle" iconSize={8} itemSorter={null} wrapperStyle={{ fontSize: 12, paddingTop: 12, cursor: 'pointer' }}
+              <Legend iconType="circle" iconSize={8} itemSorter={null} wrapperStyle={{ fontSize: 12, lineHeight: '24px', paddingTop: 20, cursor: 'pointer' }}
                 onMouseEnter={(o) => setHover(keyOf(o))} onMouseLeave={() => setHover(null)}
                 onClick={(o) => { const k = keyOf(o); setPinned((p) => (p === k ? null : k)); }}
                 formatter={(v: string, entry) => {
                   const k = keyOf(entry);
                   const c = curves.find((x) => x.key === k);
-                  return <span style={{ color: 'var(--color-text-primary)', opacity: active && active !== k ? 0.4 : 1, fontWeight: pinned === k ? 600 : 400 }}>{`${v} ${fmt.format(c?.total ?? 0)}`}</span>;
+                  // Room between the five results, so each name and its number read as one (client review, 16 Dec 2026).
+                  return <span style={{ color: 'var(--color-text-primary)', marginLeft: 4, marginRight: 20, opacity: active && active !== k ? 0.4 : 1, fontWeight: pinned === k ? 600 : 400 }}>{`${t(v)} ${fmt.format(c?.total ?? 0)}`}</span>;
                 }} />
               {curves.map((c) => (
-                <Line key={c.key} type="monotone" dataKey={c.key} name={c.label} stroke={color(c.key)} dot={days.length === 1 ? { r: 4 } : false} activeDot={{ r: 4 }} {...motion}
+                <Line key={c.key} type="monotone" dataKey={c.key} name={t(c.label)} stroke={color(c.key)} dot={days.length === 1 ? { r: 4 } : false} activeDot={{ r: 4 }} {...motion}
                   strokeWidth={active === c.key ? 3 : 2} strokeOpacity={active && active !== c.key ? 0.15 : 1}
                   onMouseEnter={() => setHover(c.key)} onMouseLeave={() => setHover(null)} />
               ))}
@@ -411,9 +463,10 @@ export interface Part { label: string; value: number | undefined; todo?: string;
 const swatch = (n: number): ReactElement => <svg width={10} height={10} aria-hidden="true"><rect width={10} height={10} rx={3} fill={BLUES[n % BLUES.length]} /></svg>;
 const pct = (v: number | undefined, total: number): number => (total > 0 ? Math.round(((v ?? 0) / total) * 100) : 0);
 
-/** A share line that fills from empty to its value when it shows (Praneeth, 14 Dec 2026). */
+/** A share line that fills from empty to its value when it first comes on screen (Praneeth, 14 Dec 2026; client review, 16 Dec 2026). */
 function ShareLine({ value, label }: { value: number; label: string }): ReactElement {
-  return <ProgressBar value={useCountUp(value)} ariaLabel={label} />;
+  const [ref, seen] = useSeen<HTMLDivElement>();
+  return <VStack ref={ref}><ProgressBar value={useCountUp(value, seen)} ariaLabel={label} /></VStack>;
 }
 
 /**
@@ -424,27 +477,29 @@ function ShareLine({ value, label }: { value: number; label: string }): ReactEle
 export function ColumnsCard({ title, info, items, empty = 'Nothing to show yet.', tour }: {
   title: string; info?: string; tour?: string; empty?: string; items: Part[];
 }): ReactElement {
+  const t = useT();
   const [as, setAs] = useState<'share' | 'columns'>('share');
+  const name = t(title);
   const total = items.reduce((n, i) => n + (i.value ?? 0), 0);
   const loading = items.every((i) => i.value === undefined);
-  const rows: Row[] = items.map((i) => ({ name: i.label, count: i.value ?? 0 }));
-  const series: Series[] = [{ key: 'count', label: 'Count', tone: 'main' }];
+  const rows: Row[] = items.map((i) => ({ name: t(i.label), count: i.value ?? 0 }));
+  const series: Series[] = [{ key: 'count', label: t('Count'), tone: 'main' }];
   return (
-    <Card data-tour={tour} aria-label={title}>
+    <Card data-tour={tour} aria-label={name}>
       <CardHead title={title} icon="chart" info={info}>
-        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={total <= 0} aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
-          onClick={() => saveChartCsv(title, rows, series, 'State')} />
-        <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'share', label: 'Share', icon: 'menu' }, { id: 'columns', label: 'Columns', icon: 'chart' }]} />
+        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={total <= 0} aria-label={t('Download {title} as CSV', { title: name })} tip="Download these figures as a CSV file."
+          onClick={() => saveChartCsv(title, rows, series, t('State'))} />
+        <Seg label={t('Show {title} as', { title: name })} value={as} onChange={setAs} options={[{ id: 'share', label: 'Share', icon: 'menu' }, { id: 'columns', label: 'Columns', icon: 'chart' }]} />
       </CardHead>
       <CardBody>
-        <Fixed height={200}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Message>{empty}</Message> : as === 'columns' ? (
+        <Fixed height={200}>{loading ? <Message>{t('Loading the figures.')}</Message> : total <= 0 ? <Nothing>{t(empty)}</Nothing> : as === 'columns' ? (
           <Grow>{(motion) => (
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={rows} margin={{ top: 24, right: 16, bottom: 0, left: 16 }} barCategoryGap="30%">
                 <XAxis dataKey="name" tick={AXIS} axisLine={{ stroke: GRID }} tickLine={false} interval={0} />
                 <YAxis hide allowDecimals={false} domain={[0, 'dataMax']} />
                 <Tooltip {...TIP} formatter={(v) => fmt.format(Number(v))} />
-                <Bar dataKey="count" name="Count" maxBarSize={64} radius={[5, 5, 0, 0]} minPointSize={3} {...motion}>
+                <Bar dataKey="count" name={t('Count')} maxBarSize={64} radius={[5, 5, 0, 0]} minPointSize={3} {...motion}>
                   {rows.map((r, n) => <Cell key={r.name} fill={BLUES[n % BLUES.length]} />)}
                   <LabelList dataKey="count" position="top" fill="var(--color-text-primary)" fontSize={13} fontWeight={600} formatter={(v) => fmt.format(Number(v))} />
                 </Bar>
@@ -455,8 +510,8 @@ export function ColumnsCard({ title, info, items, empty = 'Nothing to show yet.'
           <VStack gap={3}>
             {items.map((i, n) => (
               <HStack key={i.label} gap={3} vAlign="center">
-                <StackItem size="static"><HStack gap={2} vAlign="center" width={170}>{swatch(n)}<Text type="body">{i.label}</Text></HStack></StackItem>
-                <StackItem size="fill"><ShareLine value={pct(i.value, total)} label={`${i.label}: share of all`} /></StackItem>
+                <StackItem size="static"><HStack gap={2} vAlign="center" width={170}>{swatch(n)}<Text type="body">{t(i.label)}</Text></HStack></StackItem>
+                <StackItem size="fill"><ShareLine value={pct(i.value, total)} label={t('{label}: share of all', { label: t(i.label) })} /></StackItem>
                 <Text type="body" weight="semibold" hasTabularNumbers>{fmt.format(i.value ?? 0)}</Text>
                 <Text type="supporting" color="secondary" hasTabularNumbers>{`${pct(i.value, total)}%`}</Text>
               </HStack>
@@ -477,29 +532,31 @@ export function StripCard({ title, info, items, unit, empty = 'Nothing to show y
   /** The word after the total, for example "posts". */
   unit: string;
 }): ReactElement {
+  const t = useT();
   const [as, setAs] = useState<'strip' | 'todo'>('strip');
+  const name = t(title);
   const total = items.reduce((n, i) => n + (i.value ?? 0), 0);
   const loading = items.every((i) => i.value === undefined);
-  const rows: Row[] = items.map((i) => ({ name: i.label, count: i.value ?? 0 }));
-  const series: Series[] = [{ key: 'count', label: 'Count', tone: 'main' }];
-  const one: Row[] = [{ name: title, ...Object.fromEntries(items.map((i, n) => [`p${n}`, i.value ?? 0])) }];
+  const rows: Row[] = items.map((i) => ({ name: t(i.label), count: i.value ?? 0 }));
+  const series: Series[] = [{ key: 'count', label: t('Count'), tone: 'main' }];
+  const one: Row[] = [{ name, ...Object.fromEntries(items.map((i, n) => [`p${n}`, i.value ?? 0])) }];
   const drawn = items.map((i, n) => ({ ...i, n })).filter((i) => (i.value ?? 0) > 0);
   const jobs = items.filter((i) => (i.value ?? 0) > 0 && i.todo);
   return (
-    <Card data-tour={tour} aria-label={title}>
+    <Card data-tour={tour} aria-label={name}>
       <CardHead title={title} icon="chart" info={info}>
-        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={total <= 0} aria-label={`Download ${title} as CSV`} tip="Download these figures as a CSV file."
-          onClick={() => saveChartCsv(title, rows, series, 'State')} />
+        <Button variant="ghost" size="sm" icon="dl" iconOnly disabled={total <= 0} aria-label={t('Download {title} as CSV', { title: name })} tip="Download these figures as a CSV file."
+          onClick={() => saveChartCsv(title, rows, series, t('State'))} />
         {period}
-        <Seg label={`Show ${title} as`} value={as} onChange={setAs} options={[{ id: 'strip', label: 'Strip', icon: 'chart' }, { id: 'todo', label: 'To do', icon: 'menu' }]} />
+        <Seg label={t('Show {title} as', { title: name })} value={as} onChange={setAs} options={[{ id: 'strip', label: 'Strip', icon: 'chart' }, { id: 'todo', label: 'To do', icon: 'menu' }]} />
       </CardHead>
       <CardBody>
         {filters}
-        <Fixed height={150}>{loading ? <Message>Loading the figures.</Message> : total <= 0 ? <Message>{empty}</Message> : as === 'strip' ? (
+        <Fixed height={150}>{loading ? <Message>{t('Loading the figures.')}</Message> : total <= 0 ? <Nothing>{t(empty)}</Nothing> : as === 'strip' ? (
           <VStack gap={3}>
             <HStack gap={1.5} vAlign="end">
               <Text type="large" weight="semibold" hasTabularNumbers>{fmt.format(total)}</Text>
-              <Text type="supporting" color="secondary">{unit}</Text>
+              <Text type="supporting" color="secondary">{t(unit)}</Text>
             </HStack>
             <Grow>{(motion) => (
               <ResponsiveContainer width="100%" height={30}>
@@ -507,7 +564,7 @@ export function StripCard({ title, info, items, unit, empty = 'Nothing to show y
                   <XAxis type="number" hide domain={[0, total]} />
                   <YAxis type="category" dataKey="name" hide />
                   {drawn.map((i, at) => (
-                    <Bar key={i.label} dataKey={`p${i.n}`} name={i.label} stackId="a" fill={BLUES[i.n % BLUES.length]} stroke="var(--color-background-surface)" strokeWidth={2}
+                    <Bar key={i.label} dataKey={`p${i.n}`} name={t(i.label)} stackId="a" fill={BLUES[i.n % BLUES.length]} stroke="var(--color-background-surface)" strokeWidth={2}
                       radius={[at === 0 ? 8 : 0, at === drawn.length - 1 ? 8 : 0, at === drawn.length - 1 ? 8 : 0, at === 0 ? 8 : 0]} {...motion} />
                   ))}
                 </BarChart>
@@ -517,7 +574,7 @@ export function StripCard({ title, info, items, unit, empty = 'Nothing to show y
               {items.map((i, n) => (
                 <HStack key={i.label} gap={1.5} vAlign="center">
                   {swatch(n)}
-                  <Text type="supporting" color="secondary">{i.label}</Text>
+                  <Text type="supporting" color="secondary">{t(i.label)}</Text>
                   <Text type="supporting" weight="semibold" hasTabularNumbers>{fmt.format(i.value ?? 0)}</Text>
                 </HStack>
               ))}
@@ -531,16 +588,16 @@ export function StripCard({ title, info, items, unit, empty = 'Nothing to show y
                 <HStack gap={3} vAlign="center">
                   <StackItem size="fill">
                     <VStack gap={0}>
-                      <Text type="body" weight="semibold">{`${fmt.format(i.value ?? 0)} ${i.todo}`}</Text>
-                      {i.note && <Text type="supporting" color="secondary">{i.note}</Text>}
+                      <Text type="body" weight="semibold">{`${fmt.format(i.value ?? 0)} ${t(i.todo ?? '')}`}</Text>
+                      {i.note && <Text type="supporting" color="secondary">{t(i.note)}</Text>}
                     </VStack>
                   </StackItem>
-                  {i.href && <Link href={i.href} hasUnderline type="supporting">{i.linkLabel ?? 'Open them'}</Link>}
+                  {i.href && <Link href={i.href} hasUnderline type="supporting">{t(i.linkLabel ?? 'Open them')}</Link>}
                 </HStack>
               </VStack>
             ))}
           </VStack>
-        ) : <Message>Nothing to do.</Message>}</Fixed>
+        ) : <Nothing icon="check">{t('Nothing to do.')}</Nothing>}</Fixed>
       </CardBody>
     </Card>
   );

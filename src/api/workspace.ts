@@ -39,6 +39,8 @@ const DraftSummarySchema = z.object({
   study_title: z.string().transform(stagingLabel),
   version: z.number().int(),
   prompt_preview: z.string(),
+  /** The start of the caption; absent or null while the post has none, and the list then shows the brief. */
+  caption_preview: z.string().nullable().optional(),
   updated_at: isoDateTime,
   // Optional until the backend sends it: the list then shows no created date and cannot sort by it.
   created_at: isoDateTime.optional(),

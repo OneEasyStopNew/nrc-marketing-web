@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { TERMS } from '@/config/help';
+import { useT } from '@/context/LanguageContext';
 
 /**
  * The decision on one review, as a bar ("Decision bar pinned at the bottom"
@@ -52,6 +53,7 @@ export function DecisionBar({ version, canApprove, approveBlockedWhy, blocked, b
   /** Records the decision; resolves with the server's field messages when it refuses. */
   onSubmit: (decision: Decision, reason: string) => Promise<Errors | void>;
 }): ReactElement {
+  const t = useT();
   const [decision, setDecision] = useState<Decision | null>(null);
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<Errors>({});
@@ -59,10 +61,10 @@ export function DecisionBar({ version, canApprove, approveBlockedWhy, blocked, b
 
   const submit = async () => {
     const e: Errors = {};
-    if (!decision) e.decision = 'Choose a decision.';
-    else if (decision !== 'APPROVE' && !reason.trim()) e.reason = 'Say what needs to change, so the creator can fix it.';
+    if (!decision) e.decision = t('Choose a decision.');
+    else if (decision !== 'APPROVE' && !reason.trim()) e.reason = t('Say what needs to change, so the creator can fix it.');
     else if (decision !== 'APPROVE' && [...reason.trim()].length < MIN_DECISION_REASON_CHARS) {
-      e.reason = `Write at least ${MIN_DECISION_REASON_CHARS} characters, so the creator knows what to change (${[...reason.trim()].length} so far).`;
+      e.reason = t('Write at least {min} characters, so the creator knows what to change ({n} so far).', { min: MIN_DECISION_REASON_CHARS, n: [...reason.trim()].length });
     }
     setErrors(e);
     if (!decision || Object.keys(e).length) return;
@@ -75,14 +77,14 @@ export function DecisionBar({ version, canApprove, approveBlockedWhy, blocked, b
       <HStack gap={4} vAlign="center" hAlign="between" wrap="wrap">
         <VStack gap={1}>
           <HStack gap={1} vAlign="center">
-            <Text type="body" weight="semibold">{`Your decision on version ${version}`}</Text>
-            <InfoTip text={TERMS.approvals.approvalNotPublication.meaning} label={'What approving does'} />
+            <Text type="body" weight="semibold">{t('Your decision on version {n}', { n: version })}</Text>
+            <InfoTip text={t(TERMS.approvals.approvalNotPublication.meaning)} label={t('What approving does')} />
           </HStack>
-          <Text type="supporting" color="secondary">{chosen?.does ?? 'Choose what happens to this version.'}</Text>
+          <Text type="supporting" color="secondary">{t(chosen?.does ?? 'Choose what happens to this version.')}</Text>
           {!canApprove && !blocked && approveBlockedWhy && (
             <HStack gap={2} vAlign="center">
               <Icon name="alert-circle" size={16} color="warning" />
-              <Text type="supporting" color="secondary">{`Approve is not available. ${approveBlockedWhy}`}</Text>
+              <Text type="supporting" color="secondary">{t('Approve is not available. {why}', { why: t(approveBlockedWhy) })}</Text>
             </HStack>
           )}
           {errors.decision && (
@@ -92,21 +94,21 @@ export function DecisionBar({ version, canApprove, approveBlockedWhy, blocked, b
             </HStack>
           )}
         </VStack>
-        <ToggleButtonGroup label="Decision" value={decision}
+        <ToggleButtonGroup label={t('Decision')} value={decision}
           onChange={(v) => { setDecision(v as Decision | null); setErrors({}); }} isDisabled={blocked}>
           {CHOICES.map((c) => (
-            <ToggleButton key={c.value} value={c.value} label={c.label} icon={c.icon} isDisabled={c.value === 'APPROVE' && !canApprove} />
+            <ToggleButton key={c.value} value={c.value} label={t(c.label)} icon={c.icon} isDisabled={c.value === 'APPROVE' && !canApprove} />
           ))}
         </ToggleButtonGroup>
       </HStack>
       <HStack gap={3} vAlign="end" wrap="wrap">
         <StackItem size="fill">
-          <TextInput label="Reason for the creator" labelTooltip={`Tell the creator why, and what to change. Needed for Reject and Request changes (at least ${MIN_DECISION_REASON_CHARS} characters), optional for Approve.`} placeholder={decision === 'APPROVE' ? 'Optional: a note for the creator' : 'Say what needs to change'} value={reason}
+          <TextInput label="Reason for the creator" labelTooltip={t('Tell the creator why, and what to change. Needed for Reject and Request changes (at least {min} characters), optional for Approve.', { min: MIN_DECISION_REASON_CHARS })} placeholder={t(decision === 'APPROVE' ? 'Optional: a note for the creator' : 'Say what needs to change')} value={reason}
             onChange={(v) => { setReason(v); setErrors((e) => ({ ...e, reason: undefined })); }}
             isDisabled={blocked} isOptional={decision === 'APPROVE'} isRequired={decision !== null && decision !== 'APPROVE'}
             status={errors.reason ? { type: 'error', message: errors.reason } : undefined} width="100%" />
         </StackItem>
-        <Button variant={decision === 'REJECT' ? 'danger' : 'primary'} loading={busy} disabled={blocked} tip="Save the choice you made above. Reject and Request changes need a reason first." onClick={() => void submit()}>
+        <Button variant={decision === 'REJECT' ? 'danger' : 'primary'} loading={busy} disabled={blocked} tip={t('Save the choice you made above. Reject and Request changes need a reason first.')} onClick={() => void submit()}>
           {chosen?.submit ?? 'Record decision'}
         </Button>
       </HStack>

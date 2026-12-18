@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { tourStepsFor, type Role } from '../src/config/help';
-import { IN_DEVELOPMENT_IN_SIM as IN_DEVELOPMENT, lightTheme, settle, signInAt } from './helpers';
+import { closeNotes, IN_DEVELOPMENT_IN_SIM as IN_DEVELOPMENT, lightTheme, settle, signInAt } from './helpers';
 
 /**
  * Help in the top bar has "Page guide", which walks the person through the page they are
@@ -15,6 +15,7 @@ test.use({ reducedMotion: 'reduce' });
 const card = (page: Page) => page.getByRole('dialog');
 /** Help, then Page guide: starts the tour of the page. */
 const startGuide = async (page: Page) => {
+  await closeNotes(page);
   await page.getByRole('button', { name: 'Help' }).click();
   await page.getByRole('menuitem', { name: /Page guide/ }).click();
 };

@@ -11,6 +11,7 @@ import { titleFor } from '@/config/nav';
 import { Button } from '@/components/ui/Button';
 import { Icon, iconComponent } from '@/components/ui/Icon';
 import { ProgressBar } from '@/components/ui/Misc';
+import { useT } from '@/context/LanguageContext';
 
 /** The item a step lights up: the first element with that data-tour name that is on screen. */
 const find = (target: string) => [...document.querySelectorAll<HTMLElement>(`[data-tour="${target}"]`)].find((el) => el.getClientRects().length > 0);
@@ -63,6 +64,7 @@ const HELP_MENU_WIDTH = 300;
  * articles in a new tab, so the page they are working on stays as it is.
  */
 export function HelpMenu({ roles }: { roles: MarketingContext['roles'] }): ReactElement {
+  const t = useT();
   const { pathname } = useLocation();
   // The page the tour was opened on: moving to another page ends it.
   const [openOn, setOpenOn] = useState<string | null>(null);
@@ -75,15 +77,15 @@ export function HelpMenu({ roles }: { roles: MarketingContext['roles'] }): React
   return (
     <>
       <DropdownMenu menuWidth={HELP_MENU_WIDTH} alignment="end"
-        button={{ label: 'Help', children: 'Help', variant: 'ghost', size: 'sm', icon: <Icon name="help" />, 'data-tour': 'guide' }}>
+        button={{ label: t('Help'), children: t('Help'), variant: 'ghost', size: 'sm', icon: <Icon name="help" />, 'data-tour': 'guide' }}>
         {steps.length > 0 && (
-          <DropdownMenuItem icon={iconComponent('cursor')} label="Page guide" description="Walk through this page, one item at a time"
+          <DropdownMenuItem icon={iconComponent('cursor')} label={t('Page guide')} description={t('Walk through this page, one item at a time')}
             onClick={() => setOpenOn(pathname)} />
         )}
-        <DropdownMenuItem icon={iconComponent('book')} label="Help center" description="How-to articles and answers. Opens in a new tab"
+        <DropdownMenuItem icon={iconComponent('book')} label={t('Help center')} description={t('How-to articles and answers. Opens in a new tab')}
           href={helpCenter} target="_blank" />
       </DropdownMenu>
-      {openOn === pathname && <PageTour steps={steps} page={titleFor(pathname) || 'Home'} onClose={close} />}
+      {openOn === pathname && <PageTour steps={steps} page={t(titleFor(pathname) || 'Home')} onClose={close} />}
     </>
   );
 }
@@ -94,6 +96,7 @@ export function HelpMenu({ roles }: { roles: MarketingContext['roles'] }): React
  * tour exception in src/index.css; everything inside the card is Astryx.
  */
 function PageTour({ steps: all, page, onClose }: { steps: TourStep[]; page: string; onClose: () => void }) {
+  const t = useT();
   // Only the steps whose item is on the page now: a list with nothing to fix has no "Fix an account" step.
   const [steps] = useState(() => all.filter((s) => find(s.target)));
   const [index, setIndex] = useState(0);
@@ -149,14 +152,14 @@ function PageTour({ steps: all, page, onClose }: { steps: TourStep[]; page: stri
             <HStack gap={2} hAlign="between" vAlign="start">
               <VStack gap={1}>
                 <Text type="label" color="accent">{page}</Text>
-                <Heading level={2} id={titleId}>{step.title}</Heading>
+                <Heading level={2} id={titleId}>{t(step.title)}</Heading>
               </VStack>
               <Button variant="ghost" size="sm" icon="x" iconOnly aria-label="Close the tour" onClick={onClose} />
             </HStack>
-            <Text>{step.text}</Text>
-            <ProgressBar value={index + 1} max={steps.length} ariaLabel={`Step ${index + 1} of ${steps.length}`} />
+            <Text>{t(step.text)}</Text>
+            <ProgressBar value={index + 1} max={steps.length} ariaLabel={t('Step {n} of {total}', { n: index + 1, total: steps.length })} />
             <HStack gap={2} hAlign="between" vAlign="center">
-              <Text type="supporting" color="secondary" hasTabularNumbers>{index + 1} of {steps.length}</Text>
+              <Text type="supporting" color="secondary" hasTabularNumbers>{t('{n} of {total}', { n: index + 1, total: steps.length })}</Text>
               <HStack gap={2}>
                 {index > 0 && <Button variant="ghost" size="sm" icon="chev-left" onClick={() => setIndex(index - 1)}>Back</Button>}
                 {last

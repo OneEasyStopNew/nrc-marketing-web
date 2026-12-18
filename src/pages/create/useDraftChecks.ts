@@ -10,6 +10,8 @@ import { videoRequestProblemOf, type VideoRequestProblem } from '@/api/videoMode
 import { requestProblemOf, type RequestProblem } from '@/api/generationModels';
 import { isInProgress } from '@/api/validations';
 import { useToast } from '@/components/ui/Toast';
+import { useT } from '@/context/LanguageContext';
+import type { Tx } from './tx';
 import { knownRuns } from '@/pages/validation/knownRuns';
 import { useValidationRun } from '@/pages/validation/useValidation';
 import { commandAfterProblem, commandFor, jobPollDelay, jobPollingExpired, startProblem, UNEXPECTED_PROBLEM, type PendingCommand } from './generationRules';
@@ -41,29 +43,29 @@ const LABEL: Record<CheckView['kind'], string> = { brief: 'Brief', image_text: '
 
 type RunView = Pick<ValidationRunSummary, 'validation_run_id' | 'creative_version' | 'state' | 'outcome'>;
 
-function view(kind: CheckView['kind'], current: RunView | undefined, older: RunView | undefined, editing: boolean, eligibility?: GenerationEligibility): CheckView {
-  const base = { kind, label: LABEL[kind] };
+function view(t: Tx, kind: CheckView['kind'], current: RunView | undefined, older: RunView | undefined, editing: boolean, eligibility?: GenerationEligibility): CheckView {
+  const base = { kind, label: t(LABEL[kind]) };
   if (editing && (current || older)) {
-    return { ...base, variant: 'waiting', text: 'Out of date', note: kind === 'brief' ? 'The brief changed after the last validation.' : 'The draft changed after the last check.', inProgress: false };
+    return { ...base, variant: 'waiting', text: t('Out of date'), note: kind === 'brief' ? t('The brief changed after the last validation.') : t('The draft changed after the last check.'), inProgress: false };
   }
   if (!current) {
-    if (older) return { ...base, variant: 'waiting', text: 'Out of date', note: `Last ${kind === 'brief' ? 'validated' : 'checked'} version ${older.creative_version}.`, runId: older.validation_run_id, inProgress: false };
+    if (older) return { ...base, variant: 'waiting', text: t('Out of date'), note: kind === 'brief' ? t('Last validated version {n}.', { n: older.creative_version }) : t('Last checked version {n}.', { n: older.creative_version }), runId: older.validation_run_id, inProgress: false };
     // No run known in this browser: for the brief, the server still says how its last check went.
     if (kind === 'brief' && !editing && eligibility) {
-      if (eligibility.reason === 'ELIGIBLE') return { ...base, variant: 'done', text: 'Passed the assessed checks', note: `For version ${eligibility.creative_version}.`, runId: eligibility.validation_run_id ?? undefined, inProgress: false };
-      if (eligibility.reason === 'VALIDATION_FAILED') return { ...base, variant: 'blocked', text: 'Failed', note: `For version ${eligibility.creative_version}.`, inProgress: false };
-      if (eligibility.reason === 'NEEDS_REVIEW') return { ...base, variant: 'waiting', text: 'Needs review', note: `For version ${eligibility.creative_version}.`, inProgress: false };
+      if (eligibility.reason === 'ELIGIBLE') return { ...base, variant: 'done', text: t('Passed the assessed checks'), note: t('For version {n}.', { n: eligibility.creative_version }), runId: eligibility.validation_run_id ?? undefined, inProgress: false };
+      if (eligibility.reason === 'VALIDATION_FAILED') return { ...base, variant: 'blocked', text: t('Failed'), note: t('For version {n}.', { n: eligibility.creative_version }), inProgress: false };
+      if (eligibility.reason === 'NEEDS_REVIEW') return { ...base, variant: 'waiting', text: t('Needs review'), note: t('For version {n}.', { n: eligibility.creative_version }), inProgress: false };
     }
-    return { ...base, variant: 'neutral', text: kind === 'brief' ? 'Not validated' : 'Not checked', inProgress: false };
+    return { ...base, variant: 'neutral', text: t(kind === 'brief' ? 'Not validated' : 'Not checked'), inProgress: false };
   }
-  const at = { runId: current.validation_run_id, note: `For version ${current.creative_version}.` };
-  if (isInProgress(current.state)) return { ...base, variant: 'brand', text: 'Checking', runId: current.validation_run_id, inProgress: true };
+  const at = { runId: current.validation_run_id, note: t('For version {n}.', { n: current.creative_version }) };
+  if (isInProgress(current.state)) return { ...base, variant: 'brand', text: t('Checking'), runId: current.validation_run_id, inProgress: true };
   if (current.state === 'SUCCEEDED' || current.state === 'NEEDS_REVIEW') {
-    if (current.outcome === 'PASS') return { ...base, ...at, variant: 'done', text: 'Passed the assessed checks', inProgress: false };
-    if (current.outcome === 'FAIL') return { ...base, ...at, variant: 'blocked', text: 'Failed', inProgress: false };
-    if (current.outcome === 'NEEDS_REVIEW') return { ...base, ...at, variant: 'waiting', text: 'Needs review', inProgress: false };
+    if (current.outcome === 'PASS') return { ...base, ...at, variant: 'done', text: t('Passed the assessed checks'), inProgress: false };
+    if (current.outcome === 'FAIL') return { ...base, ...at, variant: 'blocked', text: t('Failed'), inProgress: false };
+    if (current.outcome === 'NEEDS_REVIEW') return { ...base, ...at, variant: 'waiting', text: t('Needs review'), inProgress: false };
   }
-  return { ...base, variant: 'blocked', text: 'Could not finish', note: 'Run the check again.', runId: current.validation_run_id, inProgress: false };
+  return { ...base, variant: 'blocked', text: t('Could not finish'), note: t('Run the check again.'), runId: current.validation_run_id, inProgress: false };
 }
 
 /**
@@ -78,6 +80,7 @@ export interface DraftChecks {
 }
 
 export function useDraftChecks(creative: Creative | undefined, editing: boolean, assetId: string | null, videoAssetId: string | null = null): DraftChecks {
+  const t = useT();
   const { context } = useSession();
   const tenantId = context.tenant.tenant_id;
   const refs = creative ? knownRuns(tenantId, creative.id) : [];
@@ -123,13 +126,13 @@ export function useDraftChecks(creative: Creative | undefined, editing: boolean,
           const o = olderRef(kind);
           return o ? { validation_run_id: o.id, input_kind: kind, creative_version: o.version, state: 'SUCCEEDED' as const, outcome: null, is_current: false, evaluated_at: null } : undefined;
         })();
-        return { ...view(kind, fromApi ?? fetched, older, editing, eligibility.data), runVersion: (fromApi ?? fetched ?? older)?.creative_version };
+        return { ...view(t, kind, fromApi ?? fetched, older, editing, eligibility.data), runVersion: (fromApi ?? fetched ?? older)?.creative_version };
       })
     : [];
   // A version whose file is a clip has a Video check in place of the Image one (and no words on a picture).
   if (creative && videoAssetId) {
     const run = videoFromApi ?? video.data;
-    const row = { ...view('video', run, undefined, editing), runVersion: run?.creative_version };
+    const row = { ...view(t, 'video', run, undefined, editing), runVersion: run?.creative_version };
     return { checks: [...checks.filter((c) => c.kind !== 'image' && c.kind !== 'image_text'), row], eligibility };
   }
 
@@ -208,6 +211,7 @@ export interface Generation {
  *   of starting (and paying for) another one. Polling never starts a job.
  */
 export function useGeneration(creative: Creative | undefined): Generation {
+  const t = useT();
   const { context } = useSession();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -316,13 +320,13 @@ export function useGeneration(creative: Creative | undefined): Generation {
     } catch (e: unknown) {
       if (ctrl.signal.aborted) return; // The user left; nothing to show.
       // A refused model, image text or brief length is shown next to its field, not as a toast.
-      const videoField = isVideoChoice(choice) ? videoRequestProblemOf(e) : null;
+      const videoField = isVideoChoice(choice) ? videoRequestProblemOf(e, t) : null;
       if (videoField) { pending.current = null; setVideoProblem(videoField); return; }
-      const field = isVideoChoice(choice) ? null : requestProblemOf(e);
+      const field = isVideoChoice(choice) ? null : requestProblemOf(e, t);
       if (field) { pending.current = null; setRequestProblem(field); return; }
       const p = isApiError(e) ? startProblem(e) : UNEXPECTED_PROBLEM;
       pending.current = commandAfterProblem(command, p);
-      toast(p.title, p.sameCommand ? 'waiting' : 'blocked', p.detail);
+      toast(t(p.title), p.sameCommand ? 'waiting' : 'blocked', t(p.detail));
       if (p.recheckEligibility) void qc.invalidateQueries({ queryKey: eligibilityKeys.creative(tenantId, creative.id) });
     } finally {
       inFlight.current = false;
@@ -343,7 +347,7 @@ export function useGeneration(creative: Creative | undefined): Generation {
       qc.setQueryData(jobKeys.detail(tenantId, jobId), await jobsApi.cancel(jobId));
     } catch (e: unknown) {
       const p = isApiError(e) ? cancelProblem(e) : { title: 'Could not stop the generation', detail: 'Try again in a moment.' };
-      toast(p.title, isApiError(e) && e.code === 'JOB_NOT_CANCELLABLE' ? 'info' : 'blocked', p.detail);
+      toast(t(p.title), isApiError(e) && e.code === 'JOB_NOT_CANCELLABLE' ? 'info' : 'blocked', p.detail && t(p.detail));
       void jobQ.refetch();
     } finally {
       setStopping(false);

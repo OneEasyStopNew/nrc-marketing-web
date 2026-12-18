@@ -30,7 +30,7 @@ test('a creator sees the policy version and each rule with its clause, severity 
   const facts = ruleCard(page, 'SIM-FACTS-1');
   await expect(facts).toContainText('SIM-FACTS-1 · rule version 2');
   await expect(facts).toContainText('Critical');
-  await expect(facts).toContainText('Mandatory');
+  await expect(facts).toContainText('Must pass');
   await expect(facts).toContainText('Sim 2.3');
   // Wording exactly as supplied by the API (the mock uses the rule's explanation as its requirement).
   await expect(facts.getByText('Claims a benefit the study has not shown (placeholder rule).', { exact: true }).first()).toBeVisible();
@@ -69,7 +69,7 @@ test('filters are kept in the URL and survive going to Rulebooks and back', asyn
     await expect(page.getByRole('combobox', { name: box })).toContainText(option);
   };
   await pick('Severity', 'Critical');
-  await pick('Mandatory', 'Mandatory only');
+  await pick('Must pass', 'Must pass only');
   await page.getByRole('searchbox', { name: 'Search rules' }).fill('SIM');
   await expect(page).toHaveURL(/[?&]severity=critical(&|$)/);
   await expect(page).toHaveURL(/[?&]mandatory=mandatory(&|$)/);

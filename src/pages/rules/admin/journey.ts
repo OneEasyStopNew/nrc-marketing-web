@@ -56,7 +56,8 @@ export function journeyOf(
     step('Activated', activated),
   ];
 
-  const firstOpen = steps.findIndex((s) => !s.at || s.failed);
+  // An active version went through every step, even one its history does not hold (an import): it still reads as done.
+  const firstOpen = bundle.lifecycle_state === 'ACTIVE' && !buildFailed ? -1 : steps.findIndex((s) => !s.at || s.failed);
   const done = firstOpen === -1 ? steps.length : firstOpen;
   const why = [...oldestFirst].reverse().find((e) => e.to_state === bundle.lifecycle_state && e.reason);
   return { steps, done, reason: why?.reason ?? null };

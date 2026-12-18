@@ -157,6 +157,9 @@ test('storage being down is announced too', async ({ page }) => {
 
 test('the Media panel shows the image edge to edge, at most 420px tall, with Preview (8 Dec 2026)', async ({ page }) => {
   await signInAt(page, '/marketing/media', 'creator');
+  // The newest item is a video, so only the images are shown.
+  await page.getByRole('radio', { name: 'Images' }).click();
+  await expect(page.getByRole('button', { name: /^Sample study video/ })).toHaveCount(0);
   // The Open details button is a layer over the card; click the card, as media-upload.spec does.
   await page.getByRole('button', { name: /\. Open details$/ }).first().locator('xpath=..').click();
   const panel = page.getByRole('dialog');

@@ -33,7 +33,7 @@ test('Approvals: a post opened from Decided goes back to Decided, by Back and by
   await tab(page, /^Decided/).click();
   await expect(page).toHaveURL(/\/marketing\/approvals\?view=decided$/);
 
-  const post = page.getByRole('link', { name: 'sim-cr-0001 · version 3' });
+  const post = page.locator('a[href="/marketing/approvals/post/sim-cr-0001"]').first(); // the link names a post by its brief, so find it by where it goes
   // The browser's Back button.
   await post.click();
   await expect(page).toHaveURL(/\/marketing\/approvals\/post\/sim-cr-0001$/);
@@ -42,7 +42,7 @@ test('Approvals: a post opened from Decided goes back to Decided, by Back and by
 
   // The breadcrumb at the top.
   await post.click();
-  await page.getByRole('navigation', { name: /breadcrumb/i }).getByRole('link', { name: 'Approvals' }).click();
+  await page.getByRole('navigation', { name: /breadcrumb/i }).getByRole('link', { name: 'Needs approval' }).click();
   await expect(page).toHaveURL(/\?view=decided$/);
   await expect(tab(page, /^Decided/)).toHaveAttribute('aria-selected', 'true');
 });

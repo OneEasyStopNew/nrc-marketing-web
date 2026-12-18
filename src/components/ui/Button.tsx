@@ -1,6 +1,7 @@
 import { isValidElement, type ButtonHTMLAttributes, type ReactNode, type Ref, type ReactElement } from 'react';
 import { Button as AxButton } from '@astryxdesign/core/Button';
 import { Icon as AxIcon } from '@astryxdesign/core/Icon';
+import { useTr } from '@/context/LanguageContext';
 import { Icon, iconComponent, type IconName } from './Icon';
 
 /**
@@ -58,7 +59,9 @@ export function Button({
   variant = 'secondary', size = 'md', icon, endIcon, iconOnly, pill: _pill, block, loading, active, tip, className: _className, children,
   disabled, type = 'button', href, ref, 'aria-label': ariaLabel, ...props
 }: ButtonProps): ReactElement {
-  const label = ariaLabel ?? textOf(children);
+  const tr = useTr();
+  const kids = tr(children);
+  const label = tr(ariaLabel) ?? textOf(kids);
   return (
     <AxButton
       ref={ref}
@@ -74,11 +77,11 @@ export function Button({
       isIconOnly={iconOnly}
       isLoading={loading}
       isDisabled={disabled}
-      tooltip={tip}
+      tooltip={tr(tip)}
       width={block ? '100%' : undefined}
       aria-pressed={active ?? undefined}
     >
-      {iconOnly ? undefined : children}
+      {iconOnly ? undefined : kids}
     </AxButton>
   );
 }

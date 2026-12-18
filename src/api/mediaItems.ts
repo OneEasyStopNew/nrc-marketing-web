@@ -1,6 +1,11 @@
 import { isApiError } from './errors';
 import { request, http } from './http';
 import * as S from './schemas.gen';
+import { translate, type Vars } from '@/i18n/translate';
+
+/** The `t` of useT(); English when none is given, so the helpers and their tests read as before. */
+type Say = (text: string, vars?: Vars) => string;
+const english: Say = (text, vars) => translate('en', text, vars);
 
 /**
  * The images of a carousel or multi-photo post, in the order they are shown (NRC-32, Dinesh's API
@@ -46,23 +51,24 @@ export function multiImageRule(records: readonly { network: string; formats: S.C
  * Why the list was not saved, in words. 409 MEDIA_ITEMS_NOT_SUPPORTED names its reason in
  * details; 404 names the images this version can't list (details.asset_ids).
  */
-export function mediaItemsProblem(e: unknown, nameOf: (assetId: string) => string = () => 'An image'): { message: string; reload: boolean; assetIds: string[] } {
-  if (!isApiError(e)) return { message: 'The images were not saved. Try again.', reload: false, assetIds: [] };
+export function mediaItemsProblem(e: unknown, nameOf?: (assetId: string) => string, t: Say = english): { message: string; reload: boolean; assetIds: string[] } {
+  if (!isApiError(e)) return { message: t('The images were not saved. Try again.'), reload: false, assetIds: [] };
   const d = (e.details ?? {}) as { reason?: string; position?: number; min_items?: number; max_items?: number; asset_ids?: string[] };
-  const ref = e.requestId ? ` Reference ${e.requestId}.` : '';
+  const ref = e.requestId ? ` ${t('Reference {id}.', { id: e.requestId })}` : '';
   if (e.code === 'MEDIA_ITEMS_NOT_SUPPORTED') {
     switch (d.reason) {
-      case 'POST_FORMAT': return { message: `Not available: this post format takes one image.${ref}`, reload: false, assetIds: [] };
-      case 'MEDIA_ITEM_COUNT': return { message: `Choose ${d.min_items ?? 2} to ${d.max_items ?? 10} images.${ref}`, reload: false, assetIds: [] };
-      case 'MEDIA_TYPE_MISMATCH': return { message: `Image ${(d.position ?? 0) + 1} is a file type this network does not take. Remove it.${ref}`, reload: false, assetIds: [] };
+      case 'POST_FORMAT': return { message: `${t('Not available: this post format takes one image.')}${ref}`, reload: false, assetIds: [] };
+      case 'MEDIA_ITEM_COUNT': return { message: `${t('Choose {min} to {max} images.', { min: d.min_items ?? 2, max: d.max_items ?? 10 })}${ref}`, reload: false, assetIds: [] };
+      case 'MEDIA_TYPE_MISMATCH': return { message: `${t('Image {n} is a file type this network does not take. Remove it.', { n: (d.position ?? 0) + 1 })}${ref}`, reload: false, assetIds: [] };
       default: return { message: `${e.message}${ref}`, reload: false, assetIds: [] };
     }
   }
-  if (e.code === 'ASSET_ARCHIVED') return { message: `An image was removed from the media library. Remove it here too.${ref}`, reload: false, assetIds: [] };
-  if (e.status === 412 || e.code === 'VERSION_CONFLICT') return { message: `The draft changed after you opened it, so nothing was saved. It has been loaded again.${ref}`, reload: true, assetIds: [] };
+  if (e.code === 'ASSET_ARCHIVED') return { message: `${t('An image was removed from the media library. Remove it here too.')}${ref}`, reload: false, assetIds: [] };
+  if (e.status === 412 || e.code === 'VERSION_CONFLICT') return { message: `${t('The draft changed after you opened it, so nothing was saved. It has been loaded again.')}${ref}`, reload: true, assetIds: [] };
   if (e.status === 404 && d.asset_ids?.length) {
-    return { message: `${d.asset_ids.map(nameOf).join(', ')} cannot be in this post. Remove ${d.asset_ids.length > 1 ? 'them' : 'it'}.${ref}`, reload: false, assetIds: d.asset_ids };
+    const names = d.asset_ids.map(nameOf ?? (() => t('An image'))).join(', ');
+    return { message: `${t(d.asset_ids.length > 1 ? '{names} cannot be in this post. Remove them.' : '{names} cannot be in this post. Remove it.', { names })}${ref}`, reload: false, assetIds: d.asset_ids };
   }
-  if (e.status === 403) return { message: 'Your account cannot change this draft.', reload: false, assetIds: [] };
+  if (e.status === 403) return { message: t('Your account cannot change this draft.'), reload: false, assetIds: [] };
   return { message: `${e.message}${ref}`, reload: false, assetIds: [] };
 }

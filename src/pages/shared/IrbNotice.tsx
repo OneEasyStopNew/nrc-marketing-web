@@ -3,6 +3,7 @@ import { VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@/components/ui/Text';
 import { Badge } from '@/components/ui/Badge';
 import { Alert } from '@/components/ui/Misc';
+import { useT } from '@/context/LanguageContext';
 
 /**
  * "Needs IRB" (NRC-66): the notice under a check's result and on the approval review page.
@@ -10,11 +11,12 @@ import { Alert } from '@/components/ui/Misc';
  * The lines come from pages/shared/irb.ts. The last line inherits the box's text colour: grey fails contrast in dark mode.
  */
 export function IrbNotice({ lines }: { lines: readonly string[] }): ReactElement {
+  const t = useT();
   return (
     <Alert tone="waiting" icon="alert-circle" title="Needs IRB" data-tour="irb-notice">
       <VStack gap={1}>
         {lines.map((line) => <Text key={line} type="body">{line}</Text>)}
-        <Text type="supporting" color="inherit">The regulatory team sends this post to the IRB. It does not block approval.</Text>
+        <Text type="supporting" color="inherit">{t('The regulatory team sends this post to the IRB. It does not block approval.')}</Text>
       </VStack>
     </Alert>
   );

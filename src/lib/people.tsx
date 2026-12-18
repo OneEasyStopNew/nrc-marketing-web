@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore, type ReactElement } from 'react';
 import { useSession, type ReadySession } from '@/auth/AuthProvider';
 import { MAX_LOOKUP_IDS, membersApi } from '@/api/members';
+import { useT } from '@/context/LanguageContext';
 
 /**
  * Names for the user ids the API returns in "who did it" fields. Each id is looked up once per
@@ -25,14 +26,14 @@ export function systemName(value: string | null | undefined): string | null {
  * alone) useSession throws; names are then not looked up. useSession calls the same hooks
  * whether it throws or not, so the hook order stays the same.
  */
-interface Viewer { tenant: string | null; me: string | null }
+interface Viewer { tenant: string | null; me: string | null; myName: string | null }
 function useViewer(): Viewer {
   try {
     // eslint-disable-next-line react-hooks/rules-of-hooks -- useSession runs its one useContext before it can throw, so the order never changes.
     const s: Partial<ReadySession> = useSession();
-    return { tenant: s.context?.tenant.tenant_id ?? null, me: s.me?.user_id ?? null };
+    return { tenant: s.context?.tenant.tenant_id ?? null, me: s.me?.user_id ?? null, myName: s.me?.display_name ?? null };
   } catch {
-    return { tenant: null, me: null };
+    return { tenant: null, me: null, myName: null };
   }
 }
 
@@ -88,17 +89,18 @@ export function useNames(ids: readonly (string | null | undefined)[]): ReadonlyM
 }
 
 /**
- * Who someone is, in words: "You" for the viewer, "System" for an import, the member's name, or
- * the value itself when there is no name yet.
+ * Who someone is, in words: "System" for an import, the member's name, or the value itself when
+ * there is no name yet. The viewer is named like anyone else, never "You" (client review, 16 Dec
+ * 2026); until their name is looked up it is the one they signed in with.
  */
 export function useWho(): (value: string | null | undefined, names?: ReadonlyMap<string, string>) => string {
-  const { me } = useViewer();
+  const { me, myName } = useViewer();
+  const t = useT();
   return (value, names) => {
     const system = systemName(value);
-    if (system) return system;
+    if (system) return t(system);
     const v = value ?? '';
-    if (me && v === me) return 'You';
-    return names?.get(v) ?? v;
+    return names?.get(v) ?? (me && v === me ? myName : null) ?? v;
   };
 }
 
@@ -106,16 +108,15 @@ export function useWho(): (value: string | null | undefined, names?: ReadonlyMap
  * One person's name, looked up from their id. `name` is the name the response already carries
  * (a `*_name` field); it is used as it is, without a lookup.
  */
-export function Person({ id, name, you = true }: { id: string | null | undefined; name?: string | null; you?: boolean }): ReactElement {
-  return <>{usePersonName(id, name, you)}</>;
+export function Person({ id, name }: { id: string | null | undefined; name?: string | null }): ReactElement {
+  return <>{usePersonName(id, name)}</>;
 }
 
 /** A person's name in plain text, for strings such as "changed … by X". */
-export function usePersonName(id: string | null | undefined, name?: string | null, you = true): string {
+export function usePersonName(id: string | null | undefined, name?: string | null): string {
   const names = useNames([name ? null : id]);
   const who = useWho();
-  const { me } = useViewer();
-  if (name) return systemName(name) ?? name;
-  if (!you && id && id === me) return names.get(id) ?? 'You';
+  const t = useT();
+  if (name) { const system = systemName(name); return system ? t(system) : name; }
   return who(id, names);
 }
